@@ -1,0 +1,178 @@
+import { z } from "zod";
+
+/**
+ * Schema for a research project file (`projects/<name>/everloop.yaml`).
+ *
+ * Every setting here maps to something EverLoop can actually enforce or pass
+ * to a provider. Settings that are enforced only by the agent's instructions
+ * (soft limits) are named and documented as such in docs/budget-management.md.
+ */
+
+export const MODEL_IDS = [
+  "claude-opus-5-5",
+  "claude-sonnet-5-5",
+  "claude-haiku-5-5",
+  "claude-fable-5-2",
+] as const;
+
+export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
+
+/** Tools of `agent_toolset_20260401`. */
+export const AGENT_TOOLS = ["bash", "read", "write", "edit", "glob", "grep", "web_fetch", "web_search"] as const;
+
+export const GPU_PROVIDER_IDS = ["local-sim", "modal", "salad", "local-rtx"] as const;
+
+const slug = z
+  .string()
+  .regex(/^[a-z][a-z0-9-]{1,47}$/, "use lowercase letters, digits and dashes (2-48 chars, starting with a letter)");
+
+const usd = z.number().nonnegative().finite();
+
+const hostname = z
+  .string()
+  .regex(/^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i, "expected a hostname such as arxiv.org or *.github.com");
+
+export const projectConfigSchema = z
+  .object({
+    name: slug,
+    title: z.string().min(1).max(200),
+    objective: z.string().min(20).max(4000),
+    research_question: z.string().min(10).max(2000),
+
+    agent: z
+      .object({
+        provider: z.literal("anthropic").default("anthropic"),
+        execution: z.literal("managed").default("managed"),
+        model: z.enum(MODEL_IDS).default("claude-opus-5-5"),
+        effort: z.enum(EFFORT_LEVELS).default("high"),
+        web_research: z.boolean().default(true),
+        async_tools: z.boolean().default(true),
+      })
+      .strict()
+      .prefault({}),
+
+    budget: z
+      .object({
+        /** Hard cap per session, enforced by the platform (`budget.max_list_cost`). */
+        session_usd: usd.min(0.5).max(100),
+        /** Daily ceiling. Enforced by preflight checks and by schedule math. */
+        daily_usd: usd,
+        /** Monthly ceiling for Anthropic spend by this project. */
+        monthly_usd: usd,
+        /** Monthly ceiling for external GPU spend by this project. */
+        gpu_monthly_usd: usd.default(0),
+        /** Monthly Anthropic credits available to the whole organization (informational). */
+        anthropic_monthly_credits_usd: usd.optional(),
+      })
+      .strict(),
+
+    limits: z
+      .object({
+        /** Soft limit, stated in the session kickoff and checked in reports. */
+        max_experiments_per_session: z.number().int().min(1).max(20).default(3),
+        /** Soft limit, stated in the session kickoff. The hard limit is the session budget. */
+        max_session_minutes: z.number().int().min(10).max(600).default(90),
+      })
+      .strict()
+      .prefault({}),
+
+    schedule: z
+      .object({
+        enabled: z.boolean().default(false),
+        timezone: z.string().default("UTC"),
+        cron: z.string().default("0 6,18 * * *"),
+      })
+      .strict()
+      .prefault({}),
+
+    compute: z
+      .object({
+        cpu_enabled: z.boolean().default(true),
+        gpu_enabled: z.boolean().default(false),
+        providers: z.array(z.enum(GPU_PROVIDER_IDS)).default(["local-sim"]),
+      })
+      .strict()
+      .prefault({}),
+
+    constraints: z
+      .object({
+        target_vram_gb: z.array(z.number().positive()).default([]),
+        preferred_language: z.string().default("rust"),
+        local_inference: z.boolean().default(true),
+        licenses_allowed: z.array(z.string()).default([]),
+        notes: z.array(z.string()).default([]),
+      })
+      .strict()
+      .prefault({}),
+
+    environment: z
+      .object({
+        networking: z.enum(["limited", "unrestricted"]).default("limited"),
+        allowed_hosts: z.array(hostname).max(256).default([]),
+        allow_package_managers: z.boolean().default(true),
+        packages: z
+          .object({
+            pip: z.array(z.string()).default([]),
+            apt: z.array(z.string()).default([]),
+            cargo: z.array(z.string()).default([]),
+            npm: z.array(z.string()).default([]),
+          })
+          .strict()
+          .prefault({}),
+      })
+      .strict()
+      .prefault({}),
+
+    harness: z
+      .object({
+        /** Path (relative to the repository root) of the trusted experiment harness. */
+        path: z.string().min(1),
+        /** Command the agent runs to install the harness inside the sandbox. */
+        install: z.string().default("python -m pip install -e ."),
+      })
+      .strict()
+      .optional(),
+
+    lab_repository: z
+      .object({
+        url: z.string().url().startsWith("https://github.com/"),
+        branch: z.string().default("main"),
+        /** Name of the environment variable holding a fine-grained PAT for this repo only. */
+        token_env: z.string().default("EVERLOOP_GITHUB_TOKEN"),
+      })
+      .strict()
+      .optional(),
+
+    approvals: z
+      .object({
+        /**
+         * Policy for tools not listed in `require_for`.
+         *  - always_allow: calls run without review. Safe only because the sandbox holds no
+         *    secrets and egress is limited to an allowlist. Never stalls unattended runs.
+         *  - auto: the platform evaluates each call and may deny it or pause it for approval;
+         *    a paused call waits until someone answers (everloop watch).
+         */
+        default_policy: z.enum(["always_allow", "auto"]).default("always_allow"),
+        /** Tools whose every call waits for a human decision (`always_ask`). */
+        require_for: z.array(z.enum(AGENT_TOOLS)).default([]),
+      })
+      .strict()
+      .prefault({}),
+
+    subjects: z
+      .array(
+        z
+          .object({
+            name: slug,
+            url: z.string().url(),
+            access: z.literal("read-only").default("read-only"),
+            notes: z.string().optional(),
+          })
+          .strict(),
+      )
+      .default([]),
+  })
+  .strict();
+
+export type ProjectConfig = z.infer<typeof projectConfigSchema>;
+export type ProjectConfigInput = z.input<typeof projectConfigSchema>;

@@ -1,0 +1,114 @@
+# Infrastructure
+
+## The research sandbox (Anthropic)
+
+Each session runs in a fresh cloud container created from the project's
+environment. Facts from the Managed Agents documentation (December 2026):
+
+| | |
+|---|---|
+| OS and CPU | Ubuntu 24.04, x86_64. Core count is not documented; the harness records it per run. |
+| Memory and disk | Up to 8 GB RAM, 10 GB disk. |
+| GPU | None. |
+| Preinstalled | Python 3.10-3.13 with numpy, Node 20-22, Rust and cargo, Go, ffmpeg, git, Playwright. |
+| Persistence | None on disk. Memory stores (`/mnt/memory/`) and outputs (`/mnt/session/outputs/`) persist. |
+| Tool limits | One bash call runs about 5 minutes at most. Background processes can be stopped if the sandbox receives no tool calls for a few minutes, so the agent polls long jobs. Tool output over 100k characters is moved to a file. |
+| Networking | `limited`: only `allowed_hosts` plus, with `allow_package_managers`, the package registries and github.com. The same allowlist restricts `web_search` and `web_fetch`. Blocked requests get a 403 naming the host. |
+| Anthropic API from inside | Rejected from limited sandboxes, so the agent cannot create sessions, agents or deployments. |
+
+EverLoop's environment for `video-upscaling` allows arXiv, GitHub (including
+raw and codeload), Hugging Face, CVF Open Access, OpenReview, Papers with
+Code, Semantic Scholar, docs.rs, crates.io, PyTorch and media.xiph.org (test
+video clips). Add a host in `everloop.yaml` and run `everloop provision` to
+update the environment.
+
+CPU timings from the sandbox are evidence about the sandbox's CPU only. The
+experiment harness records platform, CPU model and core count with every
+result.
+
+## No always-on infrastructure
+
+Phase 1 needs no server. Scheduling is a Managed Agents deployment (Anthropic
+starts the sessions). Results are pulled on demand (`everloop sync`,
+`watch`, `report`) instead of pushed by webhook, because a webhook needs a
+public HTTPS endpoint. If notifications become important, the lightest
+option is a small serverless function receiving Managed Agents webhooks;
+that is a later, optional addition.
+
+## GPU providers (researched, not enabled)
+
+GPU work is behind a common provider interface (`src/providers/types.ts`):
+`checkAvailability`, `listHardware`, `estimateCost`, `submit`, `status`,
+`results`, `cancel`, `release`, with timeouts and a maximum cost per job.
+Only `local-sim` is implemented; it simulates the queue, timeouts and cost
+accounting so the interface is tested before money is involved.
+
+`everloop providers` lists the catalog with prices and sources;
+`everloop providers simulate` runs a job through the simulated queue.
+
+### Modal (serverless, T4 and L4)
+
+- Starter plan includes $30/month of credit; a card is required.
+- T4 16 GB: $0.000150/s (about $0.54/h); L4 24 GB: $0.000206/s (about
+  $0.74/h), plus CPU ($0.0000131 per core-second) and memory ($0.00000222
+  per GiB-second). Containers stay up for a scale-down window (60 s by
+  default) that is billed.
+- Workspace budgets and spend limits are set in the Modal dashboard: this is
+  the hard cap EverLoop would require before enabling Modal.
+- Function timeouts from 1 s to 24 h. A JavaScript SDK (`modal`, beta) can
+  call deployed functions; the worker functions themselves are Python.
+- Fits: reproducible, short GPU benchmarks on datacenter GPUs. The 16 and
+  24 GB cards do not match consumer 4-8 GB targets, though VRAM use can be
+  measured and limited.
+
+### SaladCloud (consumer GPUs)
+
+- Consumer GPUs at low hourly prices (lowest priority tier, from an
+  unofficial price tracker): GTX 1650 4 GB about $0.015-0.02/h, RTX 2060
+  6 GB $0.02/h, RTX 3060 $0.03/h, RTX 3070 8 GB $0.04/h. vCPU and RAM
+  included.
+- Nodes are home PCs running WSL2: interruptible without warning, cold
+  starts of several minutes. Job queues retry up to 3 times; long jobs must
+  checkpoint to object storage.
+- Prepaid only. A prepaid balance with auto-recharge off is a hard cap.
+- CUDA support is standard; Vulkan support (needed for RePixel's wgpu
+  backend) is not documented and would need to be verified.
+- Fits: exactly the 4/6/8 GB consumer cards this research targets, for
+  cents per run, if interruptions and cold starts are acceptable.
+
+### Home RTX 3070 worker (design, Phase 4)
+
+Constraints: the agent must never have unrestricted access to your PC, the
+PC must not be exposed publicly, and only trusted, reviewed benchmarks may
+run on it.
+
+Proposed design:
+
+1. **Queue in a GitHub repository, approval by merge.** The agent proposes a
+   GPU job as a file (benchmark id, version, parameters) in a pull request
+   to the lab repository. Merging it is your approval.
+2. **Outbound only.** A Windows scheduled task wakes the PC at set times
+   ("wake the computer to run this task"), pulls the repository over HTTPS,
+   and runs pending approved jobs. Nothing listens for inbound connections.
+3. **Trusted benchmarks only.** The worker checks each job against
+   `configs/trusted-benchmarks.json`: registered id and version, code
+   hash, parameter types and ranges, timeout. It runs the reviewed
+   implementation with those parameters; it never executes code from the
+   job itself.
+4. **Isolation.** Benchmarks run as a dedicated low-privilege Windows user
+   (or in WSL2 or a container with GPU passthrough), with no access to your
+   files.
+5. **Results** are committed back to the repository as data (JSON and
+   images), where the next research session reads them.
+
+The validation in step 3 is implemented and tested now
+(`src/providers/trusted.ts`); the worker itself is Phase 4.
+
+## Credentials
+
+- Anthropic: `ant auth login` (browser sign-in) or `ANTHROPIC_API_KEY`.
+  EverLoop never stores credentials.
+- GitHub lab repository (optional): a fine-grained token scoped to that one
+  repository, in `EVERLOOP_GITHUB_TOKEN`. It is passed to the session's git
+  proxy and never enters the sandbox.
+- Nothing else is needed for Phase 1.

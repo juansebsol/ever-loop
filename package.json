@@ -1,0 +1,32 @@
+{
+  "name": "everloop",
+  "version": "0.1.0",
+  "description": "Autonomous AI research platform powered by Claude Managed Agents",
+  "license": "Apache-2.0",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "everloop": "./bin/everloop.js"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "everloop": "node src/cli/main.ts",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json",
+    "test": "node --test --test-reporter=spec 'tests/**/*.test.ts'",
+    "test:python": ".venv/bin/python -m pytest -q research/video-upscaling",
+    "check": "npm run typecheck && npm test && npm run test:python",
+    "setup:python": "python3 -m venv .venv && .venv/bin/python -m pip install -q -e 'research/video-upscaling[test]'"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  }
+}

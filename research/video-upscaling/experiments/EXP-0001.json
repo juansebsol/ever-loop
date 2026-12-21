@@ -1,0 +1,53 @@
+{
+  "id": "EXP-0001",
+  "project": "video-upscaling",
+  "research_question": "How much tile inference can cross-frame reuse skip on static-camera video, and at what quality cost relative to upscaling every frame?",
+  "description": "Cross-frame tile reuse with exact tiling (halo = receptive radius). Geometry is a 1/4-scale model of 960x540 -> 3840x2160 with RePixel's receptive radius 34 and 128 px tile cores: LR 240x136, radius 8, 32 px cores, 40 tiles, 2.16x tiled overhead. The scene-cut threshold (histogram L1 0.15) was calibrated before the recorded run on consecutive-frame distances of this synthetic set (largest non-cut 0.091, the cut 0.239).",
+  "hypothesis": {
+    "statement": "Anchored thresholded tile reuse (tau = 2/255, 3x3 local mean of |difference| against the window that produced the cached output) avoids at least half of tiled inference work on static-camera content while staying within 40 dB PSNR of per-frame upscaling without visible tile seams; without motion compensation, reuse collapses under camera motion.",
+    "prediction": "On the static_camera group, reuse_threshold saves >= 50% of tiled window pixels on average, its worst scenario stays >= 40 dB PSNR versus full inference, and tile-boundary error steps stay <= 1 gray level; on the camera_motion group it reuses <= 20% of tiles.",
+    "falsified_if": "Mean work saved on static_camera < 0.5, or any static_camera scenario < 40 dB versus full, or any boundary error step > 1 gray level, or camera_motion reuse ratio > 0.2."
+  },
+  "success_criteria": [
+    {"id": "sanity.tiled_exact", "metric": "max:max_abs_err_vs_full", "scope": "tiled_full@all", "op": "<=", "threshold": 0.0001, "rationale": "Exact tiling must reproduce whole-frame inference; otherwise every reuse result is confounded."},
+    {"id": "sanity.exact_reuse_lossless", "metric": "max:max_abs_err_vs_full", "scope": "reuse_exact@all", "op": "<=", "threshold": 0.0001, "rationale": "Reusing a tile whose input window is unchanged must be lossless."},
+    {"id": "h1.work_saved", "metric": "work_saved_vs_tiled", "scope": "reuse_threshold@static_camera", "op": ">=", "threshold": 0.5, "rationale": "Half the work is the smallest saving worth building into RePixel given the added complexity."},
+    {"id": "h1.quality", "metric": "min:psnr_vs_full_db", "scope": "reuse_threshold@static_camera", "op": ">=", "threshold": 40, "rationale": "40 dB against the model's own output is commonly treated as visually indistinguishable; worst scenario, not average."},
+    {"id": "h1.seams", "metric": "max:max_seam_excess_255", "scope": "reuse_threshold@static_camera", "op": "<=", "threshold": 1.0, "rationale": "Mixing fresh and reused tiles must not create error steps at tile boundaries above one gray level in any frame."},
+    {"id": "h2.motion_collapse", "metric": "reuse_ratio", "scope": "reuse_threshold@camera_motion", "op": "<=", "threshold": 0.2, "rationale": "Prediction that a fixed tile grid cannot reuse under camera motion, motivating motion compensation."}
+  ],
+  "baseline": {
+    "strategy": "full",
+    "description": "Upscale every frame independently in one pass (tiled_full is the VRAM-limited equivalent and the denominator for work saved)."
+  },
+  "dataset": {
+    "name": "vreuse-synthetic-v1",
+    "scenarios": ["static", "moving_foreground", "slow_pan", "fast_pan", "camera_noise", "compression", "lighting_change", "occlusion", "scene_cut", "repetitive_texture", "face_proxy", "animation"],
+    "frames": 24,
+    "lr_size": [240, 136],
+    "scale": 4,
+    "sources": ["procedural (vreuse.scenes)"]
+  },
+  "seed": 1234,
+  "model": {"name": "proxy-cnn", "channels": 16, "body": 6, "residual_scale": 0.05, "seed": 7},
+  "tiling": {"core": 32},
+  "strategies": [
+    {"name": "full"},
+    {"name": "tiled_full"},
+    {"name": "reuse_exact"},
+    {"name": "reuse_threshold", "tau_255": 2, "reference": "anchor"},
+    {"name": "reuse_refresh", "tau_255": 2, "refresh_every": 12, "cut_threshold": 0.15},
+    {"name": "motion_global", "tau_255": 2, "refresh_every": 12}
+  ],
+  "evidence_level": "cpu_proxy",
+  "limitations": [
+    "Proxy upscaler: SRVGGNetCompact structure with seeded random weights and receptive radius 8 (1/4 of RePixel's 34, matching the 1/4-scale geometry); quality numbers describe error propagation, not real model quality.",
+    "CPU execution in numpy; time fractions describe this implementation on this CPU and do not transfer to GPU inference.",
+    "Synthetic luma-only scenes; chroma-only changes and real camera content are not represented.",
+    "Scaling the geometry by 1/4 preserves tile/halo/frame ratios but not sub-pixel motion magnitudes or 8x8 compression block sizes."
+  ],
+  "next_steps": [
+    "Sweep tile core size (16, 32, 64 LR px) to measure reuse granularity against halo overhead.",
+    "Repeat on the real realesr-general-x4v3 weights on CPU (backlog H3) before drawing quality conclusions."
+  ]
+}

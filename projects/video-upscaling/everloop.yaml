@@ -1,0 +1,101 @@
+# EverLoop research project: efficient AI video upscaling on consumer GPUs.
+# Every value here is either enforced by the platform, enforced by EverLoop's
+# preflight checks, or stated to the agent as a soft limit. See
+# docs/budget-management.md for which is which.
+
+name: video-upscaling
+title: Efficient AI video upscaling for 4-8 GB consumer GPUs
+objective: >
+  Find practical, measurable ways to make AI video upscaling fast and
+  memory-efficient on consumer GPUs with 4, 6 and 8 GB of VRAM, so that
+  RePixel (a Rust image upscaler) can add video support that runs locally.
+  Start with reuse of previously upscaled regions across frames, measured on
+  CPU with deterministic synthetic and small real sequences, and only claim
+  speedups that survive accounting for receptive fields, tile overlap,
+  boundaries, change detection, motion estimation and data movement.
+research_question: >
+  How much upscaling work can be skipped on real video by reusing previously
+  upscaled regions across frames, and under which content and settings does
+  reuse stay visually indistinguishable from upscaling every frame?
+
+agent:
+  model: claude-opus-5-5
+  effort: high
+  web_research: true
+  async_tools: true
+
+budget:
+  session_usd: 5          # hard cap per session (platform-enforced)
+  daily_usd: 10           # checked before every manual run; schedule must fit under it
+  monthly_usd: 450        # Anthropic spend ceiling for this project
+  gpu_monthly_usd: 10     # external GPU ceiling (no paid provider is enabled)
+  anthropic_monthly_credits_usd: 500
+
+limits:
+  max_experiments_per_session: 3
+  max_session_minutes: 90
+
+schedule:
+  enabled: false          # applying a schedule needs `everloop schedule video-upscaling --apply`
+  timezone: America/Los_Angeles
+  cron: "0 6,18 * * *"    # 2 runs/day x $5 cap = $10/day worst case
+
+compute:
+  cpu_enabled: true
+  gpu_enabled: false
+  providers: [local-sim]
+
+constraints:
+  target_vram_gb: [4, 6, 8]
+  preferred_language: rust
+  local_inference: true
+  licenses_allowed: [MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, CC-BY-4.0]
+  notes:
+    - RePixel is Rust-only and clean-room. Do not read or copy GPL, LGPL or AGPL source code; papers are fine.
+    - CPU measurements are a proxy. Report evidence level honestly; a reduction in simulated tiles is not a speedup.
+    - Prefer approaches that fit RePixel's existing tiling (TileRunner) and model set.
+
+environment:
+  networking: limited
+  allow_package_managers: true
+  allowed_hosts:
+    - arxiv.org
+    - export.arxiv.org
+    - github.com
+    - api.github.com
+    - raw.githubusercontent.com
+    - objects.githubusercontent.com
+    - codeload.github.com
+    - huggingface.co
+    - "*.hf.co"
+    - openaccess.thecvf.com
+    - openreview.net
+    - paperswithcode.com
+    - api.semanticscholar.org
+    - www.semanticscholar.org
+    - docs.rs
+    - crates.io
+    - pytorch.org
+    - download.pytorch.org
+    - media.xiph.org
+  packages:
+    pip: [pytest]
+
+harness:
+  path: research/video-upscaling
+  install: python -m pip install -q -e .
+
+approvals:
+  default_policy: always_allow
+  require_for: []
+
+subjects:
+  - name: re-pixel
+    url: https://github.com/juansebsol/re-pixel
+    access: read-only
+    notes: >
+      Rust 2024 image upscaler (Burn on wgpu, Candle for CPU/Metal). General and Art
+      presets are SRVGGNetCompact with receptive radius 34 and exact tiling (512 px
+      core, 580 px windows, no blending). No video code exists yet; docs/design/video.md
+      describes the planned design. Read-only: propose changes as patches in session
+      outputs, never push.

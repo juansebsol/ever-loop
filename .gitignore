@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.everloop/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+research/*/results/
+research/*/cache/
+research/*/data/
+.env
+.env.*
+!.env.example
+.DS_Store
+*.egg-info/

@@ -1,0 +1,21 @@
+{
+  "benchmarks": [
+    {
+      "id": "vreuse-sim-check",
+      "version": "0.0.1",
+      "description": "Placeholder benchmark used only by the local simulation to exercise the job protocol. Replace with reviewed benchmarks in Phase 3.",
+      "code_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "reviewed_by": "everloop-maintainers",
+      "reviewed_at": "2026-12-21",
+      "max_timeout_minutes": 30,
+      "backends": ["cuda", "vulkan", "cpu"],
+      "params": {
+        "model": { "type": "string", "enum": ["realesr-general-x4v3", "realesr-animevideov3"], "required": true },
+        "frames": { "type": "integer", "min": 1, "max": 600, "required": true },
+        "tile_core": { "type": "integer", "min": 16, "max": 1024 },
+        "strategies": { "type": "string[]", "maxItems": 8, "enum": ["full", "tiled_full", "reuse_exact", "reuse_threshold", "reuse_refresh", "motion_global"] },
+        "fp16": { "type": "boolean" }
+      }
+    }
+  ]
+}
