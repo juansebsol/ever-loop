@@ -4,7 +4,7 @@ Work through these phases in order. Keep each one proportionate: orientation sho
 
 ## 1. Orient (you)
 
-Read, in this order: `README.md`, `objective.md`, `direction.md`, `state/session-context.md`, `state/current.md`, `experiments/index.md` and `failures.md` in memory. Then read only the records and notes the next step needs. Do not load the whole history.
+Read, in this order: `README.md`, `objective.md`, `direction.md`, `state/session-context.md`, `state/current.md`, `experiments/index.md` and `failures.md` in memory. Then read only the records and notes the next step needs. Do not load the whole history, and do not read source code to orient yourself.
 
 Determine what the last session achieved, what it recommended, what already failed and why, and what the owner's direction and the limits are now.
 
@@ -25,18 +25,24 @@ Before anything runs, write each experiment's record with status `proposed` (the
 
 The criteria are frozen from this point on. If they turn out to be wrong, say so in the conclusions and propose a new experiment with new criteria.
 
+Also decide on a probe before anything runs: the smallest run that could show the idea fails, such as one clip and a few frames, in about 5 minutes or less. Write down the result that stops the experiment there. Choose the clip where the idea is most likely to fail, not the easiest one. Skip the probe only when the full run is about as short.
+
 ## 4. Build and run (developers)
 
-Give each experiment to one developer with its id, the path of its frozen definition, the briefs to read, its working directory and a time limit. Two developers may build at the same time. Anything that measures time must run alone on the machine, so every benchmark run goes through the shared lock (`flock /workspace/bench.lock <command>`); say so in the task.
+Give each experiment to one developer with its id, the path of its frozen definition, the briefs to read, its working directory, the probe with its stop rule, and a time limit that leaves you time to review, record and publish. The developer runs the probe first and goes on to the full run only if the stop rule is not met. When one experiment depends on the result of another, give both to the same developer as one task, say what follows from each outcome, and ask for one report at the end.
+
+Two developers may build at the same time. Anything that measures time must run alone on the machine, so every benchmark run goes through the shared lock (`flock /workspace/bench.lock <command>`); say so in the task.
 
 ## 5. Review (you)
 
 Do not accept a report on trust. For each experiment:
 
-- Open the record and the raw results, and check that the reported numbers match them.
-- Check that the criteria are the ones you froze and that evaluation code (metrics, baselines, dataset generation) was not changed. A real bug in evaluation code is fixed in a separate, described change, after which the affected baselines run again.
+- Recompute the numbers that decide the verdict from the raw results, with a short script that prints only those numbers. Do not print whole records or result files.
+- Check by checksum, not by reading, that the criteria are the ones you froze and that evaluation code (metrics, baselines, dataset generation) was not changed. A real bug in evaluation code is fixed in a separate, described change, after which the affected baselines run again.
 - Check that the claims do not exceed the evidence level. Reduced work in a simulation is not a speedup, and a CPU timing is not a GPU timing.
 - If something looks too good, or does not add up, send it back with a specific question or repeat a cheap part yourself.
+
+A probe decides whether to spend more, not whether the hypothesis is true. Record an experiment that was stopped after its probe as `cancelled` with verdict `not_evaluated`, and put the probe's numbers in its summary. The one exception is a frozen criterion that every clip must meet: one clip that fails it under the frozen settings refutes the hypothesis, and the record says that only the probe ran.
 
 Then decide, and write the decision with its reason in `decisions.md`:
 

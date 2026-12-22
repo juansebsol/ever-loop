@@ -100,21 +100,37 @@ List prices per million tokens (cached input is what agents re-read each step):
 | Opus 5.6 (manager, developers) | $4 | $20 | $0.20 |
 | Sonnet 5.6 (researchers) | $2 | $10 | $0.10 |
 
-Writing to the cache costs 1.25 times the input price. These are estimates, to
-be replaced with measured numbers after the first sessions:
+Writing to the cache costs 1.25 times the input price.
 
-| Per session | Assumption | Cost |
+Measured in the first session (2026-12-22, three experiments, 76 minutes). It
+ended at $10.55 against a $10 cap, before the manager could publish:
+
+| Agent | Cost | Working time |
 |---|---|---|
-| Manager | 60 steps, 60k tokens of context, 1k tokens out per step | ≈ $2.70 |
-| One researcher | 40 steps, 50k tokens of context, 10 searches | ≈ $1.00 |
-| One developer | 60 steps, 50k tokens of context, 1.2k tokens out per step | ≈ $2.80 |
-| Running time | 1.5 hours | $0.12 |
-| **One researcher, one developer** | | **≈ $6.60** |
-| **Full team, two and two** | | **≈ $10.40** |
+| Developer (Opus 5.6), one | $5.35 | 72 min |
+| Manager (Opus 5.6) | $3.94 | 5 min |
+| Researcher (Sonnet 5.6), one | $1.16 | 3 min |
+| Running time | $0.10 | |
 
-So a session that keeps the full team busy will reach the $10 cap, and a $5
-cap suits a small first session with one experiment. If good sessions keep
-stopping at the cap, raise `session_usd` or give the manager less to do.
+Most of the manager's cost was reading: only $0.59 of it was output. The prompt
+cache lasts five minutes, so an agent that is woken after a longer wait pays
+for its whole context again. Two progress messages from the developer cost
+$1.24 that way, and the final report $0.74, which used up the last of the cap.
+
+The instructions were changed after that:
+
+- Developers write progress to a file and send one short report at the end.
+- The manager works from notes, reports and deciding numbers, not source code.
+- A probe of a few minutes comes before every full experiment.
+
+For the same work this should bring the manager to between $1 and $2. That is
+an estimate until the next session is measured, and like all instructions it is
+not a guarantee: the session cap is. Check it with `everloop costs` and the
+session's page in the Console.
+
+If good sessions keep stopping at the cap, raise `session_usd` and `daily_usd`
+together, or give the manager less to do. Running developers on Sonnet 5.6
+(`team.developers.model`) halves their price per token.
 
 | Month | Anthropic |
 |---|---|

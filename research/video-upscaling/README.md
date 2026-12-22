@@ -66,6 +66,108 @@ Records follow EverLoop's schema (`schemas/experiment.schema.json` in the
 EverLoop repository); the EverLoop test suite validates harness output
 against it.
 
+## Writing a definition
+
+Start from a copy of `experiments/EXP-0001.json`. This section is meant to be
+enough to write a definition without opening the source.
+
+| Key | Content |
+|---|---|
+| `id` | `EXP-NNNN`. Left out, the next free number is used |
+| `research_question`, `description` | Text |
+| `hypothesis` | `statement`, `prediction`, `falsified_if` |
+| `success_criteria` | List of `id`, `metric`, `scope`, `op` (`>=`, `<=`, `>`, `<`, `==`), `threshold`, `rationale` |
+| `baseline` | `strategy`, `description` |
+| `dataset` | `name`, `scenarios`, `frames`, `lr_size` `[width, height]`, `scale`, `sources` |
+| `seed` | Integer |
+| `model` | `{"name": "proxy-cnn", "channels", "body", "residual_scale", "seed"}` (receptive radius = `body` + 2) or `{"name": "bicubic"}` |
+| `tiling` | `core` (tile size in input pixels). Optional: `halo` (default: the receptive radius) and `allow_inexact: true`, required for a smaller halo |
+| `strategies` | List of `{"name": ..., settings}`; add a unique `label` to use one twice |
+| `evidence_level`, `limitations`, `next_steps`, `novelty` | Copied into the record. `novelty` is `kind` (`new`, `reproduction`, `changed_methodology`), `related_experiments`, `justification` |
+
+**Strategy settings.** `reuse_threshold`, `reuse_refresh` and `motion_global`
+take `tau_255` (default 2). The two `reuse_` ones also take `reference`
+(`anchor` or `previous`), `refresh_every` and `cut_threshold`; `motion_global`
+takes `refresh_every` and `min_confidence`.
+
+**Scope** is `<strategy label>@<where>`, where `<where>` is a scenario, a group
+or `all`. Groups: `static_camera` (static, moving_foreground, camera_noise,
+compression, lighting_change, occlusion, face_proxy, animation),
+`camera_motion` (slow_pan, fast_pan, repetitive_texture) and `transition`
+(scene_cut).
+
+**Metrics** are averaged over the scenarios of a group:
+
+- work: `reuse_ratio`, `work_saved_vs_tiled`, `work_fraction_vs_full`, `cache_mb`
+- quality: `psnr_vs_full_db`, `min_frame_psnr_vs_full_db`, `ssim_vs_full`,
+  `max_abs_err_vs_full` (0 to 1), `psnr_vs_gt_db`, `ghost_mae_255`,
+  `seam_excess_255`, `max_seam_excess_255`, `temporal_err_255`
+- time: `time_ms_per_frame`, `t_detect_ms`, `t_motion_ms`, `t_infer_ms`,
+  `t_stitch_ms`, `time_fraction_vs_full`, `time_fraction_vs_tiled`
+
+For the worst scenario of a group instead of the average, put `min:` or `max:`
+in front of `psnr_vs_full_db`, `min_frame_psnr_vs_full_db`, `reuse_ratio`,
+`work_saved_vs_tiled`, `max_abs_err_vs_full`, `max_seam_excess_255`,
+`ghost_mae_255` or `time_fraction_vs_tiled`.
+
+### Experiments on real clips
+
+The command line runs only the synthetic scenarios. For real footage or real
+weights, write the definition with the same keys (`dataset.scenarios` then
+holds the clip names) and use the harness only for the record.
+
+Pre-register, before anything runs:
+
+```python
+import json
+from pathlib import Path
+from vreuse.records import Ledger, base_record, code_sha256
+
+defn = json.loads(Path("EXP-0004.json").read_text())
+ledger = Ledger(Path("/mnt/memory/<store>"))
+novelty = defn.get("novelty", {"kind": "new", "related_experiments": [], "justification": ""})
+ledger.write(base_record(defn, defn["id"], "<session label>", "manager", novelty, code_sha256()))
+```
+
+After the run, with `summary` as `{strategy label: {group: {metric: value}}}`:
+
+```python
+from vreuse.records import criteria_sha256, now_iso, verdict_for
+from vreuse.runner import evaluate
+
+record = ledger.get(defn["id"])
+criteria = defn["success_criteria"]
+intact = record["criteria_sha256"] == criteria_sha256(criteria)
+results = evaluate(criteria, summary, {})
+verdict, text = verdict_for(criteria, results, intact)
+record.update(
+    status="completed" if verdict in ("supported", "refuted") else "inconclusive",
+    updated_at=now_iso(),
+    summary=summary,
+    outcome={"verdict": verdict, "criteria_results": results, "criteria_intact": intact, "summary": text},
+)
+ledger.write(record)
+```
+
+A record must stay under 100 KB, and a finished record cannot be written again.
+
+### Probe before a full run
+
+Copy the definition, keep one or two scenarios and a few frames, and run the
+copy **without `--memory`**. Nothing is recorded in memory, and the real
+definition stays unrun:
+
+```bash
+python -m vreuse run probe.json --outputs <dir>/probe
+```
+
+### Checking a record
+
+`summary.md` in the outputs has every criterion with its observed value. Each
+record stores `criteria_sha256` and `source_revision.code_sha256`. Note both
+from the `proposed` record; if either differs in the final one, the criteria or
+the harness code changed in between.
+
 ## Evidence level
 
 Results from this harness are `cpu_proxy`: the upscaler (`proxy-cnn`) has

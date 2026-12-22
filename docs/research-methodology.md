@@ -43,6 +43,11 @@ the one that produced it (a developer).
 8. **Separate evaluation from experiments.** The evaluation code (scenes,
    metrics, criteria) is trusted and reviewed; agent-written strategies live
    in `experimental/` and may not modify it.
+9. **Probe before spending.** A run of a few minutes on the hardest clip comes
+   before a full experiment, with a stop rule written down in advance. A probe
+   decides whether to spend more; it is not a verdict. An experiment stopped
+   there is recorded as `cancelled` with verdict `not_evaluated`, unless a
+   frozen criterion that every clip must meet has already failed on that clip.
 
 ## Accounting rules for upscaling experiments
 

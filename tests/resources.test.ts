@@ -110,6 +110,19 @@ test("every prompt renders with no unfilled placeholders, for every role, mode a
   assert.throws(() => renderTemplate("{{missing}}", {}));
 });
 
+test("prompts keep the manager's context small and wake it only for finished work", () => {
+  const c = projectConfig();
+  const manager = prompt(c, "manager");
+  assert.match(manager, /one report per task, when it is finished/);
+  assert.match(manager, /Do not read source code to get to know it/);
+  assert.match(manager, /decide on a probe before anything runs/);
+  assert.match(manager, /`cancelled` with verdict `not_evaluated`/);
+  const developer = prompt(c, "developer");
+  assert.match(developer, /Do not send the manager progress messages/);
+  assert.match(developer, /progress\.md/);
+  assert.match(developer, /under about 250 words/);
+});
+
 test("the manager's prompt names the team, the direction file and where results go", () => {
   const c = projectConfig();
   const manager = prompt(c, "manager", true);

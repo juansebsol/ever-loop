@@ -92,11 +92,16 @@ A research session follows `prompts/protocol-research.md`:
 1. **Orient**: read direction, limits, state, experiment index, failures.
 2. **Investigate**: researchers answer open questions with cited briefs.
 3. **Pre-register**: the manager freezes hypothesis, baseline and success
-   criteria before anything runs.
-4. **Build and run**: developers implement and measure. Timing runs take turns
-   through a lock, so that they do not disturb each other.
-5. **Review**: the manager compares claims with raw results and frozen
-   criteria, then decides keep, explore or drop.
+   criteria before anything runs, and chooses a probe: a run of a few minutes
+   that could already show the idea fails.
+4. **Build and run**: developers run the probe, and the full experiment only if
+   the probe does not stop it. They send one short report at the end, because
+   every message to the manager costs money (see
+   [budget management](budget-management.md)). Timing runs take turns through a
+   lock, so that they do not disturb each other.
+5. **Review**: the manager recomputes the deciding numbers from the raw
+   results, checks them against the frozen criteria, then decides keep, explore
+   or drop.
 6. **Record** in memory, **publish** kept work, **report**.
 
 An exploration session (`everloop explore`, `prompts/protocol-explore.md`)

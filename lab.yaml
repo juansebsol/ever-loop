@@ -66,6 +66,7 @@ environment:
     - crates.io
     - pytorch.org
     - download.pytorch.org
+    - download-r2.pytorch.org   # where download.pytorch.org now serves its files
     - media.xiph.org
 
 approvals:

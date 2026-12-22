@@ -49,7 +49,7 @@ function harnessSection(c: ProjectConfig, ctx: PromptContext, role: Role): strin
   const unpack = role === "manager" ? "`/workspace/harness`" : "your own working directory, so that two developers never share a copy,";
   const usage =
     role === "manager"
-      ? "Use it to pre-register experiments (`propose`), which assigns the experiment id, and to check results."
+      ? "Use it to pre-register experiments (`propose`), which assigns the experiment id. Its README is all you need to write a definition and read a record; leave its source code to the developers."
       : "Use it to run the pre-registered definition (`run`). Put new experimental strategies in its `experimental/` package; do not edit its evaluation modules.";
   return (
     `- The topic's trusted experiment harness is uploaded as \`${ctx.harnessMountPath}\` (read-only). Unpack it into ${unpack} and install it from there with \`${c.harness.install}\`. ` +

@@ -119,6 +119,12 @@ still say project (`ProjectConfig`, `LoadedProject`).
 - Harness uploaded via Files API (re-uploaded only on content change).
 - Team: 1 manager (Opus 5.6), 2 researchers (Sonnet 5.6, no shell), 2
   developers (Opus 5.6). Team counts are instructions, not platform limits.
+- Cost rules in the prompts (December 2026, after measuring the first session):
+  the manager is woken only by finished work (developers keep `progress.md`
+  and send one report under 250 words), does not read source code, and every
+  experiment starts with a probe and a stop rule. The prompt cache lasts 5
+  minutes, so each late wake-up pays for the whole context again. The owner
+  wants developers to stay on Opus.
 - One results repository for all topics (private `ever-loop-results`, created
   December 2026); only the manager publishes, committing as "EverLoop" with no
   AI attribution.
@@ -142,13 +148,19 @@ still say project (`ProjectConfig`, `LoadedProject`).
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository). `npm run check` runs 49 TypeScript and 38 Python tests.
+repository). `npm run check` runs 50 TypeScript and 38 Python tests.
 
-Not yet done (needs the owner's approval in that conversation): creating
-anything in the Anthropic account, and any session. Code paths that call the
-API are typechecked against the SDK types and tested with a fake client, but
-have not been exercised live. Expect small fixes on first contact, and check
-each response shape before trusting it. Costs per session are estimates.
+The video-upscaling team was provisioned on 2026-12-21 and read back to verify
+it (provision, status, memory and agents work live). The owner started the
+first session on 2026-12-22 (UTC) with a $10 cap; `run` and its live log work.
+It stopped at the cap ($10.55) with EXP-0001 supported and EXP-0002 and
+EXP-0003 refuted, all recorded in memory, but before the manager reviewed
+EXP-0003, wrote the session report or published. Pushing to the results
+repository is therefore untested. Costs are in docs/budget-management.md. The leaner prompts written
+after it have not been through a session yet, so compare the next one with
+those numbers. Not yet done (needs the owner's approval in that conversation):
+provisioning the exploration topic, any schedule. The code for tell, sync and
+schedule --apply is typechecked and tested with a fake client only.
 
 Offline validation of EXP-0001 (see docs/research-methodology.md): passed
 narrowly (0.53 of tiled work saved on static scenes); zero reuse under noise

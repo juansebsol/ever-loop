@@ -136,7 +136,7 @@ export async function provision(opts: ProvisionOptions): Promise<{ state: Projec
       state.pushed.environment = envFp;
       save();
     }
-    step({ resource: "environment", action: "update", id: state.environment_id, detail: "applies to new sessions only" });
+    step({ resource: "environment", action: "update", id: state.environment_id, detail: "network or package settings changed" });
   } else step({ resource: "environment", action: "unchanged", id: state.environment_id });
 
   // 2. Memory store
