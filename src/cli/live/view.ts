@@ -1,0 +1,223 @@
+import { c } from "../ui.ts";
+import type { LogEntry } from "./activity.ts";
+import { clean, clip, firstLine, markdown, pad, width, wrap } from "./text.ts";
+
+/** Draws the live screen. Plain functions from what is known to lines of text. */
+
+export interface AgentRow {
+  name: string;
+  state: "working" | "waiting" | "done" | "stopped";
+  seconds: number | null;
+  costUsd: number | null;
+  doing: string;
+}
+
+export interface SessionView {
+  running: boolean;
+  startedAt: string;
+  workedMs: number;
+  costUsd: number | null;
+  capUsd: number | null;
+  /** How the last session ended, in words. */
+  ending: string;
+  agents: AgentRow[];
+  log: readonly LogEntry[];
+  /** The "In short" part of the brief. */
+  inShort: string | null;
+}
+
+export interface MenuItem {
+  key: string;
+  label: string;
+}
+
+export interface HomeView {
+  topic: string;
+  title: string;
+  timeZone: string;
+  targetMinutes: number;
+  session: SessionView | null;
+  budget: { todayUsd: number; dailyUsd: number; monthUsd: number; monthlyUsd: number } | null;
+  /** Something the owner should know before starting, such as a team that is not set up. */
+  attention: string | null;
+  /** Nothing is known yet, or not all of it. */
+  loading: boolean;
+  menu: MenuItem[];
+}
+
+export type PromptView =
+  | { kind: "text"; label: string; hint?: string; value: string; cursor: number }
+  | { kind: "confirm"; label: string }
+  | { kind: "choice"; label: string; options: string[] };
+
+export interface Notice {
+  kind: "ok" | "error" | "busy";
+  text: string;
+}
+
+export interface Size {
+  columns: number;
+  rows: number;
+}
+
+const usd = (n: number) => `$${n.toFixed(2)}`;
+
+export function minutes(ms: number): string {
+  const m = Math.floor(ms / 60_000);
+  if (m < 1) return "under a minute";
+  return m < 120 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+
+function clock(iso: string, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit" }).format(new Date(iso)).replace(/\s/g, " ");
+}
+
+function day(iso: string, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric" }).format(new Date(iso));
+}
+
+function bar(share: number, size: number): string {
+  const full = Math.round(Math.min(1, Math.max(0, share)) * size);
+  const line = "━".repeat(full);
+  return (share > 0.9 ? c.red(line) : share > 0.7 ? c.yellow(line) : c.green(line)) + c.dim("─".repeat(size - full));
+}
+
+/** How long the money lasts at the session's average pace. Too early to say in the first minutes. */
+export function moneyLastsMs(s: Pick<SessionView, "costUsd" | "capUsd" | "workedMs">): number | null {
+  if (!s.costUsd || s.capUsd === null || s.workedMs < 5 * 60_000) return null;
+  return (Math.max(0, s.capUsd - s.costUsd) / s.costUsd) * s.workedMs;
+}
+
+function header(left: string, right: string, columns: number): string {
+  const room = columns - width(right) - 3;
+  return ` ${pad(clip(left, room), room)} ${right}`;
+}
+
+export function agentTable(agents: AgentRow[], running: boolean, columns: number): string[] {
+  const state = (a: AgentRow) => {
+    const text = pad(a.state, 8);
+    return a.state === "working" ? c.green(text) : a.state === "stopped" ? c.yellow(text) : c.dim(text);
+  };
+  const time = (s: number | null) => (s === null ? "" : s < 60 ? `${Math.round(s)} s` : `${Math.round(s / 60)} min`);
+  const name = Math.max(5, ...agents.map((a) => width(a.name)));
+  const row = (a: AgentRow) =>
+    ` ${pad(a.name, name)}  ${running ? `${state(a)}  ` : ""}${pad(time(a.seconds), 7)}  ${pad(a.costUsd === null ? "" : usd(a.costUsd), 7)}  ${running ? a.doing : ""}`;
+  const head = ` ${pad("Agent", name)}  ${running ? "Status    " : ""}Time     Cost     ${running ? "Doing now" : ""}`;
+  return [c.dim(clip(head, columns)), ...agents.map((a) => clip(row(a), columns))];
+}
+
+/** One line for each message, newest first. */
+function latest(log: readonly LogEntry[], timeZone: string, columns: number, rows: number): string[] {
+  return log
+    .filter((e) => !e.step)
+    .slice(-Math.max(0, rows))
+    .reverse()
+    .map((e) => clip(` ${c.dim(pad(clock(e.at, timeZone), 8))}  ${c.bold(e.who)}${e.to ? c.dim(` to ${e.to}`) : ""}  ${firstLine(e.text)}`, columns));
+}
+
+function menuLines(menu: MenuItem[], columns: number): string[] {
+  const lines: string[] = [];
+  let line = "";
+  for (const m of menu) {
+    const item = `${c.cyan(`[${m.key}]`)} ${m.label}`;
+    if (line && width(line) + width(item) + 4 > columns) {
+      lines.push(line);
+      line = "";
+    }
+    line += `${line ? "   " : " "}${item}`;
+  }
+  return [...lines, line];
+}
+
+function footer(menu: MenuItem[], prompt: PromptView | null, notice: Notice | null, columns: number): string[] {
+  const rule = c.dim("─".repeat(columns));
+  const say = (text: string) => clean(text).split("\n").flatMap((l) => wrap(l, columns - 2)).map((l) => ` ${l}`);
+  if (prompt) {
+    const lines = [rule, ...say(prompt.label).map((l) => c.bold(l))];
+    if (prompt.kind === "confirm") return [...lines, ` ${c.cyan("[y]")} yes   ${c.cyan("[n]")} no`];
+    if (prompt.kind === "choice") return [...lines, ...prompt.options.map((o, i) => clip(` ${c.cyan(`[${i + 1}]`)} ${o}`, columns)), c.dim(" Esc to cancel")];
+    // Keep the end of a long text in view.
+    const chars = [...prompt.value];
+    const room = columns - 6;
+    const from = Math.max(0, prompt.cursor - room + 1);
+    const before = chars.slice(from, prompt.cursor).join("");
+    const after = chars.slice(prompt.cursor + 1, from + room).join("");
+    return [...lines, ` > ${before}\x1b[7m${chars[prompt.cursor] ?? " "}\x1b[27m${after}`, ...(prompt.hint ? say(prompt.hint).map((l) => c.dim(l)) : []), c.dim(" Enter to continue, Esc to cancel")];
+  }
+  const color = notice?.kind === "error" ? c.red : notice?.kind === "ok" ? c.green : c.dim;
+  return [rule, ...(notice ? say(notice.text).map((l) => color(l)) : []), ...menuLines(menu, columns)];
+}
+
+function fill(top: string[], bottom: string[], size: Size): string[] {
+  const room = Math.max(0, size.rows - bottom.length);
+  const body = top.slice(0, room);
+  return [...body, ...Array<string>(room - body.length).fill(""), ...bottom].slice(-size.rows).map((l) => clip(l, size.columns));
+}
+
+export function renderHome(v: HomeView, prompt: PromptView | null, notice: Notice | null, size: Size): string[] {
+  const { columns } = size;
+  const s = v.session;
+  const bottom = footer(v.menu, prompt, notice, columns);
+  const top = [header(`${c.bold("EverLoop")} · ${v.topic}`, s?.running ? c.green("● running") : c.dim("○ not running"), columns), c.dim(clip(` ${v.title}`, columns)), ""];
+  const fact = (label: string, value: string, more = "") => ` ${c.dim(pad(label, 7))}  ${pad(value, 22)}  ${more}`;
+
+  if (s?.running) {
+    const over = s.workedMs / 60_000 > v.targetMinutes;
+    top.push(fact("Time", minutes(s.workedMs), c.dim(over ? `past the ${v.targetMinutes} min the team aims for` : `the team aims for about ${v.targetMinutes} min`)));
+    if (s.costUsd !== null && s.capUsd !== null) {
+      const lasts = moneyLastsMs(s);
+      const more = lasts === null ? "" : `at this pace the money lasts ${minutes(lasts)} more`;
+      top.push(fact("Cost", `${usd(s.costUsd)} of ${usd(s.capUsd)}`, `${bar(s.costUsd / s.capUsd, 20)}  ${c.dim(more)}`));
+    }
+  }
+  if (v.budget) {
+    const b = v.budget;
+    top.push(fact("Today", `${usd(b.todayUsd)} of ${usd(b.dailyUsd)}`, `${c.dim("This month")}  ${usd(b.monthUsd)} of ${usd(b.monthlyUsd)}`));
+  }
+  if (v.attention) top.push("", ...wrap(v.attention, columns - 2).map((l) => c.yellow(` ${l}`)));
+
+  if (!s) top.push("", c.dim(v.loading ? " Loading" : " No session of this topic yet."));
+  else if (s.running) {
+    top.push("", ...agentTable(s.agents, true, columns), "", c.dim(" Latest"));
+    const room = size.rows - top.length - bottom.length;
+    top.push(...latest(s.log, v.timeZone, columns, room));
+  } else {
+    const cost = s.costUsd === null ? "" : ` · ${usd(s.costUsd)}${s.capUsd === null ? "" : ` of ${usd(s.capUsd)}`}`;
+    const facts = `${day(s.startedAt, v.timeZone)}, ${clock(s.startedAt, v.timeZone)} · ${minutes(s.workedMs)} of work${cost} · ${s.ending}`;
+    top.push("", c.bold(" Last session"), ...wrap(facts, columns - 2).map((l) => ` ${l}`));
+    if (s.inShort) top.push("", ...markdown(s.inShort, Math.min(columns - 2, 100)).map((l) => ` ${l}`));
+    top.push("", ...agentTable(s.agents, false, columns));
+  }
+  return fill(top, bottom, size);
+}
+
+/** The whole conversation and every step, oldest first. */
+export function logLines(log: readonly LogEntry[], timeZone: string, columns: number): string[] {
+  return log.flatMap((e) => {
+    const lead = ` ${pad(clock(e.at, timeZone), 8)}  `;
+    if (e.step) return [clip(c.dim(`${lead}${e.who} ${clean(e.text).replace(/\s+/g, " ")}`), columns)];
+    const title = `${c.dim(lead)}${c.bold(e.who)}${e.to ? c.dim(` to ${e.to}`) : ""}`;
+    return ["", title, ...markdown(e.text, Math.min(columns - lead.length - 1, 110)).map((l) => " ".repeat(lead.length) + l), ""];
+  });
+}
+
+export interface PageView {
+  title: string;
+  lines: string[];
+  offset: number;
+}
+
+/** Rows of a page that show its text. */
+export function pageRoom(size: Size): number {
+  return Math.max(1, size.rows - 4);
+}
+
+export function renderPage(p: PageView, size: Size): string[] {
+  const { columns } = size;
+  const room = pageRoom(size);
+  const shown = p.lines.slice(p.offset, p.offset + room);
+  const end = Math.min(p.lines.length, p.offset + room);
+  const where = p.lines.length <= room ? "" : `${end} of ${p.lines.length} lines`;
+  const keys = `${c.cyan("[↑ ↓]")} scroll   ${c.cyan("[space]")} next page   ${c.cyan("[q]")} back`;
+  return fill([header(c.bold(p.title), c.dim(where), columns), "", ...shown], [c.dim("─".repeat(columns)), ` ${keys}`], size);
+}

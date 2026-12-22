@@ -1,9 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join, relative } from "node:path";
 import { paths, type Paths } from "../src/paths.ts";
 import { loadProject } from "../src/config/load.ts";
 import { readState, writeState } from "../src/state.ts";
-import { continueSession, PreflightError, startSession, watchSession } from "../src/anthropic/sessions.ts";
+import { continueSession, downloadOutputs, PreflightError, startSession, watchSession } from "../src/anthropic/sessions.ts";
 import { provision } from "../src/anthropic/provision.ts";
 import { CONTINUED_KEY, listLabSessions, parseContinued, summarizeSpend, type SessionSpend } from "../src/budget/ledger.ts";
 import { preflight } from "../src/budget/policy.ts";
@@ -155,6 +157,28 @@ test("a session that was cut off still gets a brief from its records", async () 
   assert.match(withJournal, /Two ideas failed/);
   assert.doesNotMatch(withJournal, /Another session|along the way/);
   assert.match(withJournal, /The second idea fails too/, "work the brief cannot cover yet is still shown");
+});
+
+test("downloaded files with the same name do not overwrite each other", async () => {
+  const p = paths(copyWorkspace({ harness: false }));
+  const f = fakeClient();
+  const file = (id: string, filename: string, time: string) => ({ id, filename, created_at: `2026-12-22T${time}.5Z`, downloadable: true });
+  f.files.push(
+    file("f1", "per_frame.csv", "05:24:07"),
+    file("f3", "per_frame.csv", "06:22:29"),
+    file("f2", "per_frame.csv", "05:37:41"),
+    file("f4", "per_frame.csv", "05:37:41"),
+    file("f5", "../../report.md", "06:42:55"),
+  );
+  const saved = await downloadOutputs(f.client, p, "video-upscaling", "sesn_1");
+  const root = join(p.root, ".everloop/topics/video-upscaling/sessions/sesn_1/outputs");
+  assert.deepEqual(Object.fromEntries(saved.map((s) => [relative(root, s), readFileSync(s, "utf8")])), {
+    "report.md": "f5",
+    "per_frame.csv": "f3",
+    "per_frame.20261222-053741.csv": "f2",
+    "per_frame.20261222-053741.f4.csv": "f4",
+    "per_frame.20261222-052407.csv": "f1",
+  });
 });
 
 test("a session's files are recognised by the minute it started", () => {

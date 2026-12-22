@@ -88,7 +88,7 @@ git-ignored `.everloop/` directory holding resource ids and downloads.
 ```
 /README.md                     rules for using the memory (EverLoop-owned)
 /objective.md                  objective, question, constraints (EverLoop-owned)
-/direction.md                  your latest direction, from `everloop steer` (EverLoop-owned)
+/direction.md                  your latest direction, from `npm run everloop -- steer` (EverLoop-owned)
 /state/session-context.md      budget and limits for the next session (EverLoop-owned)
 /state/current.md              where the research stands, next step
 /state/backlog.md              prioritized hypotheses
@@ -107,7 +107,7 @@ through indexes, so context stays small as history grows. History is
 append-only. To avoid overwriting each other, the manager owns the shared
 files, researchers write only literature notes, and developers write records
 only through the harness. Memory versions are kept for 30 days by Anthropic, so
-`everloop sync` mirrors the store locally where you can commit it.
+`npm run everloop -- sync` mirrors the store locally where you can commit it.
 
 ## Budget enforcement
 
@@ -144,6 +144,7 @@ Layered, from hardest to softest (details in
 bin/everloop.js                  launcher (built JS if present, else TS sources)
 src/
   cli/                           commands, argument parsing, terminal output
+  cli/live/                      the live screen (npm start)
   topics.ts                      active topic, direction, ideas, new topics
   github.ts                      read-only check of the results repository
   config/                        lab.yaml + everloop.yaml schema, loading, cron math

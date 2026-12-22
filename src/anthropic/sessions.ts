@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, parse } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import Anthropic from "@anthropic-ai/sdk";
 import type { LoadedProject } from "../config/load.ts";
@@ -202,10 +202,60 @@ export async function continueSession(opts: ContinueOptions): Promise<{ sessionI
     metadata: { [CONTINUED_KEY]: formatContinued([...s.continued, { at: new Date().toISOString(), spentUsd: s.listCostUsd }]) },
   });
   const text = opts.wrapUp
-    ? renderWrapUp(paths.prompts, { addUsd, note: opts.note })
+    ? renderWrapUp(paths.prompts, { leftUsd: addUsd, note: opts.note })
     : `The session may spend up to $${addUsd.toFixed(2)} more. Continue where you stopped.${opts.note ? ` ${opts.note}` : ""}`;
   await messageSession(client, s.id, text);
   return { sessionId: s.id, spentUsd: s.listCostUsd, capUsd, earlierEvents };
+}
+
+/** The running session with this id, read fresh, or an error meant for the owner. */
+async function runningSession(client: Anthropic, paths: Paths, sessionId: string): Promise<{ session: SessionSpend & { listCostUsd: number; budgetUsd: number }; all: SessionSpend[] }> {
+  const all = await listLabSessions(client, paths);
+  const s = all.find((x) => x.id === sessionId);
+  if (!s) throw new StartError(`${sessionId} is not one of EverLoop's recent sessions`);
+  if (!isActive(s)) throw new StartError("the session has already stopped");
+  const { listCostUsd, budgetUsd } = s;
+  if (listCostUsd === null || budgetUsd === null) throw new StartError("the session reports no cost yet; try again in a moment");
+  return { session: { ...s, listCostUsd, budgetUsd }, all };
+}
+
+/** Raise the cap of a running session. The manager is only told if there is a note, because reading it costs money. */
+export async function raiseCap(opts: { client: Anthropic; paths: Paths; project: LoadedProject; sessionId: string; addUsd: number; note?: string; ignoreDaily?: boolean }): Promise<{ capUsd: number }> {
+  const { client, paths, project, addUsd } = opts;
+  const c = project.config;
+  if (!(addUsd >= 0.5 && addUsd <= c.budget.session_usd)) {
+    throw new StartError(`the extra amount must be between $0.50 and the configured session cap of $${c.budget.session_usd}`);
+  }
+  const { session: s, all } = await runningSession(client, paths, opts.sessionId);
+  const spend = summarizeSpend(all, readExternalSpend(paths, c.name), c.schedule.timezone);
+  // What the session may still spend under its old cap counts too.
+  const stillToSpend = Math.max(0, s.budgetUsd - s.listCostUsd) + addUsd;
+  const pf = preflight(c, spend, { paused: false, reserved: scheduleReservation(paths), capUsd: Math.round(stillToSpend * 100) / 100, ignoreDaily: opts.ignoreDaily });
+  if (!pf.allowed) throw new PreflightError(pf);
+  const capUsd = Math.round((s.budgetUsd + addUsd) * 100) / 100;
+  await client.beta.sessions.update(s.id, {
+    budget: { type: "limit", max_list_cost: { amount: usdToCents(capUsd), currency: "USD" } },
+    metadata: { [CONTINUED_KEY]: formatContinued([...s.continued, { at: new Date().toISOString(), spentUsd: s.listCostUsd }]) },
+  });
+  if (opts.note) await messageSession(client, s.id, `The session's cap is now $${capUsd.toFixed(2)}, $${addUsd.toFixed(2)} more than before. ${opts.note}`);
+  return { capUsd };
+}
+
+/** Ask a running session to finish, and lower its cap so that finishing costs at most `leftUsd`. */
+export async function wrapUpRunning(opts: { client: Anthropic; paths: Paths; sessionId: string; leftUsd?: number; note?: string }): Promise<{ capUsd: number }> {
+  const { client, paths } = opts;
+  const { session: s } = await runningSession(client, paths, opts.sessionId);
+  const capUsd = Math.min(s.budgetUsd, Math.round((s.listCostUsd + (opts.leftUsd ?? WRAP_UP_USD)) * 100) / 100);
+  if (capUsd < s.budgetUsd) {
+    await client.beta.sessions.update(s.id, { budget: { type: "limit", max_list_cost: { amount: usdToCents(capUsd), currency: "USD" } } });
+  }
+  await messageSession(client, s.id, renderWrapUp(paths.prompts, { leftUsd: Math.max(0, capUsd - s.listCostUsd), running: true, note: opts.note }));
+  return { capUsd };
+}
+
+/** Interrupt the whole team. The session stays available, so it can be continued. */
+export async function stopSession(client: Anthropic, sessionId: string): Promise<void> {
+  await client.beta.sessions.events.send(sessionId, { events: [{ type: "user.interrupt" }] });
 }
 
 /**
@@ -422,15 +472,27 @@ export async function watchSession(client: Anthropic, sessionId: string, h: Watc
   };
 }
 
-/** Download everything a session wrote to /mnt/session/outputs/. */
+/**
+ * Download everything a session wrote to /mnt/session/outputs/. The platform
+ * lists files without their folders, so names repeat. The newest file keeps
+ * its name; older ones get the time they were written added.
+ */
 export async function downloadOutputs(client: Anthropic, paths: Paths, project: string, sessionId: string): Promise<string[]> {
   const dir = join(projectStateDir(paths, project), "sessions", sessionId, "outputs");
   const saved: string[] = [];
   for (let attempt = 0; attempt < 3; attempt++) {
-    for await (const f of client.beta.files.list({ scope_id: sessionId, betas: ["managed-agents-2026-04-01"] })) {
-      if (!f.downloadable) continue;
-      // Keep subfolders, so files with the same name do not overwrite each other, but never leave `dir`.
-      const target = join(dir, ...f.filename.split(/[\\/]+/).filter((part) => part && part !== "." && part !== ".."));
+    const files: Anthropic.Beta.BetaFileMetadata[] = [];
+    for await (const f of client.beta.files.list({ scope_id: sessionId, betas: ["managed-agents-2026-04-01"] })) if (f.downloadable) files.push(f);
+    files.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || a.id.localeCompare(b.id));
+    const taken = new Set<string>();
+    for (const f of files) {
+      // Keep subfolders if there are any, but never leave `dir`.
+      let target = join(dir, ...f.filename.split(/[\\/]+/).filter((part) => part && part !== "." && part !== ".."));
+      const { dir: folder, name, ext } = parse(target);
+      const written = f.created_at.slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
+      if (taken.has(target)) target = join(folder, `${name}.${written}${ext}`);
+      if (taken.has(target)) target = join(folder, `${name}.${written}.${f.id}${ext}`);
+      taken.add(target);
       mkdirSync(dirname(target), { recursive: true });
       const res = await client.beta.files.download(f.id);
       writeFileSync(target, Buffer.from(await res.arrayBuffer()));

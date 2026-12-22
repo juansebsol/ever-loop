@@ -14,7 +14,7 @@ the one that produced it (a developer).
 2. **Never move the goalposts.** If the criteria in the definition no longer
    match the proposed hash, the record says `criteria_intact: false` and
    the verdict cannot be `supported` (schema-enforced, and audited by
-   `everloop experiments --audit`).
+   `npm run everloop -- experiments --audit`).
 3. **Never fabricate.** Numbers come from runs. A failed or interrupted run
    is recorded as failed. Negative results are recorded in `failures.md`
    with what would have to change to justify a retry.
@@ -94,7 +94,7 @@ Defined in `research/video-upscaling/experiments/EXP-0001.json`.
 ### Validation run (offline demo, not a research session)
 
 The definition was run once on the owner's Mac (Apple Silicon, numpy) with
-`everloop demo`. Evidence level `cpu_proxy`; 107 s wall time. All six
+`npm run everloop -- demo`. Evidence level `cpu_proxy`; 107 s wall time. All six
 criteria passed, so the recorded verdict is *supported*. The numbers say
 more than the verdict:
 

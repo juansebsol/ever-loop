@@ -1,4 +1,5 @@
 import { styleText } from "node:util";
+import { basename } from "node:path";
 import { createInterface } from "node:readline/promises";
 
 /**
@@ -30,12 +31,23 @@ export const mark = {
   info: () => c.dim("·"),
 };
 
+/**
+ * Hints name commands as `everloop run`. Show them the way they can be typed:
+ * from the project folder through npm, unless `everloop` itself was started
+ * as a command (after `npm link`).
+ */
+const linked = basename(process.argv[1] ?? "") === "everloop";
+
+export function typed(text: string): string {
+  return linked ? text : text.replace(/(?<![\w/-]|npm run )everloop (?=[a-z<])/g, "npm run everloop -- ");
+}
+
 export function out(line = ""): void {
-  process.stdout.write(line + "\n");
+  process.stdout.write((/^[[{]/.test(line) ? line : typed(line)) + "\n"); // JSON stays as it is
 }
 
 export function err(line: string): void {
-  process.stderr.write(line + "\n");
+  process.stderr.write(typed(line) + "\n");
 }
 
 export function heading(text: string): void {

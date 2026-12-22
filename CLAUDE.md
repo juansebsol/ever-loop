@@ -45,7 +45,9 @@ still say project (`ProjectConfig`, `LoadedProject`).
 
 ## Layout
 
-- `src/` TypeScript CLI (`src/cli/main.ts` entry, `commands.ts` all commands).
+- `src/` TypeScript CLI (`src/cli/main.ts` entry, `commands.ts` all commands,
+  `live/` the live screen: `app.ts` state, menu and actions, `view.ts` pure
+  drawing, `activity.ts` events to clock, log and steps, `terminal.ts`).
   `topics.ts` (active topic, direction, ideas), `github.ts` (repo check).
   Modules: `config` (schema, YAML loading, cron math), `budget` (policy,
   preflight, spend ledger), `anthropic` (client, provision, sessions,
@@ -77,6 +79,10 @@ still say project (`ProjectConfig`, `LoadedProject`).
 - Python harness must stay compatible with Python 3.10 (the sandbox has
   3.10-3.13): no nested same-quote f-strings, no `match`, no PEP 695.
 - Escape backticks inside TypeScript template literals in prompt text.
+- Commands are written `everloop <command>` in code and in this file. `typed()`
+  in `ui.ts` prints them as `npm run everloop -- <command>`, and that is what to
+  give the owner: nothing is installed globally.
+- Text from agents goes through `clean()` before it reaches the live screen.
 - Tests: `npm run check` (tsc, node:test, pytest). The TS suite also runs
   the Python harness and validates its records against the zod schema.
   `tests/fake-client.ts` stands in for the API; it does not validate requests.
@@ -102,10 +108,18 @@ still say project (`ProjectConfig`, `LoadedProject`).
 - Results repository: `github_repository` resource through Anthropic's git
   proxy; the token never enters the sandbox. The repository needs a branch,
   so it must be created with a README.
+- The session's event list has the manager's steps and all messages. The steps
+  of researchers and developers are only in `sessions.threads.events.list`,
+  which has no type filter and includes tool results (12.5 MB in the first
+  session), so the live screen resumes from its last page token.
+  `sessions.threads.list` has status, cost and active time per agent.
+- `sessions.update` can raise or lower the cap of a running session; it must
+  stay above what is already spent.
 - Memory: mounted at `/mnt/memory/<store>/`; 100 KB per file; versions kept
   30 days; attach at session create only.
 - Files mounted under `/mnt/session/uploads/<mount_path>`; outputs from
-  `/mnt/session/outputs/` are listed with `beta.files.list({scope_id})`.
+  `/mnt/session/outputs/` are listed with `beta.files.list({scope_id})`, by
+  name only: folders are lost, so names repeat (seen live).
 - Event stream has no replay: open the stream, then list history, dedupe by id.
 - Limited networking: `allowed_hosts` (wildcards like `*.hf.co` allowed)
   also restricts web tools. Claude API calls from inside are rejected.
@@ -133,6 +147,10 @@ still say project (`ProjectConfig`, `LoadedProject`).
 - `everloop continue` raises a stopped session's cap (`sessions.update`), which
   resumes it; `resume` is only about pause. Later spend is attributed to its
   day through the session's `everloop_continued` metadata.
+- The owner uses EverLoop through `npm start`, the live screen, from the project
+  folder (their choice, December 2026: no global install, no `npm link`). Every
+  action that costs money asks for a yes there. The end of a session cannot be
+  predicted; the screen shows how long the money lasts at the average pace.
 - `--ignore-daily` is the owner's override for one start. The monthly ceiling
   has no override.
 - Agents are named `everloop-<topic>-<role>` and reused by every session of the
@@ -161,20 +179,24 @@ still say project (`ProjectConfig`, `LoadedProject`).
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository). `npm run check` runs 57 TypeScript and 38 Python tests.
+repository) and the live screen. `npm run check` runs 68 TypeScript and 38
+Python tests.
 
 The video-upscaling team was provisioned on 2026-12-21 and read back to verify
 it (provision, status, memory and agents work live). The owner started the
 first session on 2026-12-22 (UTC) with a $10 cap; `run` and its live log work.
 It stopped at the cap ($10.55) with EXP-0001 supported and EXP-0002 and
-EXP-0003 refuted, all recorded in memory, but before the manager reviewed
-EXP-0003, wrote the session report or published. Pushing to the results
-repository is therefore untested. Costs are in docs/budget-management.md. The leaner prompts written
-after it have not been through a session yet, so compare the next one with
-those numbers. Not yet done (needs the owner's approval in that conversation):
-provisioning the exploration topic, any schedule. The code for continue, tell,
-sync and schedule --apply is typechecked and tested with a fake client only;
-`brief` was checked against the first session.
+EXP-0003 refuted. On the owner's yes, `everloop continue --wrap-up` finished it
+the same evening for $1.15 more ($11.70): brief written, EXP-0003 reviewed
+(deciding numbers recomputed from the published raw data and confirmed),
+everything pushed to `ever-loop-results`. So `continue`, `brief`, `watch` and
+publishing work live. Costs are in docs/budget-management.md. The new system
+prompts (leaner manager, living brief) have not been through a session yet,
+because a continued session keeps its old ones; compare the next one with those
+numbers. Not yet done (needs the owner's approval in that conversation):
+provisioning the exploration topic, any schedule. `tell`, `stop`, `continue --add`,
+`schedule --apply` and the live screen's actions on a running session are tested
+with a fake client only; the live screen has read the finished real session.
 
 Offline validation of EXP-0001 (see docs/research-methodology.md): passed
 narrowly (0.53 of tiled work saved on static scenes); zero reuse under noise

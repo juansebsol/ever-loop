@@ -148,12 +148,15 @@ export function renderRolePrompt(promptsDir: string, c: ProjectConfig, role: Rol
 }
 
 /**
- * The message that lets a stopped session finish without starting new work.
- * Complete in itself, because that session may run older instructions.
+ * The message that lets a session finish without starting new work. Complete
+ * in itself, because that session may run older instructions.
  */
-export function renderWrapUp(promptsDir: string, opts: { addUsd: number; note?: string }): string {
+export function renderWrapUp(promptsDir: string, opts: { leftUsd: number; running?: boolean; note?: string }): string {
+  const left = `$${opts.leftUsd.toFixed(2)}`;
   return renderTemplate(readFileSync(join(promptsDir, "wrap-up.md"), "utf8"), {
-    add_usd: opts.addUsd.toFixed(2),
+    situation: opts.running
+      ? `The owner wants this session finished now. The team has about ${left} left, only to finish up.`
+      : `The session had stopped. You now have ${left} more, only to finish up.`,
     note: opts.note ? `\nNote from the owner: ${opts.note}\n` : "",
   }).trim();
 }

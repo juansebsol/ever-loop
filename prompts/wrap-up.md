@@ -1,4 +1,4 @@
-The session was stopped by its spending cap. You now have ${{add_usd}} more, only to finish up. Give out no new tasks and start no new experiments. If a developer is still running something, tell them to stop and keep what exists. Read as little as possible.
+{{situation}} Give out no new tasks and start no new experiments. If a developer is still running something, tell them to stop and keep what exists. Read as little as possible.
 {{note}}
 Do these in order, because the money may run out before the end:
 

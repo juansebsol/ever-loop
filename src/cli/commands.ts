@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
 import { listProjects, loadProject, type LoadedProject } from "../config/load.ts";
@@ -8,7 +8,7 @@ import { paths as resolvePaths, projectStateDir, type Paths } from "../paths.ts"
 import { readState, statePath } from "../state.ts";
 import { createClient, credentialHint, describeApiError, sessionUrl } from "../anthropic/client.ts";
 import { provision, renderAgentPrompt, seedMemory, staleResources } from "../anthropic/provision.ts";
-import { continueSession, downloadOutputs, isActive, messageSession, scheduleReservation, StartError, startSession, watchSession, WRAP_UP_USD } from "../anthropic/sessions.ts";
+import { continueSession, downloadOutputs, isActive, messageSession, scheduleReservation, StartError, startSession, stopSession, watchSession, WRAP_UP_USD } from "../anthropic/sessions.ts";
 import { applySchedule, planSchedule, setPaused } from "../anthropic/deployments.ts";
 import { redact, ROLES, type Role } from "../anthropic/resources.ts";
 import { checkResultsRepository } from "../github.ts";
@@ -35,7 +35,7 @@ import { buildSessionBrief, readStory } from "../reports/brief.ts";
 import { buildProjectReport } from "../reports/render.ts";
 import { createLocalSim, describeProviders, selectHardware } from "../providers/registry.ts";
 import type { GpuJobSpec } from "../providers/types.ts";
-import { c, confirm, duration, err, heading, kv, mark, money, out, statusText, table, UserError } from "./ui.ts";
+import { c, confirm, duration, err, heading, kv, mark, money, out, statusText, table, typed, UserError } from "./ui.ts";
 
 export interface Flags {
   [key: string]: string | boolean | undefined;
@@ -53,7 +53,7 @@ function client(): Anthropic {
   return cachedClient;
 }
 
-function requireTopic(name: string, paths: Paths): LoadedProject {
+export function requireTopic(name: string, paths: Paths): LoadedProject {
   const project = loadProject(paths, name);
   const errors = project.findings.filter((f) => f.severity === "error");
   if (errors.length) {
@@ -73,7 +73,7 @@ function textFlag(ctx: Ctx, name: string): string | undefined {
   return typeof v === "string" && v.trim() ? v.trim() : undefined;
 }
 
-function resultsToken(project: LoadedProject): string | undefined {
+export function resultsToken(project: LoadedProject): string | undefined {
   const env = project.config.results_repository?.token_env;
   return env ? process.env[env] || undefined : undefined;
 }
@@ -313,6 +313,16 @@ export async function cmdTell(ctx: Ctx): Promise<void> {
   out(`${mark.ok()} sent to ${running.id}${now ? "; the team was interrupted to read it" : "; the manager reads it at its next step"}`);
 }
 
+export async function cmdStop(ctx: Ctx): Promise<void> {
+  const { project } = topicArgs(ctx);
+  const name = project.config.name;
+  const running = (await listLabSessions(client(), ctx.paths, 7)).find((s) => s.topic === name && isActive(s));
+  if (!running) throw new UserError(`no session of ${name} is running`);
+  await stopSession(client(), running.id);
+  out(`${mark.ok()} told the team to stop. What it saved so far is kept.`);
+  out(c.dim(`  Let it write up and publish: everloop continue ${name} --wrap-up`));
+}
+
 /** The shortlist lives in the exploration topic's memory. */
 async function loadIdeas(ctx: Ctx): Promise<{ ideas: Idea[]; problems: string[] }> {
   const project = requireTopic(EXPLORATION_TOPIC, ctx.paths);
@@ -530,7 +540,7 @@ async function followSession(ctx: Ctx, loaded: LoadedProject, sid: string, skip?
     if (summary.stopReason === "budget_reached") out(`  ${mark.warn()} the session was cut off at its spending cap; what it saved up to then is kept`);
     const session = (await listLabSessions(client(), ctx.paths)).find((s) => s.id === sid);
     if (session) {
-      const brief = await writeBrief(ctx, loaded, session);
+      const brief = await writeBrief(client(), ctx.paths, loaded, session);
       out();
       out(brief.markdown);
       out(c.dim(`Saved to ${brief.file}. Show it again with: everloop brief ${project}`));
@@ -554,16 +564,20 @@ export async function cmdWatch(ctx: Ctx): Promise<void> {
 }
 
 /** Build a session's brief from its records and keep a copy next to its downloaded files. */
-async function writeBrief(ctx: Ctx, project: LoadedProject, session: SessionSpend): Promise<{ markdown: string; file: string }> {
+export async function writeBrief(api: Anthropic, paths: Paths, project: LoadedProject, session: SessionSpend): Promise<{ markdown: string; file: string }> {
   const { name, title, schedule } = project.config;
-  const markdown = await buildSessionBrief({
-    topic: { name, title },
-    session,
-    story: await readStory(client(), session.id),
-    memory: memoryFor({ ...ctx, flags: {} }, project),
-    timeZone: schedule.timezone,
-  });
-  const dir = join(projectStateDir(ctx.paths, name), "sessions", session.id);
+  const store = readState(paths, name).memory_store_id;
+  if (!store) throw new UserError(`the team of ${name} is not set up here (run: everloop provision ${name})`);
+  const markdown = typed(
+    await buildSessionBrief({
+      topic: { name, title },
+      session,
+      story: await readStory(api, session.id),
+      memory: new RemoteMemoryBackend(api, store),
+      timeZone: schedule.timezone,
+    }),
+  );
+  const dir = join(projectStateDir(paths, name), "sessions", session.id);
   mkdirSync(dir, { recursive: true });
   const file = join(dir, "brief.md");
   writeFileSync(file, markdown);
@@ -576,7 +590,7 @@ export async function cmdBrief(ctx: Ctx): Promise<void> {
   const sid = sessionArg(rest[0]);
   const session = (await listLabSessions(client(), ctx.paths)).find((s) => s.topic === name && (!sid || s.id === sid));
   if (!session) throw new UserError(sid ? `${sid} is not a recent session of ${name}` : `no recent session of ${name}`);
-  const brief = await writeBrief(ctx, project, session);
+  const brief = await writeBrief(client(), ctx.paths, project, session);
   if (typeof ctx.flags.out === "string") {
     writeFileSync(ctx.flags.out, brief.markdown);
     return out(`${mark.ok()} wrote ${ctx.flags.out}`);
@@ -757,7 +771,8 @@ export async function cmdSync(ctx: Ctx): Promise<void> {
   let total = 0;
   for (const s of sessions.filter((x) => x.status !== "running")) {
     const target = join(projectStateDir(ctx.paths, name), "sessions", s.id, "outputs");
-    if (existsSync(target)) continue;
+    // A session continued since then may have written more.
+    if (existsSync(target) && statSync(target).mtimeMs > Date.parse(s.continued.at(-1)?.at ?? s.createdAt)) continue;
     total += (await downloadOutputs(client(), ctx.paths, name, s.id)).length;
   }
   out(`${mark.ok()} downloaded ${total} new output file(s) from ${sessions.length} recent session(s)`);

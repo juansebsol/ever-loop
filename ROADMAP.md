@@ -1,6 +1,6 @@
 # Roadmap
 
-## Phase 1: a research team with persistent memory (built; cloud run pending)
+## Phase 1: a research team with persistent memory (first cloud session done)
 
 | Item | Status |
 |---|---|
@@ -9,20 +9,21 @@
 | Architecture, repository structure, docs | done |
 | Anthropic auth (SDK credential chain, `ant auth login`) and config | done |
 | Shared settings (`lab.yaml`) and topics (`topics/*`) with strict validation | done |
-| Cloud environment creation (limited networking) | done, not yet run against the API |
-| Agent team: manager, researchers, developers, with separate tools and models | done, not yet run against the API |
-| Topics: create, switch, steer, message a running session | done, not yet run against the API |
+| Cloud environment creation (limited networking) | done, used in the first session |
+| Agent team: manager, researchers, developers, with separate tools and models | done, used in the first session |
+| Topics: create, switch, steer, message a running session | done; messages not yet tried on a real session |
 | Exploration sessions that propose new topics | done, not yet run against the API |
-| Results repository, published by the manager | done, needs your repository and token |
-| Persistent memory (store, layout, seed, local mirror) | done, not yet run against the API |
-| Manual session execution with native budget cap | done, not yet run against the API |
-| Live monitoring with reconnect and history replay | done, not yet run against the API |
+| Results repository, published by the manager | done, used in the first session |
+| Persistent memory (store, layout, seed, local mirror) | done, used in the first session |
+| Manual session execution with native budget cap | done, used in the first session |
+| Live monitoring with reconnect and history replay | done, used in the first session |
 | Budget layers: session cap, schedule math, preflight with reservations | done |
 | Trusted experiment harness (`vreuse`) and EXP-0001 | done, validated offline |
-| Offline demonstration (`everloop demo`) | done |
+| Offline demonstration (`npm run everloop -- demo`) | done |
 | CLI commands | done |
+| Live screen (`npm start`) to follow and control sessions | done; its actions on a running session not yet tried on a real one |
 | Scheduled deployments (plan by default, `--apply` to create) | done, not yet run against the API |
-| **Milestone:** a session started from the Mac runs EXP-0001 in the cloud, saves and publishes it, and a later session continues with the Mac off | needs your credentials and approval |
+| **Milestone:** a session started from the Mac runs EXP-0001 in the cloud, saves and publishes it, and a later session continues with the Mac off | first part done; the later session needs your approval |
 
 ## Phase 2: dependable autonomous research
 
@@ -30,7 +31,7 @@
   per session and role, and tune `session_usd`, team size and effort.
 - Real model weights on CPU in the harness (`cpu_model` evidence).
 - Monthly journal rollups; optionally Dreams to reorganize memory.
-- `everloop report` as a static HTML page.
+- `npm run everloop -- report` as a static HTML page.
 
 ## Phase 3: GPU providers
 

@@ -43,6 +43,9 @@ export function fakeClient() {
   const history: any[] = [];
   /** Each entry is what one connection to the event stream delivers. */
   const streams: any[][] = [];
+  const files: any[] = [];
+  const threads: any[] = [];
+  const threadEvents = new Map<string, any[]>();
   const versions = new Map<string, number>();
   let n = 0;
   const log = (op: string, params: any) => calls.push({ op, params: structuredClone(params) });
@@ -63,7 +66,7 @@ export function fakeClient() {
           retrieve: async (id: string) => [...memories.values()].find((m) => m.id === id)!,
         },
       },
-      files: { upload: async () => ({ id: "file_1" }), list: () => each([]) },
+      files: { upload: async () => ({ id: "file_1" }), list: () => each(files), download: async (id: string) => new Response(id) },
       agents: {
         create: async (p: any) => {
           log("agents.create", p);
@@ -91,6 +94,10 @@ export function fakeClient() {
         },
         update: async (id: string, p: any) => log(`sessions.update ${id}`, p),
         retrieve: async (id: string) => sessions.find((s) => s.id === id)!,
+        threads: {
+          list: () => each(threads),
+          events: { list: async (id: string) => ({ data: threadEvents.get(id) ?? [], next_page: null }) },
+        },
         events: {
           send: async (id: string, p: any) => log(`events.send ${id}`, p),
           list: () => each([...history]),
@@ -110,5 +117,5 @@ export function fakeClient() {
       },
     },
   };
-  return { client: client as unknown as Anthropic, calls, sessions, memories, history, streams, ops: () => calls.map((c) => c.op) };
+  return { client: client as unknown as Anthropic, calls, sessions, memories, history, streams, files, threads, threadEvents, ops: () => calls.map((c) => c.op) };
 }

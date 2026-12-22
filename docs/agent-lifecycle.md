@@ -1,15 +1,16 @@
 # Agent lifecycle
 
 How a topic goes from an idea to research that continues while your computer
-is off.
+is off. `npm start` opens the live screen, which has a menu for most of this;
+the commands below do the same one step at a time.
 
 ## 1. Choose a topic (local, free)
 
 ```bash
-everloop topic                                        # list; * marks the active one
-everloop topic new battery-life --goal "Find out which background tasks drain laptop batteries most"
-everloop topic switch battery-life
-everloop doctor battery-life                          # validates settings and budget math
+npm run everloop -- topic                                        # list; * marks the active one
+npm run everloop -- topic new battery-life --goal "Find out which background tasks drain laptop batteries most"
+npm run everloop -- topic switch battery-life
+npm run everloop -- doctor battery-life                          # validates settings and budget math
 ```
 
 A topic is a folder in `topics/`: `everloop.yaml` (title, objective, question,
@@ -25,8 +26,8 @@ EverLoop asks before it starts again, because that spends money.
 ## 2. Provision (creates resources, free)
 
 ```bash
-everloop provision --dry-run     # what would be created or updated
-everloop provision
+npm run everloop -- provision --dry-run     # what would be created or updated
+npm run everloop -- provision
 ```
 
 Provisioning registers the team in your Anthropic account. Nothing runs yet.
@@ -48,8 +49,8 @@ after them. Resource ids are stored in `.everloop/topics/<topic>/state.json`
 ## 3. Run a session (billed)
 
 ```bash
-everloop run --dry-run                       # shows the request and the budget check
-everloop run --cap 5 --note "Start with EXP-0001"
+npm run everloop -- run --dry-run                       # shows the request and the budget check
+npm run everloop -- run --cap 5 --note "Start with EXP-0001"
 ```
 
 Before creating the session EverLoop:
@@ -66,8 +67,30 @@ Before creating the session EverLoop:
    harness, the results repository and the kickoff message.
 
 The session runs in Anthropic's cloud. The terminal follows it live; Ctrl-C
-only detaches, and `everloop watch` re-attaches at any time and replays what
+only detaches, and `npm run everloop -- watch` re-attaches at any time and replays what
 you missed.
+
+### Follow and control it from the live screen
+
+`npm start` shows the running session and refreshes every few seconds:
+
+- **Time** is time worked, without pauses. **Cost** and the cap come from the
+  platform and cover the whole team.
+- **At this pace the money lasts** divides what is left by the average cost per
+  minute so far. When the team will be finished cannot be calculated: it
+  decides that itself.
+- Each agent has its status, working time, cost and latest step. An agent's
+  cost can lag behind the total by one step.
+
+| Key | What happens |
+|---|---|
+| `m` message | The manager reads it at its next step, or at once if you choose to interrupt |
+| `w` wrap up | No new work: review, brief, publish. Lowers the cap to what is spent plus $2, if that is less |
+| `+` raise the cap | Within your daily and monthly limits; going over today's limit asks separately |
+| `x` stop | Interrupts the whole team. What is in memory is kept; the session can be continued |
+
+Wrapping up is an instruction the team follows; the lowered cap is what the
+platform enforces.
 
 ### How long is a session?
 
@@ -87,8 +110,8 @@ and updates and publishes it after every review.
 ### Continue a stopped session (billed)
 
 ```bash
-everloop continue --wrap-up     # up to $2: review, brief, publish, no new work
-everloop continue --add 10      # up to $10 more to go on with the research
+npm run everloop -- continue --wrap-up     # up to $2: review, brief, publish, no new work
+npm run everloop -- continue --add 10      # up to $10 more to go on with the research
 ```
 
 This raises the cap of the latest session, which then picks up where it
@@ -122,11 +145,11 @@ A research session follows `prompts/protocol-research.md`:
    or drop.
 6. **Record** in memory, **publish** kept work, **report**.
 
-An exploration session (`everloop explore`, `prompts/protocol-explore.md`)
-looks for new topics instead and leaves a ranked shortlist: `everloop ideas`.
+An exploration session (`npm run everloop -- explore`, `prompts/protocol-explore.md`)
+looks for new topics instead and leaves a ranked shortlist: `npm run everloop -- ideas`.
 
 Print the exact instructions with
-`everloop prompt [topic] [manager|researcher|developer]`.
+`npm run everloop -- prompt [topic] [manager|researcher|developer]`.
 
 What is enforced and what is an instruction:
 
@@ -138,15 +161,15 @@ What is enforced and what is an instruction:
 | Network allowlist; the token reaches one repository | Platform |
 | At most 2 researchers and 2 developers at once | Instruction (the platform allows up to 25 agents per session) |
 | Only the manager commits and pushes | Instruction for developers |
-| Criteria do not change after pre-registration | Harness check and `everloop experiments --audit` |
+| Criteria do not change after pre-registration | Harness check and `npm run everloop -- experiments --audit` |
 
 ## 5. Steer
 
 ```bash
-everloop steer "Focus on noisy and compressed footage"   # from the next session, until changed
-everloop steer                                           # show the current direction
-everloop tell "Skip the literature part"                 # the running session, at its next step
-everloop tell "Stop, the dataset is wrong" --now         # interrupts the whole team first
+npm run everloop -- steer "Focus on noisy and compressed footage"   # from the next session, until changed
+npm run everloop -- steer                                           # show the current direction
+npm run everloop -- tell "Skip the literature part"                 # the running session, at its next step
+npm run everloop -- tell "Stop, the dataset is wrong" --now         # interrupts the whole team first
 ```
 
 `steer` writes `topics/<topic>/direction.md` and the team's memory, newest
@@ -157,12 +180,12 @@ records it.
 ## 6. After a session (free)
 
 ```bash
-everloop brief                   # what the latest session did
-everloop report                  # the whole topic: direction, state, decisions, experiments
-everloop status                  # team, budget, recent sessions
-everloop experiments --audit     # all experiments plus integrity checks
-everloop results EXP-0001
-everloop sync                    # copy memory, download outputs
+npm run everloop -- brief                   # what the latest session did
+npm run everloop -- report                  # the whole topic: direction, state, decisions, experiments
+npm run everloop -- status                  # team, budget, recent sessions
+npm run everloop -- experiments --audit     # all experiments plus integrity checks
+npm run everloop -- results EXP-0001
+npm run everloop -- sync                    # copy memory, download outputs
 ```
 
 `brief` shows the manager's own brief and adds what it could not cover: how the
@@ -171,15 +194,17 @@ session's records, so it exists for every session. `run` prints it at the end.
 
 `sync` copies the memory store to `.everloop/topics/<topic>/memory-mirror/`
 (old versions of memory files expire after 30 days at Anthropic; the copy
-does not) and downloads session outputs.
+does not) and downloads session outputs. The platform lists those files without
+their folders, so when a name repeats, older files get the time they were
+written added.
 
 ## 7. Schedule (billed, needs your explicit approval)
 
 ```bash
-everloop schedule            # plan and worst-case cost; creates nothing
-everloop schedule --apply    # creates or updates the deployment, asks to confirm
-everloop pause               # pauses it and blocks manual runs
-everloop resume
+npm run everloop -- schedule            # plan and worst-case cost; creates nothing
+npm run everloop -- schedule --apply    # creates or updates the deployment, asks to confirm
+npm run everloop -- pause               # pauses it and blocks manual runs
+npm run everloop -- resume
 ```
 
 Set `schedule.enabled: true` in `lab.yaml` first; while it is false, `--apply`
@@ -190,10 +215,10 @@ Platform behavior to know:
 
 - Runs can start up to 15% of the interval late (at most 9 minutes).
 - Missed runs are not made up after a pause.
-- Errors can pause a deployment automatically; `everloop status` shows it.
+- Errors can pause a deployment automatically; `npm run everloop -- status` shows it.
 - Scheduled runs read your latest direction, because `steer` writes it to
   memory. They do not get fresh money figures and rely on the hard cap.
-- After `everloop provision` changes the team, or when you replace the GitHub
+- After `npm run everloop -- provision` changes the team, or when you replace the GitHub
   token, run `schedule --apply` again so the deployment uses the new one.
 
 ## 8. What carries over
@@ -202,5 +227,5 @@ Nothing on the sandbox disk survives. What does:
 
 - **Memory store**: direction, state, backlog, decisions, records, journal.
 - **Results repository**: published code, write-ups and reports.
-- **Session outputs**: downloaded by `everloop sync`.
+- **Session outputs**: downloaded by `npm run everloop -- sync`.
 - **Harness file**: attached to every session.

@@ -52,7 +52,7 @@ agents than the team you approved, and spend the cap much faster.
 
 ### 3. Schedule math (EverLoop, before a schedule is created)
 
-`everloop schedule` computes the worst case: the most runs the cron expression
+`npm run everloop -- schedule` computes the worst case: the most runs the cron expression
 can start in one calendar day and in any 31-day window (with a margin for
 daylight-saving changes and jitter), times the session cap. If that exceeds a
 ceiling, the schedule is refused. For the default `0 6 * * 1-5` (weekdays at
@@ -64,7 +64,7 @@ one topic can have an active schedule.
 
 ### 4. Preflight (EverLoop, before every manual run)
 
-`everloop run` reads actual spend from the platform for the sessions of
+`npm run everloop -- run` reads actual spend from the platform for the sessions of
 **all topics**, including scheduled and archived ones. It starts a session
 only if today's spend plus the new session's full cap fits the daily ceiling,
 and the same for the month. An active schedule's remaining runs are reserved
@@ -74,7 +74,7 @@ To start one session past the daily ceiling, add `--ignore-daily`. The session
 cap and the monthly ceiling still apply; to go past those, change `lab.yaml`
 (and your Console limit).
 
-`everloop continue` runs the same check for the extra money. It raises the cap
+`npm run everloop -- continue` runs the same check for the extra money. It raises the cap
 of a stopped session to what it has spent plus the amount you give, and that
 extra spend counts on the day you continue it.
 
@@ -95,7 +95,7 @@ The team size, experiments per session, the time target and the wind-down at
   delete a session in the Console, its cost disappears from EverLoop's
   figures, though not from your bill. Archive sessions instead.
 - **Scheduled runs start on their own** once applied. The schedule math bounds
-  them, and `everloop pause` or `everloop topic switch` stops them.
+  them, and `npm run everloop -- pause` or `npm run everloop -- topic switch` stops them.
 - **Daily ceilings** use the schedule's timezone; the Console limit is monthly.
 - **GPU providers.** None is enabled. Each will need a provider-side hard cap
   first; until then the configuration check refuses it.
@@ -126,6 +126,10 @@ cache lasts five minutes, so an agent that is woken after a longer wait pays
 for its whole context again. Two progress messages from the developer cost
 $1.24 that way, and the final report $0.74, which used up the last of the cap.
 
+`npm run everloop -- continue --wrap-up` finished that session for another $1.15: review,
+brief, publishing and memory. About $0.75 of that was expected just for loading
+the long conversation again.
+
 The instructions were changed after that:
 
 - Developers write progress to a file and send one short report at the end.
@@ -134,7 +138,7 @@ The instructions were changed after that:
 
 For the same work this should bring the manager to between $1 and $2. That is
 an estimate until the next session is measured, and like all instructions it is
-not a guarantee: the session cap is. Check it with `everloop costs` and the
+not a guarantee: the session cap is. Check it with `npm run everloop -- costs` and the
 session's page in the Console.
 
 If good sessions keep stopping at the cap, raise `session_usd` and `daily_usd`
@@ -147,14 +151,14 @@ together, or give the manager less to do. Running developers on Sonnet 5.6
 | Configured ceiling | $250 |
 
 The rest of the $500 in credits is unused at these settings. To use more, raise
-your Console limit, then `monthly_usd` and `daily_usd`; `everloop doctor`
+your Console limit, then `monthly_usd` and `daily_usd`; `npm run everloop -- doctor`
 shows the worst case for any change.
 
 ## Commands
 
 ```bash
-everloop costs         # spend per session against the ceilings, all topics
-everloop status        # today, this month, and whether the next session fits
-everloop schedule      # worst-case math, creates nothing
-everloop pause         # block runs and pause the schedule
+npm run everloop -- costs         # spend per session against the ceilings, all topics
+npm run everloop -- status        # today, this month, and whether the next session fits
+npm run everloop -- schedule      # worst-case math, creates nothing
+npm run everloop -- pause         # block runs and pause the schedule
 ```

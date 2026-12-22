@@ -12,6 +12,7 @@
     "node": ">=24"
   },
   "scripts": {
+    "start": "node src/cli/main.ts",
     "everloop": "node src/cli/main.ts",
     "typecheck": "tsc --noEmit",
     "build": "tsc -p tsconfig.build.json",

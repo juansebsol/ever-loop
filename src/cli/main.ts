@@ -4,7 +4,10 @@ import { describeApiError } from "../anthropic/client.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
+import { createClient } from "../anthropic/client.ts";
 import * as cmd from "./commands.ts";
+import { LiveScreen } from "./live/app.ts";
+import { RealTerminal } from "./live/terminal.ts";
 import { c, err, out, UserError } from "./ui.ts";
 import Anthropic from "@anthropic-ai/sdk";
 
@@ -25,6 +28,7 @@ const COMMANDS: Record<string, CommandSpec> = {
   continue: { run: cmd.cmdContinue, usage: 'continue [topic] [session] --wrap-up | --add USD  [--note "TEXT"] [--ignore-daily] [--no-watch]', summary: "Continue a stopped session: finish it up, or give it more money", group: "Research" },
   watch: { run: cmd.cmdWatch, usage: "watch [topic] [session]", summary: "Follow a session live (Ctrl-C detaches)", group: "Research" },
   tell: { run: cmd.cmdTell, usage: 'tell [topic] "TEXT" [--now]', summary: "Send a message to the session that is running", group: "Research" },
+  stop: { run: cmd.cmdStop, usage: "stop [topic]", summary: "Stop the running session; it can be continued", group: "Research" },
   demo: { run: cmd.cmdDemo, usage: "demo [topic] [--quick] [--frames N]", summary: "Run the experiment harness offline with local memory", group: "Research" },
 
   topic: { run: cmd.cmdTopic, usage: 'topic [list] | topic new <name> --goal "TEXT" [--title T] [--question Q] | topic new [name] --from IDEA-ID | topic switch <name> [--yes]', summary: "List, create or switch research topics", group: "Topics" },
@@ -57,7 +61,7 @@ const COMMANDS: Record<string, CommandSpec> = {
 function help(): void {
   out(`${c.bold("everloop")} ${VERSION}: autonomous research on Claude Managed Agents`);
   out();
-  out(`Usage: everloop <command> [arguments] [flags]`);
+  out("Usage: everloop <command> [arguments] [flags], or npm start for the live screen");
   for (const group of GROUPS) {
     out();
     out(c.bold(group));
@@ -110,8 +114,17 @@ export function loadEnvFile(root: string): void {
   }
 }
 
+/** The live screen, for `npm start` and for the CLI without a command. */
+async function live(): Promise<number> {
+  const paths = cmd.resolveCtxPaths();
+  loadEnvFile(paths.root);
+  await new LiveScreen({ client: createClient(), paths, terminal: new RealTerminal(), command: main }).run();
+  return 0;
+}
+
 async function main(argv: string[]): Promise<number> {
   const [name, ...rest] = argv;
+  if (!name && process.stdin.isTTY && process.stdout.isTTY) return live();
   if (!name || name === "help" || name === "--help" || name === "-h") {
     help();
     return 0;

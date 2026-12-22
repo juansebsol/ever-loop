@@ -19,7 +19,7 @@ environment. The whole team shares it. Facts from the Managed Agents documentati
 The allowlist in `lab.yaml` covers arXiv, GitHub (including
 raw and codeload), Hugging Face, CVF Open Access, OpenReview, Papers with
 Code, Semantic Scholar, docs.rs, crates.io, PyTorch and media.xiph.org (test
-video clips), Wikipedia and Hacker News. Add a host in `lab.yaml` and run `everloop provision` to
+video clips), Wikipedia and Hacker News. Add a host in `lab.yaml` and run `npm run everloop -- provision` to
 update the environment.
 
 CPU timings from the sandbox are evidence about the sandbox's CPU only. The
@@ -29,7 +29,7 @@ result.
 ## No always-on infrastructure
 
 Phase 1 needs no server. Scheduling is a Managed Agents deployment (Anthropic
-starts the sessions). Results are pulled on demand (`everloop sync`,
+starts the sessions). Results are pulled on demand (`npm run everloop -- sync`,
 `watch`, `report`) instead of pushed by webhook, because a webhook needs a
 public HTTPS endpoint. If notifications become important, the lightest
 option is a small serverless function receiving Managed Agents webhooks;
@@ -43,8 +43,8 @@ GPU work is behind a common provider interface (`src/providers/types.ts`):
 Only `local-sim` is implemented; it simulates the queue, timeouts and cost
 accounting so the interface is tested before money is involved.
 
-`everloop providers` lists the catalog with prices and sources;
-`everloop providers simulate` runs a job through the simulated queue.
+`npm run everloop -- providers` lists the catalog with prices and sources;
+`npm run everloop -- providers simulate` runs a job through the simulated queue.
 
 ### Modal (serverless, T4 and L4)
 

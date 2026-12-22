@@ -9,8 +9,8 @@ hard spending cap.
 The first topic is efficient AI video upscaling on 4-8 GB consumer GPUs for
 [RePixel](https://github.com/juansebsol/re-pixel).
 
-> Status: built and tested locally. No session has run in the cloud yet, so
-> expect small fixes on first contact. See [ROADMAP.md](ROADMAP.md).
+> Status: early. The first research session has run in the cloud from start to
+> finish. See [ROADMAP.md](ROADMAP.md).
 
 ## How it works
 
@@ -47,27 +47,35 @@ for the offline demo.
 ```bash
 npm install
 npm run setup:python     # local venv for the experiment harness
-npm link                 # makes `everloop` available; or use: node bin/everloop.js
-everloop doctor
+npm start                # the live screen
 ```
 
-Look around without cost:
+Nothing is installed outside this folder. The **live screen** shows the running
+session (time, cost, cap, how long the money lasts, what each agent is doing)
+and has a menu for everything you do often: start, message, wrap up, stop or
+continue a session, raise its cap, read the brief, change direction or topic.
+It asks before anything that lets a session spend more. Closing it does not
+stop a session.
+
+Everything is also a command: `npm run everloop -- <command>`. Look around
+without cost:
 
 ```bash
-everloop topic                    # your topics
-everloop prompt                   # the manager's instructions
-everloop run --dry-run            # the exact request, not sent
-everloop demo                     # the first experiment, on your computer (about 2 minutes)
+npm run everloop -- doctor                   # checks the setup
+npm run everloop -- topic                    # your topics
+npm run everloop -- prompt                   # the manager's instructions
+npm run everloop -- run --dry-run            # the exact request, not sent
+npm run everloop -- demo                     # the first experiment, on your computer (about 2 minutes)
 ```
 
 Then with an Anthropic account:
 
 ```bash
 ant auth login                    # or: export ANTHROPIC_API_KEY=...
-everloop provision                # free: creates the team and its memory in your account
-everloop run --cap 5              # billed: one session, stopped at $5
-everloop brief                    # what happened, even if it was cut off
-everloop continue --wrap-up       # billed: let a session that was cut off finish up
+npm run everloop -- provision                # free: creates the team and its memory in your account
+npm run everloop -- run --cap 5              # billed: one session, stopped at $5
+npm run everloop -- brief                    # what happened, even if it was cut off
+npm run everloop -- continue --wrap-up       # billed: let a session that was cut off finish up
 ```
 
 A topic's three agents are created once and used by all its sessions. A new
@@ -77,18 +85,18 @@ topic gets its own three, because their instructions contain its goal.
 
 | You want to | Command |
 |---|---|
-| Focus the next sessions on something | `everloop steer "Focus on noisy footage"` |
-| Correct the session that is running | `everloop tell "Skip the GPU question"` (`--now` interrupts) |
-| Work on something else | `everloop topic new battery-life --goal "Find out what drains laptop batteries"`, then `everloop topic switch battery-life` |
-| Go back | `everloop topic switch video-upscaling` (its memory was kept) |
-| Get suggestions for topics | `everloop explore`, then `everloop ideas` |
-| Research a suggestion | `everloop topic new --from IDEA-001` |
-| Go on with a session that stopped | `everloop continue --add 10` |
-| Start although today's limit is used up | `everloop run --ignore-daily` |
+| Focus the next sessions on something | `npm run everloop -- steer "Focus on noisy footage"` |
+| Correct the session that is running | `npm run everloop -- tell "Skip the GPU question"` (`--now` interrupts) |
+| Work on something else | `npm run everloop -- topic new battery-life --goal "Find out what drains laptop batteries"`, then `npm run everloop -- topic switch battery-life` |
+| Go back | `npm run everloop -- topic switch video-upscaling` (its memory was kept) |
+| Get suggestions for topics | `npm run everloop -- explore`, then `npm run everloop -- ideas` |
+| Research a suggestion | `npm run everloop -- topic new --from IDEA-001` |
+| Go on with a session that stopped | `npm run everloop -- continue --add 10` |
+| Start although today's limit is used up | `npm run everloop -- run --ignore-daily` |
 
 Exploration is a separate topic with its own team. It only proposes and never
 starts research by itself. Set it up once with
-`everloop provision exploration`.
+`npm run everloop -- provision exploration`.
 
 ## Results repository
 
@@ -113,13 +121,13 @@ To connect it:
    repository**.
 3. Put the token in `.env` as `EVERLOOP_GITHUB_TOKEN=...`. Git ignores that
    file.
-4. Set `results_repository` in `lab.yaml`, then run `everloop doctor` and
-   `everloop provision`, so the manager knows about the repository.
+4. Set `results_repository` in `lab.yaml`, then run `npm run everloop -- doctor` and
+   `npm run everloop -- provision`, so the manager knows about the repository.
 
 The team commits there as "EverLoop", not under your name.
 
 Without it, everything still works: results stay in memory and in the session
-outputs, which `everloop sync` downloads.
+outputs, which `npm run everloop -- sync` downloads.
 
 ## Commands
 
@@ -127,7 +135,7 @@ outputs, which `everloop sync` downloads.
 |---|---|
 | `run`, `explore` | Start a session (`--cap`, `--ignore-daily`, `--dry-run`, `--no-watch`, `--no-repo`) |
 | `continue` | Finish up a stopped session, or give it more money |
-| `watch`, `tell` | Follow a running session, or send it a message |
+| `watch`, `tell`, `stop` | Follow a running session, send it a message, or stop it |
 | `topic`, `steer`, `ideas` | Choose what is researched |
 | `brief` | What one session did |
 | `report`, `status` | The whole topic; team, budget and recent sessions |
@@ -137,7 +145,7 @@ outputs, which `everloop sync` downloads.
 | `init`, `login`, `doctor`, `provision`, `prompt`, `agents` | Setup |
 | `demo`, `providers`, `schema` | Offline demo, GPU catalog, record schema |
 
-Commands use the active topic unless you name one. `everloop <command> --help`
+Commands use the active topic unless you name one. `npm run everloop -- <command> --help`
 shows the details.
 
 ## Safety
