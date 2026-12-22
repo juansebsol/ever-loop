@@ -1,8 +1,8 @@
 # Agent lifecycle
 
 How a topic goes from an idea to research that continues while your computer
-is off. `npm start` opens the live screen, which has a menu for most of this;
-the commands below do the same one step at a time.
+is off. `npm start` opens the live screen, whose menus cover all of this; the
+commands below do the same one step at a time.
 
 ## 1. Choose a topic (local, free)
 
@@ -82,12 +82,12 @@ you missed.
 - Each agent has its status, working time, cost and latest step. An agent's
   cost can lag behind the total by one step.
 
-| Key | What happens |
+| In the menu | What happens |
 |---|---|
-| `m` message | The manager reads it at its next step, or at once if you choose to interrupt |
-| `w` wrap up | No new work: review, brief, publish. Lowers the cap to what is spent plus $2, if that is less |
-| `+` raise the cap | Within your daily and monthly limits; going over today's limit asks separately |
-| `x` stop | Interrupts the whole team. What is in memory is kept; the session can be continued |
+| Message the team | The manager reads it at its next step, or at once if you choose to interrupt |
+| Wrap up | No new work: review, brief, publish. Lowers the cap to what is spent plus $2, if that is less |
+| Raise the cap | Within your daily and monthly limits; going over today's limit asks separately |
+| Stop the session | Interrupts the whole team. What is in memory is kept; the session can be continued |
 
 Wrapping up is an instruction the team follows; the lowered cap is what the
 platform enforces.

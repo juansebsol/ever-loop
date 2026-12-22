@@ -46,8 +46,9 @@ still say project (`ProjectConfig`, `LoadedProject`).
 ## Layout
 
 - `src/` TypeScript CLI (`src/cli/main.ts` entry, `commands.ts` all commands,
-  `live/` the live screen: `app.ts` state, menu and actions, `view.ts` pure
-  drawing, `activity.ts` events to clock, log and steps, `terminal.ts`).
+  `live/` the live screen: `app.ts` state, menus and actions, `menu.ts` where
+  each command is in the menus, `view.ts` pure drawing, `activity.ts` events to
+  clock, log and steps, `terminal.ts`).
   `topics.ts` (active topic, direction, ideas), `github.ts` (repo check).
   Modules: `config` (schema, YAML loading, cron math), `budget` (policy,
   preflight, spend ledger), `anthropic` (client, provision, sessions,
@@ -83,6 +84,12 @@ still say project (`ProjectConfig`, `LoadedProject`).
   in `ui.ts` prints them as `npm run everloop -- <command>`, and that is what to
   give the owner: nothing is installed globally.
 - Text from agents goes through `clean()` before it reaches the live screen.
+- A new command needs a line in `PLACES` (`live/menu.ts`) and an entry in a menu
+  of `app.ts`; a test fails otherwise. The live screen runs commands through
+  `capture()` and shows what they print as a page, and `inMenu()` turns their
+  "run: everloop ..." hints into menu names. A command that asks with
+  `confirm()` needs a flag that skips the question (`--yes`); the menu asks
+  itself.
 - Tests: `npm run check` (tsc, node:test, pytest). The TS suite also runs
   the Python harness and validates its records against the zod schema.
   `tests/fake-client.ts` stands in for the API; it does not validate requests.
@@ -148,8 +155,10 @@ still say project (`ProjectConfig`, `LoadedProject`).
   resumes it; `resume` is only about pause. Later spend is attributed to its
   day through the session's `everloop_continued` metadata.
 - The owner uses EverLoop through `npm start`, the live screen, from the project
-  folder (their choice, December 2026: no global install, no `npm link`). Every
-  action that costs money asks for a yes there. The end of a session cannot be
+  folder (their choice, December 2026: no global install, no `npm link`). It is
+  arrow-key lists only, with every command in them: the owner does not want to
+  remember commands or letter shortcuts. Every action that raises what may be
+  spent asks for a yes there, with the cursor starting on No. The end of a session cannot be
   predicted; the screen shows how long the money lasts at the average pace.
 - `--ignore-daily` is the owner's override for one start. The monthly ceiling
   has no override.
@@ -179,7 +188,7 @@ still say project (`ProjectConfig`, `LoadedProject`).
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 68 TypeScript and 38
+repository) and the live screen. `npm run check` runs 74 TypeScript and 38
 Python tests.
 
 The video-upscaling team was provisioned on 2026-12-21 and read back to verify

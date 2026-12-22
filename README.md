@@ -52,13 +52,12 @@ npm start                # the live screen
 
 Nothing is installed outside this folder. The **live screen** shows the running
 session (time, cost, cap, how long the money lasts, what each agent is doing)
-and has a menu for everything you do often: start, message, wrap up, stop or
-continue a session, raise its cap, read the brief, change direction or topic.
-It asks before anything that lets a session spend more. Closing it does not
-stop a session.
+and has menus for everything: move with the arrow keys, choose with Enter, go
+back with Esc. There is nothing to memorize. It asks before anything that lets
+a session spend more. Closing it does not stop a session.
 
-Everything is also a command: `npm run everloop -- <command>`. Look around
-without cost:
+Everything is also a command, for scripts or if you prefer typing:
+`npm run everloop -- <command>`. Look around without cost:
 
 ```bash
 npm run everloop -- doctor                   # checks the setup

@@ -26,9 +26,12 @@ export interface SessionView {
   inShort: string | null;
 }
 
-export interface MenuItem {
-  key: string;
+export interface ListItem {
   label: string;
+  /** What it does or contains, in a few words. */
+  hint?: string;
+  /** Leave a line free above it, if there is room. */
+  gap?: boolean;
 }
 
 export interface HomeView {
@@ -42,13 +45,12 @@ export interface HomeView {
   attention: string | null;
   /** Nothing is known yet, or not all of it. */
   loading: boolean;
-  menu: MenuItem[];
 }
 
-export type PromptView =
-  | { kind: "text"; label: string; hint?: string; value: string; cursor: number }
-  | { kind: "confirm"; label: string }
-  | { kind: "choice"; label: string; options: string[] };
+/** The lower part of the screen: a list to choose from, or a line to type in. */
+export type PanelView =
+  | { kind: "list"; title?: string; items: ListItem[]; cursor: number; keys: string; /** May cover the agents and the log. */ tall?: boolean }
+  | { kind: "text"; title: string; hint?: string; value: string; cursor: number };
 
 export interface Notice {
   kind: "ok" | "error" | "busy";
@@ -74,6 +76,10 @@ function clock(iso: string, timeZone: string): string {
 
 function day(iso: string, timeZone: string): string {
   return new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric" }).format(new Date(iso));
+}
+
+export function when(iso: string, timeZone: string): string {
+  return `${day(iso, timeZone)}, ${clock(iso, timeZone)}`;
 }
 
 function bar(share: number, size: number): string {
@@ -115,37 +121,36 @@ function latest(log: readonly LogEntry[], timeZone: string, columns: number, row
     .map((e) => clip(` ${c.dim(pad(clock(e.at, timeZone), 8))}  ${c.bold(e.who)}${e.to ? c.dim(` to ${e.to}`) : ""}  ${firstLine(e.text)}`, columns));
 }
 
-function menuLines(menu: MenuItem[], columns: number): string[] {
-  const lines: string[] = [];
-  let line = "";
-  for (const m of menu) {
-    const item = `${c.cyan(`[${m.key}]`)} ${m.label}`;
-    if (line && width(line) + width(item) + 4 > columns) {
-      lines.push(line);
-      line = "";
-    }
-    line += `${line ? "   " : " "}${item}`;
-  }
-  return [...lines, line];
-}
-
-function footer(menu: MenuItem[], prompt: PromptView | null, notice: Notice | null, columns: number): string[] {
-  const rule = c.dim("─".repeat(columns));
+function panelLines(p: PanelView, notice: Notice | null, columns: number, rows: number): string[] {
   const say = (text: string) => clean(text).split("\n").flatMap((l) => wrap(l, columns - 2)).map((l) => ` ${l}`);
-  if (prompt) {
-    const lines = [rule, ...say(prompt.label).map((l) => c.bold(l))];
-    if (prompt.kind === "confirm") return [...lines, ` ${c.cyan("[y]")} yes   ${c.cyan("[n]")} no`];
-    if (prompt.kind === "choice") return [...lines, ...prompt.options.map((o, i) => clip(` ${c.cyan(`[${i + 1}]`)} ${o}`, columns)), c.dim(" Esc to cancel")];
-    // Keep the end of a long text in view.
-    const chars = [...prompt.value];
-    const room = columns - 6;
-    const from = Math.max(0, prompt.cursor - room + 1);
-    const before = chars.slice(from, prompt.cursor).join("");
-    const after = chars.slice(prompt.cursor + 1, from + room).join("");
-    return [...lines, ` > ${before}\x1b[7m${chars[prompt.cursor] ?? " "}\x1b[27m${after}`, ...(prompt.hint ? say(prompt.hint).map((l) => c.dim(l)) : []), c.dim(" Enter to continue, Esc to cancel")];
-  }
   const color = notice?.kind === "error" ? c.red : notice?.kind === "ok" ? c.green : c.dim;
-  return [rule, ...(notice ? say(notice.text).map((l) => color(l)) : []), ...menuLines(menu, columns)];
+  const head = [c.dim("─".repeat(columns)), ...(notice ? [...say(notice.text).map((l) => color(l)), ""] : []), ...(p.title ? say(p.title).map((l) => c.bold(l)) : [])];
+
+  if (p.kind === "text") {
+    // Keep the end of a long text in view.
+    const chars = [...p.value];
+    const room = columns - 6;
+    const from = Math.max(0, p.cursor - room + 1);
+    const before = chars.slice(from, p.cursor).join("");
+    const after = chars.slice(p.cursor + 1, from + room).join("");
+    return [...head, ` ${c.cyan(">")} ${before}\x1b[7m${chars[p.cursor] ?? " "}\x1b[27m${after}`, ...(p.hint ? say(p.hint).map((l) => c.dim(l)) : []), "", c.dim(" Enter to continue   Esc to cancel")];
+  }
+
+  const { items, cursor } = p;
+  const one = (text: string) => clean(text).replace(/\s+/g, " ");
+  const longest = Math.max(0, ...items.map((i) => width(one(i.label))));
+  const label = Math.min(longest, items.some((i) => i.hint) ? Math.floor(columns / 2) : columns - 4);
+  const line = (item: ListItem, i: number) => {
+    const text = pad(clip(one(item.label), label), label);
+    return clip(` ${i === cursor ? c.cyan(`❯ ${c.bold(text)}`) : `  ${text}`}  ${c.dim(one(item.hint ?? ""))}`, columns);
+  };
+  const room = Math.max(1, rows - head.length - 1);
+  if (items.length > room) {
+    const from = Math.max(0, Math.min(items.length - room, cursor - Math.floor(room / 2)));
+    return [...head, ...items.slice(from, from + room).map((item, i) => line(item, from + i)), c.dim(` ${p.keys}   (${cursor + 1} of ${items.length})`)];
+  }
+  const spaced = items.length + items.filter((i) => i.gap).length + 1 <= room;
+  return [...head, ...items.flatMap((item, i) => (spaced && item.gap ? ["", line(item, i)] : [line(item, i)])), ...(spaced ? [""] : []), c.dim(` ${p.keys}`)];
 }
 
 function fill(top: string[], bottom: string[], size: Size): string[] {
@@ -154,11 +159,10 @@ function fill(top: string[], bottom: string[], size: Size): string[] {
   return [...body, ...Array<string>(room - body.length).fill(""), ...bottom].slice(-size.rows).map((l) => clip(l, size.columns));
 }
 
-export function renderHome(v: HomeView, prompt: PromptView | null, notice: Notice | null, size: Size): string[] {
+export function renderHome(v: HomeView, panel: PanelView, notice: Notice | null, size: Size): string[] {
   const { columns } = size;
   const s = v.session;
-  const bottom = footer(v.menu, prompt, notice, columns);
-  const top = [header(`${c.bold("EverLoop")} · ${v.topic}`, s?.running ? c.green("● running") : c.dim("○ not running"), columns), c.dim(clip(` ${v.title}`, columns)), ""];
+  const top = [header(`${c.bold("EverLoop")} · ${v.topic}`, s?.running ? c.green("● running") : c.dim(v.loading ? "loading" : "○ not running"), columns), c.dim(clip(` ${v.title}`, columns)), ""];
   const fact = (label: string, value: string, more = "") => ` ${c.dim(pad(label, 7))}  ${pad(value, 22)}  ${more}`;
 
   if (s?.running) {
@@ -176,19 +180,29 @@ export function renderHome(v: HomeView, prompt: PromptView | null, notice: Notic
   }
   if (v.attention) top.push("", ...wrap(v.attention, columns - 2).map((l) => c.yellow(` ${l}`)));
 
+  // The panel gets the rows it needs, as long as what matters most stays in view.
+  const facts = top.length;
+  let keep = facts + 2;
+  const panelFor = (keep: number) => panelLines(panel, notice, columns, Math.max(Math.min(8, size.rows), size.rows - (panel.kind === "list" && panel.tall ? facts : keep)));
+
   if (!s) top.push("", c.dim(v.loading ? " Loading" : " No session of this topic yet."));
   else if (s.running) {
-    top.push("", ...agentTable(s.agents, true, columns), "", c.dim(" Latest"));
-    const room = size.rows - top.length - bottom.length;
-    top.push(...latest(s.log, v.timeZone, columns, room));
+    const table = agentTable(s.agents, true, columns);
+    const bottom = panelFor(facts + 1 + table.length);
+    if (size.rows - bottom.length < facts + 1 + table.length) return fill(top, bottom, size); // a long menu covers it
+    top.push("", ...table);
+    top.push("", c.dim(" Latest"));
+    top.push(...latest(s.log, v.timeZone, columns, size.rows - top.length - bottom.length));
+    return fill(top, bottom, size);
   } else {
     const cost = s.costUsd === null ? "" : ` · ${usd(s.costUsd)}${s.capUsd === null ? "" : ` of ${usd(s.capUsd)}`}`;
-    const facts = `${day(s.startedAt, v.timeZone)}, ${clock(s.startedAt, v.timeZone)} · ${minutes(s.workedMs)} of work${cost} · ${s.ending}`;
-    top.push("", c.bold(" Last session"), ...wrap(facts, columns - 2).map((l) => ` ${l}`));
+    const line = `${when(s.startedAt, v.timeZone)} · ${minutes(s.workedMs)} of work${cost} · ${s.ending}`;
+    top.push("", c.bold(" Last session"), ...wrap(line, columns - 2).map((l) => ` ${l}`));
+    keep = top.length;
     if (s.inShort) top.push("", ...markdown(s.inShort, Math.min(columns - 2, 100)).map((l) => ` ${l}`));
     top.push("", ...agentTable(s.agents, false, columns));
   }
-  return fill(top, bottom, size);
+  return fill(top, panelFor(keep), size);
 }
 
 /** The whole conversation and every step, oldest first. */
@@ -218,6 +232,5 @@ export function renderPage(p: PageView, size: Size): string[] {
   const shown = p.lines.slice(p.offset, p.offset + room);
   const end = Math.min(p.lines.length, p.offset + room);
   const where = p.lines.length <= room ? "" : `${end} of ${p.lines.length} lines`;
-  const keys = `${c.cyan("[↑ ↓]")} scroll   ${c.cyan("[space]")} next page   ${c.cyan("[q]")} back`;
-  return fill([header(c.bold(p.title), c.dim(where), columns), "", ...shown], [c.dim("─".repeat(columns)), ` ${keys}`], size);
+  return fill([header(c.bold(p.title), c.dim(where), columns), "", ...shown], [c.dim("─".repeat(columns)), c.dim(` ${p.lines.length <= room ? "" : "↑ ↓ scroll   Space next page   "}Esc back`)], size);
 }

@@ -921,8 +921,10 @@ export async function cmdDemo(ctx: Ctx): Promise<void> {
   if (!project.config.harness) throw new UserError(`topic ${name} has no experiment harness`);
   const py = findPython(ctx.paths);
   if (!py) throw new UserError("Python 3.10+ with numpy is required for the demo (run: npm run setup:python)");
-  const memDir = localMemoryDir(ctx.paths, name, "demo");
-  const outputs = join(projectStateDir(ctx.paths, name), "demo-outputs");
+  // A shortened run has other settings, and the harness refuses to record those under the same experiment.
+  const short = typeof ctx.flags.frames === "string" ? `-${Number(ctx.flags.frames)}-frames` : ctx.flags.quick ? "-quick" : "";
+  const memDir = localMemoryDir(ctx.paths, name, "demo") + short;
+  const outputs = join(projectStateDir(ctx.paths, name), `demo-outputs${short}`);
   const memory = new LocalMemoryBackend(memDir);
   heading(`Offline demo: ${project.config.title}`);
   out(c.dim("No API calls. The harness runs locally and writes to a local copy of the research memory,"));
@@ -943,7 +945,7 @@ export async function cmdDemo(ctx: Ctx): Promise<void> {
   writeFileSync(join(outputs, "project-report.md"), report.markdown);
   writeFileSync(join(outputs, "project-report.json"), JSON.stringify(report.json, null, 2));
   out(`${mark.ok()} report: ${join(outputs, "project-report.md")}`);
-  out(c.dim(`  Inspect with: everloop experiments ${name} --demo   ·   everloop results ${name} EXP-0001 --demo`));
+  if (!short) out(c.dim(`  Inspect with: everloop experiments ${name} --demo   ·   everloop results ${name} EXP-0001 --demo`));
 }
 
 export async function cmdSchema(ctx: Ctx): Promise<void> {

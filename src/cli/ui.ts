@@ -39,15 +39,29 @@ export const mark = {
 const linked = basename(process.argv[1] ?? "") === "everloop";
 
 export function typed(text: string): string {
-  return linked ? text : text.replace(/(?<![\w/-]|npm run )everloop (?=[a-z<])/g, "npm run everloop -- ");
+  return linked ? text : text.replace(/(?<=^|[^\w/-]|\x1b\[\d+m)(?<!npm run )everloop (?=[a-z<])/gm, "npm run everloop -- ");
+}
+
+let captured: { columns: number; lines: string[] } | null = null;
+
+/** Collect what commands print instead of printing it, for the live screen. Tables are made to fit `columns`. */
+export async function capture<T>(columns: number, run: () => Promise<T>): Promise<{ result: T; lines: string[] }> {
+  const { lines } = (captured = { columns, lines: [] as string[] });
+  try {
+    return { result: await run(), lines };
+  } finally {
+    captured = null;
+  }
 }
 
 export function out(line = ""): void {
-  process.stdout.write((/^[[{]/.test(line) ? line : typed(line)) + "\n"); // JSON stays as it is
+  if (captured) captured.lines.push(...line.split("\n"));
+  else process.stdout.write((/^[[{]/.test(line) ? line : typed(line)) + "\n"); // JSON stays as it is
 }
 
 export function err(line: string): void {
-  process.stderr.write(typed(line) + "\n");
+  if (captured) captured.lines.push(...line.split("\n"));
+  else process.stderr.write(typed(line) + "\n");
 }
 
 export function heading(text: string): void {
@@ -63,15 +77,16 @@ const ANSI = /\x1b\[[0-9;]*m/g;
 const visible = (s: string) => s.replace(ANSI, "").length;
 
 export function table(headers: string[], rows: Array<Array<string | number | null | undefined>>, opts: { maxWidth?: number[] } = {}): void {
-  const cells = rows.map((r) =>
-    r.map((v, i) => {
-      let s = v === null || v === undefined || v === "" ? c.dim("—") : String(v);
-      const max = opts.maxWidth?.[i];
-      if (max && visible(s) > max) s = s.replace(ANSI, "").slice(0, max - 1) + "…";
-      return s;
-    }),
-  );
+  const cut = (s: string, max: number) => (visible(s) > max ? s.replace(ANSI, "").slice(0, max - 1) + "…" : s);
+  let cells = rows.map((r) => r.map((v, i) => cut(v === null || v === undefined || v === "" ? c.dim("—") : String(v), opts.maxWidth?.[i] ?? Infinity)));
   const widths = headers.map((h, i) => Math.max(h.length, ...cells.map((r) => visible(r[i] ?? ""))));
+  if (captured) {
+    // Take space from the widest column until the table fits.
+    const room = captured.columns - 2 * headers.length;
+    while (widths.reduce((a, b) => a + b, 0) > room && Math.max(...widths) > 8) widths[widths.indexOf(Math.max(...widths))]!--;
+    cells = cells.map((r) => r.map((s, i) => cut(s, widths[i]!)));
+    headers = headers.map((h, i) => cut(h, widths[i]!));
+  }
   const fmt = (r: string[]) => "  " + r.map((s, i) => s + " ".repeat(Math.max(0, widths[i]! - visible(s)))).join("  ");
   out(c.dim(fmt(headers)));
   for (const r of cells) out(fmt(r));

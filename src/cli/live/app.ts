@@ -1,21 +1,25 @@
+import { stripVTControlCharacters } from "node:util";
 import type Anthropic from "@anthropic-ai/sdk";
 import { describeApiError, sessionUrl } from "../../anthropic/client.ts";
+import { planSchedule } from "../../anthropic/deployments.ts";
 import { staleResources } from "../../anthropic/provision.ts";
+import { ROLES } from "../../anthropic/resources.ts";
 import { continueSession, downloadOutputs, isActive, messageSession, raiseCap, scheduleReservation, startSession, stopSession, wrapUpRunning, WRAP_UP_USD } from "../../anthropic/sessions.ts";
 import { CONTINUE_WITHIN_DAYS, listLabSessions, readExternalSpend, summarizeSpend, type SessionSpend } from "../../budget/ledger.ts";
 import { listProjects, loadProject, type LoadedProject } from "../../config/load.ts";
 import { loadLedger } from "../../experiments/ledger.ts";
 import { RemoteMemoryBackend } from "../../memory/backend.ts";
-import { DIRECTION_PATH } from "../../memory/layout.ts";
+import { DIRECTION_PATH, layoutFor } from "../../memory/layout.ts";
 import type { Paths } from "../../paths.ts";
 import { readState } from "../../state.ts";
-import { activeTopic, addDirection, EXPLORATION_TOPIC, readDirection } from "../../topics.ts";
-import { err, out, typed } from "../ui.ts";
+import { activeTopic, addDirection, EXPLORATION_TOPIC, IDEAS_PATH, parseIdeas, readDirection } from "../../topics.ts";
+import { capture, err, out } from "../ui.ts";
 import { requireTopic, resultsToken, writeBrief } from "../commands.ts";
 import { Activity, SESSION_EVENTS, THREAD_EVENTS } from "./activity.ts";
+import { inMenu, MENUS, PLACES, type Command } from "./menu.ts";
 import type { Key, Terminal } from "./terminal.ts";
-import { clean, firstLine, markdown, wrap } from "./text.ts";
-import { logLines, pageRoom, renderHome, renderPage, type AgentRow, type HomeView, type MenuItem, type Notice, type PromptView } from "./view.ts";
+import { clean, firstLine, fold, markdown, wrap } from "./text.ts";
+import { logLines, pageRoom, renderHome, renderPage, when, type AgentRow, type HomeView, type ListItem, type Notice, type PanelView } from "./view.ts";
 
 /**
  * The live screen: what the team is doing, and a menu to steer it. Closing it
@@ -36,19 +40,29 @@ interface Page {
   follow: boolean;
 }
 
-type Prompt = PromptView & { answer(value: string | null): void };
+/** A question on screen. Its answer is null when the owner cancels. */
+type Prompt =
+  | { kind: "list"; title: string; items: ListItem[]; cursor: number; answer(index: number | null): void }
+  | { kind: "text"; title: string; hint?: string; value: string; cursor: number; answer(value: string | null): void };
+
+interface Entry extends ListItem {
+  id: string;
+  run(): Promise<void> | void;
+}
+
+interface Level {
+  title?: string;
+  entries(): Entry[];
+  /** The entry the cursor is on; null for the first. */
+  at: string | null;
+}
 
 export interface LiveOptions {
   client: Anthropic;
   paths: Paths;
   terminal: Terminal;
-  /** Run any other command, with its normal output. */
+  /** Run any other command. Resolves to its exit code. */
   command(argv: string[]): Promise<number>;
-}
-
-/** Split what was typed into arguments, keeping quoted text together. */
-export function splitCommand(text: string): string[] {
-  return [...text.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]!);
 }
 
 export function parseUsd(text: string): number | null {
@@ -71,6 +85,8 @@ export class LiveScreen {
   #loadingSteps = false;
   #brief: { key: string; markdown: string } | null = null;
 
+  /** The menus on the way to the one on screen. */
+  readonly #levels: Level[] = [{ entries: () => this.#homeMenu(), at: null }];
   #page: Page | null = null;
   #prompt: Prompt | null = null;
   #notice: Notice | null = null;
@@ -87,6 +103,10 @@ export class LiveScreen {
 
   constructor(options: LiveOptions) {
     this.#o = options;
+  }
+
+  close(): void {
+    this.#quit();
   }
 
   async run(): Promise<void> {
@@ -146,7 +166,7 @@ export class LiveScreen {
     const { client, paths } = this.#o;
     const name = activeTopic(paths) ?? listProjects(paths).find((t) => t !== EXPLORATION_TOPIC);
     if (!name) {
-      this.#attention = "There is no topic yet. Press t to create one.";
+      this.#attention = `There is no topic yet. Create one under "${MENUS.topics}".`;
       this.#budgetAt = Date.now();
       return;
     }
@@ -165,17 +185,16 @@ export class LiveScreen {
     this.#shown = next;
 
     const st = readState(paths, topic);
-    const stale = st.agent_id && !running ? staleResources(paths, this.#project) : [];
-    this.#teamNeeds = !st.agent_id ? "setup" : stale.length ? "update" : null;
+    this.#teamNeeds = running ? null : teamNeeds(paths, this.#project);
     const problems = this.#project.findings.filter((f) => f.severity === "error");
     this.#attention = problems.length
       ? `${this.#project.file} has problems: ${problems.map((f) => f.message).join("; ")}`
-      : !st.agent_id
-        ? "This topic's team is not set up in your Anthropic account yet. Press p to do that; it is free."
-        : stale.length
-          ? "Instructions or settings changed since the team was last updated. Press p to update it; it is free."
+      : this.#teamNeeds === "setup"
+        ? "This topic's team is not set up in your Anthropic account yet."
+        : this.#teamNeeds === "update"
+          ? "Settings or instructions changed since the team was last updated."
           : st.paused
-            ? "This topic is paused, so it starts no sessions. To change that: press : and type resume"
+            ? `This topic is paused, so it starts no sessions. You can resume it under "${MENUS.money}".`
             : null;
     this.#budgetAt = Date.now();
   }
@@ -207,7 +226,7 @@ export class LiveScreen {
         // Beside the refreshes: this can take a while and nothing waits for it.
         void downloadOutputs(client, this.#o.paths, this.#project.config.name, shown.id).catch(() => {});
         this.#budgetAt = 0;
-        this.#notice = { kind: "ok", text: `The session is over: ${this.#ending()}. Press b for its brief.` };
+        this.#notice = { kind: "ok", text: `The session is over: ${this.#ending()}. Its brief is in the menu.` };
       }
       await this.#loadBrief();
     }
@@ -305,7 +324,7 @@ export class LiveScreen {
       this.#page.offset = this.#page.follow ? last : Math.min(this.#page.offset, last);
       return this.#o.terminal.draw(renderPage({ title: this.#page.title, lines, offset: this.#page.offset }, size));
     }
-    this.#o.terminal.draw(renderHome(this.#home(), this.#prompt, this.#notice, size));
+    this.#o.terminal.draw(renderHome(this.#home(), this.#panel(), this.#notice, size));
   }
 
   #home(): HomeView {
@@ -335,60 +354,61 @@ export class LiveScreen {
       budget: c && spend && this.#budgetAt ? { todayUsd: spend.todayUsd, dailyUsd: c.budget.daily_usd, monthUsd: spend.monthUsd, monthlyUsd: c.budget.monthly_usd } : null,
       attention: this.#attention,
       loading: !this.#budgetAt || (s !== null && !loaded),
-      menu: this.#menu().map(({ key, label }) => ({ key, label })),
     };
   }
 
   // -------------------------------------------------------------------------
   // Keys
 
-  #menu(): Array<MenuItem & { run(): Promise<void> | void }> {
-    const s = this.#shown;
-    const running = s !== null && isActive(s);
-    const set = Boolean(this.#project && readState(this.#o.paths, this.#project.config.name).agent_id);
-    const recent = s !== null && s.status !== "terminated" && Date.now() - Date.parse(s.createdAt) < CONTINUE_WITHIN_DAYS * 86_400_000;
-    return [
-      ...(running
-        ? [
-            { key: "m", label: "message the team", run: () => this.#message() },
-            { key: "w", label: "wrap up", run: () => this.#wrapUp() },
-            { key: "+", label: "raise the cap", run: () => this.#raise() },
-            { key: "x", label: "stop", run: () => this.#stop() },
-          ]
-        : [
-            ...(set ? [{ key: "s", label: "start a session", run: () => this.#start() }] : []),
-            ...(set && recent ? [{ key: "c", label: "continue the last one", run: () => this.#continue() }] : []),
-            ...(this.#project && this.#teamNeeds ? [{ key: "p", label: this.#teamNeeds === "setup" ? "set up the team" : "update the team", run: () => this.#command(["provision", this.#project!.config.name]) }] : []),
-          ]),
-      ...(s ? [{ key: "b", label: "brief", run: () => this.#openBrief() }, { key: "l", label: "full log", run: () => this.#openLog() }] : []),
-      ...(set ? [{ key: "e", label: "experiments", run: () => this.#openExperiments() }] : []),
-      ...(this.#project ? [{ key: "d", label: "direction", run: () => this.#direction() }] : []),
-      { key: "t", label: "topics", run: () => this.#topics() },
-      { key: ":", label: "other commands", run: () => this.#other() },
-      { key: "q", label: running ? "close (the session keeps running)" : "close", run: () => this.#quit() },
-    ];
+  #panel(): PanelView {
+    const p = this.#prompt;
+    if (p?.kind === "text") return p;
+    if (p) return { kind: "list", title: p.title, items: p.items, cursor: p.cursor, keys: "↑ ↓ move   Enter choose   Esc cancel" };
+    const { level, entries, cursor } = this.#menu();
+    const deeper = this.#levels.length > 1;
+    return { kind: "list", title: level.title, items: entries, cursor, tall: deeper, keys: `↑ ↓ move   Enter choose   ${deeper ? "Esc back" : "Ctrl-C close"}` };
+  }
+
+  /** The menu on screen. The cursor stays on its entry when others come and go. */
+  #menu(): { level: Level; entries: Entry[]; cursor: number } {
+    const level = this.#levels.at(-1)!;
+    const entries = level.entries();
+    return { level, entries, cursor: Math.max(0, entries.findIndex((e) => e.id === level.at)) };
   }
 
   #key(text: string | undefined, key: Key): void {
     if (key.ctrl && key.name === "c") return this.#quit();
-    if (this.#prompt) this.#promptKey(this.#prompt, text, key);
+    if (this.#prompt?.kind === "text") this.#textKey(this.#prompt, text, key);
+    else if (this.#prompt) this.#choiceKey(this.#prompt, key);
     else if (this.#page) this.#pageKey(this.#page, text, key);
-    else {
-      const item = this.#menu().find((m) => m.key === text);
-      if (item?.key === "q") return this.#quit();
-      if (item && !this.#busy) void this.#act(item.run);
-    }
+    else this.#menuKey(key);
     this.#draw();
   }
 
-  /** Run one menu action; whatever goes wrong is shown, never thrown. */
+  #menuKey(key: Key): void {
+    const { level, entries, cursor } = this.#menu();
+    if (isEnter(key)) {
+      const entry = entries[cursor]!;
+      level.at = entry.id;
+      if (entry.id === "close") this.#quit();
+      else if (!this.#busy) void this.#act(entry.run);
+    } else if (isBack(key)) {
+      if (this.#levels.length > 1 && !this.#busy) {
+        this.#levels.pop();
+        this.#notice = null;
+      }
+    } else level.at = entries[move(cursor, entries.length, key)]!.id;
+  }
+
+  /** Run one menu entry; whatever goes wrong is shown, never thrown. */
   async #act(run: () => Promise<void> | void): Promise<void> {
     this.#busy = true;
     this.#notice = null;
     try {
       await run();
     } catch (e) {
-      this.#notice = { kind: "error", text: typed(describeApiError(e)) };
+      const text = this.#say(describeApiError(e));
+      this.#notice = { kind: "error", text: text.charAt(0).toUpperCase() + text.slice(1) + (/[\w)"]$/.test(text) ? "." : "") };
     } finally {
       this.#busy = false;
       if ((this.#notice as Notice | null)?.kind === "busy") this.#notice = null;
@@ -396,30 +416,29 @@ export class LiveScreen {
     }
   }
 
-  #promptKey(p: Prompt, text: string | undefined, key: Key): void {
+  #choiceKey(p: Prompt & { kind: "list" }, key: Key): void {
+    if (!isEnter(key) && !isBack(key)) {
+      p.cursor = move(p.cursor, p.items.length, key);
+      return;
+    }
+    this.#prompt = null;
+    p.answer(isEnter(key) ? p.cursor : null);
+  }
+
+  #textKey(p: Prompt & { kind: "text" }, text: string | undefined, key: Key): void {
     const answer = (value: string | null) => {
       this.#prompt = null;
       p.answer(value);
     };
-    if (key.name === "escape") return answer(null);
-    if (p.kind === "confirm") {
-      if (text === "y" || text === "Y") answer("y");
-      else if (text === "n" || text === "N" || key.name === "return") answer(null);
-      return;
-    }
-    if (p.kind === "choice") {
-      const n = Number(text);
-      if (Number.isInteger(n) && n >= 1 && n <= p.options.length) answer(String(n - 1));
-      return;
-    }
     const chars = [...p.value];
     const set = (next: string[], cursor: number) => {
       p.value = next.join("");
       p.cursor = Math.max(0, Math.min(next.length, cursor));
     };
-    if (key.name === "paste-start") this.#pasting = true;
+    if (key.name === "escape") answer(null);
+    else if (key.name === "paste-start") this.#pasting = true;
     else if (key.name === "paste-end") this.#pasting = false;
-    else if (key.name === "return" || key.name === "enter") {
+    else if (isEnter(key)) {
       if (this.#pasting) set(chars.toSpliced(p.cursor, 0, " "), p.cursor + 1);
       else answer(p.value.trim());
     } else if (key.name === "backspace") {
@@ -431,8 +450,8 @@ export class LiveScreen {
     else if (key.name === "end" || (key.ctrl && key.name === "e")) set(chars, chars.length);
     else if (key.ctrl && key.name === "u") set([], 0);
     else if (text && !key.ctrl && !key.meta) {
-      const typed = [...clean(text)];
-      set(chars.toSpliced(p.cursor, 0, ...typed), p.cursor + typed.length);
+      const added = [...clean(text)];
+      set(chars.toSpliced(p.cursor, 0, ...added), p.cursor + added.length);
     }
   }
 
@@ -444,13 +463,13 @@ export class LiveScreen {
       p.offset = Math.max(0, Math.min(last, offset));
       p.follow = p.follow && p.offset === last;
     };
-    if (text === "q" || key.name === "escape") this.#page = null;
-    else if (key.name === "up" || text === "k") to(p.offset - 1);
-    else if (key.name === "down" || text === "j") to(p.offset + 1);
+    if (text === "q" || isBack(key)) this.#page = null;
+    else if (key.name === "up") to(p.offset - 1);
+    else if (key.name === "down" || isEnter(key)) to(p.offset + 1);
     else if (key.name === "pageup") to(p.offset - room);
     else if (key.name === "pagedown" || text === " ") to(p.offset + room);
-    else if (key.name === "home" || text === "g") to(0);
-    else if (key.name === "end" || text === "G") {
+    else if (key.name === "home") to(0);
+    else if (key.name === "end") {
       to(last);
       p.follow = true;
     }
@@ -459,18 +478,19 @@ export class LiveScreen {
   // -------------------------------------------------------------------------
   // Questions
 
-  #ask(label: string, opts: { value?: string; hint?: string } = {}): Promise<string | null> {
+  #ask(title: string, opts: { value?: string; hint?: string } = {}): Promise<string | null> {
     const value = opts.value ?? "";
-    return new Promise((answer) => this.#show({ kind: "text", label, hint: opts.hint, value, cursor: [...value].length, answer }));
+    return new Promise((answer) => this.#show({ kind: "text", title, hint: opts.hint, value, cursor: [...value].length, answer }));
   }
 
-  async #confirm(label: string): Promise<boolean> {
-    return (await new Promise<string | null>((answer) => this.#show({ kind: "confirm", label, answer }))) === "y";
+  #choose(title: string, items: ListItem[], cursor = 0): Promise<number | null> {
+    return new Promise((answer) => this.#show({ kind: "list", title, items, cursor: Math.max(0, cursor), answer }));
   }
 
-  async #choose(label: string, options: string[]): Promise<number | null> {
-    const n = await new Promise<string | null>((answer) => this.#show({ kind: "choice", label, options: options.slice(0, 9), answer }));
-    return n === null ? null : Number(n);
+  /** A yes or no question. Unless it is harmless, the cursor starts on No, so that Enter alone changes nothing. */
+  async #confirm(question: string, yes: string, opts: { harmless?: boolean } = {}): Promise<boolean> {
+    const no = { label: "No, go back" };
+    return opts.harmless ? (await this.#choose(question, [{ label: yes }, no])) === 0 : (await this.#choose(question, [no, { label: yes }])) === 1;
   }
 
   #show(prompt: Prompt): void {
@@ -478,35 +498,47 @@ export class LiveScreen {
     this.#draw();
   }
 
-  /** Ask for an amount until it is within the limits, or null if cancelled. */
-  async #askUsd(label: string, suggestion: number, max: number): Promise<number | null> {
-    let hint: string | undefined;
-    let value = String(suggestion);
+  /** Choose an amount from a few that fit, or type another one. Null if cancelled. */
+  async #askUsd(title: string, opts: { suggested: number; max: number; about?: (usd: number) => string }): Promise<number | null> {
+    const amounts = [...new Set([2, 5, 10, 15, 20, opts.suggested])].filter((a) => a <= opts.max).sort((a, b) => a - b);
+    const items = [...amounts.map((a) => ({ label: usdText(a), hint: opts.about?.(a) })), { label: "Another amount" }];
+    const choice = await this.#choose(title, items, amounts.indexOf(opts.suggested));
+    if (choice === null) return null;
+    if (amounts[choice] !== undefined) return amounts[choice];
+    let hint = `Between $0.50 and ${usdText(opts.max)}.`;
+    let value = "";
     for (;;) {
-      const text = await this.#ask(label, { value, hint });
+      const text = await this.#ask("How many dollars?", { value, hint });
       if (text === null) return null;
       const usd = parseUsd(text);
-      if (usd !== null && usd >= 0.5 && usd <= max) return usd;
-      hint = `Please enter an amount between $0.50 and $${max}.`;
+      if (usd !== null && usd >= 0.5 && usd <= opts.max) return usd;
+      hint = `Please enter an amount between $0.50 and ${usdText(opts.max)}.`;
       value = text;
     }
   }
 
   /** Last question before spending. Says so when it goes over today's limit. */
-  async #confirmSpend(action: string, mayStillSpend: number): Promise<{ ignoreDaily: boolean } | null> {
-    const { daily_usd } = this.#project!.config.budget;
-    const { today, spent } = this.#left();
+  async #confirmSpend(action: string, yes: string, mayStillSpend: number): Promise<{ ignoreDaily: boolean } | null> {
+    const { today, spent, daily } = this.#left();
     const over = mayStillSpend > today + 1e-9;
-    const question = over ? `${action} This goes over today's limit of $${daily_usd}: $${spent.toFixed(2)} is spent already. Go ahead anyway?` : `${action} Go ahead?`;
-    return (await this.#confirm(question)) ? { ignoreDaily: over } : null;
+    const question = over ? `${action} This goes over today's limit of ${usdText(daily)}: $${spent.toFixed(2)} is spent already.` : action;
+    return (await this.#confirm(question, over ? `${yes}, over today's limit` : yes)) ? { ignoreDaily: over } : null;
   }
 
-  #left(): { today: number; month: number; spent: number } {
+  #left(): { today: number; month: number; spent: number; daily: number } {
     const c = this.#project!.config;
     const spend = summarizeSpend(this.#sessions, readExternalSpend(this.#o.paths, c.name), c.schedule.timezone);
     const reserved = scheduleReservation(this.#o.paths);
-    return { today: c.budget.daily_usd - spend.todayUsd - reserved.todayUsd, month: c.budget.monthly_usd - spend.monthUsd - reserved.monthUsd, spent: spend.todayUsd };
+    return {
+      today: c.budget.daily_usd - spend.todayUsd - reserved.todayUsd,
+      month: c.budget.monthly_usd - spend.monthUsd - reserved.monthUsd,
+      spent: spend.todayUsd,
+      daily: c.budget.daily_usd,
+    };
   }
+
+  // -------------------------------------------------------------------------
+  // Doing things
 
   #working(text: string): void {
     this.#notice = { kind: "busy", text };
@@ -525,35 +557,215 @@ export class LiveScreen {
     }
   }
 
+  /** Back to the first menu, with fresh numbers and what was done. */
   async #finished(text: string): Promise<void> {
     await this.#reload();
+    this.#levels.length = 1;
     this.#notice = { kind: "ok", text };
   }
 
-  // -------------------------------------------------------------------------
-  // Actions
+  /** Run a command and collect what it prints. A command that fails becomes an error. */
+  async #collect(argv: string[]): Promise<string[]> {
+    const { result, lines } = await capture(Math.min(this.#o.terminal.size().columns - 2, 150), () => this.#o.command(argv));
+    if (result !== 0) throw new Error(stripVTControlCharacters(lines.join("\n")).replace(/^error /m, "").trim() || "that did not work");
+    return lines;
+  }
 
-  async #start(): Promise<void> {
-    const { client, paths } = this.#o;
-    const project = requireTopic(this.#project!.config.name, paths);
-    const c = project.config;
-    if (staleResources(paths, project).length) {
-      if (!(await this.#confirm("The team has to be updated with your latest settings and instructions first. That is free. Update it now?"))) return;
-      await this.#command(["provision", c.name]);
-      if (staleResources(paths, project).length) throw new Error("the team was not updated, so no session was started");
+  /** Show what a command prints as a page. */
+  async #output(title: string, argv: string[], opts: { markdown?: boolean; changes?: string } = {}): Promise<void> {
+    if (!opts.changes) this.#working("Loading");
+    const lines = await (opts.changes ? this.#send(opts.changes, () => this.#collect(argv)) : this.#collect(argv));
+    if (opts.markdown) this.#openText(title, lines.join("\n"));
+    else {
+      const said = lines.map((l) => this.#say(l));
+      this.#openPage(title, (columns) => said.flatMap((l) => fold(l, columns - 2)).map((l) => ` ${l}`));
     }
+    if (opts.changes) await this.#reload();
+  }
+
+  #openText(title: string, text: string): void {
+    const said = this.#say(text);
+    this.#openPage(title, (columns) => markdown(said, Math.min(columns - 2, 100)).map((l) => ` ${l}`));
+  }
+
+  #openPage(title: string, lines: (columns: number) => string[], follow = false): void {
+    this.#page = { title, lines, offset: 0, follow };
+  }
+
+  /** Messages that name a command to type name the menu entry instead. */
+  #say(text: string): string {
+    return inMenu(text, listProjects(this.#o.paths));
+  }
+
+  #name(): string {
+    if (!this.#project) throw new Error("there is no topic yet; create one first");
+    return this.#project.config.name;
+  }
+
+  /** The topic's memory in the cloud. */
+  #memory(topic = this.#name()): RemoteMemoryBackend {
+    const store = readState(this.#o.paths, topic).memory_store_id;
+    if (!store) throw new Error(`the team of ${topic} is not set up yet (run: everloop provision)`);
+    return new RemoteMemoryBackend(this.#o.client, store);
+  }
+
+  /** Make sure the topic's team exists and has the latest instructions. False if the owner declines. */
+  async #teamReady(project: LoadedProject): Promise<boolean> {
+    const { paths } = this.#o;
+    const { name } = project.config;
+    const needs = teamNeeds(paths, project);
+    if (!needs) return true;
+    const question =
+      needs === "setup"
+        ? `The team of ${name} is not set up in your Anthropic account yet. That is free. Set it up now?`
+        : "The team has to be updated with your latest settings and instructions first. That is free. Update it now?";
+    if (!(await this.#confirm(question, needs === "setup" ? "Yes, set it up" : "Yes, update it", { harmless: true }))) return false;
+    await this.#send(needs === "setup" ? "Setting up the team" : "Updating the team", () => this.#collect(["provision", name]));
+    await this.#reload();
+    if (teamNeeds(paths, project)) throw new Error("the team is still not up to date");
+    return true;
+  }
+
+  // -------------------------------------------------------------------------
+  // Menus
+
+  #enter(title: string, entries: () => Entry[]): void {
+    this.#levels.push({ title, entries, at: null });
+  }
+
+  #homeMenu(): Entry[] {
+    const s = this.#shown;
+    const running = s !== null && isActive(s);
+    const recent = s !== null && s.status !== "terminated" && Date.now() - Date.parse(s.createdAt) < CONTINUE_WITHIN_DAYS * 86_400_000;
+    const session: Entry[] = !this.#project || !this.#budgetAt
+      ? []
+      : running
+        ? [
+            entry("tell", "Correct the team, or ask for something", () => this.#message()),
+            { id: "wrap-up", label: "Wrap up", hint: "No new work: review, write the brief and publish", run: () => this.#wrapUp() },
+            { id: "raise", label: "Raise the cap", hint: s.budgetUsd === null ? undefined : `Now $${s.budgetUsd.toFixed(2)}`, run: () => this.#raise() },
+            entry("stop", "Right now. You can continue it later", () => this.#stop()),
+          ]
+        : [
+            entry("run", "Choose what it may spend. It runs with your computer off", () => this.#start(this.#name())),
+            ...(recent ? [entry("continue", "Finish it up, or give it more money", () => this.#continue())] : []),
+            ...(this.#teamNeeds
+              ? [{ ...entry("provision", "Free", () => this.#provision()), label: this.#teamNeeds === "setup" ? "Set up the team" : "Update the team" }]
+              : []),
+          ];
+    const reading: Entry[] = s && this.#budgetAt
+      ? [
+          entry("brief", running ? "What the team has written so far" : "What the last session did, in plain words", () => this.#openBrief()),
+          entry("watch", running ? "Every message and step, as it happens" : "Every message and step of the last session", () => this.#openLog()),
+        ]
+      : [];
+    const menu = (id: keyof typeof MENUS, hint: string, entries: () => Entry[]): Entry => ({ id, label: MENUS[id], hint, run: () => this.#enter(MENUS[id], entries) });
+    return [
+      ...session,
+      ...reading,
+      ...(this.#project ? [{ ...menu("results", "Experiments, reports, the team's notes", () => this.#resultsMenu()), gap: true }] : []),
+      menu("topics", "What the team works on, and ideas for more", () => this.#topicsMenu()),
+      ...(this.#project ? [menu("money", "What was spent, and sessions that start by themselves", () => this.#moneyMenu())] : []),
+      menu("setup", "The team, your sign-in, health check, tools", () => this.#setupMenu()),
+      { id: "close", label: "Close", hint: running ? "The session keeps running" : undefined, run: () => this.#quit() },
+    ];
+  }
+
+  #resultsMenu(): Entry[] {
+    const name = this.#name();
+    return [
+      entry("experiments", "What was tested, with the verdict and numbers", () => this.#experiments()),
+      { id: "briefs", label: "Briefs of all sessions", hint: "What each one did, in plain words", run: () => this.#briefs() },
+      entry("report", "State, decisions and experiments in one page", () => this.#output("Report", ["report", name], { markdown: true })),
+      entry("memory", "What it wrote down for its next sessions", () => this.#notes()),
+      entry("sync", "The notes, and the files sessions produced", () => this.#output("Copied to this computer", ["sync", name], { changes: "Copying. This can take a minute" })),
+    ];
+  }
+
+  #topicsMenu(): Entry[] {
+    const direction: Entry[] = this.#project
+      ? [
+          entry("steer", "What the next sessions focus on", () => this.#direction()),
+          { id: "direction", label: "Read the direction", hint: "Everything you asked for so far", run: () => this.#openText("Direction", readDirection(this.#project!.dir)) },
+        ]
+      : [];
+    return [
+      ...direction,
+      { ...entry("topic", this.#project ? `Now ${activeTopic(this.#o.paths) ?? "none"}` : "", () => this.#switchTopic()), gap: direction.length > 0 },
+      entry("topic new", "You give it a name and a goal", () => this.#newTopic()),
+      entry("ideas", "What a search for new topics found", () => this.#ideas()),
+      entry("explore", "A session that searches for ideas. Asks what it may spend", () => this.#start(EXPLORATION_TOPIC)),
+    ];
+  }
+
+  #moneyMenu(): Entry[] {
+    const name = this.#name();
+    const paused = readState(this.#o.paths, name).paused;
+    return [
+      entry("costs", "Against your daily and monthly limits", () => this.#output("Spending", ["costs", name])),
+      { ...entry("schedule", "When they would run and what they could cost", () => this.#output("Automatic sessions", ["schedule", name])), gap: true },
+      entry("schedule --apply", "Sessions that start without you. Asks first", () => this.#scheduleOn()),
+      paused
+        ? entry("resume", "Allow sessions again", () => this.#pause(false))
+        : entry("pause", "No new sessions until you resume it", () => this.#pause(true)),
+    ];
+  }
+
+  #setupMenu(): Entry[] {
+    const topic = this.#project ? [this.#project.config.name] : [];
+    const ofTopic: Entry[] = this.#project
+      ? [
+          entry("status", "Ids, budget and recent sessions", () => this.#output("Overview", ["status", ...topic])),
+          { ...entry("provision", "Free. Needed after settings or instructions change", () => this.#provision()), gap: true },
+          { id: "provision-plan", label: "What an update would change", hint: "Changes nothing", run: () => this.#output("What an update would change", ["provision", ...topic, "--dry-run"]) },
+          entry("prompt", "What each agent is told", () => this.#instructions()),
+          { id: "preview", label: "Preview a session", hint: "The exact request, not sent", run: () => this.#output("Preview, not sent", ["run", ...topic, "--dry-run"]) },
+        ]
+      : [];
+    return [
+      entry("doctor", "Tools, sign-in, settings, results repository", () => this.#output("Health check", ["doctor", ...topic])),
+      ...ofTopic,
+      entry("agents", "All agents EverLoop created", () => this.#output("Agents", ["agents"])),
+      { ...entry("login", "How it works, and whether it does", () => this.#output("Sign-in", ["login"])), gap: true },
+      entry("init", "Folders and topics on this computer", () => this.#output("Where things are stored", ["init"])),
+      ...(this.#project ? [entry("demo", "Runs on this computer, free", () => this.#demo())] : []),
+      entry("providers", "For later: rented GPUs are switched off", () => this.#output("GPU options", ["providers"])),
+      { id: "gpu-try", label: "Try the GPU queue", hint: "Simulated, free", run: () => this.#output("GPU queue, simulated", ["providers", "simulate"]) },
+      entry("schema", "For developers: what an experiment record contains", () => this.#output("Record format", ["schema"])),
+    ];
+  }
+
+  // -------------------------------------------------------------------------
+  // The session
+
+  async #start(topic: string): Promise<void> {
+    const { client, paths } = this.#o;
+    if (this.#shown && isActive(this.#shown)) throw new Error("a session is running, and only one can run at a time");
+    const project = requireTopic(topic, paths);
+    const c = project.config;
+    if (!(await this.#teamReady(project))) return;
     const token = resultsToken(project);
     if (c.results_repository && !token) {
-      if (!(await this.#confirm(`${c.results_repository.token_env} is not set in .env, so the team cannot publish to the results repository. Start without publishing?`))) return;
+      const question = `${c.results_repository.token_env} is not set in .env, so the team cannot publish to the results repository.`;
+      if (!(await this.#confirm(question, "Start without publishing"))) return;
     }
     const left = this.#left();
-    const fits = Math.floor(Math.min(c.budget.session_usd, left.today, left.month) * 100) / 100;
-    const cap = await this.#askUsd(`How much may this session spend at most? Left today: $${Math.max(0, left.today).toFixed(2)}`, fits >= 0.5 ? fits : c.budget.session_usd, c.budget.session_usd);
+    const max = c.budget.session_usd;
+    const fits = Math.floor(Math.min(max, left.today, left.month) * 100) / 100;
+    const cap = await this.#askUsd(`How much may this session spend at most? Left today: $${Math.max(0, left.today).toFixed(2)}`, {
+      suggested: fits >= 0.5 ? fits : Math.min(5, max),
+      max,
+      about: (usd) => (usd > left.today ? "goes over today's limit" : usd === fits && fits < max ? "all that is left" : ""),
+    });
     if (cap === null) return;
-    const note = await this.#ask("Anything it should focus on?", { hint: "Leave empty to follow the backlog and your direction." });
-    if (note === null) return;
-    const go = await this.#confirmSpend(`Start a session on ${c.name} that may spend up to $${cap.toFixed(2)}.`, cap);
+    const exploring = c.mode === "explore";
+    const about = await this.#ask(exploring ? "An area you are curious about?" : "Anything it should focus on?", {
+      hint: exploring ? "Leave empty to let the team look anywhere." : "Leave empty to follow the backlog and your direction.",
+    });
+    if (about === null) return;
+    const go = await this.#confirmSpend(`Start a session on ${c.name} that may spend up to $${cap.toFixed(2)}?`, "Yes, start it", cap);
     if (!go) return;
+    const note = about && exploring ? `Look in this area: ${about}` : about;
     await this.#send("Starting the session", () => startSession({ client, paths, project, note: note || undefined, resultsToken: token, capUsd: cap, ignoreDaily: go.ignoreDaily }));
     await this.#finished("Started. It runs in Anthropic's cloud, so you can close this window at any time.");
   }
@@ -564,16 +776,16 @@ export class LiveScreen {
     const sessionId = this.#shown!.id;
     const max = project.config.budget.session_usd;
     const choice = await this.#choose("What should the last session do?", [
-      `Finish up: review, write the brief and publish. Up to $${WRAP_UP_USD.toFixed(2)}`,
-      "Go on with the research. You choose the amount",
+      { label: "Finish up", hint: `Review, write the brief and publish. Up to ${usdText(WRAP_UP_USD)}` },
+      { label: "Go on with the research", hint: "You choose the amount" },
     ]);
     if (choice === null) return;
     const wrapUp = choice === 0;
-    const add = wrapUp ? WRAP_UP_USD : await this.#askUsd("How much more may it spend?", Math.min(10, max), max);
+    const add = wrapUp ? WRAP_UP_USD : await this.#askUsd("How much more may it spend?", { suggested: Math.min(5, max), max });
     if (add === null) return;
     const note = wrapUp ? "" : await this.#ask("What should it do with it?", { hint: "Leave empty to let it go on where it stopped." });
     if (note === null) return;
-    const go = await this.#confirmSpend(`Continue the last session with up to $${add.toFixed(2)} more.`, add);
+    const go = await this.#confirmSpend(`Continue the last session with up to $${add.toFixed(2)} more?`, "Yes, continue it", add);
     if (!go) return;
     await this.#send("Continuing the session", () => continueSession({ client, paths, project, sessionId, addUsd: add, wrapUp, note: note || undefined, ignoreDaily: go.ignoreDaily }));
     await this.#finished(`The session is running again, with up to $${add.toFixed(2)} more.`);
@@ -583,7 +795,10 @@ export class LiveScreen {
     const sessionId = this.#shown!.id;
     const text = await this.#ask("Your message to the manager:");
     if (!text) return;
-    const how = await this.#choose("When should it be read?", ["At the manager's next step", "Now: interrupt the whole team first"]);
+    const how = await this.#choose("When should it be read?", [
+      { label: "At the manager's next step", hint: "The team keeps working" },
+      { label: "Now", hint: "Interrupts the whole team first" },
+    ]);
     if (how === null) return;
     await this.#send("Sending", () => messageSession(this.#o.client, sessionId, text, { now: how === 1 }));
     await this.#finished(how === 1 ? "Sent. The team was interrupted to read it." : "Sent. The manager reads it at its next step.");
@@ -592,8 +807,8 @@ export class LiveScreen {
   async #wrapUp(): Promise<void> {
     const { client, paths } = this.#o;
     const sessionId = this.#shown!.id;
-    const ok = await this.#confirm(`Ask the team to finish now: no new work, review what is there, write the brief and publish. It may spend up to $${WRAP_UP_USD.toFixed(2)} more, or less if the cap comes first. Go ahead?`);
-    if (!ok) return;
+    const question = `Ask the team to finish now? No new work: it reviews what is there, writes the brief and publishes. That may cost up to ${usdText(WRAP_UP_USD)} more, or less if the cap comes first.`;
+    if (!(await this.#confirm(question, "Yes, wrap up"))) return;
     const r = await this.#send("Asking the team to finish", () => wrapUpRunning({ client, paths, sessionId }));
     await this.#finished(`The team was asked to finish. The session's cap is now $${r.capUsd.toFixed(2)}.`);
   }
@@ -602,12 +817,13 @@ export class LiveScreen {
     const { client, paths } = this.#o;
     const project = this.#project!;
     const s = this.#shown!;
+    const cap = s.budgetUsd ?? 0;
     const max = project.config.budget.session_usd;
-    const add = await this.#askUsd(`Raise the cap of $${(s.budgetUsd ?? 0).toFixed(2)} by how much?`, Math.min(5, max), max);
+    const add = await this.#askUsd(`Raise the cap of $${cap.toFixed(2)} by how much?`, { suggested: Math.min(5, max), max, about: (usd) => `to $${(cap + usd).toFixed(2)}` });
     if (add === null) return;
     const note = await this.#ask("Tell the manager what it is for?", { hint: "Leave empty to only raise the cap. A message costs a little, because the manager has to read it." });
     if (note === null) return;
-    const go = await this.#confirmSpend(`Let this session spend up to $${((s.budgetUsd ?? 0) + add).toFixed(2)} in total.`, Math.max(0, (s.budgetUsd ?? 0) - (s.listCostUsd ?? 0)) + add);
+    const go = await this.#confirmSpend(`Let this session spend up to $${(cap + add).toFixed(2)} in total?`, "Yes, raise it", Math.max(0, cap - (s.listCostUsd ?? 0)) + add);
     if (!go) return;
     const r = await this.#send("Raising the cap", () => raiseCap({ client, paths, project, sessionId: s.id, addUsd: add, note: note || undefined, ignoreDaily: go.ignoreDaily }));
     await this.#finished(`The session's cap is now $${r.capUsd.toFixed(2)}.`);
@@ -615,7 +831,7 @@ export class LiveScreen {
 
   async #stop(): Promise<void> {
     const sessionId = this.#shown!.id;
-    if (!(await this.#confirm("Stop the whole team now? What it saved so far is kept, and you can continue the session later. Work in progress may be lost."))) return;
+    if (!(await this.#confirm("Stop the whole team now? What it saved so far is kept, and you can continue the session later. Work in progress may be lost.", "Yes, stop it"))) return;
     await this.#send("Stopping the team", () => stopSession(this.#o.client, sessionId));
     this.#working("The team was told to stop. That can take a moment.");
     await this.#reload();
@@ -623,8 +839,7 @@ export class LiveScreen {
 
   async #openBrief(): Promise<void> {
     this.#working("Putting the brief together");
-    const text = await this.#loadBrief();
-    this.#openPage("Brief", (columns) => markdown(text, Math.min(columns - 2, 100)).map((l) => ` ${l}`));
+    this.#openText("Brief", await this.#loadBrief());
   }
 
   #openLog(): void {
@@ -634,60 +849,194 @@ export class LiveScreen {
     this.#openPage("Full log", (columns) => [...logLines(this.#activity.log, zone, columns), "", ...wrap(`In the browser: ${url}`, columns - 2).map((l) => ` ${l}`)], true);
   }
 
-  async #openExperiments(): Promise<void> {
+  // -------------------------------------------------------------------------
+  // Results
+
+  async #experiments(): Promise<void> {
+    const name = this.#name();
     this.#working("Loading the experiments");
-    const store = readState(this.#o.paths, this.#project!.config.name).memory_store_id!;
-    const { records } = await loadLedger(new RemoteMemoryBackend(this.#o.client, store));
-    const text = records
-      .toReversed()
-      .map((r) => {
-        const result = r.outcome.verdict === "not_evaluated" ? r.status.replaceAll("_", " ") : r.outcome.verdict;
-        return `**${r.id}: ${result}** (${r.created_at.slice(0, 10)})\n${r.research_question}\n${r.outcome.summary}`;
-      })
-      .join("\n\n");
-    this.#openPage("Experiments", (columns) => markdown(text || "No experiments yet.", Math.min(columns - 2, 100)).map((l) => ` ${l}`));
+    const { records, invalid } = await loadLedger(this.#memory());
+    if (!records.length && !invalid.length) {
+      this.#notice = { kind: "ok", text: "No experiments yet." };
+      return;
+    }
+    const list: Entry[] = records.toReversed().map((r) => ({
+      id: r.id,
+      label: `${r.id}  ${r.outcome.verdict === "not_evaluated" ? r.status.replaceAll("_", " ") : r.outcome.verdict}`,
+      hint: r.research_question,
+      run: () => this.#output(r.id, ["results", name, r.id]),
+    }));
+    this.#enter("Experiments", () => [
+      ...list,
+      { id: "all", label: "All, with checks", hint: "Whether every record is complete and unchanged", gap: true, run: () => this.#output("Experiments", ["experiments", name, "--audit"]) },
+    ]);
   }
 
-  #openPage(title: string, lines: (columns: number) => string[], follow = false): void {
-    this.#page = { title, lines, offset: 0, follow };
+  #briefs(): void {
+    const project = this.#project!;
+    const { name, schedule } = project.config;
+    const sessions = () => this.#sessions.filter((s) => s.topic === name);
+    if (!sessions().length) throw new Error("no session of this topic yet");
+    this.#enter("Briefs", () =>
+      sessions().map((s) => ({
+        id: s.id,
+        label: when(s.createdAt, schedule.timezone),
+        hint: `${s.listCostUsd === null ? "cost not known yet" : `$${s.listCostUsd.toFixed(2)}`}${isActive(s) ? ", running" : ""}`,
+        run: async () => {
+          this.#working("Putting the brief together");
+          this.#openText("Brief", (await writeBrief(this.#o.client, this.#o.paths, project, s)).markdown);
+        },
+      })),
+    );
   }
+
+  async #notes(): Promise<void> {
+    this.#working("Loading the notes");
+    const { config } = this.#project!;
+    const memory = this.#memory();
+    const about = new Map(layoutFor(config).map((l) => [l.path, l.purpose]));
+    const files = await memory.list("/");
+    const list: Entry[] = files.map((f) => ({
+      id: f.path,
+      label: f.path.slice(1),
+      hint: about.get(f.path) ?? (f.path.startsWith("/journal/") ? "Brief of one session" : f.path.startsWith("/experiments/") ? "Record of one experiment" : f.path.startsWith("/literature/") ? "Notes on papers and code" : ""),
+      run: async () => {
+        this.#working("Loading");
+        const text = await memory.read(f.path);
+        if (text === null) throw new Error(`${f.path} is gone`);
+        if (f.path.endsWith(".md")) this.#openText(f.path.slice(1), text);
+        else this.#openPage(f.path.slice(1), (columns) => text.split("\n").flatMap((l) => fold(clean(l), columns - 2)).map((l) => ` ${l}`));
+      },
+    }));
+    if (!list.length) throw new Error("the team has no notes yet");
+    this.#enter(PLACES.memory.label, () => list);
+  }
+
+  // -------------------------------------------------------------------------
+  // Topics
 
   async #direction(): Promise<void> {
-    const { client, paths } = this.#o;
     const project = this.#project!;
+    const { name } = project.config;
     const now = /^## .*\n+([\s\S]*?)(?=\n## |$(?![\s\S]))/m.exec(readDirection(project.dir))?.[1]?.trim();
     const text = await this.#ask("What should the next sessions focus on?", { hint: now ? `Now: ${firstLine(now)}` : "Nothing is set, so the team follows its backlog." });
     if (!text) return;
     const direction = addDirection(project.dir, text);
-    const store = readState(paths, project.config.name).memory_store_id;
-    if (store) await this.#send("Saving", () => new RemoteMemoryBackend(client, store).write(DIRECTION_PATH, direction));
+    if (readState(this.#o.paths, name).memory_store_id) await this.#send("Saving", () => this.#memory(name).write(DIRECTION_PATH, direction));
     this.#notice = { kind: "ok", text: "Saved. It applies from the next session on, until you change it. For a session that is running now, send a message." };
   }
 
-  async #topics(): Promise<void> {
+  async #switchTopic(): Promise<void> {
     const { paths } = this.#o;
     const names = listProjects(paths);
+    if (!names.length) throw new Error("there is no topic yet; create one first");
     const active = activeTopic(paths);
-    const choice = await this.#choose("Which topic?", [...names.slice(0, 8).map((n) => `${n}${n === active ? " (current)" : ""}`), "Create a new topic"]);
-    if (choice === null) return;
-    const picked = names.slice(0, 8)[choice];
-    if (picked === active) return;
-    if (picked) return this.#command(["topic", "switch", picked]);
+    const items = names.map((n) => ({ label: n, hint: [n === active ? "current" : "", titleOf(paths, n)].filter(Boolean).join(": ") }));
+    const choice = await this.#choose("Which topic should the team work on?", items, names.indexOf(active ?? ""));
+    if (choice !== null && names[choice] !== active) await this.#switchTo(names[choice]!);
+  }
+
+  async #switchTo(name: string): Promise<void> {
+    const { paths } = this.#o;
+    const st = readState(paths, name);
+    // Its schedule starts again, and that spends money.
+    if (st.paused && st.deployment_id && st.schedule) {
+      const question = `${name} has automatic sessions, which start again when you switch to it: up to $${st.schedule.session_usd.toFixed(2)} each.`;
+      if (!(await this.#confirm(question, "Switch, and let them start"))) return;
+    }
+    const before = activeTopic(paths);
+    await this.#send("Switching", () => this.#collect(["topic", "switch", name, "--yes"]));
+    await this.#finished(`The topic is now ${name}.${before && before !== name ? ` ${before} is paused and keeps everything it learned.` : ""}`);
+    if (teamNeeds(paths, loadProject(paths, name)) === "setup") await this.#teamReady(loadProject(paths, name));
+  }
+
+  async #newTopic(): Promise<void> {
     const name = await this.#ask("A short name for it, such as battery-life:", { hint: "Lowercase letters, numbers and dashes." });
     if (!name) return;
     const goal = await this.#ask("What do you want to find out?", { hint: "One or two sentences. The team works towards this." });
-    if (!goal) return;
-    await this.#command(["topic", "new", name, "--goal", goal]);
-    if (listProjects(paths).includes(name) && (await this.#confirm(`Switch to ${name} now?`))) await this.#command(["topic", "switch", name]);
+    if (goal) await this.#createTopic(name, ["topic", "new", name, "--goal", goal]);
   }
 
-  async #other(): Promise<void> {
-    const text = await this.#ask("Command:", { hint: "For example: status, costs, doctor, ideas. Type help for all of them." });
-    if (text) await this.#command(splitCommand(text.replace(/^(npm run )?everloop( --)? /, "")));
+  async #createTopic(name: string, argv: string[]): Promise<void> {
+    await this.#send("Creating the topic", () => this.#collect(argv));
+    if (await this.#confirm(`${name} is created. Switch to it now?`, "Yes, switch", { harmless: true })) return this.#switchTo(name);
+    this.#notice = { kind: "ok", text: `${name} is created. You can switch to it at any time.` };
   }
 
-  /** Leave the screen, run a command with its normal output, and come back. */
-  async #command(argv: string[]): Promise<void> {
+  async #ideas(): Promise<void> {
+    const { paths } = this.#o;
+    const none = `There are no ideas yet. "${PLACES.explore.label}" starts a session that searches for some.`;
+    const known = listProjects(paths).includes(EXPLORATION_TOPIC) && readState(paths, EXPLORATION_TOPIC).memory_store_id;
+    this.#working("Loading the ideas");
+    const text = known ? await this.#memory(EXPLORATION_TOPIC).read(IDEAS_PATH) : null;
+    const ideas = text === null ? [] : parseIdeas(text).ideas;
+    if (!ideas.length) {
+      this.#notice = { kind: "ok", text: none };
+      return;
+    }
+    this.#enter("Ideas", () =>
+      ideas.map((idea) => ({
+        id: idea.id,
+        label: idea.title,
+        hint: `${idea.score} of 10, about ${idea.estimated_sessions} sessions`,
+        run: () =>
+          this.#enter(idea.title, () => [
+            { id: "read", label: "Read it", hint: "Goal, reasons, first experiment and risks", run: () => this.#output(idea.id, ["ideas", idea.id]) },
+            { id: "make", label: "Make it a topic", hint: "Free. Sessions are separate", run: () => this.#createTopic(idea.slug, ["topic", "new", "--from", idea.id]) },
+          ]),
+      })),
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // Money and setup
+
+  async #scheduleOn(): Promise<void> {
+    const project = requireTopic(this.#name(), this.#o.paths);
+    const { name, schedule } = project.config;
+    if (!schedule.enabled) {
+      throw new Error(`automatic sessions are switched off in topics/${name}/everloop.yaml. Look at "${PLACES.schedule.label}" first. To allow them, set enabled to true under schedule in that file`);
+    }
+    if (!(await this.#teamReady(project))) return;
+    const plan = planSchedule(this.#o.paths, project, resultsToken(project));
+    if (plan.errors.length) throw new Error(plan.errors.join("\n"));
+    const question = `Let sessions start by themselves ("${schedule.cron}", ${schedule.timezone})? They can spend up to $${plan.exposure.monthlyUsd.toFixed(2)} a month, until you pause the topic.`;
+    if (!(await this.#confirm(question, "Yes, turn them on"))) return;
+    await this.#output("Automatic sessions", ["schedule", name, "--apply", "--yes"], { changes: "Turning on automatic sessions" });
+  }
+
+  async #pause(paused: boolean): Promise<void> {
+    const name = this.#name();
+    const st = readState(this.#o.paths, name);
+    if (!paused && st.deployment_id && st.schedule) {
+      if (!(await this.#confirm(`Resuming ${name} also starts its automatic sessions again: up to $${st.schedule.session_usd.toFixed(2)} each.`, "Resume, and let them start"))) return;
+    }
+    await this.#send(paused ? "Pausing" : "Resuming", () => this.#collect([paused ? "pause" : "resume", name]));
+    await this.#finished(paused ? `${name} is paused: no new sessions until you resume it. A session that is running goes on.` : `${name} can start sessions again.`);
+  }
+
+  async #provision(): Promise<void> {
+    await this.#output("The team", ["provision", this.#name()], { changes: "Updating the team" });
+  }
+
+  async #instructions(): Promise<void> {
+    const name = this.#name();
+    const choice = await this.#choose("Whose instructions?", ROLES.map((r) => ({ label: r.charAt(0).toUpperCase() + r.slice(1) })));
+    if (choice !== null) await this.#output(`Instructions: ${ROLES[choice]}`, ["prompt", name, ROLES[choice]!], { markdown: true });
+  }
+
+  async #demo(): Promise<void> {
+    const { name, harness } = this.#project!.config;
+    if (!harness) throw new Error("this topic has no experiments that run on this computer");
+    const choice = await this.#choose("Run this topic's first experiment here? No agents and no cost.", [
+      { label: "A quick try", hint: "Fewer frames, under a minute" },
+      { label: "The whole experiment", hint: "About two minutes" },
+    ]);
+    if (choice !== null) await this.#outsideCommand(["demo", name, ...(choice === 0 ? ["--quick"] : [])]);
+  }
+
+  /** For a command that runs another program: leave the screen, show its normal output, and come back. */
+  async #outsideCommand(argv: string[]): Promise<void> {
     await this.#refreshing;
     this.#outside = true;
     this.#o.terminal.close();
@@ -704,6 +1053,50 @@ export class LiveScreen {
 }
 
 const OFFLINE = "Could not reach Anthropic";
+
+const isEnter = (key: Key) => key.name === "return" || key.name === "enter";
+const isBack = (key: Key) => key.name === "escape" || key.name === "left";
+
+/** Where the cursor of a list goes. Going past the end starts over. */
+function move(cursor: number, count: number, key: Key): number {
+  switch (key.name) {
+    case "up":
+      return (cursor - 1 + count) % count;
+    case "down":
+      return (cursor + 1) % count;
+    case "home":
+    case "pageup":
+      return 0;
+    case "end":
+    case "pagedown":
+      return count - 1;
+    default:
+      return cursor;
+  }
+}
+
+/** A menu entry for a command, named as in PLACES. */
+function entry(command: Command, hint: string, run: () => Promise<void> | void): Entry {
+  return { id: command, label: PLACES[command].label, hint, run };
+}
+
+function usdText(usd: number): string {
+  return `$${Number.isInteger(usd) ? usd : usd.toFixed(2)}`;
+}
+
+/** What provisioning would do for a topic's team now. */
+function teamNeeds(paths: Paths, project: LoadedProject): "setup" | "update" | null {
+  if (!readState(paths, project.config.name).agent_id) return "setup";
+  return staleResources(paths, project).length ? "update" : null;
+}
+
+function titleOf(paths: Paths, topic: string): string {
+  try {
+    return loadProject(paths, topic).config.title;
+  } catch {
+    return "its settings have a problem";
+  }
+}
 
 async function all<T>(items: AsyncIterable<T>): Promise<T[]> {
   const list: T[] = [];

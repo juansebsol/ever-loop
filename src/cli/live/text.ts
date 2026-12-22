@@ -121,6 +121,55 @@ export function wrap(text: string, max: number): string[] {
   return lines;
 }
 
+/** Fold a line that commands print: keeps its colors and spacing, and lines up what follows. */
+export function fold(text: string, max: number): string[] {
+  const line = text
+    .split(/(\x1b\[[0-9;]*m)/)
+    .map((part, i) => (i % 2 ? part : clean(part)))
+    .join("");
+  if (width(line) <= max) return [line];
+  const lead = /^\s*(?:\S+(?: \S+)*\s{2,})?(?:- )?/.exec(line.replace(/\x1b\[[0-9;]*m/g, ""))![0];
+  const hang = " ".repeat(Math.min(width(lead), Math.floor(max / 2)));
+  const lines: string[] = [];
+  let current = "";
+  let used = 0;
+  let fresh = true; // nothing but the indent so far
+  let color = "";
+  const next = () => {
+    lines.push(color ? `${current}\x1b[0m` : current);
+    current = hang + color;
+    used = hang.length;
+    fresh = true;
+  };
+  for (const token of line.match(/\x1b\[[0-9;]*m|\s+|[^\s\x1b]+/g) ?? []) {
+    if (token.startsWith("\x1b")) {
+      color = /\[(?:0|22|27|39)?m/.test(token) ? "" : color + token;
+      current += token;
+      continue;
+    }
+    let rest = token;
+    if (!fresh && used + width(rest) > max) {
+      next();
+      if (!rest.trim()) continue;
+    }
+    while (used + width(rest) > max) {
+      let piece = "";
+      for (const ch of rest) {
+        if (piece && used + width(piece + ch) > max) break;
+        piece += ch;
+      }
+      current += piece;
+      rest = rest.slice(piece.length);
+      next();
+    }
+    current += rest;
+    used += width(rest);
+    if (rest.trim()) fresh = false;
+  }
+  if (!fresh) lines.push(current);
+  return lines;
+}
+
 /** Enough Markdown for briefs and reports: headings, lists, quotes, tables, bold. */
 export function markdown(source: string, max: number): string[] {
   const out: string[] = [];
@@ -146,7 +195,7 @@ export function markdown(source: string, max: number): string[] {
     else if (!raw.trim()) out.push("");
     else {
       const indent = /^\s*/.exec(raw)![0];
-      out.push(...wrap(raw, max - indent.length).map((l) => indent + l));
+      out.push(...wrap(raw.replace(/^_(.+)_$/, "$1"), max - indent.length).map((l) => indent + l));
     }
   }
   return out;

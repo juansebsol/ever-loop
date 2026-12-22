@@ -7,11 +7,15 @@ import { paths } from "../src/paths.ts";
 import { provision } from "../src/anthropic/provision.ts";
 import { raiseCap, stopSession, wrapUpRunning } from "../src/anthropic/sessions.ts";
 import { Activity, describeStep } from "../src/cli/live/activity.ts";
-import { inShort, LiveScreen, parseUsd, splitCommand } from "../src/cli/live/app.ts";
+import { inShort, LiveScreen, parseUsd } from "../src/cli/live/app.ts";
+import { inMenu, MENUS, PLACES, type Place } from "../src/cli/live/menu.ts";
 import type { Key, Terminal } from "../src/cli/live/terminal.ts";
-import { clean, clip, markdown, width, wrap } from "../src/cli/live/text.ts";
-import { moneyLastsMs } from "../src/cli/live/view.ts";
-import { typed } from "../src/cli/ui.ts";
+import { clean, clip, fold, markdown, width, wrap } from "../src/cli/live/text.ts";
+import { moneyLastsMs, renderHome } from "../src/cli/live/view.ts";
+import { cmdDemo } from "../src/cli/commands.ts";
+import { COMMANDS } from "../src/cli/main.ts";
+import { capture, out, table, typed } from "../src/cli/ui.ts";
+import { readState, writeState } from "../src/state.ts";
 import { fakeClient, fakeSession } from "./fake-client.ts";
 import { copyWorkspace } from "./helpers.ts";
 
@@ -23,7 +27,7 @@ class FakeTerminal implements Terminal {
   frame: string[] = [];
   isOpen = false;
   #onKey: (text: string | undefined, key: Key) => void = () => {};
-  size = () => ({ columns: 100, rows: 30 });
+  size = () => ({ columns: 100, rows: 45 });
   open(onKey: (text: string | undefined, key: Key) => void): void {
     this.isOpen = true;
     this.#onKey = onKey;
@@ -44,6 +48,17 @@ class FakeTerminal implements Terminal {
   }
   type(text: string): void {
     for (const ch of text) this.#onKey(ch, { sequence: ch });
+  }
+  /** Where the cursor is. */
+  get selected(): string {
+    return this.text.split("\n").find((l) => l.startsWith(" ❯ "))?.slice(3) ?? "";
+  }
+  /** Move down to an entry and press Enter. */
+  async choose(label: string): Promise<void> {
+    await sleep(10); // the previous action finishes
+    for (let i = 0; i < 40 && !this.selected.startsWith(label); i++) this.press("down");
+    assert.ok(this.selected.startsWith(label), `no entry "${label}" in:\n${this.text}`);
+    this.press("return");
   }
   async sees(pattern: RegExp): Promise<void> {
     for (let i = 0; i < 200; i++) {
@@ -75,18 +90,43 @@ async function screen(t: TestContext, status: "running" | "idle") {
   f.calls.length = 0;
   const terminal = new FakeTerminal();
   const commands: string[][] = [];
-  const app = new LiveScreen({ client: f.client, paths: p, terminal, command: async (argv) => (commands.push(argv), 0) });
+  /** What a command prints and returns. */
+  const answers: Record<string, [string, number]> = {};
+  const command = async (argv: string[]) => {
+    commands.push(argv);
+    const [text, code] = answers[argv[0]!] ?? [`printed by ${argv[0]}`, 0];
+    out(text);
+    return code;
+  };
+  const app = new LiveScreen({ client: f.client, paths: p, terminal, command });
   const over = app.run();
   t.after(async () => {
-    terminal.press("escape");
-    terminal.press("escape");
-    terminal.type("q");
+    app.close();
     await over;
     assert.equal(terminal.isOpen, false, "the terminal is given back");
   });
   await terminal.sees(/Developer/);
-  return { f, session, terminal, commands, over };
+  await terminal.sees(status === "running" ? /Message the team/ : /Start a session/);
+  return { f, p, session, terminal, commands, answers, over };
 }
+
+test("every command is in the menus", async (t) => {
+  assert.deepEqual(Object.keys(COMMANDS).filter((name) => !(name in PLACES)), []);
+  const running = await screen(t, "running");
+  const idle = await screen(t, "idle");
+  const seen: Record<string, string> = { "": running.terminal.text + idle.terminal.text };
+  for (const menu of Object.values(MENUS)) {
+    await idle.terminal.choose(menu);
+    seen[menu] = idle.terminal.text;
+    idle.terminal.press("escape");
+    assert.match(idle.terminal.selected, new RegExp(`^${menu}`), "back where it was");
+  }
+  writeState(idle.p, "video-upscaling", { ...readState(idle.p, "video-upscaling"), paused: true });
+  await idle.terminal.choose(MENUS.money);
+  seen[MENUS.money] += idle.terminal.text;
+  const places: Record<string, Place> = PLACES;
+  for (const [command, { menu = "", label }] of Object.entries(places)) assert.ok(seen[menu]!.includes(` ${label} `), `${command}: "${label}" is not in ${menu || "the first menu"}`);
+});
 
 test("the live screen shows time, cost, pace and what each agent is doing", async (t) => {
   const { terminal } = await screen(t, "running");
@@ -96,35 +136,37 @@ test("the live screen shows time, cost, pace and what each agent is doing", asyn
   assert.match(terminal.text, /Cost +\$3\.00 of \$6\.00 .*the money lasts (29|30) min more/);
   assert.match(terminal.text, /Manager +waiting +4 min +\$1\.20 +for Developer/);
   assert.match(terminal.text, /Manager {2}EXP-0004 looks promising\./, "control codes from agents never reach the terminal");
-  assert.doesNotMatch(terminal.text, /start a session/);
+  assert.doesNotMatch(terminal.text, /Start a session/);
 });
 
-test("raising the cap from the live screen asks for the amount and a yes", async (t) => {
+test("raising the cap asks for the amount and a yes", async (t) => {
   const { f, terminal } = await screen(t, "running");
-  terminal.type("+");
+  await terminal.choose("Raise the cap");
   await terminal.sees(/Raise the cap of \$6\.00 by how much/);
-  terminal.press("backspace");
+  assert.match(terminal.selected, /^\$5 +to \$11\.00/);
+  await terminal.choose("Another amount");
+  await terminal.sees(/How many dollars/);
   terminal.type("99");
   terminal.press("return");
-  await terminal.sees(/between \$0\.50 and \$10/);
+  await terminal.sees(/Please enter an amount between \$0\.50 and \$10/);
   terminal.press("backspace");
   terminal.press("backspace");
   terminal.type("3");
   terminal.press("return");
   await terminal.sees(/Tell the manager/);
   terminal.press("return");
-  await terminal.sees(/up to \$9\.00 in total\. Go ahead\?/);
-  terminal.press("return"); // Enter alone is not a yes
-  await terminal.sees(/\[\+\] raise the cap/);
+  await terminal.sees(/up to \$9\.00 in total\?/);
+  terminal.press("return"); // the cursor starts on No
+  await terminal.sees(/Raise the cap +Now \$6\.00/);
   assert.ok(!f.ops().some((op) => op.startsWith("sessions.update")));
 
-  terminal.type("+");
+  await terminal.choose("Raise the cap");
   await terminal.sees(/by how much/);
   terminal.press("return");
   await terminal.sees(/Tell the manager/);
   terminal.press("return");
-  await terminal.sees(/up to \$11\.00 in total\. This goes over today's limit of \$10: \$3\.00 is\s+spent\s+already\. Go ahead anyway\?/);
-  terminal.type("y");
+  await terminal.sees(/up to \$11\.00 in total\? This goes over today's limit of \$10: \$3\.00 is\s+spent\s+already/);
+  await terminal.choose("Yes, raise it, over today's limit");
   await terminal.sees(/cap is now \$11\.00/);
   assert.equal(f.calls.find((c) => c.op === "sessions.update sesn_1")!.params.budget.max_list_cost.amount, "1100");
   assert.ok(!f.ops().includes("events.send sesn_1"), "without a note the manager is not woken");
@@ -132,17 +174,17 @@ test("raising the cap from the live screen asks for the amount and a yes", async
 
 test("messages, stopping and leaving a question with Esc", async (t) => {
   const { f, terminal } = await screen(t, "running");
-  terminal.type("x");
+  await terminal.choose("Stop the session");
   await terminal.sees(/Stop the whole team now/);
   terminal.press("escape");
-  await terminal.sees(/\[x\] stop/);
+  await terminal.sees(/Message the team/);
   assert.equal(f.ops().filter((op) => op.startsWith("events.send")).length, 0);
 
-  terminal.type("m");
+  await terminal.choose("Message the team");
   terminal.type("Skip the GPU question");
   terminal.press("return");
   await terminal.sees(/When should it be read/);
-  terminal.type("2");
+  await terminal.choose("Now");
   await terminal.sees(/interrupted to read it/);
   assert.deepEqual(f.calls.find((c) => c.op === "events.send sesn_1")!.params.events.map((e: any) => e.type), ["user.interrupt", "user.message"]);
 });
@@ -152,50 +194,88 @@ test("closing the screen waits for a change that is being sent", async (t) => {
   const sessions = (f.client as any).beta.sessions;
   const update = sessions.update;
   sessions.update = async (...args: unknown[]) => (await sleep(100), update(...args));
-  terminal.type("w");
+  await terminal.choose("Wrap up");
   await terminal.sees(/finish now/);
-  terminal.type("y");
+  await terminal.choose("Yes, wrap up");
   await terminal.sees(/Asking the team to finish/);
-  terminal.type("q");
+  await terminal.choose("Close");
   await over;
   assert.deepEqual(f.ops().filter((op) => /sesn_1$/.test(op) && /update|send/.test(op)), ["sessions.update sesn_1", "events.send sesn_1"]);
 });
 
 test("with no session running the screen shows how the last one ended and can start or continue", async (t) => {
-  const { f, terminal, commands } = await screen(t, "idle");
+  const { f, terminal } = await screen(t, "idle");
   await terminal.sees(/30 min of work|29 min of work/);
   assert.match(terminal.text, /○ not running/);
   assert.match(terminal.text, /cut off at its spending cap/);
-  assert.doesNotMatch(terminal.text, /wrap up/);
+  assert.doesNotMatch(terminal.text, /Wrap up/);
 
-  await terminal.sees(/\[s\] start a session/);
-  terminal.type("s");
-  await terminal.sees(/Left today: \$7\.00\s+> 7 /);
+  await terminal.choose("Start a session");
+  await terminal.sees(/Left today: \$7\.00/);
+  assert.match(terminal.selected, /^\$7 +all that is left/);
+  assert.match(terminal.text, /\$10 +goes over today's limit/);
   terminal.press("return");
   await terminal.sees(/focus on/);
   terminal.type("Noisy footage");
   terminal.press("return");
-  await terminal.sees(/may spend up to \$7\.00\. Go ahead\?/);
-  terminal.type("y");
+  await terminal.sees(/may spend up to \$7\.00\?/);
+  await terminal.choose("Yes, start it");
   await terminal.sees(/Started\./);
   const created = f.calls.find((c) => c.op === "sessions.create")!.params;
   assert.equal(created.budget.max_list_cost.amount, "700");
   assert.match(JSON.stringify(created), /Noisy footage/);
 
-  terminal.type("c");
+  await terminal.choose("Continue the last session");
   await terminal.sees(/What should the last session do/);
-  terminal.type("1");
-  await terminal.sees(/up to \$2\.00 more\. Go ahead\?/);
-  terminal.type("y");
+  await terminal.choose("Finish up");
+  await terminal.sees(/up to \$2\.00 more\?/);
+  await terminal.choose("Yes, continue it");
   await terminal.sees(/running again/);
   assert.equal(f.calls.find((c) => c.op === "sessions.update sesn_1")!.params.budget.max_list_cost.amount, "500");
+});
 
-  terminal.type(":");
-  await terminal.sees(/Command:/);
-  terminal.type('everloop steer "Try noisy footage"');
+test("commands open as pages, and their hints name the menus", async (t) => {
+  const { terminal, commands, answers } = await screen(t, "idle");
+  answers.costs = ["\x1b[1mSpending\x1b[22m so far\x1b[2J, next: everloop provision video-upscaling", 0];
+  await terminal.choose("Money and schedule");
+  await terminal.choose("Spending per session");
+  await terminal.sees(/Spending so far, next: "Setup and checks › Set up or update the team"/);
+  assert.deepEqual(commands, [["costs", "video-upscaling"]]);
+  terminal.press("escape");
+  await terminal.sees(/❯ Spending per session/);
+
+  answers.pause = ["\x1b[31merror\x1b[39m that is not possible (run: everloop status)", 1];
+  await terminal.choose("Pause this topic");
+  await terminal.sees(/That is not possible \(choose "Setup and checks › Overview of team and sessions"\)/);
+
+  await terminal.choose("Turn on automatic sessions");
+  await terminal.sees(/switched off in topics\/video-upscaling\/everloop\.yaml/);
+  assert.ok(!commands.some((argv) => argv.includes("--apply")));
+});
+
+test("a new topic is created from two questions, and switching is offered", async (t) => {
+  const { terminal, commands } = await screen(t, "idle");
+  await terminal.choose("Topics and direction");
+  await terminal.choose("Create a topic");
+  await terminal.sees(/short name/);
+  terminal.type("battery-life");
   terminal.press("return");
-  await terminal.sees(/\[:\] other commands/);
-  assert.deepEqual(commands, [["steer", "Try noisy footage"]]);
+  await terminal.sees(/find out/);
+  terminal.type("What drains batteries");
+  terminal.press("return");
+  await terminal.sees(/battery-life is created\. Switch to it now/);
+  await terminal.choose("No, go back");
+  await terminal.sees(/You can switch to it at any time/);
+  assert.deepEqual(commands, [["topic", "new", "battery-life", "--goal", "What drains batteries"]]);
+});
+
+test("a list longer than the screen follows the cursor", () => {
+  const items = Array.from({ length: 30 }, (_, i) => ({ label: `entry ${i + 1}` }));
+  const home = { topic: "x", title: "X", timeZone: "UTC", targetMinutes: 90, session: null, budget: null, attention: null, loading: false };
+  const frame = renderHome(home, { kind: "list", title: "Many", items, cursor: 24, keys: "Esc back", tall: true }, null, { columns: 60, rows: 14 }).map(stripVTControlCharacters);
+  assert.equal(frame.length, 14);
+  assert.ok(frame.some((l) => l.startsWith(" ❯ entry 25")), frame.join("\n"));
+  assert.match(frame.at(-1)!, /Esc back {3}\(25 of 30\)/);
 });
 
 test("the cap of a running session: wrapping up lowers it, raising respects the ceilings", async () => {
@@ -267,7 +347,6 @@ test("text fits the terminal and cannot control it", () => {
 });
 
 test("small helpers of the live screen", () => {
-  assert.deepEqual(splitCommand(`topic new x --goal "two words" 'a b'`), ["topic", "new", "x", "--goal", "two words", "a b"]);
   assert.equal(parseUsd("$7,5"), 7.5);
   assert.equal(parseUsd("abc"), null);
   assert.equal(parseUsd(" "), null);
@@ -276,4 +355,34 @@ test("small helpers of the live screen", () => {
   assert.equal(inShort("# X\n\n## In short\n\nIt failed.\n\n## Still open\n\nMore"), "It failed.");
   assert.equal(typed("run: everloop provision x, or npm run everloop -- run"), "run: npm run everloop -- provision x, or npm run everloop -- run");
   assert.equal(typed("everloop-video-upscaling EverLoop everloop 0.1"), "everloop-video-upscaling EverLoop everloop 0.1");
+});
+
+test("command output fits the page and names the menus", async () => {
+  assert.deepEqual(fold("  label  one two three four", 18), ["  label  one two ", "         three ", "         four"]);
+  assert.deepEqual(fold("\x1b[2mone two three\x1b[22m", 8), ["\x1b[2mone two \x1b[0m", "\x1b[2mthree\x1b[22m"]);
+  assert.deepEqual(fold("a\x1b[2Jb\x1b]0;title\x07c", 40), ["abc"]);
+  const { lines } = await capture(40, async () => table(["ID", "QUESTION"], [["EXP-0001", "How much of the work can be skipped on real video?"]]));
+  assert.ok(lines.every((l) => width(l) <= 40), lines.join("\n"));
+
+  const topics = ["battery-life", "video-upscaling"];
+  assert.equal(inMenu("(run: everloop provision battery-life)", topics), '(choose "Setup and checks › Set up or update the team")');
+  assert.equal(inMenu("`npm run everloop -- continue video-upscaling --add 10`", topics), '"Continue the last session"');
+  assert.equal(inMenu('then run "everloop explore" (billed)', topics), 'then choose "Topics and direction › Look for new topics" (billed)');
+  assert.equal(inMenu("  2. \x1b[1meverloop doctor\x1b[22m", topics), '  2. \x1b[1m"Setup and checks › Check that everything works"\x1b[22m');
+  assert.equal(inMenu("EverLoop doctor, everloop-video-upscaling-manager", topics), "EverLoop doctor, everloop-video-upscaling-manager");
+});
+
+test("the shortened demo does not collide with the whole experiment", async () => {
+  const root = copyWorkspace();
+  const p = paths(root);
+  const demo = async (flags: Record<string, string | boolean>) => (await capture(200, () => cmdDemo({ paths: p, args: ["video-upscaling"], flags }).catch((e) => out(String(e))))).lines.join("\n");
+  const python = process.env.EVERLOOP_PYTHON;
+  process.env.EVERLOOP_PYTHON = "/usr/bin/true"; // stands in for Python; only the folders matter here
+  try {
+    assert.match(await demo({}), /--memory \S+demo-memory --outputs \S+demo-outputs /);
+    assert.match(await demo({ quick: true }), /--memory \S+demo-memory-quick --outputs \S+demo-outputs-quick /);
+  } finally {
+    if (python === undefined) delete process.env.EVERLOOP_PYTHON;
+    else process.env.EVERLOOP_PYTHON = python;
+  }
 });
