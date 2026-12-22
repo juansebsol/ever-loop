@@ -169,6 +169,11 @@ still say project (`ProjectConfig`, `LoadedProject`).
   AI attribution.
 - `steer` changes direction.md (all later sessions); `tell` messages the
   running session. Exploration proposes topics and never starts them.
+- Exploring works beside the active topic, without switching to it. The live
+  screen shows the newest session of the active topic or exploration, and
+  "Continue a session" offers every stopped session of the last 7 days; one of
+  another topic switches to that topic first. The owner wants exploration to
+  look for cool things to build as well as to research, not only video.
 - Budget ceilings, the one-session rule and the one-schedule rule apply across
   all topics.
 - Polling instead of webhooks (no public endpoint).
@@ -188,7 +193,7 @@ still say project (`ProjectConfig`, `LoadedProject`).
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 74 TypeScript and 38
+repository) and the live screen. `npm run check` runs 77 TypeScript and 38
 Python tests.
 
 The video-upscaling team was provisioned on 2026-12-21 and read back to verify

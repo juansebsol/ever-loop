@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { stripVTControlCharacters } from "node:util";
 import { setTimeout as sleep } from "node:timers/promises";
 import { loadProject } from "../src/config/load.ts";
-import { paths } from "../src/paths.ts";
+import { paths, type Paths } from "../src/paths.ts";
 import { provision } from "../src/anthropic/provision.ts";
 import { raiseCap, stopSession, wrapUpRunning } from "../src/anthropic/sessions.ts";
 import { Activity, describeStep } from "../src/cli/live/activity.ts";
@@ -16,6 +16,7 @@ import { cmdDemo } from "../src/cli/commands.ts";
 import { COMMANDS } from "../src/cli/main.ts";
 import { capture, out, table, typed } from "../src/cli/ui.ts";
 import { readState, writeState } from "../src/state.ts";
+import { createTopic, setActiveTopic } from "../src/topics.ts";
 import { fakeClient, fakeSession } from "./fake-client.ts";
 import { copyWorkspace } from "./helpers.ts";
 
@@ -70,9 +71,10 @@ class FakeTerminal implements Terminal {
 }
 
 /** The live screen on a provisioned topic, with one session that is running or has stopped. */
-async function screen(t: TestContext, status: "running" | "idle") {
+async function screen(t: TestContext, status: "running" | "idle", prepare: (p: Paths, f: ReturnType<typeof fakeClient>) => Promise<void> = async () => {}) {
   const p = paths(copyWorkspace({ harness: false }));
   const f = fakeClient();
+  await prepare(p, f);
   await provision({ client: f.client, paths: p, project: loadProject(p, "video-upscaling") });
   const session = fakeSession({ id: "sesn_1", metadata: MINE, status, created_at: ago(30), budget: { max_list_cost: { amount: "600" } }, usage: { list_cost: { amount: "300" }, active_seconds: 1800 } });
   f.sessions.push(session);
@@ -92,8 +94,11 @@ async function screen(t: TestContext, status: "running" | "idle") {
   const commands: string[][] = [];
   /** What a command prints and returns. */
   const answers: Record<string, [string, number]> = {};
+  /** What a command changes on disk. */
+  const effects: Record<string, () => void> = {};
   const command = async (argv: string[]) => {
     commands.push(argv);
+    effects[argv.join(" ")]?.();
     const [text, code] = answers[argv[0]!] ?? [`printed by ${argv[0]}`, 0];
     out(text);
     return code;
@@ -107,7 +112,7 @@ async function screen(t: TestContext, status: "running" | "idle") {
   });
   await terminal.sees(/Developer/);
   await terminal.sees(status === "running" ? /Message the team/ : /Start a session/);
-  return { f, p, session, terminal, commands, answers, over };
+  return { f, p, session, terminal, commands, answers, effects, over };
 }
 
 test("every command is in the menus", async (t) => {
@@ -225,13 +230,86 @@ test("with no session running the screen shows how the last one ended and can st
   assert.equal(created.budget.max_list_cost.amount, "700");
   assert.match(JSON.stringify(created), /Noisy footage/);
 
-  await terminal.choose("Continue the last session");
-  await terminal.sees(/What should the last session do/);
+  await terminal.choose("Continue a session");
+  await terminal.sees(/What should the session of .* do\?/);
   await terminal.choose("Finish up");
   await terminal.sees(/up to \$2\.00 more\?/);
   await terminal.choose("Yes, continue it");
   await terminal.sees(/running again/);
   assert.equal(f.calls.find((c) => c.op === "sessions.update sesn_1")!.params.budget.max_list_cost.amount, "500");
+});
+
+test("an earlier session can go on after exploring", async (t) => {
+  const { f, terminal, commands } = await screen(t, "idle", async (p, f) => {
+    await provision({ client: f.client, paths: p, project: loadProject(p, "exploration") });
+    const at = (id: string, topic: string, days: number, cents: string) => fakeSession({ id, metadata: { managed_by: "everloop", everloop_topic: topic }, created_at: ago(days * 24 * 60), usage: { list_cost: { amount: cents } } });
+    f.sessions.push(at("sesn_explore", "exploration", 0.005, "200"), at("sesn_old", "video-upscaling", 3, "450"), at("sesn_expired", "video-upscaling", 8, "777"));
+  });
+  await terminal.sees(/Last session \(exploration\)/);
+  assert.match(terminal.text, /EverLoop · video-upscaling/, "exploring does not change the topic");
+  await terminal.choose("Continue a session");
+  await terminal.sees(/Which session should go on/);
+  const list = terminal.text.split("\n").filter((l) => / · \$/.test(l) && !/of work/.test(l));
+  assert.equal(list.length, 3, list.join("\n"));
+  assert.match(list[0]!, /exploration · \$2\.00/);
+  assert.match(list[1]!, /video-upscaling · \$3\.00/);
+  assert.match(list[2]!, /video-upscaling · \$4\.50/);
+  terminal.press("up"); // the last one
+  terminal.press("return");
+  await terminal.sees(/What should the session of/);
+  await terminal.choose("Finish up");
+  await terminal.sees(/up to \$2\.00 more\?/);
+  await terminal.choose("Yes, continue it");
+  await terminal.sees(/running again/);
+  assert.equal(f.calls.find((c) => c.op === "sessions.update sesn_old")!.params.budget.max_list_cost.amount, "650");
+  assert.deepEqual(commands, [], "the topic did not have to change");
+});
+
+test("continuing a session of another topic switches to it first", async (t) => {
+  const { f, p, terminal, commands, effects } = await screen(t, "idle", async (p, f) => {
+    createTopic(p, { name: "battery-life", title: "Battery life", objective: "Find what drains batteries", research_question: "What drains them?" });
+    setActiveTopic(p, "video-upscaling");
+    await provision({ client: f.client, paths: p, project: loadProject(p, "battery-life") });
+    writeState(p, "battery-life", { ...readState(p, "battery-life"), paused: true });
+    f.sessions.push(fakeSession({ id: "sesn_battery", metadata: { managed_by: "everloop", everloop_topic: "battery-life" }, created_at: ago(24 * 60) }));
+  });
+  effects["topic switch battery-life --yes"] = () => {
+    setActiveTopic(p, "battery-life");
+    writeState(p, "battery-life", { ...readState(p, "battery-life"), paused: false });
+  };
+  await terminal.choose("Continue a session");
+  await terminal.sees(/Which session should go on/);
+  terminal.press("down");
+  terminal.press("return");
+  await terminal.sees(/belongs to battery-life\. Switch to that topic/);
+  await terminal.choose("Yes, switch");
+  await terminal.sees(/What should the session of/);
+  await terminal.choose("Finish up");
+  await terminal.sees(/up to \$2\.00 more\?/);
+  await terminal.choose("Yes, continue it");
+  await terminal.sees(/running again/);
+  assert.deepEqual(commands, [["topic", "switch", "battery-life", "--yes"]]);
+  assert.ok(f.ops().includes("sessions.update sesn_battery"));
+});
+
+test("exploring starts from the first menu, also when it was paused", async (t) => {
+  const { f, p, terminal, commands, effects } = await screen(t, "idle", async (p, f) => {
+    await provision({ client: f.client, paths: p, project: loadProject(p, "exploration") });
+    writeState(p, "exploration", { ...readState(p, "exploration"), paused: true });
+  });
+  effects["resume exploration"] = () => writeState(p, "exploration", { ...readState(p, "exploration"), paused: false });
+  await terminal.choose("Explore new ideas");
+  await terminal.choose("Start exploring");
+  await terminal.sees(/How much may this session spend/);
+  await terminal.choose("$2");
+  await terminal.sees(/area you are curious about/);
+  terminal.type("Games");
+  terminal.press("return");
+  await terminal.sees(/session on exploration that may spend up to \$2\.00/);
+  await terminal.choose("Yes, start it");
+  await terminal.sees(/Started\./);
+  assert.deepEqual(commands, [["resume", "exploration"]]);
+  assert.match(JSON.stringify(f.calls.find((c) => c.op === "sessions.create")!.params), /Look in this area: Games/);
 });
 
 test("commands open as pages, and their hints name the menus", async (t) => {
@@ -366,8 +444,8 @@ test("command output fits the page and names the menus", async () => {
 
   const topics = ["battery-life", "video-upscaling"];
   assert.equal(inMenu("(run: everloop provision battery-life)", topics), '(choose "Setup and checks › Set up or update the team")');
-  assert.equal(inMenu("`npm run everloop -- continue video-upscaling --add 10`", topics), '"Continue the last session"');
-  assert.equal(inMenu('then run "everloop explore" (billed)', topics), 'then choose "Topics and direction › Look for new topics" (billed)');
+  assert.equal(inMenu("`npm run everloop -- continue video-upscaling --add 10`", topics), '"Continue a session"');
+  assert.equal(inMenu('then run "everloop explore" (billed)', topics), 'then choose "Explore new ideas › Start exploring" (billed)');
   assert.equal(inMenu("  2. \x1b[1meverloop doctor\x1b[22m", topics), '  2. \x1b[1m"Setup and checks › Check that everything works"\x1b[22m');
   assert.equal(inMenu("EverLoop doctor, everloop-video-upscaling-manager", topics), "EverLoop doctor, everloop-video-upscaling-manager");
 });

@@ -115,8 +115,11 @@ npm run everloop -- continue --add 10      # up to $10 more to go on with the re
 ```
 
 This raises the cap of the latest session, which then picks up where it
-stopped, with its conversation and files. It works for 7 days, for the money
-you name, and within your daily and monthly limits (`--ignore-daily` skips the
+stopped, with its conversation and files. For an earlier session, name it:
+`npm run everloop -- continue video-upscaling sesn_... --add 10`. In the live
+screen, "Continue a session" lists every session that can still go on, of all
+topics, also after you explored or worked on something else. It works for 7
+days, for the money you name, and within your daily and monthly limits (`--ignore-daily` skips the
 daily one). The session keeps the instructions it started with. Loading a long
 conversation again costs money before any work is done, so for new research a
 new session is usually cheaper: it starts empty and reads the memory.

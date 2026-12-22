@@ -90,7 +90,7 @@ topic gets its own three, because their instructions contain its goal.
 | Go back | `npm run everloop -- topic switch video-upscaling` (its memory was kept) |
 | Get suggestions for topics | `npm run everloop -- explore`, then `npm run everloop -- ideas` |
 | Research a suggestion | `npm run everloop -- topic new --from IDEA-001` |
-| Go on with a session that stopped | `npm run everloop -- continue --add 10` |
+| Go on with a session that stopped, up to 7 days later | `npm run everloop -- continue --add 10` |
 | Start although today's limit is used up | `npm run everloop -- run --ignore-daily` |
 
 Exploration is a separate topic with its own team. It only proposes and never

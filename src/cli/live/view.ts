@@ -14,6 +14,8 @@ export interface AgentRow {
 
 export interface SessionView {
   running: boolean;
+  /** Its topic, if that is not the one the screen is on. */
+  otherTopic: string | null;
   startedAt: string;
   workedMs: number;
   costUsd: number | null;
@@ -197,7 +199,7 @@ export function renderHome(v: HomeView, panel: PanelView, notice: Notice | null,
   } else {
     const cost = s.costUsd === null ? "" : ` · ${usd(s.costUsd)}${s.capUsd === null ? "" : ` of ${usd(s.capUsd)}`}`;
     const line = `${when(s.startedAt, v.timeZone)} · ${minutes(s.workedMs)} of work${cost} · ${s.ending}`;
-    top.push("", c.bold(" Last session"), ...wrap(line, columns - 2).map((l) => ` ${l}`));
+    top.push("", c.bold(` Last session${s.otherTopic ? ` (${s.otherTopic})` : ""}`), ...wrap(line, columns - 2).map((l) => ` ${l}`));
     keep = top.length;
     if (s.inShort) top.push("", ...markdown(s.inShort, Math.min(columns - 2, 100)).map((l) => ` ${l}`));
     top.push("", ...agentTable(s.agents, false, columns));

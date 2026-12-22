@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type Anthropic from "@anthropic-ai/sdk";
 import { describeApiError, sessionUrl } from "../../anthropic/client.ts";
@@ -10,7 +12,7 @@ import { listProjects, loadProject, type LoadedProject } from "../../config/load
 import { loadLedger } from "../../experiments/ledger.ts";
 import { RemoteMemoryBackend } from "../../memory/backend.ts";
 import { DIRECTION_PATH, layoutFor } from "../../memory/layout.ts";
-import type { Paths } from "../../paths.ts";
+import { projectStateDir, type Paths } from "../../paths.ts";
 import { readState } from "../../state.ts";
 import { activeTopic, addDirection, EXPLORATION_TOPIC, IDEAS_PATH, parseIdeas, readDirection } from "../../topics.ts";
 import { capture, err, out } from "../ui.ts";
@@ -161,7 +163,11 @@ export class LiveScreen {
     }
   }
 
-  /** Topic, spending and which session to show: the running one of any topic, else the topic's latest. */
+  /**
+   * Topic, spending and which session to show: the running one of any topic,
+   * else the latest of the active topic or of exploration, which the owner
+   * uses beside the active topic without switching to it.
+   */
   async #loadOverview(): Promise<void> {
     const { client, paths } = this.#o;
     const name = activeTopic(paths) ?? listProjects(paths).find((t) => t !== EXPLORATION_TOPIC);
@@ -175,7 +181,7 @@ export class LiveScreen {
     const running = this.#sessions.find((s) => isActive(s) && s.topic && listProjects(paths).includes(s.topic));
     this.#project = loadProject(paths, running?.topic ?? name);
     const topic = this.#project.config.name;
-    const next = running ?? this.#sessions.find((s) => s.topic === topic) ?? null;
+    const next = running ?? this.#sessions.find((s) => s.topic === topic || (s.topic === EXPLORATION_TOPIC && listProjects(paths).includes(EXPLORATION_TOPIC))) ?? null;
     if (next?.id !== this.#shown?.id) {
       this.#activity = new Activity();
       this.#threads = [];
@@ -222,11 +228,11 @@ export class LiveScreen {
     this.#sessionAt = Date.now();
     if (isActive(this.#shown)) void this.#loadSteps();
     else {
-      if (wasRunning && this.#project) {
+      if (wasRunning) {
         // Beside the refreshes: this can take a while and nothing waits for it.
-        void downloadOutputs(client, this.#o.paths, this.#project.config.name, shown.id).catch(() => {});
+        void downloadOutputs(client, this.#o.paths, shown.topic!, shown.id).catch(() => {});
         this.#budgetAt = 0;
-        this.#notice = { kind: "ok", text: `The session is over: ${this.#ending()}. Its brief is in the menu.` };
+        this.#notice = { kind: "ok", text: `The session is over: ${this.#ending()}. Its brief is in the menu${shown.topic === EXPLORATION_TOPIC ? `, and its ideas are under "${MENUS.explore}"` : ""}.` };
       }
       await this.#loadBrief();
     }
@@ -273,7 +279,7 @@ export class LiveScreen {
   async #loadBrief(): Promise<string> {
     const s = this.#shown!;
     const key = `${s.id} ${s.status} ${s.listCostUsd}`;
-    if (this.#brief?.key !== key) this.#brief = { key, markdown: (await writeBrief(this.#o.client, this.#o.paths, this.#project!, s)).markdown };
+    if (this.#brief?.key !== key) this.#brief = { key, markdown: (await writeBrief(this.#o.client, this.#o.paths, loadProject(this.#o.paths, s.topic!), s)).markdown };
     return this.#brief.markdown;
   }
 
@@ -341,6 +347,7 @@ export class LiveScreen {
       session: loaded
         ? {
             running,
+            otherTopic: s.topic === c?.name ? null : s.topic,
             startedAt: s.createdAt,
             workedMs: this.#activity.workedMs(Date.now()),
             costUsd: s.listCostUsd,
@@ -636,7 +643,6 @@ export class LiveScreen {
   #homeMenu(): Entry[] {
     const s = this.#shown;
     const running = s !== null && isActive(s);
-    const recent = s !== null && s.status !== "terminated" && Date.now() - Date.parse(s.createdAt) < CONTINUE_WITHIN_DAYS * 86_400_000;
     const session: Entry[] = !this.#project || !this.#budgetAt
       ? []
       : running
@@ -648,7 +654,7 @@ export class LiveScreen {
           ]
         : [
             entry("run", "Choose what it may spend. It runs with your computer off", () => this.#start(this.#name())),
-            ...(recent ? [entry("continue", "Finish it up, or give it more money", () => this.#continue())] : []),
+            ...(this.#continuable().length ? [entry("continue", "The last one, or an earlier one of any topic", () => this.#continue())] : []),
             ...(this.#teamNeeds
               ? [{ ...entry("provision", "Free", () => this.#provision()), label: this.#teamNeeds === "setup" ? "Set up the team" : "Update the team" }]
               : []),
@@ -663,11 +669,19 @@ export class LiveScreen {
     return [
       ...session,
       ...reading,
-      ...(this.#project ? [{ ...menu("results", "Experiments, reports, the team's notes", () => this.#resultsMenu()), gap: true }] : []),
-      menu("topics", "What the team works on, and ideas for more", () => this.#topicsMenu()),
+      { ...menu("explore", "Let the team look for cool things to build or research", () => this.#exploreMenu()), gap: true },
+      ...(this.#project ? [menu("results", "Experiments, reports, the team's notes", () => this.#resultsMenu())] : []),
+      menu("topics", "What the team works on", () => this.#topicsMenu()),
       ...(this.#project ? [menu("money", "What was spent, and sessions that start by themselves", () => this.#moneyMenu())] : []),
       menu("setup", "The team, your sign-in, health check, tools", () => this.#setupMenu()),
       { id: "close", label: "Close", hint: running ? "The session keeps running" : undefined, run: () => this.#quit() },
+    ];
+  }
+
+  #exploreMenu(): Entry[] {
+    return [
+      entry("explore", "A session that searches for ideas. Asks what it may spend", () => this.#start(EXPLORATION_TOPIC)),
+      entry("ideas", "Read them, and turn one into a topic", () => this.#ideas()),
     ];
   }
 
@@ -675,7 +689,7 @@ export class LiveScreen {
     const name = this.#name();
     return [
       entry("experiments", "What was tested, with the verdict and numbers", () => this.#experiments()),
-      { id: "briefs", label: "Briefs of all sessions", hint: "What each one did, in plain words", run: () => this.#briefs() },
+      { id: "briefs", label: "Briefs of all sessions", hint: "What each one did, all topics", run: () => this.#briefs() },
       entry("report", "State, decisions and experiments in one page", () => this.#output("Report", ["report", name], { markdown: true })),
       entry("memory", "What it wrote down for its next sessions", () => this.#notes()),
       entry("sync", "The notes, and the files sessions produced", () => this.#output("Copied to this computer", ["sync", name], { changes: "Copying. This can take a minute" })),
@@ -693,8 +707,6 @@ export class LiveScreen {
       ...direction,
       { ...entry("topic", this.#project ? `Now ${activeTopic(this.#o.paths) ?? "none"}` : "", () => this.#switchTopic()), gap: direction.length > 0 },
       entry("topic new", "You give it a name and a goal", () => this.#newTopic()),
-      entry("ideas", "What a search for new topics found", () => this.#ideas()),
-      entry("explore", "A session that searches for ideas. Asks what it may spend", () => this.#start(EXPLORATION_TOPIC)),
     ];
   }
 
@@ -740,10 +752,11 @@ export class LiveScreen {
 
   async #start(topic: string): Promise<void> {
     const { client, paths } = this.#o;
-    if (this.#shown && isActive(this.#shown)) throw new Error("a session is running, and only one can run at a time");
+    if (this.#shown && isActive(this.#shown)) throw new Error("a session is running, and only one can run at a time. Wrap it up or stop it first; you can continue it later");
     const project = requireTopic(topic, paths);
     const c = project.config;
     if (!(await this.#teamReady(project))) return;
+    await this.#wakeExploration(topic);
     const token = resultsToken(project);
     if (c.results_repository && !token) {
       const question = `${c.results_repository.token_env} is not set in .env, so the team cannot publish to the results repository.`;
@@ -772,10 +785,20 @@ export class LiveScreen {
 
   async #continue(): Promise<void> {
     const { client, paths } = this.#o;
-    const project = this.#project!;
-    const sessionId = this.#shown!.id;
+    const sessions = this.#continuable();
+    const picked = sessions.length > 1 ? await this.#choose(`Which session should go on? They can be continued for ${CONTINUE_WITHIN_DAYS} days.`, sessions.map((s) => this.#sessionItem(s))) : 0;
+    if (picked === null) return;
+    const { id: sessionId, topic, createdAt } = sessions[picked]!;
+    const project = requireTopic(topic!, paths);
+    if (topic !== EXPLORATION_TOPIC && topic !== activeTopic(paths)) {
+      if (!(await this.#confirm(`That session belongs to ${topic}. Switch to that topic and go on there?`, "Yes, switch", { harmless: true }))) return;
+      await this.#switchTo(topic!);
+      if (activeTopic(paths) !== topic) return;
+    }
+    await this.#wakeExploration(topic!);
+    const which = `the session of ${when(createdAt, project.config.schedule.timezone)}`;
     const max = project.config.budget.session_usd;
-    const choice = await this.#choose("What should the last session do?", [
+    const choice = await this.#choose(`What should ${which} do?`, [
       { label: "Finish up", hint: `Review, write the brief and publish. Up to ${usdText(WRAP_UP_USD)}` },
       { label: "Go on with the research", hint: "You choose the amount" },
     ]);
@@ -785,10 +808,33 @@ export class LiveScreen {
     if (add === null) return;
     const note = wrapUp ? "" : await this.#ask("What should it do with it?", { hint: "Leave empty to let it go on where it stopped." });
     if (note === null) return;
-    const go = await this.#confirmSpend(`Continue the last session with up to $${add.toFixed(2)} more?`, "Yes, continue it", add);
+    const go = await this.#confirmSpend(`Continue ${which} with up to $${add.toFixed(2)} more?`, "Yes, continue it", add);
     if (!go) return;
     await this.#send("Continuing the session", () => continueSession({ client, paths, project, sessionId, addUsd: add, wrapUp, note: note || undefined, ignoreDaily: go.ignoreDaily }));
     await this.#finished(`The session is running again, with up to $${add.toFixed(2)} more.`);
+  }
+
+  /** Stopped sessions of any topic that can still go on, newest first. */
+  #continuable(): SessionSpend[] {
+    const topics = listProjects(this.#o.paths);
+    return this.#sessions.filter((s) => s.topic && topics.includes(s.topic) && !isActive(s) && s.status !== "terminated" && Date.now() - Date.parse(s.createdAt) < CONTINUE_WITHIN_DAYS * 86_400_000);
+  }
+
+  /** A session as a line in a list: when, which topic, what it cost, and what came out of it if its brief was read here before. */
+  #sessionItem(s: SessionSpend): ListItem {
+    const file = join(projectStateDir(this.#o.paths, s.topic!), "sessions", s.id, "brief.md");
+    const summary = existsSync(file) ? inShort(readFileSync(file, "utf8")) : null;
+    const cost = s.listCostUsd === null ? "cost not known yet" : `$${s.listCostUsd.toFixed(2)}`;
+    return {
+      label: when(s.createdAt, this.#project?.config.schedule.timezone ?? "UTC"),
+      hint: [s.topic, isActive(s) ? `${cost}, running` : cost, summary && firstLine(summary)].filter(Boolean).join(" · "),
+    };
+  }
+
+  /** Switching away from a topic pauses it. Exploring needs no switch, so it only has to be allowed again. */
+  async #wakeExploration(topic: string): Promise<void> {
+    const st = readState(this.#o.paths, topic);
+    if (topic === EXPLORATION_TOPIC && st.paused && !st.deployment_id) await this.#send("Getting ready", () => this.#collect(["resume", topic]));
   }
 
   async #message(): Promise<void> {
@@ -873,21 +919,20 @@ export class LiveScreen {
   }
 
   #briefs(): void {
-    const project = this.#project!;
-    const { name, schedule } = project.config;
-    const sessions = () => this.#sessions.filter((s) => s.topic === name);
-    if (!sessions().length) throw new Error("no session of this topic yet");
-    this.#enter("Briefs", () =>
-      sessions().map((s) => ({
+    const { client, paths } = this.#o;
+    const topics = listProjects(paths);
+    const list: Entry[] = this.#sessions
+      .filter((s) => s.topic && topics.includes(s.topic))
+      .map((s) => ({
         id: s.id,
-        label: when(s.createdAt, schedule.timezone),
-        hint: `${s.listCostUsd === null ? "cost not known yet" : `$${s.listCostUsd.toFixed(2)}`}${isActive(s) ? ", running" : ""}`,
+        ...this.#sessionItem(s),
         run: async () => {
           this.#working("Putting the brief together");
-          this.#openText("Brief", (await writeBrief(this.#o.client, this.#o.paths, project, s)).markdown);
+          this.#openText("Brief", (await writeBrief(client, paths, loadProject(paths, s.topic!), s)).markdown);
         },
-      })),
-    );
+      }));
+    if (!list.length) throw new Error("there is no session yet");
+    this.#enter("Briefs", () => list);
   }
 
   async #notes(): Promise<void> {

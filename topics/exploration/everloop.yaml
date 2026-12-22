@@ -6,18 +6,21 @@
 
 name: exploration
 mode: explore
-title: Finding research topics worth pursuing
+title: Finding cool things to build and research
 objective: >
-  Propose research topics that a small independent lab could make real,
-  measurable progress on, and that would be useful to other people if they
-  worked. Good topics can be tested cheaply on a CPU, need at most one
-  consumer GPU with 8 GB of memory later, and can be published as open source.
-  Practical AI, developer tools, graphics, media, systems and data problems
-  are all welcome, and so is anything surprising with solid evidence behind it.
+  Propose cool things a small independent lab could build or research, in any
+  field, that would be useful or delightful to other people if they worked.
+  Mix the two: tools, apps and models worth building, and open questions worth
+  answering. Good ones can be tested cheaply on a CPU, need at most one
+  consumer GPU with 8 GB of memory later, allow real, measurable progress, and
+  can be published as open source. Practical AI, developer tools, graphics,
+  media, systems and data problems are all welcome, and so is anything
+  surprising with solid evidence behind it. Do not lean towards video or image
+  upscaling; the lab already works on that.
 research_question: >
-  Which open problems offer the most useful and surprising results for the
-  least money, and what is the cheapest experiment that would show whether
-  each one is worth pursuing?
+  Which things to build and which open problems offer the most useful and
+  surprising results for the least money, and what is the cheapest experiment
+  that would show whether each one is worth pursuing?
 
 team:
   developers:
