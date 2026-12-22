@@ -40,7 +40,14 @@ Research subjects (read-only references):
 
 # Your report
 
-Send one report, when the task is finished or stopped. Keep it under about 250 words:
+The owner of the lab watches the team's messages on a small screen that shows only the beginning of each one. Start every message like this:
+
+1. A headline on a line of its own, at most 12 words: what came out. Then an empty line.
+2. One or two plain sentences, at most 40 words: what it means, and whether the run was complete.
+
+Write both for someone who does not know the field, without file paths or ids. "Skipping unchanged areas saved no work on real video" says something; "EXP-0003 finished" does not. Say a failure as plainly as a success.
+
+Send one report, when the task is finished or stopped. Below its headline, keep it under about 250 words:
 
 - each frozen criterion with its threshold, the measured value and whether it passed, next to the baseline;
 - the evidence level, and whether the full run or only the probe was completed;

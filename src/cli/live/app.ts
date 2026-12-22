@@ -21,7 +21,7 @@ import { Activity, SESSION_EVENTS, THREAD_EVENTS } from "./activity.ts";
 import { inMenu, MENUS, PLACES, type Command } from "./menu.ts";
 import type { Key, Terminal } from "./terminal.ts";
 import { clean, firstLine, fold, markdown, wrap } from "./text.ts";
-import { logLines, pageRoom, renderHome, renderPage, when, type AgentRow, type HomeView, type ListItem, type Notice, type PanelView } from "./view.ts";
+import { clock, logLines, pageRoom, renderHome, renderPage, when, type AgentRow, type HomeView, type ListItem, type Notice, type PanelView } from "./view.ts";
 
 /**
  * The live screen: what the team is doing, and a menu to steer it. Closing it
@@ -309,7 +309,7 @@ export class LiveScreen {
         state: working ? "working" : waiting ? "waiting" : !running && this.#activity.stopReason === "budget_reached" ? "stopped" : "done",
         seconds: thread.usage?.active_seconds ?? null,
         costUsd: thread.usage?.list_cost ? Number(thread.usage.list_cost.amount) / 100 : null,
-        doing: waiting ? `for ${others.join(" and ") || "the next step"}` : last ? (last.step ? clean(last.text).replace(/\s+/g, " ") : firstLine(last.text)) : "",
+        doing: waiting ? `for ${others.join(" and ") || "the next step"}` : last?.step ? clean(last.text).replace(/\s+/g, " ") : (this.#activity.updates.findLast((e) => e.who === name)?.headline ?? ""),
       };
     });
   }
@@ -354,7 +354,7 @@ export class LiveScreen {
             capUsd: s.budgetUsd,
             ending: this.#ending(),
             agents: this.#agents(running),
-            log: this.#activity.log,
+            updates: this.#activity.updates,
             inShort: this.#brief ? inShort(this.#brief.markdown) : null,
           }
         : null,
@@ -636,8 +636,8 @@ export class LiveScreen {
   // -------------------------------------------------------------------------
   // Menus
 
-  #enter(title: string, entries: () => Entry[]): void {
-    this.#levels.push({ title, entries, at: null });
+  #enter(title: string, entries: () => Entry[], at: string | null = null): void {
+    this.#levels.push({ title, entries, at });
   }
 
   #homeMenu(): Entry[] {
@@ -662,6 +662,7 @@ export class LiveScreen {
     const reading: Entry[] = s && this.#budgetAt
       ? [
           entry("brief", running ? "What the team has written so far" : "What the last session did, in plain words", () => this.#openBrief()),
+          { id: "updates", label: "Read the updates", hint: "What they told each other. Open any message in full", run: () => this.#updates() },
           entry("watch", running ? "Every message and step, as it happens" : "Every message and step of the last session", () => this.#openLog()),
         ]
       : [];
@@ -675,6 +676,19 @@ export class LiveScreen {
       menu("setup", "The team, your sign-in, health check, tools", () => this.#setupMenu()),
       { id: "close", label: "Close", hint: running ? "The session keeps running" : undefined, run: () => this.#quit() },
     ];
+  }
+
+  /** The messages of the session shown, newest first. New ones appear while the list is open. */
+  #updates(): void {
+    const timeZone = this.#project?.config.schedule.timezone ?? "UTC";
+    const list = (): Entry[] =>
+      this.#activity.updates.toReversed().map((e) => {
+        const label = `${clock(e.at, timeZone).padStart(8)}  ${e.who}${e.to ? ` to ${e.to}` : ""}`;
+        return { id: e.id, label, hint: e.headline, run: () => this.#openPage(label.trim(), (columns) => markdown(e.text, Math.min(columns - 2, 100)).map((l) => ` ${l}`)) };
+      });
+    const newest = list()[0];
+    if (!newest) throw new Error("the team has not written anything yet");
+    this.#enter("Updates", list, newest.id);
   }
 
   #resultsMenu(): Entry[] {

@@ -160,6 +160,11 @@ still say project (`ProjectConfig`, `LoadedProject`).
   remember commands or letter shortcuts. Every action that raises what may be
   spent asks for a yes there, with the cursor starting on No. The end of a session cannot be
   predicted; the screen shows how long the money lasts at the average pace.
+- The owner reads what the team says on the live screen, so cut-off lines are not
+  good enough (December 2026). The prompts make every message start with a
+  headline and one or two plain sentences; `digest()` in `activity.ts` reads
+  them, and falls back to the first telling sentences of older messages. No
+  model call summarizes anything.
 - `--ignore-daily` is the owner's override for one start. The monthly ceiling
   has no override.
 - Agents are named `everloop-<topic>-<role>` and reused by every session of the
@@ -193,7 +198,7 @@ still say project (`ProjectConfig`, `LoadedProject`).
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 77 TypeScript and 38
+repository) and the live screen. `npm run check` runs 79 TypeScript and 38
 Python tests.
 
 The video-upscaling team was provisioned on 2026-12-21 and read back to verify

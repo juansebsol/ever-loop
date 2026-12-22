@@ -1,17 +1,19 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { setTimeout as sleep } from "node:timers/promises";
 import { loadProject } from "../src/config/load.ts";
 import { paths, type Paths } from "../src/paths.ts";
 import { provision } from "../src/anthropic/provision.ts";
 import { raiseCap, stopSession, wrapUpRunning } from "../src/anthropic/sessions.ts";
-import { Activity, describeStep } from "../src/cli/live/activity.ts";
+import { Activity, describeStep, digest } from "../src/cli/live/activity.ts";
 import { inShort, LiveScreen, parseUsd } from "../src/cli/live/app.ts";
 import { inMenu, MENUS, PLACES, type Place } from "../src/cli/live/menu.ts";
 import type { Key, Terminal } from "../src/cli/live/terminal.ts";
 import { clean, clip, fold, markdown, width, wrap } from "../src/cli/live/text.ts";
-import { moneyLastsMs, renderHome } from "../src/cli/live/view.ts";
+import { latest, moneyLastsMs, renderHome } from "../src/cli/live/view.ts";
 import { cmdDemo } from "../src/cli/commands.ts";
 import { COMMANDS } from "../src/cli/main.ts";
 import { capture, out, table, typed } from "../src/cli/ui.ts";
@@ -62,7 +64,7 @@ class FakeTerminal implements Terminal {
     this.press("return");
   }
   async sees(pattern: RegExp): Promise<void> {
-    for (let i = 0; i < 200; i++) {
+    for (let i = 0; i < 500; i++) { // the screen refreshes every 3 seconds
       await sleep(10); // also lets the previous action finish
       if (pattern.test(this.text)) return;
     }
@@ -73,6 +75,10 @@ class FakeTerminal implements Terminal {
 /** The live screen on a provisioned topic, with one session that is running or has stopped. */
 async function screen(t: TestContext, status: "running" | "idle", prepare: (p: Paths, f: ReturnType<typeof fakeClient>) => Promise<void> = async () => {}) {
   const p = paths(copyWorkspace({ harness: false }));
+  // A place where it is not just past midnight: the session of half an hour ago has to count for today.
+  const lab = join(p.root, "lab.yaml");
+  const hour = new Date().getUTCHours();
+  writeFileSync(lab, readFileSync(lab, "utf8").replace(/^  timezone: .*$/m, `  timezone: ${hour >= 1 && hour < 23 ? "UTC" : "Asia/Tokyo"}`));
   const f = fakeClient();
   await prepare(p, f);
   await provision({ client: f.client, paths: p, project: loadProject(p, "video-upscaling") });
@@ -140,8 +146,29 @@ test("the live screen shows time, cost, pace and what each agent is doing", asyn
   assert.match(terminal.text, /Time +(29|30) min +the team aims for about 90 min/);
   assert.match(terminal.text, /Cost +\$3\.00 of \$6\.00 .*the money lasts (29|30) min more/);
   assert.match(terminal.text, /Manager +waiting +4 min +\$1\.20 +for Developer/);
-  assert.match(terminal.text, /Manager {2}EXP-0004 looks promising\./, "control codes from agents never reach the terminal");
+  assert.match(terminal.text, /[AP]M +Manager\n +EXP-0004 looks promising\./, "control codes from agents never reach the terminal");
   assert.doesNotMatch(terminal.text, /Start a session/);
+});
+
+test("updates are listed with their headline and open in full", async (t) => {
+  const report = "**Skipping unchanged areas saved no work**\n\nReal video changes almost everywhere.\n\n| Clip | Saved |\n|---|---|\n| a | 0% |";
+  const { f, terminal } = await screen(t, "running", async (_, f) => {
+    f.history.push({ id: "r", type: "agent.thread_message_received", from_session_thread_id: "t1", from_agent_name: "everloop-video-upscaling-developer", content: say(report), processed_at: ago(3) });
+  });
+  await terminal.sees(/Developer to Manager\n +Skipping unchanged areas saved no work\n +Real video changes almost everywhere\./);
+  await terminal.choose("Read the updates");
+  await terminal.sees(/❯ .*Developer to Manager +Skipping unchanged areas saved no work/);
+  assert.match(terminal.text, /Manager +EXP-0004 looks promising\./);
+
+  f.history.push({ id: "n", type: "agent.message", content: say("Newer."), processed_at: ago(2) });
+  await terminal.sees(/Manager +Newer\./);
+  assert.match(terminal.selected, /Developer to Manager/, "the cursor stays on its message when a new one arrives");
+  terminal.press("return");
+  await terminal.sees(/Clip +Saved\s+a +0%/);
+  terminal.press("escape");
+  await terminal.sees(/❯ .*Developer to Manager/);
+  terminal.press("escape");
+  await terminal.sees(/❯ Read the updates/);
 });
 
 test("raising the cap asks for the amount and a yes", async (t) => {
@@ -403,6 +430,35 @@ test("the working clock leaves out pauses, and events count once", () => {
   assert.deepEqual(a.log.map((e) => [e.who, e.to, e.text]), [["You", "Manager", "go on"]]);
   assert.equal(a.name("t1", "everloop-x-developer"), "Developer");
   assert.equal(a.name("t2", "everloop-x-developer"), "Developer 2");
+});
+
+test("updates say what a message is about", () => {
+  const titled = digest("**It works on 3 of 4 clips.**\n\nThe fourth is too dark, e.g. at night. We go on.\n\nPaths: /workspace/x");
+  assert.deepEqual([titled.titled, titled.headline], [true, "It works on 3 of 4 clips."]);
+  assert.match(titled.more, /^The fourth is too dark, e\.g\. at night\. We go on\. Paths/);
+  assert.equal(digest("Brief: /workspace/briefs/a.md (memory: literature/a.md).\nOne idea survived. It is about reading old handwritten rain records.").headline, "One idea survived. It is about reading old handwritten rain records.");
+  assert.equal(digest("Brief: /workspace/briefs/a.md").headline, "Brief: /workspace/briefs/a.md", "better than nothing");
+
+  const a = new Activity();
+  const at = (minute: number) => `2026-12-22T05:${String(minute).padStart(2, "0")}:00Z`;
+  const task = (id: string, n: string, text: string): any => ({ id, type: "agent.thread_message_sent", to_session_thread_id: n, to_agent_name: "x-researcher", content: say(`EverLoop is a small lab. Its owner wants ideas. ${text}`), processed_at: at(1) });
+  a.add([task("1", "t1", "Look for games that nobody has made yet, and say who would play them."), task("2", "t2", "Look for tools that people keep asking for, and say who would use them.")]);
+  a.add([{ id: "3", type: "agent.thread_message_received", from_session_thread_id: "t1", from_agent_name: "x-researcher", content: say("Two games found.\n\nBoth are small."), processed_at: at(9) }] as any);
+  a.add([{ id: "4", type: "agent.message", content: say("I sent the report."), processed_at: at(9) }] as any, "t1");
+  a.add([{ id: "5", type: "agent.message", content: say("I cannot open the site."), processed_at: at(9) }] as any, "t2");
+  assert.deepEqual(a.updates.map((u) => u.headline), [
+    "Look for games that nobody has made yet, and say who would play them.",
+    "Look for tools that people keep asking for, and say who would use them.",
+    "Two games found.",
+    "I cannot open the site.",
+  ]);
+  assert.equal(a.log.length, 5, "the full log leaves nothing out");
+
+  for (const [columns, rows] of [[100, 30], [100, 9], [60, 5], [40, 1], [40, 0]] as const) {
+    const shown = latest(a.updates, "UTC", columns, rows).map(stripVTControlCharacters);
+    assert.ok(shown.length <= rows && shown.every((l) => width(l) <= columns), `${columns}x${rows}:\n${shown.join("\n")}`);
+    assert.equal(shown.length > 0, rows > 0);
+  }
 });
 
 test("steps are described in plain words", () => {

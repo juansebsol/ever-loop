@@ -1,6 +1,6 @@
 import { c } from "../ui.ts";
-import type { LogEntry } from "./activity.ts";
-import { clean, clip, firstLine, markdown, pad, width, wrap } from "./text.ts";
+import type { LogEntry, Update } from "./activity.ts";
+import { clean, clip, markdown, pad, width, wrap } from "./text.ts";
 
 /** Draws the live screen. Plain functions from what is known to lines of text. */
 
@@ -23,7 +23,7 @@ export interface SessionView {
   /** How the last session ended, in words. */
   ending: string;
   agents: AgentRow[];
-  log: readonly LogEntry[];
+  updates: readonly Update[];
   /** The "In short" part of the brief. */
   inShort: string | null;
 }
@@ -72,7 +72,7 @@ export function minutes(ms: number): string {
   return m < 120 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
 }
 
-function clock(iso: string, timeZone: string): string {
+export function clock(iso: string, timeZone: string): string {
   return new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit" }).format(new Date(iso)).replace(/\s/g, " ");
 }
 
@@ -114,13 +114,42 @@ export function agentTable(agents: AgentRow[], running: boolean, columns: number
   return [c.dim(clip(head, columns)), ...agents.map((a) => clip(row(a), columns))];
 }
 
-/** One line for each message, newest first. */
-function latest(log: readonly LogEntry[], timeZone: string, columns: number, rows: number): string[] {
-  return log
-    .filter((e) => !e.step)
-    .slice(-Math.max(0, rows))
-    .reverse()
-    .map((e) => clip(` ${c.dim(pad(clock(e.at, timeZone), 8))}  ${c.bold(e.who)}${e.to ? c.dim(` to ${e.to}`) : ""}  ${firstLine(e.text)}`, columns));
+/** The first `max` lines, with a mark where the text goes on. */
+function cut(lines: string[], max: number, columns: number): string[] {
+  return lines.length <= max ? lines : [...lines.slice(0, max - 1), clip(`${lines[max - 1]} …`, columns)];
+}
+
+/**
+ * The newest messages first, each with its headline and what follows it, so
+ * that they can be read here. The less room there is, the shorter they get.
+ */
+export function latest(updates: readonly Update[], timeZone: string, columns: number, rows: number): string[] {
+  const newest = updates.toReversed();
+  const indent = " ".repeat(11);
+  const room = Math.min(columns - indent.length - 1, 110);
+  const who = (e: Update) => `${c.bold(e.who)}${e.to ? c.dim(` to ${e.to}`) : ""}`;
+  const time = (e: Update) => ` ${c.dim(pad(clock(e.at, timeZone), 8))}  `;
+  const fit = (blocks: string[][], gap: number) => {
+    let used = -gap;
+    return blocks.filter((b) => (used += b.length + gap) <= rows);
+  };
+  for (const body of [4, 3]) {
+    const blocks = newest.slice(0, rows).map((e) => {
+      if (!e.titled) return [`${time(e)}${who(e)}`, ...cut(wrap(`${e.headline} ${e.more}`, room), body - 1, room).map((l) => indent + l)];
+      const headline = cut(wrap(e.headline, room), 2, room);
+      const more = e.more && headline.length < body ? cut(wrap(e.more, room), body - headline.length, room) : [];
+      return [`${time(e)}${who(e)}`, ...headline.map((l) => indent + l), ...more.map((l) => indent + c.dim(l))];
+    });
+    const shown = fit(blocks, 1);
+    if (shown.length >= Math.min(3, newest.length)) return shown.flatMap((b, i) => (i ? ["", ...b] : b));
+  }
+  // Too little room: name and headline together, in two lines at most.
+  const lead = (e: Update) => `${e.who}${e.to ? ` to ${e.to}` : ""}`;
+  const blocks = newest.slice(0, rows).map((e) => {
+    const [first = "", ...rest] = cut(wrap(`${"x".repeat(width(lead(e)))}  ${e.headline}`, room), rows > 1 ? 2 : 1, room);
+    return [`${time(e)}${who(e)} ${first.slice(width(lead(e)))}`, ...rest.map((l) => indent + l)];
+  });
+  return fit(blocks, 0).flat();
 }
 
 function panelLines(p: PanelView, notice: Notice | null, columns: number, rows: number): string[] {
@@ -194,7 +223,7 @@ export function renderHome(v: HomeView, panel: PanelView, notice: Notice | null,
     if (size.rows - bottom.length < facts + 1 + table.length) return fill(top, bottom, size); // a long menu covers it
     top.push("", ...table);
     top.push("", c.dim(" Latest"));
-    top.push(...latest(s.log, v.timeZone, columns, size.rows - top.length - bottom.length));
+    top.push(...latest(s.updates, v.timeZone, columns, size.rows - top.length - bottom.length));
     return fill(top, bottom, size);
   } else {
     const cost = s.costUsd === null ? "" : ` · ${usd(s.costUsd)}${s.capUsd === null ? "" : ` of ${usd(s.capUsd)}`}`;

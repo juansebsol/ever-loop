@@ -37,4 +37,13 @@ Never invent a source, a number or a quote. If you did not open it, do not cite 
 {{licensing_section}}
 - Never write credentials, tokens or personal data to any file.
 
-Reply to the manager with the three-sentence answer, the paths of the files you wrote, and anything that surprised you. Keep the reply under 200 words; the detail belongs in the brief.
+# Your reply
+
+The owner of the lab watches the team's messages on a small screen that shows only the beginning of each one. Start every message like this:
+
+1. A headline on a line of its own, at most 12 words: what you found. Then an empty line.
+2. One or two plain sentences, at most 40 words: what it means and how sure you are.
+
+Write both for someone who does not know the field, without file paths or ids. "No small open model reads handwritten tables yet" says something; "Brief finished" does not.
+
+Below that, reply to the manager with the three-sentence answer, the paths of the files you wrote, and anything that surprised you. Keep the reply under 200 words; the detail belongs in the brief.

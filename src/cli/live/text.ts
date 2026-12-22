@@ -63,7 +63,7 @@ export function firstLine(text: string): string {
 }
 
 /** Markdown without its marks. */
-function plain(text: string): string {
+export function plain(text: string): string {
   return text.replace(/\*\*(.+?)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1").replace(/\[([^\]]+)\]\([^)\s]+\)/g, "$1").trim();
 }
 

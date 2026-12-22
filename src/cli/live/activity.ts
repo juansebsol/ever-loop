@@ -1,4 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import { clean, plain } from "./text.ts";
 
 /**
  * What the team is doing, built from the session's events. The session's own
@@ -26,6 +27,8 @@ export const SESSION_EVENTS: EventType[] = [
 export const THREAD_EVENTS: ReadonlySet<string> = new Set<EventType>(["agent.tool_use", "agent.message"]);
 
 export interface LogEntry {
+  /** The id of its event. */
+  id: string;
   at: string;
   who: string;
   to?: string;
@@ -34,10 +37,22 @@ export interface LogEntry {
   step?: boolean;
 }
 
+/** A message, with what it says in short. */
+export interface Update extends LogEntry {
+  /** It starts with a headline of its own. If not, `headline` is just how the text begins. */
+  titled: boolean;
+  headline: string;
+  /** What follows the headline, as running text. */
+  more: string;
+}
+
 const OWNER_PREFIX = "Message from the owner: ";
+/** A team member that reported also ends its own turn with a note that it did. */
+const CLOSING_NOTE_MS = 2 * 60_000;
 
 export class Activity {
   #log: LogEntry[] = [];
+  #updates: Update[] | null = null;
   #seen = new Set<string>();
   #names = new Map<string, string>();
   #perRole = new Map<string, number>();
@@ -67,6 +82,19 @@ export class Activity {
     return this.#log;
   }
 
+  /** The messages worth reading, oldest first: no steps, and no notes that only say a report was sent. */
+  get updates(): readonly Update[] {
+    if (this.#updates) return this.#updates;
+    const messages = this.#log.filter((e) => !e.step);
+    const reports = messages.filter((e) => e.to === "Manager");
+    const isNote = (e: LogEntry) => !e.to && reports.some((r) => r.who === e.who && Math.abs(Date.parse(r.at) - Date.parse(e.at)) < CLOSING_NOTE_MS);
+    // What the manager tells several people is background, not the task.
+    const told = new Map<string, number>();
+    for (const e of messages) if (e.who === "Manager" && e.to) for (const s of new Set(sentences(e.text))) told.set(s, (told.get(s) ?? 0) + 1);
+    this.#updates = messages.filter((e) => !isNote(e)).map((e) => ({ ...e, ...digest(e.text, (s) => (told.get(s) ?? 0) > 1) }));
+    return this.#updates;
+  }
+
   /** The last thing a team member did. */
   doing(name: string): LogEntry | undefined {
     return this.#doing.get(name);
@@ -93,12 +121,13 @@ export class Activity {
       this.#take(e, at, by);
     }
     this.#log.sort((a, b) => a.at.localeCompare(b.at));
+    this.#updates = null;
   }
 
   #take(e: SessionEvent, at: string, by: string): void {
     const entry = (who: string, text: string, extra: Partial<LogEntry> = {}): void => {
       if (!text) return;
-      const item = { at, who, text, ...extra };
+      const item = { id: e.id, at, who, text, ...extra };
       this.#log.push(item);
       if (at >= (this.#doing.get(who)?.at ?? "")) this.#doing.set(who, item);
     };
@@ -148,6 +177,35 @@ export class Activity {
 
 function textOf(content: ReadonlyArray<{ type: string }>): string {
   return content.map((b) => (b.type === "text" ? (b as { type: "text"; text: string }).text : "")).join("\n").trim();
+}
+
+const lines = (text: string) => clean(text).split("\n").filter((l) => l.trim() && !/^[-=|#`~\s]*$|^\s*(\||```)/.test(l));
+
+/** Sentences of running text. A new line always starts a new one. */
+function sentences(text: string): string[] {
+  return lines(text).flatMap((l) => plain(l.replace(/^\s*(#+|[-*>])\s+/, "")).split(/(?<!(?:^|[\s(])(?:\d+|e\.g|i\.e|vs|approx|[Nn]o|[Ff]ig|al)\.)(?<=[.!?]["”')]*)\s+(?=["“'(]*[A-Z0-9])/));
+}
+
+/**
+ * What a message says in short. The team starts its messages with a headline
+ * on a line of its own. Older ones have none: there the first sentences serve,
+ * without file paths and without the background every task repeats.
+ */
+export function digest(text: string, isBackground: (sentence: string) => boolean = () => false): Pick<Update, "titled" | "headline" | "more"> {
+  const all = sentences(text);
+  const says = (s: string) => !/^(brief|memory|report)\b[^.]{0,20}[:;] *\S*\//i.test(s) && !/^EverLoop is\b/.test(s);
+  const first = clean(text).trimStart().split("\n");
+  let start = 0;
+  let end = 1;
+  const own = plain(first[0]!.replace(/^#+\s+/, ""));
+  const titled = first.length > 1 && !first[1]!.trim() && own.length <= 140 && says(own);
+  if (titled) end = sentences(first[0]!).length;
+  else {
+    start = Math.max(0, all.findIndex((s) => says(s) && !isBackground(s)));
+    end = start + 1;
+    while (end < all.length && all.slice(start, end).join(" ").length < 60) end++;
+  }
+  return { titled, headline: all.slice(start, end).join(" "), more: all.slice(end, end + 12).join(" ") };
 }
 
 /** One step in plain words, for example "reads failures.md". */

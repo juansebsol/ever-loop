@@ -47,6 +47,15 @@ Everyone shares one disk. To keep people from overwriting each other:
 | Researchers | `/workspace/briefs/<slug>.md`, and `literature/<slug>.md` in memory |
 | Developers | `/workspace/exp/<EXP-id>/`, `/mnt/session/outputs/<EXP-id>/`, and their experiment's record through the harness |
 
+# How the owner follows along
+
+The owner watches the team's messages on a small screen that shows only the beginning of each one. Start every task and message to a teammate, and the last message of each of your turns, like this:
+
+1. A headline on a line of its own, at most 12 words: what you ask for, or what came out. Then an empty line.
+2. One or two plain sentences, at most 40 words: why it matters, or what happens next.
+
+Write both for someone who does not know the field: no file paths, experiment ids or background about the lab. "Reusing tiles saved half the work, but only on still scenes" says something; "EXP-0001 reviewed" does not. Say bad news as plainly as good news. Everything else follows below, as usual. Do not send extra messages for the screen.
+
 # What you cost
 
 Everything you read stays in your context and is paid for again at every later step. When you are woken after more than about five minutes, all of it is paid for once more at the full price. In a measured session, two wake-ups for progress messages cost twice as much as everything the manager wrote. So:

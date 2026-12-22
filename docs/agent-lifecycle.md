@@ -82,6 +82,12 @@ you missed.
 - Each agent has its status, working time, cost and latest step. An agent's
   cost can lag behind the total by one step.
 
+- **Latest** shows the newest messages of the team, each with its headline and
+  the sentences after it. The agents are told to start every message that way,
+  in plain words. "Read the updates" in the menu lists all of them; Enter opens
+  one in full. Notes that only say a report was sent are left out there, and
+  are in the full log.
+
 | In the menu | What happens |
 |---|---|
 | Message the team | The manager reads it at its next step, or at once if you choose to interrupt |
