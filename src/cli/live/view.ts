@@ -173,7 +173,7 @@ function panelLines(p: PanelView, notice: Notice | null, columns: number, rows: 
   const label = Math.min(longest, items.some((i) => i.hint) ? Math.floor(columns / 2) : columns - 4);
   const line = (item: ListItem, i: number) => {
     const text = pad(clip(one(item.label), label), label);
-    return clip(` ${i === cursor ? c.cyan(`❯ ${c.bold(text)}`) : `  ${text}`}  ${c.dim(one(item.hint ?? ""))}`, columns);
+    return clip(` ${i === cursor ? c.cyan(`❯ ${c.bold(text)}`) : `  ${text}`}${item.hint ? `  ${c.dim(one(item.hint))}` : ""}`, columns);
   };
   const room = Math.max(1, rows - head.length - 1);
   if (items.length > room) {
@@ -234,6 +234,49 @@ export function renderHome(v: HomeView, panel: PanelView, notice: Notice | null,
     top.push("", ...agentTable(s.agents, false, columns));
   }
   return fill(top, panelFor(keep), size);
+}
+
+/** What the entry under the cursor is about, to read while moving through a list. */
+export interface Detail {
+  title: string;
+  /** A few facts in one line. */
+  facts: string;
+  sections: ReadonlyArray<readonly [label: string, text: string]>;
+}
+
+function detailLines(d: Detail, columns: number, spaced: boolean): string[] {
+  const label = Math.max(...d.sections.map(([name]) => width(name))) + 2;
+  const room = Math.min(columns - label - 2, 110);
+  const body = d.sections.flatMap(([name, text]) => [
+    ...(spaced ? [""] : []),
+    ...clean(text)
+      .split("\n")
+      .flatMap((l) => wrap(l, room))
+      .map((l, i) => ` ${c.dim(pad(i ? "" : name, label))}${l}`),
+  ]);
+  return [...wrap(clean(d.title), columns - 2).map((l) => ` ${c.bold(l)}`), c.dim(clip(` ${clean(d.facts)}`, columns)), ...body];
+}
+
+/**
+ * A list with the entry under the cursor in full above it. The list gives up
+ * rows first; what still does not fit is reached by scrolling. `next` is where
+ * the following part starts, back at the top after the last one.
+ */
+export function renderDetail(d: Detail, offset: number, panel: PanelView, notice: Notice | null, size: Size): { frame: string[]; next: number } {
+  const { columns, rows } = size;
+  const panelIn = (height: number, p = panel) => panelLines(p, notice, columns, height);
+  const least = panelIn(rows).length - (panel.kind === "list" ? Math.max(0, panel.items.length - 5) : 0);
+  const most = Math.max(1, rows - least);
+  const spaced = detailLines(d, columns, true);
+  const lines = spaced.length <= most ? spaced : detailLines(d, columns, false);
+  if (lines.length <= most) return { frame: fill(lines, panelIn(rows - lines.length), size), next: 0 };
+
+  const room = Math.max(1, most - 1);
+  const from = Math.min(offset, lines.length - 1);
+  const end = Math.min(lines.length, from + room);
+  const next = end < lines.length ? end : 0;
+  const more = c.dim(` ${end} of ${lines.length} lines. Space ${next ? "shows the rest" : "goes back to the top"}`);
+  return { frame: fill([...lines.slice(from, end), ...Array<string>(room - (end - from)).fill(""), more], panelIn(least), size), next };
 }
 
 /** The whole conversation and every step, oldest first. */

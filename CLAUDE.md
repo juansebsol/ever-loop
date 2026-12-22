@@ -165,6 +165,9 @@ still say project (`ProjectConfig`, `LoadedProject`).
   headline and one or two plain sentences; `digest()` in `activity.ts` reads
   them, and falls back to the first telling sentences of older messages. No
   model call summarizes anything.
+- Lists whose entries need reading show the one under the cursor in full above the
+  list (`detail` of a menu level, `renderDetail`), so that nothing has to be opened
+  first. The owner asked for this for the ideas.
 - `--ignore-daily` is the owner's override for one start. The monthly ceiling
   has no override.
 - Agents are named `everloop-<topic>-<role>` and reused by every session of the
@@ -198,7 +201,7 @@ still say project (`ProjectConfig`, `LoadedProject`).
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 79 TypeScript and 38
+repository) and the live screen. `npm run check` runs 80 TypeScript and 38
 Python tests.
 
 The video-upscaling team was provisioned on 2026-12-21 and read back to verify
@@ -210,10 +213,20 @@ the same evening for $1.15 more ($11.70): brief written, EXP-0003 reviewed
 (deciding numbers recomputed from the published raw data and confirmed),
 everything pushed to `ever-loop-results`. So `continue`, `brief`, `watch` and
 publishing work live. Costs are in docs/budget-management.md. The new system
-prompts (leaner manager, living brief) have not been through a session yet,
-because a continued session keeps its old ones; compare the next one with those
-numbers. Not yet done (needs the owner's approval in that conversation):
-provisioning the exploration topic, any schedule. `tell`, `stop`, `continue --add`,
+prompts (leaner manager, living brief) have not been through a research session
+yet, because a continued session keeps its old ones; compare the next one with
+those numbers. Not yet done (needs the owner's approval in that conversation):
+any schedule.
+
+The owner ran two exploration sessions on 2026-12-22 (UTC): $5.24 in 12 minutes
+and $6.11 in 15 minutes, each with a $20 cap, nine ideas together. Both ended by
+themselves: the instructions ask for few ideas and few rounds, and the manager
+allowed each researcher 15 to 25 pages "because the budget is small". The team
+thinks of ideas first and then searches whether they exist: 250 searches, but
+only 15 different arXiv papers opened, and 50 of 122 page loads failed, mostly
+`too_many_requests`. The owner finds the result random and wants ideas that
+start from strong papers worth implementing. Message headlines work live.
+`tell`, `stop`, `continue --add`,
 `schedule --apply` and the live screen's actions on a running session are tested
 with a fake client only; the live screen has read the finished real session.
 

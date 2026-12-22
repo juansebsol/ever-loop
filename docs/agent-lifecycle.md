@@ -156,6 +156,8 @@ A research session follows `prompts/protocol-research.md`:
 
 An exploration session (`npm run everloop -- explore`, `prompts/protocol-explore.md`)
 looks for new topics instead and leaves a ranked shortlist: `npm run everloop -- ideas`.
+In the live screen, "Ideas found so far" shows the idea under the cursor in full
+above the list, so you read them by moving up and down.
 
 Print the exact instructions with
 `npm run everloop -- prompt [topic] [manager|researcher|developer]`.

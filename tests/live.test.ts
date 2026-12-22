@@ -339,6 +339,35 @@ test("exploring starts from the topics menu, also when it was paused", async (t)
   assert.match(JSON.stringify(f.calls.find((c) => c.op === "sessions.create")!.params), /Look in this area: Games/);
 });
 
+test("ideas are read in full while moving through the list", async (t) => {
+  const idea = (id: string, score: number, title: string) => ({
+    id, slug: id.toLowerCase(), title, score, objective: `Goal of ${id}: ${"many words ".repeat(30)}`, research_question: "Does it work at all?", why: `Because of \x1b[2J${id}. ${"Truly. ".repeat(200)}`,
+    first_experiment: "Try it on ten files.", risks: `It may fail. ${"Really. ".repeat(200)}The very end.`, needs_gpu: false, estimated_sessions: 4, proposed_at: "2026-12-22", sources: [{ title: "Paper", url: "https://example.org/a" }],
+  });
+  const { terminal, commands } = await screen(t, "idle", async (p, f) => {
+    await provision({ client: f.client, paths: p, project: loadProject(p, "exploration") });
+    const ideas = [idea("IDEA-001", 6, "Second best"), idea("IDEA-002", 8, "Best of all"), idea("IDEA-003", 11, "Impossible score")];
+    f.memories.set("/ideas/shortlist.json", { id: "mem_ideas", path: "/ideas/shortlist.json", content: JSON.stringify({ ideas }) });
+  });
+  await terminal.choose("Topics and direction");
+  await terminal.choose("Ideas found so far");
+  await terminal.sees(/^ Best of all\n IDEA-002 · 8 of 10 · about 4 sessions/);
+  assert.match(terminal.text, /Why +Because of IDEA-002\./);
+  assert.match(terminal.selected, /^8\.0 Best of all/);
+  assert.match(terminal.text, /cannot be read: entry 3: score/, "an idea that is left out is not left out silently");
+  assert.doesNotMatch(terminal.text, /The very end/);
+  terminal.type(" ");
+  assert.match(terminal.text, /The very end\.\n Sources +Paper: https:\/\/example\.org\/a/, "Space shows the rest");
+  terminal.press("down");
+  assert.match(terminal.text, /^ Second best\n IDEA-001/, "the next idea starts at its top");
+  assert.match(terminal.selected, /^6\.0 Second best/);
+  terminal.press("return");
+  await terminal.sees(/^ Second best[^]*Make IDEA-001 a topic\?/);
+  await terminal.choose("Yes, make it a topic");
+  await terminal.sees(/is created\. Switch to it now/);
+  assert.deepEqual(commands, [["topic", "new", "--from", "IDEA-001"]]);
+});
+
 test("commands open as pages, and their hints name the menus", async (t) => {
   const { terminal, commands, answers } = await screen(t, "idle");
   answers.costs = ["\x1b[1mSpending\x1b[22m so far\x1b[2J, next: everloop provision video-upscaling", 0];

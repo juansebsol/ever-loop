@@ -14,14 +14,14 @@ import { RemoteMemoryBackend } from "../../memory/backend.ts";
 import { DIRECTION_PATH, layoutFor } from "../../memory/layout.ts";
 import { projectStateDir, type Paths } from "../../paths.ts";
 import { readState } from "../../state.ts";
-import { activeTopic, addDirection, EXPLORATION_TOPIC, IDEAS_PATH, parseIdeas, readDirection } from "../../topics.ts";
+import { activeTopic, addDirection, EXPLORATION_TOPIC, IDEAS_PATH, parseIdeas, readDirection, type Idea } from "../../topics.ts";
 import { capture, err, out } from "../ui.ts";
 import { requireTopic, resultsToken, writeBrief } from "../commands.ts";
 import { Activity, SESSION_EVENTS, THREAD_EVENTS } from "./activity.ts";
 import { inMenu, MENUS, PLACES, type Command } from "./menu.ts";
 import type { Key, Terminal } from "./terminal.ts";
 import { clean, firstLine, fold, markdown, wrap } from "./text.ts";
-import { clock, logLines, pageRoom, renderHome, renderPage, when, type AgentRow, type HomeView, type ListItem, type Notice, type PanelView } from "./view.ts";
+import { clock, logLines, pageRoom, renderDetail, renderHome, renderPage, when, type Detail, type AgentRow, type HomeView, type ListItem, type Notice, type PanelView } from "./view.ts";
 
 /**
  * The live screen: what the team is doing, and a menu to steer it. Closing it
@@ -57,6 +57,8 @@ interface Level {
   entries(): Entry[];
   /** The entry the cursor is on; null for the first. */
   at: string | null;
+  /** Shown in full above the list, for the entry with this id. */
+  detail?(id: string): Detail;
 }
 
 export interface LiveOptions {
@@ -90,6 +92,8 @@ export class LiveScreen {
   /** The menus on the way to the one on screen. */
   readonly #levels: Level[] = [{ entries: () => this.#homeMenu(), at: null }];
   #page: Page | null = null;
+  /** Where the text above a list is scrolled to, and where its next part starts. */
+  #detail = { of: "", offset: 0, next: 0 };
   #prompt: Prompt | null = null;
   #notice: Notice | null = null;
   /** An action is under way; the menu waits. */
@@ -330,7 +334,13 @@ export class LiveScreen {
       this.#page.offset = this.#page.follow ? last : Math.min(this.#page.offset, last);
       return this.#o.terminal.draw(renderPage({ title: this.#page.title, lines, offset: this.#page.offset }, size));
     }
-    this.#o.terminal.draw(renderHome(this.#home(), this.#panel(), this.#notice, size));
+    const { level, entries, cursor } = this.#menu();
+    const of = entries[cursor]?.id;
+    if (!level.detail || of === undefined) return this.#o.terminal.draw(renderHome(this.#home(), this.#panel(), this.#notice, size));
+    if (this.#detail.of !== of) this.#detail = { of, offset: 0, next: 0 };
+    const { frame, next } = renderDetail(level.detail(of), this.#detail.offset, this.#panel(), this.#notice, size);
+    this.#detail.next = next;
+    this.#o.terminal.draw(frame);
   }
 
   #home(): HomeView {
@@ -388,6 +398,7 @@ export class LiveScreen {
     if (this.#prompt?.kind === "text") this.#textKey(this.#prompt, text, key);
     else if (this.#prompt) this.#choiceKey(this.#prompt, key);
     else if (this.#page) this.#pageKey(this.#page, text, key);
+    else if (text === " ") this.#detail.offset = this.#detail.next;
     else this.#menuKey(key);
     this.#draw();
   }
@@ -636,8 +647,8 @@ export class LiveScreen {
   // -------------------------------------------------------------------------
   // Menus
 
-  #enter(title: string, entries: () => Entry[], at: string | null = null): void {
-    this.#levels.push({ title, entries, at });
+  #enter(title: string, entries: () => Entry[], more: { at?: string; detail?: (id: string) => Detail } = {}): void {
+    this.#levels.push({ title, entries, at: more.at ?? null, detail: more.detail });
   }
 
   #homeMenu(): Entry[] {
@@ -688,7 +699,7 @@ export class LiveScreen {
       });
     const newest = list()[0];
     if (!newest) throw new Error("the team has not written anything yet");
-    this.#enter("Updates", list, newest.id);
+    this.#enter("Updates", list, { at: newest.id });
   }
 
   #resultsMenu(): Entry[] {
@@ -714,7 +725,7 @@ export class LiveScreen {
       { ...entry("topic", this.#project ? `Now ${activeTopic(this.#o.paths) ?? "none"}` : "", () => this.#switchTopic()), gap: direction.length > 0 },
       entry("topic new", "You give it a name and a goal", () => this.#newTopic()),
       { ...entry("explore", "A session that looks for cool things to build or research", () => this.#start(EXPLORATION_TOPIC)), gap: true },
-      entry("ideas", "Read them, and turn one into a topic", () => this.#ideas()),
+      entry("ideas", "Read them in full, and turn one into a topic", () => this.#ideas()),
     ];
   }
 
@@ -1022,23 +1033,22 @@ export class LiveScreen {
     const known = listProjects(paths).includes(EXPLORATION_TOPIC) && readState(paths, EXPLORATION_TOPIC).memory_store_id;
     this.#working("Loading the ideas");
     const text = known ? await this.#memory(EXPLORATION_TOPIC).read(IDEAS_PATH) : null;
-    const ideas = text === null ? [] : parseIdeas(text).ideas;
+    const { ideas, problems } = text === null ? { ideas: [], problems: [] } : parseIdeas(text);
+    const unreadable = problems.length ? `The team wrote something here that cannot be read: ${problems.join("; ")}.` : null;
     if (!ideas.length) {
+      if (unreadable) throw new Error(unreadable);
       this.#notice = { kind: "ok", text: none };
       return;
     }
-    this.#enter("Ideas", () =>
-      ideas.map((idea) => ({
-        id: idea.id,
-        label: idea.title,
-        hint: `${idea.score} of 10, about ${idea.estimated_sessions} sessions`,
-        run: () =>
-          this.#enter(idea.title, () => [
-            { id: "read", label: "Read it", hint: "Goal, reasons, first experiment and risks", run: () => this.#output(idea.id, ["ideas", idea.id]) },
-            { id: "make", label: "Make it a topic", hint: "Free. Sessions are separate", run: () => this.#createTopic(idea.slug, ["topic", "new", "--from", idea.id]) },
-          ]),
-      })),
-    );
+    const list = ideas.map((idea) => ({
+      id: idea.id,
+      label: `${idea.score.toFixed(1)} ${idea.title}`,
+      run: async () => {
+        if (await this.#confirm(`Make ${idea.id} a topic? That is free and starts no session.`, "Yes, make it a topic", { harmless: true })) await this.#createTopic(idea.slug, ["topic", "new", "--from", idea.id]);
+      },
+    }));
+    this.#enter("Ideas, with their score. Enter makes one a topic", () => list, { detail: (id) => ideaDetail(ideas.find((i) => i.id === id)!) });
+    if (unreadable) this.#notice = { kind: "error", text: unreadable };
   }
 
   // -------------------------------------------------------------------------
@@ -1131,6 +1141,21 @@ function move(cursor: number, count: number, key: Key): number {
 /** A menu entry for a command, named as in PLACES. */
 function entry(command: Command, hint: string, run: () => Promise<void> | void): Entry {
   return { id: command, label: PLACES[command].label, hint, run };
+}
+
+function ideaDetail(i: Idea): Detail {
+  return {
+    title: i.title,
+    facts: `${i.id} · ${i.score} of 10 · about ${i.estimated_sessions} sessions · ${i.needs_gpu ? "needs a GPU" : "no GPU needed"} · found ${i.proposed_at}`,
+    sections: [
+      ["Goal", i.objective],
+      ["Question", i.research_question],
+      ["Why", i.why],
+      ["First test", i.first_experiment],
+      ["Risks", i.risks],
+      ...(i.sources.length ? [["Sources", i.sources.map((s) => `${s.title}: ${s.url}`).join("\n")] as const] : []),
+    ],
+  };
 }
 
 function usdText(usd: number): string {
