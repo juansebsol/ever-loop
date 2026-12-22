@@ -57,7 +57,9 @@ export const LAYOUT: readonly LayoutEntry[] = [
 /** Only for topics in `explore` mode. */
 export const EXPLORE_LAYOUT: readonly LayoutEntry[] = [
   { path: "/ideas/shortlist.json", owner: "seed", purpose: "Every proposed topic still open to the owner, ranked by score. `everloop ideas` reads it" },
+  { path: "/ideas/feedback.json", owner: "cli", purpose: "What the owner thinks of the ideas: `more` like this, or `no`, not for me" },
   { path: "/ideas/rejected.md", owner: "seed", purpose: "Topics considered and not proposed, or withdrawn, with the reason" },
+  { path: "/papers/seen.txt", owner: "agent", purpose: "Papers earlier sessions looked at. Written by the paper tool; do not read it" },
 ];
 
 export function layoutFor(c: ProjectConfig): readonly LayoutEntry[] {
@@ -78,7 +80,7 @@ export const ORIENTATION_FILES = [
 function orientationFor(c: ProjectConfig): readonly string[] {
   if (c.mode !== "explore") return ORIENTATION_FILES;
   const shared = ORIENTATION_FILES.filter((f) => f !== "/experiments/index.md" && f !== "/failures.md");
-  return [...shared, ...EXPLORE_LAYOUT.map((e) => e.path)];
+  return [...shared, ...EXPLORE_LAYOUT.map((e) => e.path).filter((path) => path.startsWith("/ideas/"))];
 }
 
 function bullet(items: readonly string[], empty = "_(none)_"): string {
@@ -264,6 +266,7 @@ _(none yet)_
     ...(c.mode === "explore"
       ? {
           "/ideas/shortlist.json": `{ "ideas": [] }\n`,
+          "/ideas/feedback.json": `{ "feedback": [] }\n`,
           "/ideas/rejected.md": `# Topics not proposed
 
 | Date | Topic | Reason |

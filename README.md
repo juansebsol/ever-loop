@@ -88,13 +88,14 @@ topic gets its own three, because their instructions contain its goal.
 | Correct the session that is running | `npm run everloop -- tell "Skip the GPU question"` (`--now` interrupts) |
 | Work on something else | `npm run everloop -- topic new battery-life --goal "Find out what drains laptop batteries"`, then `npm run everloop -- topic switch battery-life` |
 | Go back | `npm run everloop -- topic switch video-upscaling` (its memory was kept) |
-| Get suggestions for topics | `npm run everloop -- explore`, then `npm run everloop -- ideas` |
+| Get suggestions for topics, starting from recent papers | `npm run everloop -- explore`, then `npm run everloop -- ideas` |
+| Say which ideas you like | `npm run everloop -- ideas IDEA-001 --like` or `--dislike`, with `--note "why"` |
 | Research a suggestion | `npm run everloop -- topic new --from IDEA-001` |
 | Go on with a session that stopped, up to 7 days later | `npm run everloop -- continue --add 10` |
 | Start although today's limit is used up | `npm run everloop -- run --ignore-daily` |
 
-Exploration is a separate topic with its own team. It only proposes and never
-starts research by itself. Set it up once with
+Exploration is a separate topic with its own team. It starts from recent papers,
+only proposes and never starts research by itself. Set it up once with
 `npm run everloop -- provision exploration`.
 
 ## Results repository

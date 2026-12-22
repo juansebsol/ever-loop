@@ -5,6 +5,7 @@ import { z } from "zod";
 import { CONFIG_FILE, listProjects, loadProject, parseProjectConfig, readLab } from "./config/load.ts";
 import type { Finding } from "./budget/policy.ts";
 import { projectDir, type Paths } from "./paths.ts";
+import type { MemoryBackend } from "./memory/backend.ts";
 import { NO_DIRECTION } from "./memory/layout.ts";
 
 /**
@@ -101,6 +102,8 @@ export const ideaSchema = z.object({
   id: z.string().regex(/^IDEA-\d{3,}$/),
   slug: z.string().regex(/^[a-z][a-z0-9-]{1,47}$/),
   title: line(200),
+  /** The paper it starts from and what it showed. Ideas from before exploring started from papers lack it. */
+  builds_on: line(2000).optional(),
   objective: z.string().trim().min(20).max(4000),
   research_question: z.string().trim().min(10).max(2000),
   why: line(2000),
@@ -136,6 +139,50 @@ export function parseIdeas(text: string): { ideas: Idea[]; problems: string[] } 
   return { ideas: ideas.sort((a, b) => b.score - a.score), problems };
 }
 
+/** What the owner thinks of the ideas. The next exploration session reads it first. */
+export const FEEDBACK_PATH = "/ideas/feedback.json";
+
+const markSchema = z.object({
+  id: z.string(),
+  /** Kept, because an idea that is not wanted leaves the shortlist. */
+  title: z.string(),
+  verdict: z.enum(["more", "no"]),
+  note: z.string().optional(),
+  at: z.string(),
+});
+
+export type IdeaMark = z.infer<typeof markSchema>;
+
+export const VERDICT_TEXT: Record<IdeaMark["verdict"], string> = { more: "more like this", no: "not for me" };
+
+export function parseMarks(text: string | null): { marks: IdeaMark[]; problems: string[] } {
+  if (text === null) return { marks: [], problems: [] };
+  try {
+    return { marks: z.object({ feedback: z.array(markSchema) }).parse(JSON.parse(text)).feedback, problems: [] };
+  } catch {
+    return { marks: [], problems: [`your marks on the ideas (${FEEDBACK_PATH} in memory)`] };
+  }
+}
+
+/** Set the owner's mark on an idea, or remove it when there is no verdict. */
+export async function markIdea(memory: MemoryBackend, idea: Idea, verdict: IdeaMark["verdict"] | null, note?: string): Promise<IdeaMark | null> {
+  const { marks, problems } = parseMarks(await memory.read(FEEDBACK_PATH));
+  if (problems.length) throw new TopicError(`nothing was saved, because the earlier marks (${FEEDBACK_PATH} in memory) cannot be read`);
+  const mark = verdict && { id: idea.id, title: idea.title, verdict, ...(note?.trim() ? { note: note.trim() } : {}), at: new Date().toISOString().slice(0, 10) };
+  await memory.write(FEEDBACK_PATH, JSON.stringify({ feedback: [...marks.filter((m) => m.id !== idea.id), ...(mark ? [mark] : [])] }, null, 2) + "\n");
+  return mark;
+}
+
+export function markText(mark: IdeaMark): string {
+  return `${VERDICT_TEXT[mark.verdict]}${mark.note ? `: ${mark.note}` : ""}`;
+}
+
+/** Best first, with those the owner does not want at the end. */
+export function orderIdeas(ideas: Idea[], marks: IdeaMark[]): Idea[] {
+  const unwanted = new Set(marks.filter((m) => m.verdict === "no").map((m) => m.id));
+  return [...ideas.filter((i) => !unwanted.has(i.id)), ...ideas.filter((i) => unwanted.has(i.id))];
+}
+
 // ---------------------------------------------------------------------------
 // Creating topics
 
@@ -164,7 +211,7 @@ test that could falsify it, and an estimated cost.
 
 ${idea.first_experiment}
 
-- **Why it looked promising**: ${idea.why}
+${idea.builds_on ? `- **Builds on**: ${idea.builds_on}\n` : ""}- **Why it looked promising**: ${idea.why}
 - **Known risks**: ${idea.risks}
 
 Sources found during exploration (not yet checked in depth):

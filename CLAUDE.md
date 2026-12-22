@@ -63,6 +63,8 @@ still say project (`ProjectConfig`, `LoadedProject`).
   (+ `memory-seed/`, `direction.md`). `topics/exploration` has `mode: explore`.
 - `research/video-upscaling/` Python harness `vreuse` (numpy only). Its
   `experiments/EXP-0001.json` is the first pre-registered experiment.
+- `research/exploration/papers.py` collects recent papers for exploration sessions
+  (standard library only); it reaches the sandbox as that topic's `harness`.
 - `configs/trusted-benchmarks.json`.
 - `.everloop/` local state (git-ignored): `active-topic`,
   `topics/<name>/state.json` (resource ids, fingerprints, applied schedule),
@@ -177,6 +179,15 @@ still say project (`ProjectConfig`, `LoadedProject`).
   AI attribution.
 - `steer` changes direction.md (all later sessions); `tell` messages the
   running session. Exploration proposes topics and never starts them.
+- Exploration starts from papers (December 2026, asked for by the owner): the
+  manager runs `papers.py scan`, researchers triage abstracts from files on disk
+  (web pages are refused after about a dozen quick requests), then read the best
+  10 to 15 in full. It works in rounds up to about 70% of the cap instead of
+  stopping early. Semantic Scholar and OpenAlex are not used: without a key they
+  refuse or share a tiny quota.
+- The owner marks ideas "more like this" or "not for me" (`ideas --like|--dislike`,
+  Enter on an idea in the live screen); `markIdea()` keeps them in the exploration
+  memory as `/ideas/feedback.json`, which the next session reads first.
 - Exploring works beside the active topic, without switching to it. The live
   screen shows the newest session of the active topic or exploration, and
   "Continue a session" offers every stopped session of the last 7 days; one of
@@ -201,7 +212,7 @@ still say project (`ProjectConfig`, `LoadedProject`).
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 80 TypeScript and 38
+repository) and the live screen. `npm run check` runs 83 TypeScript and 45
 Python tests.
 
 The video-upscaling team was provisioned on 2026-12-21 and read back to verify
@@ -225,7 +236,9 @@ allowed each researcher 15 to 25 pages "because the budget is small". The team
 thinks of ideas first and then searches whether they exist: 250 searches, but
 only 15 different arXiv papers opened, and 50 of 122 page loads failed, mostly
 `too_many_requests`. The owner finds the result random and wants ideas that
-start from strong papers worth implementing. Message headlines work live.
+start from strong papers worth implementing. Exploring was rebuilt for that
+(paper tool, rounds, marks); no session has run that way yet, so compare the next
+one with these numbers. Message headlines work live.
 `tell`, `stop`, `continue --add`,
 `schedule --apply` and the live screen's actions on a running session are tested
 with a fake client only; the live screen has read the finished real session.

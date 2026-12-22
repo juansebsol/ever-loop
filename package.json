@@ -17,7 +17,7 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc -p tsconfig.build.json",
     "test": "node --test --test-reporter=spec 'tests/**/*.test.ts'",
-    "test:python": ".venv/bin/python -m pytest -q research/video-upscaling",
+    "test:python": ".venv/bin/python -m pytest -q research",
     "check": "npm run typecheck && npm test && npm run test:python",
     "setup:python": "python3 -m venv .venv && .venv/bin/python -m pip install -q -e 'research/video-upscaling[test]'"
   },

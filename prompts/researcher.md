@@ -21,7 +21,7 @@ Research subjects (read-only references):
 
 # The brief
 
-One to two pages:
+If the task asks for another form, such as one line per paper, use that. Otherwise one to two pages:
 
 1. The answer in three sentences, with your confidence (high, medium, low) and why.
 2. The key facts and numbers, each with its source link, and the conditions under which they were measured. Mark what the authors claim, what others confirmed, and what is your own inference.

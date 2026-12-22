@@ -17,7 +17,7 @@ const TEST_BUDGET = { session_usd: 10, daily_usd: 10, monthly_usd: 250 };
 /** A copy of the workspace that does not depend on the owner's limits or results repository. */
 export function copyWorkspace(opts: { harness?: boolean } = {}): string {
   const root = tempDir();
-  for (const item of ["lab.yaml", "topics", "prompts", "package.json"]) cpSync(join(ROOT, item), join(root, item), { recursive: true });
+  for (const item of ["lab.yaml", "topics", "prompts", "package.json", "research/exploration"]) cpSync(join(ROOT, item), join(root, item), { recursive: true });
   let lab = readFileSync(join(root, "lab.yaml"), "utf8").replace(/^results_repository:\n(  .*\n)+/m, "");
   for (const [key, usd] of Object.entries(TEST_BUDGET)) lab = lab.replace(new RegExp(`^  ${key}: [\\d.]+`, "m"), `  ${key}: ${usd}`);
   writeFileSync(join(root, "lab.yaml"), lab);

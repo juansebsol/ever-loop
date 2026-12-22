@@ -14,7 +14,7 @@ import { RemoteMemoryBackend } from "../../memory/backend.ts";
 import { DIRECTION_PATH, layoutFor } from "../../memory/layout.ts";
 import { projectStateDir, type Paths } from "../../paths.ts";
 import { readState } from "../../state.ts";
-import { activeTopic, addDirection, EXPLORATION_TOPIC, IDEAS_PATH, parseIdeas, readDirection, type Idea } from "../../topics.ts";
+import { activeTopic, addDirection, EXPLORATION_TOPIC, FEEDBACK_PATH, IDEAS_PATH, markIdea, markText, orderIdeas, parseIdeas, parseMarks, readDirection, VERDICT_TEXT, type Idea, type IdeaMark } from "../../topics.ts";
 import { capture, err, out } from "../ui.ts";
 import { requireTopic, resultsToken, writeBrief } from "../commands.ts";
 import { Activity, SESSION_EVENTS, THREAD_EVENTS } from "./activity.ts";
@@ -1032,23 +1032,43 @@ export class LiveScreen {
     const none = `There are no ideas yet. "${PLACES.explore.label}" starts a session that searches for some.`;
     const known = listProjects(paths).includes(EXPLORATION_TOPIC) && readState(paths, EXPLORATION_TOPIC).memory_store_id;
     this.#working("Loading the ideas");
-    const text = known ? await this.#memory(EXPLORATION_TOPIC).read(IDEAS_PATH) : null;
+    const read = async (path: string) => (known ? this.#memory(EXPLORATION_TOPIC).read(path) : null);
+    const [text, said] = await Promise.all([read(IDEAS_PATH), read(FEEDBACK_PATH)]);
     const { ideas, problems } = text === null ? { ideas: [], problems: [] } : parseIdeas(text);
-    const unreadable = problems.length ? `The team wrote something here that cannot be read: ${problems.join("; ")}.` : null;
+    const mine = parseMarks(said);
+    problems.push(...mine.problems);
+    const unreadable = problems.length ? `Something here cannot be read: ${problems.join("; ")}.` : null;
     if (!ideas.length) {
       if (unreadable) throw new Error(unreadable);
       this.#notice = { kind: "ok", text: none };
       return;
     }
-    const list = ideas.map((idea) => ({
-      id: idea.id,
-      label: `${idea.score.toFixed(1)} ${idea.title}`,
-      run: async () => {
-        if (await this.#confirm(`Make ${idea.id} a topic? That is free and starts no session.`, "Yes, make it a topic", { harmless: true })) await this.#createTopic(idea.slug, ["topic", "new", "--from", idea.id]);
-      },
-    }));
-    this.#enter("Ideas, with their score. Enter makes one a topic", () => list, { detail: (id) => ideaDetail(ideas.find((i) => i.id === id)!) });
+    const marks = new Map(mine.marks.map((m) => [m.id, m]));
+    // Sorted once, so that a mark does not move the list under the cursor.
+    const sorted = orderIdeas(ideas, [...marks.values()]);
+    const sign = (id: string) => (marks.has(id) ? (marks.get(id)!.verdict === "more" ? "+ " : "- ") : marks.size ? "· " : "");
+    const list = () => sorted.map((idea) => ({ id: idea.id, label: `${sign(idea.id)}${idea.score.toFixed(1)} ${idea.title}`, run: () => this.#idea(idea, marks) }));
+    this.#enter("Ideas, with their score. Enter to say what you think of one", list, { detail: (id) => ideaDetail(ideas.find((i) => i.id === id)!, marks.get(id)) });
     if (unreadable) this.#notice = { kind: "error", text: unreadable };
+  }
+
+  async #idea(idea: Idea, marks: Map<string, IdeaMark>): Promise<void> {
+    const verdicts = ["more", "no", null] as const;
+    const choice = await this.#choose(`${idea.id}: ${idea.title}`, [
+      { label: "More like this", hint: "The next exploring session looks for similar ones" },
+      { label: "Not for me", hint: "It is dropped then, and similar ones are avoided" },
+      ...(marks.has(idea.id) ? [{ label: "Remove my mark" }] : []),
+      { label: "Make it a topic", hint: "Free, and starts no session" },
+    ]);
+    if (choice === null) return;
+    if (choice === (marks.has(idea.id) ? 3 : 2)) return this.#createTopic(idea.slug, ["topic", "new", "--from", idea.id]);
+    const verdict = verdicts[choice]!;
+    const note = verdict && (await this.#ask(verdict === "more" ? "What do you like about it?" : "What is wrong with it?", { hint: "The team reads this. Leave it empty if there is nothing to add." }));
+    if (verdict && note === null) return;
+    const mark = await this.#send("Saving", () => markIdea(this.#memory(EXPLORATION_TOPIC), idea, verdict, note ?? undefined));
+    if (mark) marks.set(idea.id, mark);
+    else marks.delete(idea.id);
+    this.#notice = { kind: "ok", text: mark ? `Saved: ${VERDICT_TEXT[mark.verdict]}. The next exploring session reads it first.` : "Your mark is removed." };
   }
 
   // -------------------------------------------------------------------------
@@ -1089,8 +1109,8 @@ export class LiveScreen {
   }
 
   async #demo(): Promise<void> {
-    const { name, harness } = this.#project!.config;
-    if (!harness) throw new Error("this topic has no experiments that run on this computer");
+    const { name, harness, mode } = this.#project!.config;
+    if (!harness || mode === "explore") throw new Error("this topic has no experiments that run on this computer");
     const choice = await this.#choose("Run this topic's first experiment here? No agents and no cost.", [
       { label: "A quick try", hint: "Fewer frames, under a minute" },
       { label: "The whole experiment", hint: "About two minutes" },
@@ -1143,11 +1163,13 @@ function entry(command: Command, hint: string, run: () => Promise<void> | void):
   return { id: command, label: PLACES[command].label, hint, run };
 }
 
-function ideaDetail(i: Idea): Detail {
+function ideaDetail(i: Idea, mark?: IdeaMark): Detail {
   return {
     title: i.title,
     facts: `${i.id} · ${i.score} of 10 · about ${i.estimated_sessions} sessions · ${i.needs_gpu ? "needs a GPU" : "no GPU needed"} · found ${i.proposed_at}`,
     sections: [
+      ...(mark ? [["You said", markText(mark)] as const] : []),
+      ...(i.builds_on ? [["Builds on", i.builds_on] as const] : []),
       ["Goal", i.objective],
       ["Question", i.research_question],
       ["Why", i.why],

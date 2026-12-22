@@ -51,6 +51,7 @@ export function fakeClient() {
   const log = (op: string, params: any) => calls.push({ op, params: structuredClone(params) });
 
   const client = {
+    files: { upload: async () => ({ id: "file_1" }) },
     beta: {
       environments: {
         create: async (p: any) => (log("environments.create", p), { id: "env_1" }),

@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { ConfigError, loadProject } from "../src/config/load.ts";
 import { paths, type Paths } from "../src/paths.ts";
 import { readState, writeState } from "../src/state.ts";
-import { activeTopic, addDirection, createTopic, parseIdeas, readDirection, resolveTopic, setActiveTopic, TopicError, topicFromIdea, type Idea } from "../src/topics.ts";
+import { LocalMemoryBackend } from "../src/memory/backend.ts";
+import { activeTopic, addDirection, createTopic, FEEDBACK_PATH, markIdea, orderIdeas, parseIdeas, parseMarks, readDirection, resolveTopic, setActiveTopic, TopicError, topicFromIdea, type Idea } from "../src/topics.ts";
 import { checkResultsRepository } from "../src/github.ts";
 import { loadEnvFile } from "../src/cli/main.ts";
 import { ROOT, copyWorkspace, tempDir } from "./helpers.ts";
@@ -64,6 +65,20 @@ test("ideas are validated one by one and sorted by score", () => {
   assert.equal(parseIdeas("{").problems.length, 1);
   assert.equal(parseIdeas("null").problems.length, 1);
   assert.deepEqual(parseIdeas('{ "ideas": [] }'), { ideas: [], problems: [] });
+});
+
+test("ideas the owner does not want go last, and marks that cannot be read are not overwritten", async () => {
+  const { ideas } = parseIdeas(JSON.stringify({ ideas: [idea, { ...idea, id: "IDEA-001", score: 3 }] }));
+  const memory = new LocalMemoryBackend(tempDir());
+  await markIdea(memory, ideas[0]!, "no", "  too dry ");
+  await markIdea(memory, ideas[0]!, "no", "still too dry");
+  const { marks } = parseMarks(await memory.read(FEEDBACK_PATH));
+  assert.deepEqual(marks.map((m) => [m.id, m.title, m.verdict, m.note]), [["IDEA-002", idea.title, "no", "still too dry"]]);
+  assert.deepEqual(orderIdeas(ideas, marks).map((i) => i.id), ["IDEA-001", "IDEA-002"]);
+  await memory.write(FEEDBACK_PATH, "{ broken");
+  assert.equal(parseMarks("{ broken").problems.length, 1);
+  await assert.rejects(markIdea(memory, ideas[0]!, "more"), /nothing was saved/);
+  assert.equal(await memory.read(FEEDBACK_PATH), "{ broken");
 });
 
 test("an idea becomes a valid topic with a starting backlog", () => {
@@ -142,6 +157,11 @@ test("CLI: ideas are listed and turned into topics", () => {
   writeFileSync(join(dir, "shortlist.json"), JSON.stringify({ ideas: [idea] }));
   assert.match(cli(p, "ideas", "--local").text, /IDEA-002.*7\.5.*Denoising/);
   assert.match(cli(p, "ideas", "idea-002", "--local").text, /Well covered already/);
+  writeFileSync(join(dir, "feedback.json"), JSON.stringify({ feedback: [{ id: "IDEA-002", title: "x", verdict: "more", note: "small and fast", at: "2026-12-22" }] }));
+  assert.match(cli(p, "ideas", "--local").text, /IDEA-002.*more like this/);
+  assert.match(cli(p, "ideas", "idea-002", "--local").text, /more like this: small and fast/);
+  assert.match(cli(p, "ideas", "idea-002", "--like", "--local").text, /leave out --local/);
+  assert.match(cli(p, "ideas", "--like").text, /usage: npm run everloop -- ideas/);
   const made = cli(p, "topic", "new", "--from", "IDEA-002", "--local");
   assert.equal(made.status, 0, made.text);
   assert.equal(loadProject(p, "tiny-denoisers").config.title, idea.title);

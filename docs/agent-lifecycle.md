@@ -156,8 +156,24 @@ A research session follows `prompts/protocol-research.md`:
 
 An exploration session (`npm run everloop -- explore`, `prompts/protocol-explore.md`)
 looks for new topics instead and leaves a ranked shortlist: `npm run everloop -- ideas`.
+It works in rounds, until about 70% of the cap is used or a round adds nothing:
+
+1. **Collect**: a small script (`research/exploration/papers.py`) lists about 240
+   recent papers that people voted for, discussed, or that good venues accepted.
+   This needs no model and costs nothing extra. Papers from earlier sessions are left out.
+2. **First look**: the researchers read all abstracts and pick the promising ones.
+3. **Read properly**: they read the best 10 to 15 papers in full and ask what could
+   be built or tested from each that nobody has, and whether it exists already.
+4. **Check and record**: a developer tries what is quick to try, and the manager
+   updates the shortlist.
+
+The cap is a hard limit; working in rounds up to 70% of it is an instruction.
+
 In the live screen, "Ideas found so far" shows the idea under the cursor in full
-above the list, so you read them by moving up and down.
+above the list, so you read them by moving up and down. Enter on an idea lets you
+say "More like this" or "Not for me", with a reason if you like, or make it a
+topic. The next exploration session reads your marks before anything else
+(`ideas/feedback.json` in its memory).
 
 Print the exact instructions with
 `npm run everloop -- prompt [topic] [manager|researcher|developer]`.

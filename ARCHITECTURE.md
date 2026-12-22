@@ -100,6 +100,8 @@ git-ignored `.everloop/` directory holding resource ids and downloads.
 /best/implementations.md
 /journal/YYYY-MM-DD-<label>.md one file per session, never rewritten
 /ideas/shortlist.json          exploration topic only: proposed topics
+/ideas/feedback.json           exploration topic only: what the owner thinks of them
+/papers/seen.txt               exploration topic only: papers already looked at
 ```
 
 Each topic has its own store. A session reads a few short orientation files first and reaches the rest
@@ -162,6 +164,7 @@ topics/<name>/everloop.yaml      one topic
 topics/<name>/memory-seed/       initial memory (backlog, literature, state)
 topics/exploration/              the topic that looks for new topics
 research/video-upscaling/        trusted experiment harness (Python, numpy only)
+research/exploration/            script that collects recent papers for exploration
 configs/                         trusted benchmark registry
 schemas/                         generated JSON Schema for experiment records
 tests/                           TypeScript tests (node:test)

@@ -33,7 +33,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
 
   topic: { run: cmd.cmdTopic, usage: 'topic [list] | topic new <name> --goal "TEXT" [--title T] [--question Q] | topic new [name] --from IDEA-ID | topic switch <name> [--yes]', summary: "List, create or switch research topics", group: "Topics" },
   steer: { run: cmd.cmdSteer, usage: 'steer [topic] ["TEXT"]', summary: "Set the direction for the next sessions, or show it", group: "Topics" },
-  ideas: { run: cmd.cmdIdeas, usage: "ideas [IDEA-ID] [--json] [--local]", summary: "Show the topics that exploration proposed", group: "Topics" },
+  ideas: { run: cmd.cmdIdeas, usage: 'ideas [IDEA-ID [--like | --dislike | --unmark] [--note "WHY"]] [--json] [--local]', summary: "Show the ideas that exploration proposed, and say which you like", group: "Topics" },
 
   brief: { run: cmd.cmdBrief, usage: "brief [topic] [session] [--out FILE]", summary: "What a session did, even if it was cut off (free)", group: "Inspect" },
   report: { run: cmd.cmdReport, usage: "report [topic] [--out FILE] [--json] [--local|--demo]", summary: "The whole topic: state, experiments, decisions", group: "Inspect" },

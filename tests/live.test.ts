@@ -362,10 +362,53 @@ test("ideas are read in full while moving through the list", async (t) => {
   assert.match(terminal.text, /^ Second best\n IDEA-001/, "the next idea starts at its top");
   assert.match(terminal.selected, /^6\.0 Second best/);
   terminal.press("return");
-  await terminal.sees(/^ Second best[^]*Make IDEA-001 a topic\?/);
-  await terminal.choose("Yes, make it a topic");
+  await terminal.sees(/^ Second best[^]*IDEA-001: Second best/);
+  await terminal.choose("Make it a topic");
   await terminal.sees(/is created\. Switch to it now/);
   assert.deepEqual(commands, [["topic", "new", "--from", "IDEA-001"]]);
+});
+
+test("the owner marks ideas, and the next exploration reads it", async (t) => {
+  const idea = (id: string, score: number, title: string) => ({
+    id, slug: id.toLowerCase(), title, score, builds_on: `A paper on ${title}`, objective: "Something that can be measured", research_question: "Does it work at all?", why: "Because.",
+    first_experiment: "Try it.", risks: "It may fail.", needs_gpu: false, estimated_sessions: 4, proposed_at: "2026-12-22", sources: [],
+  });
+  const { f, terminal } = await screen(t, "idle", async (p, f) => {
+    await provision({ client: f.client, paths: p, project: loadProject(p, "exploration") });
+    f.memories.set("/ideas/shortlist.json", { id: "mem_ideas", path: "/ideas/shortlist.json", content: JSON.stringify({ ideas: [idea("IDEA-001", 9, "Maps"), idea("IDEA-002", 8, "Sounds")] }) });
+  });
+  const saved = () => JSON.parse(f.memories.get("/ideas/feedback.json")!.content).feedback.map((m: any) => [m.id, m.verdict, m.note]);
+  assert.deepEqual(saved(), [], "provisioning creates the file");
+  await terminal.choose("Topics and direction");
+  await terminal.choose("Ideas found so far");
+  await terminal.sees(/Builds on +A paper on Maps/);
+  terminal.press("return");
+  await terminal.choose("Not for me");
+  await terminal.sees(/What is wrong with it\?/);
+  terminal.press("escape");
+  await terminal.sees(/^ Maps[^]*❯ 9\.0 Maps/);
+  assert.deepEqual(saved(), [], "Esc saves nothing");
+  terminal.press("return");
+  await terminal.choose("Not for me");
+  await terminal.sees(/What is wrong with it\?/);
+  terminal.type("Too dry");
+  terminal.press("return");
+  await terminal.sees(/Saved: not for me/);
+  assert.match(terminal.text, /You said +not for me: Too dry/);
+  assert.match(terminal.selected, /^- 9\.0 Maps/, "the list stays in place");
+  await terminal.choose("· 8.0 Sounds");
+  await terminal.choose("More like this");
+  await terminal.sees(/What do you like about it\?/);
+  terminal.press("return");
+  await terminal.sees(/Saved: more like this/);
+  assert.deepEqual(saved(), [["IDEA-001", "no", "Too dry"], ["IDEA-002", "more", undefined]]);
+  terminal.press("escape");
+  await terminal.choose("Ideas found so far");
+  await terminal.sees(/^ Sounds[^]*\+ 8\.0 Sounds *\n +- 9\.0 Maps/);
+  await terminal.choose("- 9.0 Maps");
+  await terminal.choose("Remove my mark");
+  await terminal.sees(/Your mark is removed/);
+  assert.deepEqual(saved(), [["IDEA-002", "more", undefined]]);
 });
 
 test("commands open as pages, and their hints name the menus", async (t) => {

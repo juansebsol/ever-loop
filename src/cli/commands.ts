@@ -18,12 +18,18 @@ import {
   addDirection,
   createTopic,
   EXPLORATION_TOPIC,
+  FEEDBACK_PATH,
   IDEAS_PATH,
+  markIdea,
+  markText,
+  orderIdeas,
   parseIdeas,
+  parseMarks,
   readDirection,
   resolveTopic,
   setActiveTopic,
   topicFromIdea,
+  VERDICT_TEXT,
   type Idea,
 } from "../topics.ts";
 import { LocalMemoryBackend, mirror, RemoteMemoryBackend, type MemoryBackend } from "../memory/backend.ts";
@@ -335,21 +341,33 @@ async function loadIdeas(ctx: Ctx): Promise<{ ideas: Idea[]; problems: string[] 
 
 export async function cmdIdeas(ctx: Ctx): Promise<void> {
   const [id, ...extra] = ctx.args;
-  if (extra.length) throw new UserError("usage: everloop ideas [IDEA-001]");
+  const marking = ["like", "dislike", "unmark"].filter((flag) => ctx.flags[flag]);
+  if (extra.length || marking.length > 1 || (marking.length && !id)) throw new UserError('usage: everloop ideas [IDEA-001 [--like | --dislike | --unmark] [--note "why"]]');
+  if (marking.length && ctx.flags.local) throw new UserError("marks are saved where the team reads them, so leave out --local");
   const { ideas, problems } = await loadIdeas(ctx);
   if (ctx.flags.json) return out(JSON.stringify(ideas, null, 2));
+  const memory = memoryFor(ctx, requireTopic(EXPLORATION_TOPIC, ctx.paths));
+  const { marks, problems: unreadable } = parseMarks(await memory.read(FEEDBACK_PATH));
+  for (const p of unreadable) out(`  ${mark.warn()} cannot read ${p}`);
   for (const p of problems) out(`  ${mark.warn()} ${p}`);
   if (id) {
     const idea = ideas.find((i) => i.id.toLowerCase() === id.toLowerCase());
     if (!idea) throw new UserError(`no idea ${id} on the shortlist`);
+    if (marking.length) {
+      const verdict = marking[0] === "like" ? "more" : marking[0] === "dislike" ? "no" : null;
+      await markIdea(memory, idea, verdict, textFlag(ctx, "note"));
+      return out(verdict ? `${idea.id} is marked "${VERDICT_TEXT[verdict]}". The next exploration session reads that first.` : `${idea.id} has no mark any more.`);
+    }
+    const said = marks.find((m) => m.id === idea.id);
     heading(`${idea.id}: ${idea.title}`);
     kv([
       ["score", `${idea.score} of 10`],
       ["sessions", `about ${idea.estimated_sessions} (the team's guess)`],
       ["needs a GPU", idea.needs_gpu ? "yes" : "no"],
       ["proposed", idea.proposed_at],
+      ["you said", said ? markText(said) : null],
     ]);
-    for (const [label, text] of [["Goal", idea.objective], ["Question", idea.research_question], ["Why", idea.why], ["First experiment", idea.first_experiment], ["Risks", idea.risks]] as const) {
+    for (const [label, text] of [...(idea.builds_on ? [["Builds on", idea.builds_on] as const] : []), ["Goal", idea.objective], ["Question", idea.research_question], ["Why", idea.why], ["First experiment", idea.first_experiment], ["Risks", idea.risks]] as const) {
       out();
       out(`  ${c.bold(label)}  ${text}`);
     }
@@ -363,8 +381,10 @@ export async function cmdIdeas(ctx: Ctx): Promise<void> {
     return;
   }
   if (!ideas.length) return out("No ideas yet. Run: everloop explore");
-  table(["ID", "SCORE", "IDEA", "SESSIONS", "GPU"], ideas.map((i) => [i.id, String(i.score), i.title, `~${i.estimated_sessions}`, i.needs_gpu ? "yes" : "no"]), { maxWidth: [10, 5, 80, 8, 3] });
+  const said = new Map(marks.map((m) => [m.id, VERDICT_TEXT[m.verdict]]));
+  table(["ID", "SCORE", "IDEA", "SESSIONS", "GPU", "YOU SAID"], orderIdeas(ideas, marks).map((i) => [i.id, String(i.score), i.title, `~${i.estimated_sessions}`, i.needs_gpu ? "yes" : "no", said.get(i.id) ?? ""]), { maxWidth: [10, 5, 80, 8, 3, 14] });
   out(c.dim("Details: everloop ideas IDEA-001. Turn one into a topic: everloop topic new --from IDEA-001"));
+  out(c.dim("Say what you like, for the next exploration: everloop ideas IDEA-001 --like (or --dislike), with --note \"why\""));
 }
 
 export async function cmdExplore(ctx: Ctx): Promise<void> {
@@ -918,7 +938,7 @@ export function findPython(p: Paths): string | null {
 export async function cmdDemo(ctx: Ctx): Promise<void> {
   const name = ctx.args[0] ?? "video-upscaling";
   const project = loadProject(ctx.paths, name);
-  if (!project.config.harness) throw new UserError(`topic ${name} has no experiment harness`);
+  if (!project.config.harness || project.config.mode === "explore") throw new UserError(`topic ${name} has no experiment harness`);
   const py = findPython(ctx.paths);
   if (!py) throw new UserError("Python 3.10+ with numpy is required for the demo (run: npm run setup:python)");
   // A shortened run has other settings, and the harness refuses to record those under the same experiment.

@@ -40,7 +40,13 @@ export interface PromptContext {
 }
 
 function harnessSection(c: ProjectConfig, ctx: PromptContext, role: Role): string {
-  if (c.mode === "explore") return "- This is exploration: no experiments and no experiment records, only quick feasibility checks.";
+  if (c.mode === "explore") {
+    const rule = "- This is exploration: no experiments and no experiment records, only quick feasibility checks.";
+    if (role !== "manager") return rule;
+    return c.harness && ctx.harnessMountPath
+      ? `${rule}\n- The paper tool is uploaded as \`${ctx.harnessMountPath}\` (read-only). Unpack it once with \`mkdir -p /workspace/tools && tar -xzf ${ctx.harnessMountPath} -C /workspace/tools\`. It needs nothing installed.`
+      : `${rule}\n- The paper tool is not available for this topic. Have the researchers collect recent papers from the web instead.`;
+  }
   if (!c.harness || !ctx.harnessMountPath) {
     return role === "manager"
       ? "- There is no experiment harness for this topic yet. Have a developer build the minimal evaluation code first, keep it separate from experimental code, and describe it in `decisions.md`. You write the experiment records yourself, as `experiments/EXP-NNNN.json` in memory with the next free number. They must match `experiments/experiment.schema.json`. Compute `criteria_sha256` over the success criteria and `fingerprint` over the whole definition (SHA-256 of the JSON with sorted keys) when you freeze them, and check the first one again at review."
@@ -135,6 +141,10 @@ export function promptVars(c: ProjectConfig, ctx: PromptContext, role: Role): Re
     web_section: web,
     compute_section: compute,
     licensing_section: licensing,
+    when_to_stop:
+      c.mode === "explore"
+        ? "Do not stop after the first round. Go on as the protocol describes, until about 70% of the cap is used or a whole round adds nothing worth proposing."
+        : "Stop when the session's goal is met. Unused budget is fine; do not invent work to use it.",
     session_limits:
       (c.mode === "explore" ? "" : `at most ${c.limits.max_experiments_per_session} experiments and `) + `about ${c.limits.max_session_minutes} minutes of work`,
   };

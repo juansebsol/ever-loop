@@ -10,6 +10,7 @@ title: Finding cool things to build and research
 objective: >
   Propose cool things a small independent lab could build or research, in any
   field, that would be useful or delightful to other people if they worked.
+  Start from strong recent papers whose results nobody has made usable yet.
   Mix the two: tools, apps and models worth building, and open questions worth
   answering. Good ones can be tested cheaply on a CPU, need at most one
   consumer GPU with 8 GB of memory later, allow real, measurable progress, and
@@ -22,9 +23,15 @@ research_question: >
   surprising results for the least money, and what is the cheapest experiment
   that would show whether each one is worth pursuing?
 
+# Not an experiment harness: a script that collects recent papers.
+harness:
+  path: research/exploration
+
 team:
+  researchers:
+    count: 3                # reading papers is most of the work
   developers:
     count: 1                # only for quick feasibility checks
 
 limits:
-  max_session_minutes: 60
+  max_session_minutes: 90

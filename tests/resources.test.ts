@@ -13,6 +13,7 @@ import {
   type Role,
 } from "../src/anthropic/resources.ts";
 import { renderKickoff, renderRolePrompt, renderTemplate } from "../src/anthropic/prompt.ts";
+import { renderReadme } from "../src/memory/layout.ts";
 import { ROOT, projectConfig } from "./helpers.ts";
 
 const PROMPTS = join(ROOT, "prompts");
@@ -141,4 +142,19 @@ test("the manager's prompt names the team, the direction file and where results 
     assert.doesNotMatch(text, /criteria_sha256|artifacts\/<EXP-id>|at most \d+ experiments/, "exploration does not run experiments");
   }
   assert.match(renderKickoff(PROMPTS, explore, { trigger: "manual", otherTopics: ["video-upscaling: X"] }), /- video-upscaling: X/);
+});
+
+test("exploration starts from papers, uses its budget, and knows the owner's taste", () => {
+  const explore = projectConfig(() => {}, "exploration");
+  const manager = prompt(explore, "manager");
+  assert.match(manager, /\/workspace\/tools\/papers\.py scan --seen <memory directory>\/papers\/seen\.txt/);
+  assert.match(manager, /tar -xzf \/mnt\/session\/uploads\/harness\.tar\.gz -C \/workspace\/tools/);
+  assert.match(manager, /ideas\/feedback\.json/);
+  assert.match(manager, /Do not stop after the first round/);
+  assert.doesNotMatch(manager, /Unused budget is fine/);
+  assert.match(prompt(projectConfig(), "manager"), /Unused budget is fine/);
+  assert.ok(explore.environment.allowed_hosts.includes("hn.algolia.com"), "the paper tool searches Hacker News");
+  const readme = renderReadme(explore);
+  assert.match(readme.split("## Layout")[0]!, /`\/ideas\/feedback\.json`/);
+  assert.doesNotMatch(readme.split("## Layout")[0]!, /seen\.txt/, "the long list of papers is not read at the start");
 });

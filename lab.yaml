@@ -64,6 +64,7 @@ environment:
     - www.semanticscholar.org
     - en.wikipedia.org
     - news.ycombinator.com
+    - hn.algolia.com            # search over Hacker News, used by the paper tool
     - docs.rs
     - crates.io
     - pytorch.org
