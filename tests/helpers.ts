@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "yaml";
@@ -11,11 +11,25 @@ export function tempDir(prefix = "everloop-test-"): string {
   return mkdtempSync(join(tmpdir(), prefix));
 }
 
+/** The limits tests assume, whatever the owner has set in lab.yaml. */
+const TEST_BUDGET = { session_usd: 10, daily_usd: 10, monthly_usd: 250 };
+
+/** A copy of the workspace that does not depend on the owner's limits or results repository. */
+export function copyWorkspace(): string {
+  const root = tempDir();
+  for (const item of ["lab.yaml", "topics", "prompts", "package.json"]) cpSync(join(ROOT, item), join(root, item), { recursive: true });
+  let lab = readFileSync(join(root, "lab.yaml"), "utf8").replace(/^results_repository:\n(  .*\n)+/m, "");
+  for (const [key, usd] of Object.entries(TEST_BUDGET)) lab = lab.replace(new RegExp(`^  ${key}: [\\d.]+`, "m"), `  ${key}: ${usd}`);
+  writeFileSync(join(root, "lab.yaml"), lab);
+  return root;
+}
+
 /** A real topic merged with lab.yaml, optionally modified. */
 export function projectConfig(patch: (raw: Record<string, any>) => void = () => {}, topic = "video-upscaling"): ProjectConfig {
   const read = (file: string) => parse(readFileSync(join(ROOT, file), "utf8"));
   const raw = structuredClone(mergeConfig(read("lab.yaml"), read(`topics/${topic}/everloop.yaml`))) as Record<string, any>;
   delete raw.results_repository; // tests that need one set their own
+  Object.assign(raw.budget, TEST_BUDGET);
   patch(raw);
   return projectConfigSchema.parse(raw);
 }

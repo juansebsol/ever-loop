@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cpSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadProject } from "../src/config/load.ts";
 import { paths, type Paths } from "../src/paths.ts";
@@ -11,14 +11,11 @@ import { messageSession, PreflightError, scheduleReservation, StartError, startS
 import { listLabSessions } from "../src/budget/ledger.ts";
 import { addDirection } from "../src/topics.ts";
 import { fakeClient, fakeSession } from "./fake-client.ts";
-import { ROOT, tempDir } from "./helpers.ts";
+import { copyWorkspace } from "./helpers.ts";
 
 /** A copy of the workspace, without a harness so nothing needs packing. */
 function workspace(): Paths {
-  const root = tempDir();
-  for (const item of ["lab.yaml", "topics", "prompts", "package.json"]) cpSync(join(ROOT, item), join(root, item), { recursive: true });
-  // Tests must not depend on the owner's own results repository.
-  writeFileSync(join(root, "lab.yaml"), readFileSync(join(root, "lab.yaml"), "utf8").replace(/^results_repository:\n(  .*\n)+/m, ""));
+  const root = copyWorkspace();
   const file = join(root, "topics/video-upscaling/everloop.yaml");
   writeFileSync(file, readFileSync(file, "utf8").replace(/^harness:\n(  .*\n)+/m, ""));
   return paths(root);

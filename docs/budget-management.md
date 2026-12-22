@@ -8,14 +8,14 @@ be guaranteed.
 
 | | Setting in `lab.yaml` | Value |
 |---|---|---|
-| One session, whole team | `session_usd` | $10 (`run --cap 5` lowers it for one session) |
-| One day, all topics | `daily_usd` | $10 |
+| One session, whole team | `session_usd` | $20 (`run --cap 5` lowers it for one session) |
+| One day, all topics | `daily_usd` | $20 |
 | One month, all topics | `monthly_usd` | $250 |
 | GPU | `gpu_monthly_usd` | $10 maximum, $0 today: no paid provider is enabled |
 | Monthly credits | `anthropic_monthly_credits_usd` | $500 (informational) |
 
-$250 a month at $10 a session is up to 25 sessions, so roughly one a day. The
-ceilings are shared: exploring and researching count against the same money.
+$250 a month at $20 a session is 12 sessions that use their whole cap, so
+roughly three a week. The ceilings are shared: exploring and researching count against the same money.
 
 ## Enforcement layers
 
@@ -56,7 +56,8 @@ agents than the team you approved, and spend the cap much faster.
 can start in one calendar day and in any 31-day window (with a margin for
 daylight-saving changes and jitter), times the session cap. If that exceeds a
 ceiling, the schedule is refused. For the default `0 6 * * 1-5` (weekdays at
-6:00): 1 run a day × $10 = $10, and 23 runs × $10 = $230 per 31 days.
+6:00): 1 run a day × $20 = $20 fits, but 23 runs × $20 = $460 per 31 days does
+not fit $250. Choose fewer days or a lower session cap before enabling it.
 
 Applying needs `--apply`, shows the worst case and asks for confirmation. Only
 one topic can have an active schedule.
@@ -69,8 +70,8 @@ only if today's spend plus the new session's full cap fits the daily ceiling,
 and the same for the month. An active schedule's remaining runs are reserved
 first. Only one session runs at a time, across all topics.
 
-With the default settings a scheduled run reserves the whole $10 of a weekday,
-so a manual run that day is refused. Raise `daily_usd`, or pause the schedule.
+With the default settings a scheduled run reserves the whole $20 of its day, so
+a manual run that day is refused. Raise `daily_usd`, or pause the schedule.
 
 ### 5. Instructions (not a guarantee)
 
@@ -134,7 +135,7 @@ together, or give the manager less to do. Running developers on Sonnet 5.6
 
 | Month | Anthropic |
 |---|---|
-| Weekday schedule, every session at its cap | $230 |
+| 12 sessions, each at its $20 cap | $240 |
 | Configured ceiling | $250 |
 
 The rest of the $500 in credits is unused at these settings. To use more, raise

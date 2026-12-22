@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ConfigError, loadProject } from "../src/config/load.ts";
 import { paths, type Paths } from "../src/paths.ts";
@@ -9,14 +9,10 @@ import { readState, writeState } from "../src/state.ts";
 import { activeTopic, addDirection, createTopic, parseIdeas, readDirection, resolveTopic, setActiveTopic, TopicError, topicFromIdea, type Idea } from "../src/topics.ts";
 import { checkResultsRepository } from "../src/github.ts";
 import { loadEnvFile } from "../src/cli/main.ts";
-import { ROOT, tempDir } from "./helpers.ts";
+import { ROOT, copyWorkspace, tempDir } from "./helpers.ts";
 
 function workspace(): Paths {
-  const root = tempDir();
-  for (const item of ["lab.yaml", "topics", "prompts", "package.json"]) cpSync(join(ROOT, item), join(root, item), { recursive: true });
-  // Tests must not depend on the owner's own results repository.
-  writeFileSync(join(root, "lab.yaml"), readFileSync(join(root, "lab.yaml"), "utf8").replace(/^results_repository:\n(  .*\n)+/m, ""));
-  return paths(root);
+  return paths(copyWorkspace());
 }
 
 /** Run the real CLI on a workspace, without credentials so it cannot reach an account. */

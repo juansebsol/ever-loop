@@ -135,8 +135,9 @@ still say project (`ProjectConfig`, `LoadedProject`).
 - Polling instead of webhooks (no public endpoint).
 - Tool permission default `always_allow` (unattended runs must not stall;
   sandbox has no secrets). Configurable per tool.
-- Defaults: $10 per session, $10 per day, $250 per month (the owner's Console
-  limit is $250). Budget layers: Console organization limit > session cap > schedule math >
+- Defaults: $20 per session, $20 per day (raised from $10 by the owner after the
+  first session), $250 per month (the owner's Console limit is $250). The default
+  weekday schedule no longer fits the month; it is off. Budget layers: Console organization limit > session cap > schedule math >
   preflight (with reservation for scheduled runs still to come) > prompt.
 - The agent cannot see its session id; it uses a UTC label
   (`date -u +%Y%m%d-%H%M`) for journal files and records.

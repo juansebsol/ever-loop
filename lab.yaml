@@ -21,8 +21,8 @@ agent:
 
 # The daily and monthly ceilings are compared with the spend of ALL topics.
 budget:
-  session_usd: 10           # hard cap for one session, shared by the whole team
-  daily_usd: 10
+  session_usd: 20           # hard cap for one session, shared by the whole team
+  daily_usd: 20             # at least session_usd, or no session can start
   monthly_usd: 250
   gpu_monthly_usd: 10       # no paid GPU provider is enabled
   anthropic_monthly_credits_usd: 500
@@ -34,7 +34,9 @@ limits:                     # soft limits, stated to the manager
 schedule:
   enabled: false            # a schedule also needs `everloop schedule --apply`
   timezone: America/Los_Angeles
-  cron: "0 6 * * 1-5"       # weekdays at 06:00; at most 23 runs x $10 = $230 in 31 days
+  # Weekdays at 06:00 is up to 23 runs in 31 days. At $20 a session that is
+  # $460, over monthly_usd, so choose fewer days (or a lower cap) before enabling.
+  cron: "0 6 * * 1-5"
 
 # Where finished work is published. The access token goes in .env as
 # EVERLOOP_GITHUB_TOKEN, never in this file. Remove this block to keep results
