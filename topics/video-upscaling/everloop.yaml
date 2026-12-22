@@ -1,7 +1,6 @@
-# EverLoop research project: efficient AI video upscaling on consumer GPUs.
-# Every value here is either enforced by the platform, enforced by EverLoop's
-# preflight checks, or stated to the agent as a soft limit. See
-# docs/budget-management.md for which is which.
+# Topic: efficient AI video upscaling on consumer GPUs.
+# The team, budget, schedule and results repository come from lab.yaml.
+# Anything set here overrides it for this topic.
 
 name: video-upscaling
 title: Efficient AI video upscaling for 4-8 GB consumer GPUs
@@ -18,33 +17,6 @@ research_question: >
   upscaled regions across frames, and under which content and settings does
   reuse stay visually indistinguishable from upscaling every frame?
 
-agent:
-  model: claude-opus-5-5
-  effort: high
-  web_research: true
-  async_tools: true
-
-budget:
-  session_usd: 5          # hard cap per session (platform-enforced)
-  daily_usd: 10           # checked before every manual run; schedule must fit under it
-  monthly_usd: 450        # Anthropic spend ceiling for this project
-  gpu_monthly_usd: 10     # external GPU ceiling (no paid provider is enabled)
-  anthropic_monthly_credits_usd: 500
-
-limits:
-  max_experiments_per_session: 3
-  max_session_minutes: 90
-
-schedule:
-  enabled: false          # applying a schedule needs `everloop schedule video-upscaling --apply`
-  timezone: America/Los_Angeles
-  cron: "0 6,18 * * *"    # 2 runs/day x $5 cap = $10/day worst case
-
-compute:
-  cpu_enabled: true
-  gpu_enabled: false
-  providers: [local-sim]
-
 constraints:
   target_vram_gb: [4, 6, 8]
   preferred_language: rust
@@ -56,38 +28,12 @@ constraints:
     - Prefer approaches that fit RePixel's existing tiling (TileRunner) and model set.
 
 environment:
-  networking: limited
-  allow_package_managers: true
-  allowed_hosts:
-    - arxiv.org
-    - export.arxiv.org
-    - github.com
-    - api.github.com
-    - raw.githubusercontent.com
-    - objects.githubusercontent.com
-    - codeload.github.com
-    - huggingface.co
-    - "*.hf.co"
-    - openaccess.thecvf.com
-    - openreview.net
-    - paperswithcode.com
-    - api.semanticscholar.org
-    - www.semanticscholar.org
-    - docs.rs
-    - crates.io
-    - pytorch.org
-    - download.pytorch.org
-    - media.xiph.org
   packages:
     pip: [pytest]
 
 harness:
   path: research/video-upscaling
   install: python -m pip install -q -e .
-
-approvals:
-  default_policy: always_allow
-  require_for: []
 
 subjects:
   - name: re-pixel

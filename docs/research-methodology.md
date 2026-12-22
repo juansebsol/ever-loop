@@ -1,8 +1,9 @@
 # Research methodology
 
 EverLoop's value depends entirely on whether its results can be trusted. The
-rules below are enforced by code where possible and by the agent's
-instructions otherwise.
+rules below are enforced by code where possible and by the agents'
+instructions otherwise. The agent that reviews a result (the manager) is never
+the one that produced it (a developer).
 
 ## Rules
 
@@ -129,7 +130,7 @@ more than the verdict:
   recorded run, as the definition states.
 
 These results are a validation of the pipeline, not research findings: the
-first cloud session runs EXP-0001 itself and records it in project memory.
+first cloud session runs EXP-0001 itself and records it in the topic's memory.
 
 ## Next experiments (from the backlog)
 

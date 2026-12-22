@@ -1,6 +1,6 @@
 # Roadmap
 
-## Phase 1: one agent, one experiment, persistent memory (built; cloud run pending)
+## Phase 1: a research team with persistent memory (built; cloud run pending)
 
 | Item | Status |
 |---|---|
@@ -8,9 +8,12 @@
 | Inspect RePixel (read-only) | done |
 | Architecture, repository structure, docs | done |
 | Anthropic auth (SDK credential chain, `ant auth login`) and config | done |
-| Project config (`everloop.yaml`) with strict validation | done |
+| Shared settings (`lab.yaml`) and topics (`topics/*`) with strict validation | done |
 | Cloud environment creation (limited networking) | done, not yet run against the API |
-| Research agent (versioned, rendered prompt, toolset policies) | done, not yet run against the API |
+| Agent team: manager, researchers, developers, with separate tools and models | done, not yet run against the API |
+| Topics: create, switch, steer, message a running session | done, not yet run against the API |
+| Exploration sessions that propose new topics | done, not yet run against the API |
+| Results repository, published by the manager | done, needs your repository and token |
 | Persistent memory (store, layout, seed, local mirror) | done, not yet run against the API |
 | Manual session execution with native budget cap | done, not yet run against the API |
 | Live monitoring with reconnect and history replay | done, not yet run against the API |
@@ -19,15 +22,14 @@
 | Offline demonstration (`everloop demo`) | done |
 | CLI commands | done |
 | Scheduled deployments (plan by default, `--apply` to create) | done, not yet run against the API |
-| **Milestone:** a session started from the Mac runs EXP-0001 in the cloud, saves it to memory, and a later session continues with the Mac off | needs your credentials and approval |
+| **Milestone:** a session started from the Mac runs EXP-0001 in the cloud, saves and publishes it, and a later session continues with the Mac off | needs your credentials and approval |
 
 ## Phase 2: dependable autonomous research
 
-- Run the schedule for a week at $10/day; measure real cost per session and
-  tune `session_usd`, effort and the protocol.
+- Run a few sessions by hand, then the weekday schedule; measure real cost
+  per session and role, and tune `session_usd`, team size and effort.
 - Real model weights on CPU in the harness (`cpu_model` evidence).
 - Monthly journal rollups; optionally Dreams to reorganize memory.
-- Lab repository on GitHub for agent-written code, with a fine-grained token.
 - `everloop report` as a static HTML page.
 
 ## Phase 3: GPU providers
@@ -45,9 +47,9 @@
   approval by merge, trusted benchmarks only, isolated user or WSL2.
 - RePixel benchmarks on the actual target hardware.
 
-## Phase 5: more projects, dashboard
+## Phase 5: dashboard
 
-- Several research projects with separate budgets.
+- Several topics researched in the same period, with separate budgets.
 - A small web dashboard (read-only first) over the same memory and records.
 - Notifications through a serverless webhook receiver if polling stops being
   enough.

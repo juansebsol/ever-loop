@@ -1,10 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { projectStateDir, type Paths } from "./paths.ts";
 
 /**
- * Local record of the Anthropic resources EverLoop created for a project.
+ * Local record of the Anthropic resources EverLoop created for a topic.
  * Resource IDs are not secrets, but they are account-specific, so this file
  * lives under the git-ignored `.everloop/` directory.
  */
@@ -12,8 +12,11 @@ export const projectStateSchema = z
   .object({
     version: z.literal(1).default(1),
     environment_id: z.string().optional(),
+    /** The manager: sessions start with this agent. */
     agent_id: z.string().optional(),
     agent_version: z.number().int().optional(),
+    /** The agents the manager can call on. */
+    team: z.partialRecord(z.enum(["researcher", "developer"]), z.object({ id: z.string(), version: z.number().int() })).default({}),
     memory_store_id: z.string().optional(),
     harness: z
       .object({
@@ -24,6 +27,8 @@ export const projectStateSchema = z
       })
       .optional(),
     deployment_id: z.string().optional(),
+    /** The schedule as last applied to the deployment. Absent for a manual-only deployment. */
+    schedule: z.object({ cron: z.string(), timezone: z.string(), session_usd: z.number() }).optional(),
     /** Local pause flag: blocks `everloop run` and is mirrored to the deployment. */
     paused: z.boolean().default(false),
     /** Fingerprints of the configuration last pushed to each resource, to detect drift. */
@@ -53,8 +58,11 @@ export function writeState(p: Paths, project: string, state: ProjectState): void
   renameSync(tmp, file);
 }
 
-export function updateState(p: Paths, project: string, patch: Partial<ProjectState>): ProjectState {
-  const next = { ...readState(p, project), ...patch };
-  writeState(p, project, next);
-  return next;
+/** State of every topic that has any, including topics whose folder was removed. */
+export function readAllStates(p: Paths): Array<{ topic: string; state: ProjectState }> {
+  const dir = join(p.state, "topics");
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && existsSync(statePath(p, d.name)))
+    .map((d) => ({ topic: d.name, state: readState(p, d.name) }));
 }

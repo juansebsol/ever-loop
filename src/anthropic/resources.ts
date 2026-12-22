@@ -2,10 +2,11 @@ import { createHash } from "node:crypto";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { ProjectConfig } from "../config/schema.ts";
 import { AGENT_TOOLS } from "../config/schema.ts";
+import type { ProjectState } from "../state.ts";
 import { usdToCents } from "../budget/policy.ts";
 
 /**
- * Pure functions that translate a project configuration into Managed Agents
+ * Pure functions that translate a topic's configuration into Managed Agents
  * API requests. Keeping them free of I/O makes the mapping testable and lets
  * `--dry-run` print exactly what would be sent.
  */
@@ -18,12 +19,37 @@ type DeploymentCreate = Anthropic.Beta.Deployments.DeploymentCreateParams;
 
 export const HARNESS_MOUNT = "/harness.tar.gz";
 export const HARNESS_MOUNT_ABSOLUTE = "/mnt/session/uploads/harness.tar.gz";
-export const LAB_REPO_MOUNT = "/workspace/lab";
+export const RESULTS_MOUNT = "/workspace/results";
 
-export const METADATA_KEYS = { project: "everloop_project", managedBy: "managed_by" } as const;
+export const METADATA_KEYS = { topic: "everloop_topic", role: "everloop_role", managedBy: "managed_by" } as const;
+
+/**
+ * The team. Sessions run the manager; it calls on the other two, several
+ * copies at a time if needed. All of them share one sandbox and one budget.
+ */
+export type Role = "manager" | "researcher" | "developer";
+export const TEAM_ROLES = ["researcher", "developer"] as const;
+export const ROLES = ["manager", ...TEAM_ROLES] as const;
+
+/** Tools per role. Researchers get no shell, so they cannot run code or push to the results repository. */
+const ROLE_TOOLS: Record<Role, ReadonlySet<string>> = {
+  manager: new Set(AGENT_TOOLS),
+  researcher: new Set(["read", "write", "edit", "glob", "grep", "web_fetch", "web_search"]),
+  developer: new Set(["bash", "read", "write", "edit", "glob", "grep", "web_fetch"]),
+};
 
 export function resourceName(c: ProjectConfig): string {
   return `everloop-${c.name}`;
+}
+
+/** The manager sees these names and uses them to pick whom to call. */
+export function agentName(c: ProjectConfig, role: Role): string {
+  return role === "manager" ? resourceName(c) : `${resourceName(c)}-${role}`;
+}
+
+function modelFor(c: ProjectConfig, role: Role): { id: string; effort: ProjectConfig["team"]["manager"]["effort"] } {
+  const m = role === "manager" ? c.team.manager : role === "researcher" ? c.team.researchers : c.team.developers;
+  return { id: m.model, effort: m.effort };
 }
 
 export function fingerprint(value: unknown): string {
@@ -47,7 +73,7 @@ export function buildEnvironmentParams(c: ProjectConfig): EnvironmentCreate {
   const hasPackages = Object.keys(packages).length > 0;
   return {
     name: resourceName(c),
-    description: `EverLoop sandbox for research project ${c.name}`,
+    description: `EverLoop sandbox for topic ${c.name}`,
     config: {
       type: "cloud",
       networking:
@@ -61,7 +87,7 @@ export function buildEnvironmentParams(c: ProjectConfig): EnvironmentCreate {
             },
       ...(hasPackages ? { packages: { type: "packages", ...packages } } : {}),
     },
-    metadata: { [METADATA_KEYS.project]: c.name, [METADATA_KEYS.managedBy]: "everloop" },
+    metadata: { [METADATA_KEYS.topic]: c.name, [METADATA_KEYS.managedBy]: "everloop" },
   };
 }
 
@@ -69,19 +95,19 @@ export function buildMemoryStoreParams(c: ProjectConfig): MemoryStoreCreate {
   return {
     name: resourceName(c),
     description:
-      `Long-term research memory for EverLoop project "${c.name}": objective, state, hypothesis backlog, ` +
+      `Long-term research memory for EverLoop topic "${c.name}": objective, direction, state, hypothesis backlog, ` +
       "experiment records and index, failures, discoveries, literature notes, decisions and session journal. " +
       "Start with README.md.",
-    metadata: { [METADATA_KEYS.project]: c.name, [METADATA_KEYS.managedBy]: "everloop" },
+    metadata: { [METADATA_KEYS.topic]: c.name, [METADATA_KEYS.managedBy]: "everloop" },
   };
 }
 
-/** Permission policy per tool: sandbox-local tools run without prompts unless the project requires approval. */
-export function buildToolset(c: ProjectConfig): Anthropic.Beta.Agents.BetaManagedAgentsAgentToolset20260401Params {
+/** Permission policy per tool: sandbox-local tools run without prompts unless the topic requires approval. */
+export function buildToolset(c: ProjectConfig, role: Role): Anthropic.Beta.Agents.BetaManagedAgentsAgentToolset20260401Params {
   const requireApproval = new Set(c.approvals.require_for);
   const configs = AGENT_TOOLS.map((name) => {
     const isWeb = name === "web_fetch" || name === "web_search";
-    const enabled = isWeb ? c.agent.web_research : true;
+    const enabled = ROLE_TOOLS[role].has(name) && (!isWeb || c.agent.web_research);
     const policy = requireApproval.has(name) ? { type: "always_ask" as const } : { type: c.approvals.default_policy };
     return { name, type: name, enabled, permission_policy: policy };
   });
@@ -92,14 +118,45 @@ export function buildToolset(c: ProjectConfig): Anthropic.Beta.Agents.BetaManage
   } as Anthropic.Beta.Agents.BetaManagedAgentsAgentToolset20260401Params;
 }
 
-export function buildAgentParams(c: ProjectConfig, systemPrompt: string): AgentCreate {
+const DESCRIPTIONS: Record<Role, (c: ProjectConfig) => string> = {
+  manager: (c) => `Research manager for: ${c.title}. Plans, delegates, checks results and publishes.`,
+  researcher: () =>
+    "Reads papers, documentation, datasets and existing code, and writes a cited brief. Cannot run code. " +
+    "Give it one self-contained question, what to read or avoid, a limit on the number of sources, and the file to write.",
+  developer: () =>
+    "Implements and runs one experiment or feasibility check and reports measured results. " +
+    "Give it the experiment id, the frozen definition, the brief to read, its working directory, and the time limit.",
+};
+
+export function buildAgentParams(c: ProjectConfig, role: Role, systemPrompt: string, team: ProjectState["team"] = {}): AgentCreate {
   return {
-    name: resourceName(c),
-    description: `Autonomous research agent for: ${c.title}`.slice(0, 2048),
-    model: { id: c.agent.model, effort: c.agent.effort },
+    name: agentName(c, role),
+    description: DESCRIPTIONS[role](c).slice(0, 2048),
+    model: modelFor(c, role),
     system: systemPrompt,
-    tools: [buildToolset(c)],
-    metadata: { [METADATA_KEYS.project]: c.name, [METADATA_KEYS.managedBy]: "everloop" },
+    tools: [buildToolset(c, role)],
+    ...(role === "manager" ? { multiagent: buildTeam(team) } : {}),
+    metadata: { [METADATA_KEYS.topic]: c.name, [METADATA_KEYS.role]: role, [METADATA_KEYS.managedBy]: "everloop" },
+  };
+}
+
+/**
+ * The manager may call only on the listed agents, at pinned versions. Agents
+ * it would invent itself and dynamic workflows are switched off, because both
+ * can start many more agents than the team in the configuration.
+ */
+function buildTeam(team: ProjectState["team"]): NonNullable<AgentCreate["multiagent"]> {
+  return {
+    type: "multiagent_20261001",
+    subagents: {
+      type: "enabled",
+      predefined_agents: TEAM_ROLES.map((role) => {
+        const agent = team[role];
+        return agent ? { type: "agent" as const, id: agent.id, version: agent.version } : `<${role} id, after provision>`;
+      }),
+      inline_agents: { type: "disabled" },
+    },
+    workflows: { type: "disabled" },
   };
 }
 
@@ -109,33 +166,35 @@ export interface SessionInputs {
   environmentId: string;
   memoryStoreId: string;
   harnessFileId?: string;
-  labRepoToken?: string;
+  resultsToken?: string;
+  /** Overrides budget.session_usd for one session. */
+  capUsd?: number;
   kickoff: string;
   title: string;
   trigger: "manual" | "scheduled";
 }
 
-export function buildResources(c: ProjectConfig, s: Omit<SessionInputs, "kickoff" | "title" | "trigger" | "agentId" | "agentVersion" | "environmentId">): NonNullable<SessionCreate["resources"]> {
+export function buildResources(c: ProjectConfig, s: Pick<SessionInputs, "memoryStoreId" | "harnessFileId" | "resultsToken">): NonNullable<SessionCreate["resources"]> {
   const resources: NonNullable<SessionCreate["resources"]> = [
     {
       type: "memory_store",
       memory_store_id: s.memoryStoreId,
       access: "read_write",
       instructions:
-        "Your research memory. Read README.md, objective.md, state/session-context.md, state/current.md, " +
-        "experiments/index.md and failures.md before anything else; update it as you work.",
+        "The topic's research memory. Read README.md first: it lists what to read before anything else and who " +
+        "writes which file. Update it as you work.",
     },
   ];
   if (s.harnessFileId) {
     resources.push({ type: "file", file_id: s.harnessFileId, mount_path: HARNESS_MOUNT });
   }
-  if (c.lab_repository && s.labRepoToken) {
+  if (c.results_repository && s.resultsToken) {
     resources.push({
       type: "github_repository",
-      url: c.lab_repository.url,
-      authorization_token: s.labRepoToken,
-      mount_path: LAB_REPO_MOUNT,
-      checkout: { type: "branch", name: c.lab_repository.branch },
+      url: c.results_repository.url,
+      authorization_token: s.resultsToken,
+      mount_path: RESULTS_MOUNT,
+      checkout: { type: "branch", name: c.results_repository.branch },
     });
   }
   return resources;
@@ -146,15 +205,15 @@ export function buildSessionParams(c: ProjectConfig, s: SessionInputs): SessionC
     agent: s.agentVersion ? { type: "agent", id: s.agentId, version: s.agentVersion } : s.agentId,
     environment_id: s.environmentId,
     title: s.title,
-    budget: { type: "limit", max_list_cost: { amount: usdToCents(c.budget.session_usd), currency: "USD" } },
+    budget: { type: "limit", max_list_cost: { amount: usdToCents(s.capUsd ?? c.budget.session_usd), currency: "USD" } },
     ...(c.agent.async_tools ? { async_tools: { type: "enabled" as const } } : {}),
     resources: buildResources(c, s),
-    metadata: { [METADATA_KEYS.project]: c.name, trigger: s.trigger, [METADATA_KEYS.managedBy]: "everloop" },
+    metadata: { [METADATA_KEYS.topic]: c.name, trigger: s.trigger, [METADATA_KEYS.managedBy]: "everloop" },
     initial_events: [{ type: "user.message", content: [{ type: "text", text: s.kickoff }] }],
   };
 }
 
-export function buildDeploymentParams(c: ProjectConfig, s: Omit<SessionInputs, "title" | "trigger">): DeploymentCreate {
+export function buildDeploymentParams(c: ProjectConfig, s: Omit<SessionInputs, "title" | "trigger" | "capUsd">): DeploymentCreate {
   return {
     name: `${resourceName(c)}-schedule`,
     description: `Scheduled research sessions for ${c.name}. Each run is capped at $${c.budget.session_usd}.`,
@@ -166,7 +225,7 @@ export function buildDeploymentParams(c: ProjectConfig, s: Omit<SessionInputs, "
     // Without `schedule` the deployment is manual-only: it never fires on its own.
     ...(c.schedule.enabled ? { schedule: { type: "cron" as const, expression: c.schedule.cron, timezone: c.schedule.timezone } } : {}),
     initial_events: [{ type: "user.message", content: [{ type: "text", text: s.kickoff }] }],
-    metadata: { [METADATA_KEYS.project]: c.name, trigger: "scheduled", [METADATA_KEYS.managedBy]: "everloop" },
+    metadata: { [METADATA_KEYS.topic]: c.name, trigger: "scheduled", [METADATA_KEYS.managedBy]: "everloop" },
   };
 }
 

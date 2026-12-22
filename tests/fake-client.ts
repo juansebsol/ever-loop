@@ -1,0 +1,113 @@
+import { createHash } from "node:crypto";
+import type Anthropic from "@anthropic-ai/sdk";
+
+/**
+ * A small in-memory stand-in for the parts of the API EverLoop uses. It
+ * records every write, so tests can check what would be sent. It does not
+ * validate requests; the SDK types do that at compile time.
+ */
+export interface FakeSession {
+  id: string;
+  agent: { id: string };
+  metadata: Record<string, string>;
+  status: string;
+  created_at: string;
+  title: string | null;
+  budget: { max_list_cost: { amount: string } } | null;
+  usage: { list_cost?: { amount: string }; active_seconds?: number };
+  deployment_id: string | null;
+}
+
+export function fakeSession(patch: Partial<FakeSession> & { id: string }): FakeSession {
+  return {
+    agent: { id: "agent_other" },
+    metadata: {},
+    status: "idle",
+    created_at: new Date().toISOString(),
+    title: null,
+    budget: { max_list_cost: { amount: "1000" } },
+    usage: { list_cost: { amount: "100" } },
+    deployment_id: null,
+    ...patch,
+  };
+}
+
+async function* each<T>(items: T[]): AsyncGenerator<T> {
+  yield* items;
+}
+
+export function fakeClient() {
+  const calls: Array<{ op: string; params: any }> = [];
+  const sessions: FakeSession[] = [];
+  const memories = new Map<string, { id: string; path: string; content: string }>();
+  const history: any[] = [];
+  /** Each entry is what one connection to the event stream delivers. */
+  const streams: any[][] = [];
+  const versions = new Map<string, number>();
+  let n = 0;
+  const log = (op: string, params: any) => calls.push({ op, params: structuredClone(params) });
+
+  const client = {
+    beta: {
+      environments: {
+        create: async (p: any) => (log("environments.create", p), { id: "env_1" }),
+        update: async (_id: string, p: any) => (log("environments.update", p), { id: "env_1" }),
+      },
+      memoryStores: {
+        create: async (p: any) => (log("memoryStores.create", p), { id: "memstore_1" }),
+        memories: {
+          list: (_store: string, q: any = {}) =>
+            each([...memories.values()].filter((m) => m.path.startsWith(q.path_prefix ?? "/")).map((m) => ({ type: "memory", id: m.id, path: m.path, content_sha256: createHash("sha256").update(m.content).digest("hex"), content_size_bytes: m.content.length, updated_at: "" }))),
+          create: async (_store: string, p: any) => void memories.set(p.path, { id: `mem_${++n}`, path: p.path, content: p.content }),
+          update: async (id: string, p: any) => void ([...memories.values()].find((m) => m.id === id)!.content = p.content),
+          retrieve: async (id: string) => [...memories.values()].find((m) => m.id === id)!,
+        },
+      },
+      files: { upload: async () => ({ id: "file_1" }), list: () => each([]) },
+      agents: {
+        create: async (p: any) => {
+          log("agents.create", p);
+          const id = `agent_${p.metadata.everloop_role}`;
+          versions.set(id, 1);
+          return { id, version: 1 };
+        },
+        update: async (id: string, p: any) => {
+          log(`agents.update ${id}`, p);
+          versions.set(id, versions.get(id)! + 1);
+          return { id, version: versions.get(id)! };
+        },
+      },
+      deployments: {
+        create: async (p: any) => (log("deployments.create", p), { id: "depl_1", schedule: null }),
+        update: async (id: string, p: any) => (log("deployments.update", p), { id, schedule: null }),
+        pause: async (id: string) => log("deployments.pause", id),
+        unpause: async (id: string) => log("deployments.unpause", id),
+      },
+      sessions: {
+        list: (q: any) => (log("sessions.list", q), each(sessions)),
+        create: async (p: any) => {
+          log("sessions.create", p);
+          return { id: "sesn_new" };
+        },
+        retrieve: async (id: string) => sessions.find((s) => s.id === id)!,
+        events: {
+          send: async (id: string, p: any) => log(`events.send ${id}`, p),
+          list: () => each([...history]),
+          stream: async () => {
+            const events = streams.shift() ?? [];
+            return Object.assign(
+              (async function* () {
+                for (const e of events) {
+                  history.push(e);
+                  yield e;
+                }
+              })(),
+              { controller: { abort() {} } },
+            );
+          },
+        },
+      },
+    },
+  };
+  return { client: client as unknown as Anthropic, calls, sessions, memories, streams, ops: () => calls.map((c) => c.op) };
+}

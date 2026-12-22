@@ -10,31 +10,31 @@ research runs.
 flowchart LR
   subgraph Mac["Your Mac (only while you use it)"]
     CLI["everloop CLI (TypeScript)"]
-    CFG["projects/*/everloop.yaml, prompts/, research/*"]
+    CFG["lab.yaml, topics/*, prompts/, research/*"]
     LOCAL[".everloop/ (git-ignored): resource ids, memory mirror, session outputs"]
   end
   subgraph Anthropic["Anthropic: Claude Managed Agents (runs while the Mac is off)"]
-    AGENT["Agent (versioned): model, system prompt, tools"]
+    AGENT["Agents (versioned): manager, researcher, developer"]
     ENV["Environment: cloud sandbox template, limited networking"]
     MEM[("Memory store: research memory")]
     FILES[("Files API: harness.tar.gz")]
     DEP["Deployment: cron schedule (optional, off by default)"]
-    SES["Session: fresh container, hard budget cap"]
+    SES["Session: the team in one fresh container, one hard budget cap"]
   end
   subgraph External["External (optional)"]
     WEB["Allowlisted research hosts: arXiv, GitHub, Hugging Face, ..."]
-    GH[("GitHub lab repository (off by default)")]
+    GH[("GitHub results repository (optional)")]
     GPU["GPU providers: Modal, Salad, home RTX 3070 (disabled)"]
   end
   CFG --> CLI
   CLI -- "provision" --> AGENT & ENV & MEM & FILES
-  CLI -- "run, watch" --> SES
+  CLI -- "run, watch, tell" --> SES
   CLI -- "schedule --apply" --> DEP
   DEP -- "fires on cron" --> SES
   SES -- "mounts" --> MEM & FILES
   SES -- "web_search, web_fetch" --> WEB
   SES -- "git proxy, token never enters the sandbox" --> GH
-  CLI -- "sync, report, experiments" --> MEM
+  CLI -- "steer, sync, report, ideas" --> MEM
   CLI --> LOCAL
   CLI -. "trusted job specs (Phase 3)" .-> GPU
 ```
@@ -44,8 +44,8 @@ flowchart LR
 | Where | What | Needs |
 |---|---|---|
 | **Your Mac** | `everloop` CLI: validates config, provisions resources, starts and watches sessions, enforces budget preflight, downloads outputs, mirrors memory, renders reports. The offline demo and all tests. | Node 24+, Python 3.10+ for the demo. Nothing runs in the background. |
-| **Anthropic** | The agent loop (Claude Opus 5.5), the sandbox container where its tools run (bash, files, web), the memory store, uploaded files, the session event log, scheduled deployments, budget enforcement. | An API credential; Managed Agents beta access. |
-| **External** | Web research (allowlisted hosts only). Optional: a GitHub repository for code (fine-grained token, one repo). Later: GPU providers and the home RTX 3070 worker, each behind its own spend cap. | Nothing until you enable it. |
+| **Anthropic** | The agents (Opus 5.6 and Sonnet 5.6), the sandbox container where their tools run (bash, files, web), the memory store, uploaded files, the session event log, scheduled deployments, budget enforcement. | An API credential; Managed Agents beta access. |
+| **External** | Web research (allowlisted hosts only). Optional: one GitHub repository for results (fine-grained token, that repository only). Later: GPU providers and the home RTX 3070 worker, each behind its own spend cap. | Nothing until you enable it. |
 
 There is no EverLoop server, no daemon, no local cron, no webhook endpoint
 and no database. State lives in three places: your config files (git), the
@@ -55,19 +55,24 @@ git-ignored `.everloop/` directory holding resource ids and downloads.
 ## Managed Agents concepts, and how EverLoop maps to them
 
 - **Agent**: a versioned configuration (model, system prompt, tools,
-  permission policies). Created once per project; every change creates a new
-  version, and sessions pin the version they ran with.
-  EverLoop renders the system prompt from `prompts/research-agent.md` and the
-  project's `everloop.yaml`, and updates the agent only when its fingerprint
-  changes.
+  permission policies). EverLoop creates three per topic: manager, researcher
+  and developer. Every change creates a new version, and sessions pin the
+  version they ran with. Prompts are rendered from `prompts/` and the topic's
+  settings, and an agent is updated only when its fingerprint changes.
+- **Multi-agent session**: the manager is the session's main agent and may
+  start copies of the other two, listed by exact version. Each gets its own
+  conversation, model and tools; all share the sandbox disk, the memory mount
+  and the session budget. Team members cannot start agents themselves.
+  Ad-hoc agents and dynamic workflows are switched off, so a session can only
+  use the team you configured.
 - **Environment**: the template for each session's container (Ubuntu 24.04,
   x86_64, up to 8 GB RAM, 10 GB disk, no GPU). EverLoop uses `limited`
   networking with an explicit host allowlist, package managers allowed, MCP
   egress off.
-- **Session**: one research run. A fresh container every time: **nothing on
+- **Session**: one work shift. A fresh container every time: **nothing on
   disk survives a session**. It has a native budget (`max_list_cost`): when
-  the cap is reached the platform stops the agent (`budget_reached`). Events
-  stream over SSE; history can be listed afterwards.
+  the cap is reached the platform stops the whole team (`budget_reached`).
+  Events stream over SSE; history can be listed afterwards.
 - **Memory store**: persistent text files mounted into the session at
   `/mnt/memory/<store>/`, with every write versioned. This is the research
   memory: the only thing a later session knows about earlier ones.
@@ -83,6 +88,7 @@ git-ignored `.everloop/` directory holding resource ids and downloads.
 ```
 /README.md                     rules for using the memory (EverLoop-owned)
 /objective.md                  objective, question, constraints (EverLoop-owned)
+/direction.md                  your latest direction, from `everloop steer` (EverLoop-owned)
 /state/session-context.md      budget and limits for the next session (EverLoop-owned)
 /state/current.md              where the research stands, next step
 /state/backlog.md              prioritized hypotheses
@@ -93,11 +99,14 @@ git-ignored `.everloop/` directory holding resource ids and downloads.
 /literature/index.md, /literature/<slug>.md
 /best/implementations.md
 /journal/YYYY-MM-DD-<label>.md one file per session, never rewritten
+/ideas/shortlist.json          exploration topic only: proposed topics
 ```
 
-A session reads six short orientation files first and reaches the rest
+Each topic has its own store. A session reads a few short orientation files first and reaches the rest
 through indexes, so context stays small as history grows. History is
-append-only. Memory versions are kept for 30 days by Anthropic, so
+append-only. To avoid overwriting each other, the manager owns the shared
+files, researchers write only literature notes, and developers write records
+only through the harness. Memory versions are kept for 30 days by Anthropic, so
 `everloop sync` mirrors the store locally where you can commit it.
 
 ## Budget enforcement
@@ -105,20 +114,21 @@ append-only. Memory versions are kept for 30 days by Anthropic, so
 Layered, from hardest to softest (details in
 [docs/budget-management.md](docs/budget-management.md)):
 
-1. Organization or workspace spend limit in the Claude Console (you set it).
-2. Native per-session budget on every session and scheduled run.
+1. Organization spend limit in the Claude Console (you set it).
+2. Native budget on every session and scheduled run, shared by the whole team.
 3. Schedule math: worst-case runs per day and per 31 days times the session
    cap must fit the daily and monthly ceilings, or the schedule is refused.
-4. Preflight before every manual run, from platform-reported spend, with a
+4. Preflight before every manual run, from platform-reported spend of all topics, with a
    reservation for scheduled runs still to come.
 5. Soft limits in the prompt (experiments per session, time box).
 
 ## Trust boundaries
 
-- The research agent only ever runs in Anthropic's sandbox. It has no route
-  to your computer.
-- The sandbox holds no secrets. A lab repository token goes through the
-  platform's git proxy and never enters the container.
+- The team only ever runs in Anthropic's sandbox. It has no route to your
+  computer.
+- The sandbox holds no secrets. The results repository's token stays in the
+  platform's git proxy, works only for that repository and never enters the
+  container. Configuration refuses a read-only subject as results repository.
 - External content (papers, repositories, web pages) is untrusted input; the
   prompt says so and the sandbox has nothing worth exfiltrating.
 - The experiment harness under `research/` is trusted, reviewed code.
@@ -134,7 +144,9 @@ Layered, from hardest to softest (details in
 bin/everloop.js                  launcher (built JS if present, else TS sources)
 src/
   cli/                           commands, argument parsing, terminal output
-  config/                        everloop.yaml schema, loading, cron math
+  topics.ts                      active topic, direction, ideas, new topics
+  github.ts                      read-only check of the results repository
+  config/                        lab.yaml + everloop.yaml schema, loading, cron math
   budget/                        budget policy, preflight, spend ledger
   anthropic/                     client, provisioning, sessions, deployments,
                                  prompts, harness upload, pricing
@@ -142,12 +154,14 @@ src/
   experiments/                   experiment record schema and ledger audit
   providers/                     GPU provider interface, catalog, local simulation,
                                  trusted benchmark registry
-  reports/                       project report rendering
-prompts/                         agent system prompt and session kickoff templates
-projects/<name>/everloop.yaml    one research project
-projects/<name>/memory-seed/     initial memory (backlog, literature, state)
+  reports/                       topic report rendering
+prompts/                         instructions per role, session protocols, kickoff messages
+lab.yaml                         settings shared by all topics
+topics/<name>/everloop.yaml      one topic
+topics/<name>/memory-seed/       initial memory (backlog, literature, state)
+topics/exploration/              the topic that looks for new topics
 research/video-upscaling/        trusted experiment harness (Python, numpy only)
-configs/                         project template, trusted benchmark registry
+configs/                         trusted benchmark registry
 schemas/                         generated JSON Schema for experiment records
 tests/                           TypeScript tests (node:test)
 docs/                            methodology, infrastructure, budget, lifecycle
@@ -164,7 +178,11 @@ docs/                            methodology, infrastructure, budget, lifecycle
 | Resources provisioned by code, idempotently, ids stored locally | Repeatable, reviewable (`--dry-run`), and recoverable. |
 | Memory store as the research memory | It is the platform's native persistence across sessions; plain text the agent reads with normal file tools. |
 | Experiment harness uploaded as a file | Same trusted code in every session without needing a GitHub token. |
-| GitHub lab repository optional and off by default | It needs a token; memory plus downloaded outputs are enough for Phase 1. |
+| A fixed team with a manager, not dynamic workflows | Roles limit what each agent can do (researchers have no shell), and the number of agents stays what you approved. |
+| Researchers on Sonnet, manager and developers on Opus | Reading is the bulk of the tokens and the easier part; judgment and code are not. Configurable per role. |
+| Exploration as a separate topic | It has its own memory and protocol, and cannot mix proposals with research in progress. |
+| Direction as a file outside the prompt | You can change it at any time without creating new agent versions, and scheduled runs pick it up. |
+| One results repository for all topics, optional | One place to read and one narrow token. Without it, memory and downloaded outputs still hold everything. |
 | Polling (`watch`, `sync`) instead of webhooks | Webhooks need a public HTTPS endpoint, which means infrastructure. |
 | GPU jobs asynchronous, proposed by the agent, approved by you | A session waiting for a GPU job would bill running time; paid GPU is disabled anyway. |
 | `always_allow` tool permissions by default | Unattended runs must not stall on approvals; the sandbox has no secrets and limited egress. `auto` or `always_ask` per tool can be configured. |

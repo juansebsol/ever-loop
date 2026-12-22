@@ -14,7 +14,9 @@ export interface ModelPrice {
 }
 
 export const MODEL_PRICES: Record<string, ModelPrice> = {
+  "claude-opus-5-6": { inputPerMTok: 4, outputPerMTok: 20, cacheReadPerMTok: 0.2 },
   "claude-opus-5-5": { inputPerMTok: 4, outputPerMTok: 20, cacheReadPerMTok: 0.2 },
+  "claude-sonnet-5-6": { inputPerMTok: 2, outputPerMTok: 10, cacheReadPerMTok: 0.1 },
   "claude-sonnet-5-5": { inputPerMTok: 2, outputPerMTok: 10, cacheReadPerMTok: 0.1 },
   // Haiku 5.5: prompts up to 100K tokens; $0.50 / $2.50 beyond.
   "claude-haiku-5-5": { inputPerMTok: 0.1, outputPerMTok: 0.5, cacheReadPerMTok: 0.01 },

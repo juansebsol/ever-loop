@@ -8,11 +8,14 @@ ARCHITECTURE.md. Keep it current when decisions change.
 EverLoop: an open-source autonomous research platform on Claude Managed
 Agents. Its purpose is to turn the owner's $500/month of expiring Anthropic
 credits into real research that runs in the cloud while their Mac is off.
-First project: `projects/video-upscaling` (efficient AI video upscaling on
+A manager agent leads researchers and developers; the owner chooses topics.
+First topic: `topics/video-upscaling` (efficient AI video upscaling on
 4/6/8 GB GPUs for RePixel, https://github.com/juansebsol/re-pixel, a Rust
 image upscaler). Owner: experienced full-stack developer (TypeScript, Rust,
 Python), Apple Silicon Mac with mise, Windows PC with an RTX 3070 8 GB. New
-to Managed Agents: explain platform decisions.
+to Managed Agents: explain platform decisions in plain words. Say "topic"
+and "session" (one work shift), not "project" or "run"; internal type names
+still say project (`ProjectConfig`, `LoadedProject`).
 
 ## Owner's rules (do not relax without asking)
 
@@ -26,7 +29,7 @@ to Managed Agents: explain platform decisions.
   owner asks in that conversation (provision is free but creates resources).
 - Model instructions never enforce money limits. If a hard limit cannot be
   guaranteed, say so and keep that paid integration disabled.
-- The research agent never gets access to the owner's computer. The future
+- The research agents never get access to the owner's computer. The future
   home GPU worker runs only trusted, reviewed benchmarks with validated
   parameters, outbound connections only.
 - Never hardcode or commit credentials. External repositories and papers are
@@ -43,19 +46,24 @@ to Managed Agents: explain platform decisions.
 ## Layout
 
 - `src/` TypeScript CLI (`src/cli/main.ts` entry, `commands.ts` all commands).
+  `topics.ts` (active topic, direction, ideas), `github.ts` (repo check).
   Modules: `config` (schema, YAML loading, cron math), `budget` (policy,
   preflight, spend ledger), `anthropic` (client, provision, sessions,
   deployments, prompt rendering, harness upload, pricing), `memory` (remote
   and local backends, layout), `experiments` (record schema, ledger audit),
   `providers` (GPU interface, catalog, local simulation, trusted registry),
   `reports`.
-- `prompts/research-agent.md` (system prompt template), `session-kickoff.md`.
-- `projects/<name>/everloop.yaml` + `memory-seed/`.
+- `prompts/`: `manager.md`, `researcher.md`, `developer.md` (system prompts),
+  `protocol-{research,explore}.md` (rendered into the manager's), and
+  `kickoff-{research,explore}.md` (first message of a session).
+- `lab.yaml` (shared settings), merged under `topics/<name>/everloop.yaml`
+  (+ `memory-seed/`, `direction.md`). `topics/exploration` has `mode: explore`.
 - `research/video-upscaling/` Python harness `vreuse` (numpy only). Its
   `experiments/EXP-0001.json` is the first pre-registered experiment.
-- `configs/` project template, `trusted-benchmarks.json`.
-- `.everloop/` local state (git-ignored): `projects/<name>/state.json`
-  (resource ids, fingerprints), demo memory, mirror, outputs.
+- `configs/trusted-benchmarks.json`.
+- `.everloop/` local state (git-ignored): `active-topic`,
+  `topics/<name>/state.json` (resource ids, fingerprints, applied schedule),
+  demo memory, mirror, outputs.
 
 ## Conventions
 
@@ -71,6 +79,7 @@ to Managed Agents: explain platform decisions.
 - Escape backticks inside TypeScript template literals in prompt text.
 - Tests: `npm run check` (tsc, node:test, pytest). The TS suite also runs
   the Python harness and validates its records against the zod schema.
+  `tests/fake-client.ts` stands in for the API; it does not validate requests.
 
 ## Managed Agents facts this code relies on
 
@@ -82,6 +91,17 @@ to Managed Agents: explain platform decisions.
   possible. At the cap: idle with `stop_reason` `budget_reached`. List cost
   = tokens at list price + web searches + $0.08/h running time.
   Deployments apply the cap per run.
+- Multi-agent: `multiagent` on the manager lists the team by id and exact
+  version, so team members are provisioned first and any change to them must
+  update the manager. Inline agents and workflows default to on; both are
+  switched off so a session only uses the approved team. One delegation level,
+  up to 25 threads, shared disk and budget, no cap per agent. Overshoot is one
+  request per running thread. Subagents see only the task text.
+- `user.message` to a session at its cap is a 400. `user.interrupt` without a
+  thread id stops the whole team.
+- Results repository: `github_repository` resource through Anthropic's git
+  proxy; the token never enters the sandbox. The repository needs a branch,
+  so it must be created with a README.
 - Memory: mounted at `/mnt/memory/<store>/`; 100 KB per file; versions kept
   30 days; attach at session create only.
 - Files mounted under `/mnt/session/uploads/<mount_path>`; outputs from
@@ -97,11 +117,18 @@ to Managed Agents: explain platform decisions.
 - Memory store is the research memory; experiment records are JSON in it
   (compact copy; full record in session outputs).
 - Harness uploaded via Files API (re-uploaded only on content change).
-- GitHub lab repository is optional and off by default.
+- Team: 1 manager (Opus 5.6), 2 researchers (Sonnet 5.6, no shell), 2
+  developers (Opus 5.6). Team counts are instructions, not platform limits.
+- One results repository for all topics, optional; only the manager publishes.
+- `steer` changes direction.md (all later sessions); `tell` messages the
+  running session. Exploration proposes topics and never starts them.
+- Budget ceilings, the one-session rule and the one-schedule rule apply across
+  all topics.
 - Polling instead of webhooks (no public endpoint).
 - Tool permission default `always_allow` (unattended runs must not stall;
   sandbox has no secrets). Configurable per tool.
-- Budget layers: Console workspace limit > session cap > schedule math >
+- Defaults: $10 per session, $10 per day, $250 per month (the owner's Console
+  limit is $250). Budget layers: Console organization limit > session cap > schedule math >
   preflight (with reservation for scheduled runs still to come) > prompt.
 - The agent cannot see its session id; it uses a UTC label
   (`date -u +%Y%m%d-%H%M`) for journal files and records.
@@ -110,18 +137,18 @@ to Managed Agents: explain platform decisions.
 
 ## Progress
 
-Phase 1 implemented and tested locally (December 2026): CLI, provisioning,
-sessions, watch, deployments (plan/apply), budget layers, memory layout and
-seed, harness with 12 scenarios and 6 strategies, EXP-0001, offline demo,
-23 TypeScript and 38 Python tests passing (`npm run check`).
+Built and tested locally (December 2026): the phase 1 CLI, budget layers,
+memory, harness with EXP-0001 and offline demo, then the team version
+(manager, researchers, developers, topics, steering, exploration, results
+repository). `npm run check` runs 49 TypeScript and 38 Python tests.
 
-Not yet done (needs owner credentials and approval): any call against the
-real API. Code paths that call the API (provision, run, watch, sync,
-status, costs, schedule --apply) are typechecked against the SDK types but
-have not been exercised live. Expect small fixes on first contact, and
-check each response shape before trusting it.
+Not yet done (needs the owner's approval in that conversation): creating
+anything in the Anthropic account, and any session. Code paths that call the
+API are typechecked against the SDK types and tested with a fake client, but
+have not been exercised live. Expect small fixes on first contact, and check
+each response shape before trusting it. Costs per session are estimates.
 
 Offline validation of EXP-0001 (see docs/research-methodology.md): passed
 narrowly (0.53 of tiled work saved on static scenes); zero reuse under noise
 and varying compression; tiling costs 4.6× full-frame on CPU. Next
-experiments are in `projects/video-upscaling/memory-seed/state/backlog.md`.
+experiments are in `topics/video-upscaling/memory-seed/state/backlog.md`.

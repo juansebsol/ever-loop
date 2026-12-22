@@ -1,0 +1,27 @@
+# The exploration topic: looks for new research topics and proposes a ranked
+# shortlist. Start it with `everloop explore`, read the result with
+# `everloop ideas`, and turn an idea into a topic with
+# `everloop topic new --from IDEA-001`.
+# The team, budget and results repository come from lab.yaml.
+
+name: exploration
+mode: explore
+title: Finding research topics worth pursuing
+objective: >
+  Propose research topics that a small independent lab could make real,
+  measurable progress on, and that would be useful to other people if they
+  worked. Good topics can be tested cheaply on a CPU, need at most one
+  consumer GPU with 8 GB of memory later, and can be published as open source.
+  Practical AI, developer tools, graphics, media, systems and data problems
+  are all welcome, and so is anything surprising with solid evidence behind it.
+research_question: >
+  Which open problems offer the most useful and surprising results for the
+  least money, and what is the cheapest experiment that would show whether
+  each one is worth pursuing?
+
+team:
+  developers:
+    count: 1                # only for quick feasibility checks
+
+limits:
+  max_session_minutes: 60

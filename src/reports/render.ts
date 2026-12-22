@@ -1,10 +1,11 @@
 import type { ProjectConfig } from "../config/schema.ts";
 import type { MemoryBackend } from "../memory/backend.ts";
+import { DIRECTION_PATH, NO_DIRECTION } from "../memory/layout.ts";
 import { auditLedger, loadLedger, renderIndexTable } from "../experiments/ledger.ts";
 import type { SessionSpend } from "../budget/ledger.ts";
 
 /**
- * The project report: what the owner reads in the morning. Built entirely
+ * The topic report: what the owner reads in the morning. Built entirely
  * from research memory (plus spend, when available), so it works for both
  * the cloud memory store and a local mirror.
  */
@@ -33,19 +34,22 @@ export async function buildProjectReport(
   const latestJournal = latestJournalPath ? await memory.read(latestJournalPath) : null;
   const current = (await memory.read("/state/current.md")) ?? "_No state recorded yet._";
   const discoveries = (await memory.read("/discoveries.md")) ?? "";
+  const decisions = (await memory.read("/decisions.md")) ?? "";
+  const direction = await memory.read(DIRECTION_PATH);
 
   const counts: Record<string, number> = {};
   for (const r of ledger.records) counts[r.status] = (counts[r.status] ?? 0) + 1;
 
   const lines: string[] = [];
   lines.push(`# EverLoop report: ${config.title}`, "");
-  lines.push(`Project \`${config.name}\` · generated ${new Date().toISOString()} · memory: ${memory.kind}`, "");
+  lines.push(`Topic \`${config.name}\` · generated ${new Date().toISOString()} · memory: ${memory.kind}`, "");
   if (opts.spend) {
-    lines.push("## Spend", "");
+    lines.push("## Spend (all topics)", "");
     lines.push(`| | Spent | Ceiling |`, `|---|---|---|`);
     lines.push(`| Today | $${opts.spend.todayUsd.toFixed(2)} | $${config.budget.daily_usd.toFixed(2)} |`);
     lines.push(`| This month | $${opts.spend.monthUsd.toFixed(2)} | $${config.budget.monthly_usd.toFixed(2)} |`, "");
   }
+  if (direction && direction !== NO_DIRECTION) lines.push("## Your direction", "", latestDirection(direction), "");
   lines.push("## Current state", "", stripHeading(current).trim(), "");
   if (latestJournal) lines.push(`## Latest session (${latestJournalPath})`, "", demoteHeadings(latestJournal).trim(), "");
   lines.push("## Experiments", "");
@@ -61,11 +65,12 @@ export async function buildProjectReport(
     for (const f of audit) lines.push(`- **${f.severity}** ${f.experiment}: ${f.message}`);
     lines.push("");
   }
+  if (/^\|\s*\d{4}-/m.test(decisions)) lines.push("## Decisions", "", stripHeading(decisions).trim(), "");
   if (discoveries.trim()) lines.push("## Discoveries", "", stripHeading(discoveries).trim(), "");
   lines.push(`Journal entries: ${journals.length}.`, "");
 
   const json = {
-    project: config.name,
+    topic: config.name,
     generated_at: new Date().toISOString(),
     memory: memory.kind,
     spend: opts.spend ?? null,
@@ -83,6 +88,12 @@ export async function buildProjectReport(
     journal_entries: journals.length,
   };
   return { markdown: lines.join("\n"), json };
+}
+
+/** Only the entry in force: the first `##` section. */
+function latestDirection(md: string): string {
+  const entry = md.split(/^## /m)[1];
+  return entry ? entry.slice(entry.indexOf("\n")).trim() : stripHeading(md).trim();
 }
 
 function stripHeading(md: string): string {

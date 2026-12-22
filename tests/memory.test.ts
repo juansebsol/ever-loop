@@ -32,7 +32,7 @@ test("layout: CLI files are rewritten, seed files only created once", async () =
 
 test("project memory seed takes precedence over generic defaults", async () => {
   const m = new LocalMemoryBackend(tempDir());
-  await seedMemory(m, { config: projectConfig(), dir: join(ROOT, "projects", "video-upscaling"), file: "", findings: [] });
+  await seedMemory(m, { config: projectConfig(), dir: join(ROOT, "topics", "video-upscaling"), file: "", findings: [] });
   assert.match((await m.read("/state/backlog.md")) ?? "", /Anchored tile reuse/);
   assert.match((await m.read("/literature/repixel.md")) ?? "", /receptive radius 34/i);
 });

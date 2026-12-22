@@ -1,114 +1,156 @@
 # EverLoop
 
-An open-source autonomous research lab built on Claude Managed Agents.
-EverLoop turns a research objective into a long-running agent that runs
-experiments in Anthropic's cloud, remembers what it learned, and continues
-in later sessions, with your computer off. Every session has a hard spending
-cap, and every result is recorded with its evidence level.
+An open-source autonomous research lab built on Claude Managed Agents. You
+choose a topic; a small team of agents researches it in Anthropic's cloud,
+with your computer off. Finished work goes to a results repository, and
+everything the team learns is kept for the next session. Every session has a
+hard spending cap.
 
-The first project researches efficient AI video upscaling on 4-8 GB consumer
-GPUs for [RePixel](https://github.com/juansebsol/re-pixel), starting with
-reuse of upscaled regions across frames.
+The first topic is efficient AI video upscaling on 4-8 GB consumer GPUs for
+[RePixel](https://github.com/juansebsol/re-pixel).
 
-> Status: Phase 1 is built and tested locally. Creating Anthropic resources
-> and running cloud sessions needs your credentials and approval. See
-> [ROADMAP.md](ROADMAP.md).
+> Status: built and tested locally. No session has run in the cloud yet, so
+> expect small fixes on first contact. See [ROADMAP.md](ROADMAP.md).
 
 ## How it works
 
-```
-everloop.yaml ──▶ everloop provision ──▶ agent + environment + memory store + harness (Anthropic)
-                   everloop run ────────▶ session in a fresh cloud sandbox, hard $ cap
-                                          ├─ reads research memory
-                                          ├─ pre-registers and runs an experiment
-                                          └─ writes records, journal, next steps to memory
-                   everloop report ◀───── memory (the next session starts from here)
-```
+A **topic** is one line of research. A **session** is one work shift on it:
 
-Details: [ARCHITECTURE.md](ARCHITECTURE.md).
+1. The **manager** reads the topic's memory and your latest direction, and
+   decides what to do.
+2. **Researchers** read papers, documentation and data, and write cited briefs.
+3. **Developers** implement and run the experiments.
+4. The manager checks the raw results and decides for each one: **keep** it,
+   **explore** it further, or **drop** it.
+5. Kept work is published to the results repository. Notes, decisions and the
+   next step go to memory, and the sandbox is discarded.
+
+A session has no fixed length. It ends when the team is done or when the
+money cap is reached; the team is told to aim for about 90 minutes. Between
+sessions nothing runs and nothing is charged. The next session starts when
+you run one, or on a schedule if you turn that on.
+
+| Role | Default | Can |
+|---|---|---|
+| Manager | 1 × Opus 5.6 | everything below, give out tasks, publish |
+| Researcher | 2 × Sonnet 5.6 | search and read the web, write briefs; cannot run code |
+| Developer | 2 × Opus 5.6 | write and run code, fetch documentation |
+
+Change the team, models and budget for all topics in `lab.yaml`, or for one
+topic in `topics/<name>/everloop.yaml`.
 
 ## Quick start
 
-Requirements: Node 24+ (Node 26 via `mise` is configured), Python 3.10+ for
-the offline demo.
+Requirements: Node 24+ (Node 26 via `mise` is configured), and Python 3.10+
+for the offline demo.
 
 ```bash
 npm install
-npm run setup:python             # local venv for the experiment harness
-node bin/everloop.js doctor      # or: npm link, then `everloop doctor`
+npm run setup:python     # local venv for the experiment harness
+npm link                 # makes `everloop` available; or use: node bin/everloop.js
+everloop doctor
 ```
 
-Try everything offline, without credentials or cost:
+Look around without cost:
 
 ```bash
-everloop demo video-upscaling                        # runs EXP-0001 locally (about 2 minutes)
-everloop experiments video-upscaling --demo --audit
-everloop results video-upscaling EXP-0001 --demo
-everloop report video-upscaling --demo
-everloop run video-upscaling --dry-run               # the exact session request, not sent
+everloop topic                    # your topics
+everloop prompt                   # the manager's instructions
+everloop run --dry-run            # the exact request, not sent
+everloop demo                     # the first experiment, on your computer (about 2 minutes)
 ```
 
-Then, with your approval and credentials:
+Then with an Anthropic account:
 
 ```bash
 ant auth login                    # or: export ANTHROPIC_API_KEY=...
-everloop provision video-upscaling --dry-run
-everloop provision video-upscaling        # free: creates agent, environment, memory store
-everloop run video-upscaling              # billed: one session, capped at $5
-everloop report video-upscaling
+everloop provision                # free: creates the team and its memory in your account
+everloop run --cap 5              # billed: one session, stopped at $5
+everloop report                   # what happened
 ```
 
-Use a dedicated Console workspace with its own spend limit (see
-[docs/budget-management.md](docs/budget-management.md)).
+## Steering the research
+
+| You want to | Command |
+|---|---|
+| Focus the next sessions on something | `everloop steer "Focus on noisy footage"` |
+| Correct the session that is running | `everloop tell "Skip the GPU question"` (`--now` interrupts) |
+| Work on something else | `everloop topic new battery-life --goal "Find out what drains laptop batteries"`, then `everloop topic switch battery-life` |
+| Go back | `everloop topic switch video-upscaling` (its memory was kept) |
+| Get suggestions for topics | `everloop explore`, then `everloop ideas` |
+| Research a suggestion | `everloop topic new --from IDEA-001` |
+
+Exploration is a separate topic with its own team. It only proposes and never
+starts research by itself. Set it up once with
+`everloop provision exploration`.
+
+## Results repository
+
+One private repository for all topics, for example `ever-loop-results`:
+
+```
+README.md                          one row per topic
+topics/<topic>/README.md           where the topic stands, best results
+topics/<topic>/experiments/<id>/   code, data and write-up of work worth keeping
+topics/<topic>/dropped.md          what did not work, and why
+topics/<topic>/reports/            one report per session
+ideas/                             shortlists from exploration
+```
+
+To connect it:
+
+1. Create a private GitHub repository **with a README** (an empty one has no
+   branch to push to).
+2. Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new)
+   for **only that repository**, with the permission "Contents: Read and write".
+3. Put the token in `.env` as `EVERLOOP_GITHUB_TOKEN=...`. Git ignores that
+   file.
+4. Uncomment `results_repository` in `lab.yaml`, then run `everloop doctor`.
+
+Without it, everything still works: results stay in memory and in the session
+outputs, which `everloop sync` downloads.
 
 ## Commands
 
 | | |
 |---|---|
-| `init`, `login`, `doctor` | Workspace, credentials, configuration and budget checks |
-| `create <name>` | Scaffold a new research project |
-| `provision <project>` | Create or update agent, environment, memory store, harness (idempotent, `--dry-run`) |
-| `prompt <project>` | Print the agent's system prompt |
-| `run <project>` | Start a session (`--note`, `--dry-run`, `--no-watch`) |
-| `watch <project> [session]` | Follow a session live; Ctrl-C detaches |
-| `status`, `costs` | Resources, budget, schedule, sessions, spend |
-| `experiments`, `results` | Experiment records and integrity audit |
-| `memory <project> [ls\|cat\|seed]` | Browse research memory |
-| `report <project>` | Morning report from memory |
-| `sync <project>` | Mirror memory locally, download session outputs |
-| `schedule <project>` | Plan a schedule; `--apply` creates it (asks first) |
-| `pause`, `resume` | Stop or allow sessions and the schedule |
-| `providers` | GPU providers, hardware and prices; `simulate` runs the local queue |
-| `demo [project]` | Offline run of the harness with local memory |
-| `schema` | Write `schemas/experiment.schema.json` |
+| `run`, `explore` | Start a session (`--cap`, `--dry-run`, `--no-watch`, `--no-repo`) |
+| `watch`, `tell` | Follow a running session, or send it a message |
+| `topic`, `steer`, `ideas` | Choose what is researched |
+| `report`, `status` | Morning report; team, budget and recent sessions |
+| `experiments`, `results`, `memory` | Look at records and notes |
+| `sync` | Copy memory and session outputs to this computer |
+| `costs`, `schedule`, `pause`, `resume` | Spending and automatic sessions |
+| `init`, `login`, `doctor`, `provision`, `prompt`, `agents` | Setup |
+| `demo`, `providers`, `schema` | Offline demo, GPU catalog, record schema |
 
-`--demo` or `--local` on the read commands use the offline demo memory or the
-local mirror instead of the cloud store.
+Commands use the active topic unless you name one. `everloop <command> --help`
+shows the details.
 
 ## Safety
 
-- Budgets are enforced by the platform (per-session cap) and by EverLoop
-  (schedule math, preflight from actual spend), never by instructions alone.
-  What cannot be guaranteed is written down in
+- The per-session cap is enforced by Anthropic for the whole team, not by
+  instructions. EverLoop also checks your daily and monthly ceilings before
+  every manual start. What cannot be guaranteed is written down in
   [docs/budget-management.md](docs/budget-management.md).
-- The agent runs only in Anthropic's sandbox, with an allowlisted network,
-  no secrets and no route to your computer.
-- Subject repositories are read-only; changes are proposed as patches.
-- Experiments are pre-registered; criteria cannot change silently;
-  duplicates are refused; evidence levels are explicit.
+- The team works only in Anthropic's sandbox, with an allowlisted network and
+  no route to your computer. The GitHub token never enters the sandbox and
+  reaches only the results repository.
+- Research subjects such as RePixel are read-only; changes are proposed as
+  patches.
+- Experiments are pre-registered, evidence levels are explicit, and the
+  manager reviews raw results before anything is published.
 - No paid GPU provider is enabled, and none will be without a provider-side
   hard cap and your approval.
 
 ## Development
 
 ```bash
-npm run typecheck
-npm test                 # TypeScript tests (node:test)
-npm run test:python      # harness tests (pytest)
-npm run check            # all of the above
+npm run check            # typecheck, TypeScript tests, Python tests
 ```
 
-Docs: [research methodology](docs/research-methodology.md) ·
-[infrastructure](docs/infrastructure.md) ·
+Docs: [architecture](ARCHITECTURE.md) ·
+[agent lifecycle](docs/agent-lifecycle.md) ·
 [budget management](docs/budget-management.md) ·
-[agent lifecycle](docs/agent-lifecycle.md).
+[research methodology](docs/research-methodology.md) ·
+[infrastructure](docs/infrastructure.md).

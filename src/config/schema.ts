@@ -1,7 +1,8 @@
 import { z } from "zod";
 
 /**
- * Schema for a research project file (`projects/<name>/everloop.yaml`).
+ * Schema for a topic: `topics/<name>/everloop.yaml` merged over the shared
+ * `lab.yaml` (see load.ts). The code calls a topic a "project".
  *
  * Every setting here maps to something EverLoop can actually enforce or pass
  * to a provider. Settings that are enforced only by the agent's instructions
@@ -9,7 +10,9 @@ import { z } from "zod";
  */
 
 export const MODEL_IDS = [
+  "claude-opus-5-6",
   "claude-opus-5-5",
+  "claude-sonnet-5-6",
   "claude-sonnet-5-5",
   "claude-haiku-5-5",
   "claude-fable-5-2",
@@ -32,6 +35,14 @@ const hostname = z
   .string()
   .regex(/^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i, "expected a hostname such as arxiv.org or *.github.com");
 
+const teamMember = (model: (typeof MODEL_IDS)[number], effort: (typeof EFFORT_LEVELS)[number]) => ({
+  model: z.enum(MODEL_IDS).default(model),
+  effort: z.enum(EFFORT_LEVELS).default(effort),
+});
+
+/** How many of a role may work at once. Soft: the manager is told, the session budget is the hard stop. */
+const headcount = z.number().int().min(1).max(5).default(2);
+
 export const projectConfigSchema = z
   .object({
     name: slug,
@@ -39,12 +50,22 @@ export const projectConfigSchema = z
     objective: z.string().min(20).max(4000),
     research_question: z.string().min(10).max(2000),
 
+    /** `research` runs experiments on the topic; `explore` looks for new topics to propose. */
+    mode: z.enum(["research", "explore"]).default("research"),
+
+    team: z
+      .object({
+        manager: z.object(teamMember("claude-opus-5-6", "high")).strict().prefault({}),
+        researchers: z.object({ count: headcount, ...teamMember("claude-sonnet-5-6", "medium") }).strict().prefault({}),
+        developers: z.object({ count: headcount, ...teamMember("claude-opus-5-6", "high") }).strict().prefault({}),
+      })
+      .strict()
+      .prefault({}),
+
     agent: z
       .object({
         provider: z.literal("anthropic").default("anthropic"),
         execution: z.literal("managed").default("managed"),
-        model: z.enum(MODEL_IDS).default("claude-opus-5-5"),
-        effort: z.enum(EFFORT_LEVELS).default("high"),
         web_research: z.boolean().default(true),
         async_tools: z.boolean().default(true),
       })
@@ -53,11 +74,11 @@ export const projectConfigSchema = z
 
     budget: z
       .object({
-        /** Hard cap per session, enforced by the platform (`budget.max_list_cost`). */
+        /** Hard cap per session for the whole team, enforced by the platform (`budget.max_list_cost`). */
         session_usd: usd.min(0.5).max(100),
-        /** Daily ceiling. Enforced by preflight checks and by schedule math. */
+        /** Daily ceiling for all topics together. Enforced by preflight checks and by schedule math. */
         daily_usd: usd,
-        /** Monthly ceiling for Anthropic spend by this project. */
+        /** Monthly ceiling for Anthropic spend by all topics together. */
         monthly_usd: usd,
         /** Monthly ceiling for external GPU spend by this project. */
         gpu_monthly_usd: usd.default(0),
@@ -97,8 +118,8 @@ export const projectConfigSchema = z
     constraints: z
       .object({
         target_vram_gb: z.array(z.number().positive()).default([]),
-        preferred_language: z.string().default("rust"),
-        local_inference: z.boolean().default(true),
+        preferred_language: z.string().optional(),
+        local_inference: z.boolean().default(false),
         licenses_allowed: z.array(z.string()).default([]),
         notes: z.array(z.string()).default([]),
       })
@@ -127,15 +148,16 @@ export const projectConfigSchema = z
       .object({
         /** Path (relative to the repository root) of the trusted experiment harness. */
         path: z.string().min(1),
-        /** Command the agent runs to install the harness inside the sandbox. */
+        /** Command a developer runs to install the harness inside the sandbox. */
         install: z.string().default("python -m pip install -e ."),
       })
       .strict()
       .optional(),
 
-    lab_repository: z
+    /** Where the manager publishes finished work, one folder per topic. */
+    results_repository: z
       .object({
-        url: z.string().url().startsWith("https://github.com/"),
+        url: z.string().regex(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/, "expected https://github.com/<owner>/<repository>"),
         branch: z.string().default("main"),
         /** Name of the environment variable holding a fine-grained PAT for this repo only. */
         token_env: z.string().default("EVERLOOP_GITHUB_TOKEN"),

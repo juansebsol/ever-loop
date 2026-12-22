@@ -1,11 +1,13 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import type { LoadedProject } from "../config/load.ts";
 import type { Paths } from "../paths.ts";
-import { readState, writeState } from "../state.ts";
+import { readAllStates, readState, writeState } from "../state.ts";
 import { checkBudgetConfig, scheduleExposure } from "../budget/policy.ts";
 import { RemoteMemoryBackend } from "../memory/backend.ts";
-import { renderSessionContext } from "../memory/layout.ts";
+import { DIRECTION_PATH, renderSessionContext } from "../memory/layout.ts";
+import { otherTopics, readDirection, TopicError } from "../topics.ts";
 import { renderKickoff } from "./prompt.ts";
+import { staleResources } from "./provision.ts";
 import { buildDeploymentParams, fingerprint, redact } from "./resources.ts";
 
 /**
@@ -23,14 +25,28 @@ export interface SchedulePlan {
   errors: string[];
 }
 
-export function planSchedule(paths: Paths, project: LoadedProject, labRepoToken?: string): SchedulePlan {
+/**
+ * Another topic whose schedule is running. The ceilings are shared, and only
+ * one schedule's worst case is checked against them, so there may be only one.
+ */
+function otherActiveSchedule(paths: Paths, topic: string): string | null {
+  return readAllStates(paths).find((s) => s.topic !== topic && s.state.deployment_id && s.state.schedule && !s.state.paused)?.topic ?? null;
+}
+
+export function planSchedule(paths: Paths, project: LoadedProject, resultsToken?: string): SchedulePlan {
   const c = project.config;
   const state = readState(paths, c.name);
   const errors = checkBudgetConfig({ ...c, schedule: { ...c.schedule, enabled: true } })
     .filter((f) => f.severity === "error")
     .map((f) => f.message);
   if (!state.agent_id || !state.environment_id || !state.memory_store_id) errors.push(`not provisioned (run: everloop provision ${c.name})`);
-  if (c.lab_repository && !labRepoToken) errors.push(`lab_repository is configured but ${c.lab_repository.token_env} is not set`);
+  else {
+    const stale = staleResources(paths, project);
+    if (stale.length) errors.push(`${stale.join(", ")} changed since the last provision (run: everloop provision ${c.name})`);
+  }
+  if (c.results_repository && !resultsToken) errors.push(`results_repository is configured but ${c.results_repository.token_env} is not set`);
+  const other = otherActiveSchedule(paths, c.name);
+  if (c.schedule.enabled && other) errors.push(`topic ${other} already has an active schedule (run: everloop pause ${other})`);
 
   const request = buildDeploymentParams(c, {
     agentId: state.agent_id ?? "agent_(not provisioned)",
@@ -38,22 +54,24 @@ export function planSchedule(paths: Paths, project: LoadedProject, labRepoToken?
     environmentId: state.environment_id ?? "env_(not provisioned)",
     memoryStoreId: state.memory_store_id ?? "memstore_(not provisioned)",
     harnessFileId: state.harness?.file_id,
-    labRepoToken,
-    kickoff: renderKickoff(paths.prompts, c, { trigger: "scheduled" }),
+    resultsToken,
+    kickoff: renderKickoff(paths.prompts, c, { trigger: "scheduled", otherTopics: otherTopics(paths, c.name) }),
   });
   const fp = fingerprint(request);
   const action = !state.deployment_id ? "create" : state.pushed.deployment === fp ? "unchanged" : "update";
   return { request, exposure: scheduleExposure(c), action, errors };
 }
 
-export async function applySchedule(client: Anthropic, paths: Paths, project: LoadedProject, labRepoToken?: string): Promise<{ id: string; upcoming: string[]; action: string }> {
-  const plan = planSchedule(paths, project, labRepoToken);
+export async function applySchedule(client: Anthropic, paths: Paths, project: LoadedProject, resultsToken?: string): Promise<{ id: string; upcoming: string[]; action: string }> {
+  const plan = planSchedule(paths, project, resultsToken);
   if (plan.errors.length) throw new Error(`schedule not applied:\n  - ${plan.errors.join("\n  - ")}`);
   const c = project.config;
   const state = readState(paths, c.name);
 
-  // Scheduled runs read the same session-context file; give it schedule-level numbers.
-  await new RemoteMemoryBackend(client, state.memory_store_id!).write(
+  // Scheduled runs read the same files; give the session context schedule-level numbers.
+  const memory = new RemoteMemoryBackend(client, state.memory_store_id!);
+  await memory.write(DIRECTION_PATH, readDirection(project.dir));
+  await memory.write(
     "/state/session-context.md",
     renderSessionContext({
       sessionBudgetUsd: c.budget.session_usd,
@@ -83,6 +101,7 @@ export async function applySchedule(client: Anthropic, paths: Paths, project: Lo
   }
   state.deployment_id = deployment.id;
   state.pushed.deployment = fingerprint(plan.request);
+  state.schedule = c.schedule.enabled ? { cron: c.schedule.cron, timezone: c.schedule.timezone, session_usd: c.budget.session_usd } : undefined;
   writeState(paths, c.name, state);
   if (state.paused) {
     await client.beta.deployments.pause(deployment.id);
@@ -93,12 +112,15 @@ export async function applySchedule(client: Anthropic, paths: Paths, project: Lo
 
 export async function setPaused(client: Anthropic | null, paths: Paths, project: string, paused: boolean): Promise<{ deploymentId: string | null }> {
   const state = readState(paths, project);
-  state.paused = paused;
-  writeState(paths, project, state);
+  const other = !paused && state.deployment_id && state.schedule ? otherActiveSchedule(paths, project) : null;
+  if (other) throw new TopicError(`${project} has a schedule, and only one may be active at a time (run: everloop pause ${other})`);
+  // Platform first: if this call fails, a schedule that is still running must not be recorded as paused.
   if (client && state.deployment_id) {
     if (paused) await client.beta.deployments.pause(state.deployment_id);
     else await client.beta.deployments.unpause(state.deployment_id);
   }
+  state.paused = paused;
+  writeState(paths, project, state);
   return { deploymentId: state.deployment_id ?? null };
 }
 

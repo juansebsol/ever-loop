@@ -3,18 +3,46 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { stringify } from "yaml";
-import { ConfigError, parseProjectConfig } from "../src/config/load.ts";
+import { checkCapabilities, ConfigError, listProjects, loadProject, parseProjectConfig } from "../src/config/load.ts";
+import { paths } from "../src/paths.ts";
 import { maxRuns, parseCron, CronError, remainingFires } from "../src/config/cron.ts";
 import { checkBudgetConfig, preflight, usdToCents, scheduleExposure } from "../src/budget/policy.ts";
 import { ROOT, projectConfig } from "./helpers.ts";
 
-test("the video-upscaling project config is valid with no errors", () => {
-  const text = readFileSync(join(ROOT, "projects", "video-upscaling", "everloop.yaml"), "utf8");
-  const { config, findings } = parseProjectConfig(text);
-  assert.equal(config.name, "video-upscaling");
-  assert.deepEqual(findings.filter((f) => f.severity === "error"), []);
-  assert.equal(config.compute.gpu_enabled, false);
-  assert.equal(config.schedule.enabled, false);
+const LAB = readFileSync(join(ROOT, "lab.yaml"), "utf8");
+
+test("every topic in the repository is valid with lab.yaml, with nothing to warn about", () => {
+  for (const name of listProjects(paths(ROOT))) {
+    const { config, findings } = loadProject(paths(ROOT), name);
+    assert.equal(config.name, name);
+    assert.deepEqual(findings, [], name);
+    assert.equal(config.compute.gpu_enabled, false);
+    assert.equal(config.schedule.enabled, false);
+  }
+});
+
+test("topic settings override lab settings key by key, lists as a whole", () => {
+  const topic = {
+    name: "small-topic", title: "t", objective: "x".repeat(30), research_question: "a question here",
+    budget: { session_usd: 3 }, team: { developers: { count: 1 } }, environment: { allowed_hosts: ["example.org"] },
+  };
+  const { config } = parseProjectConfig(stringify(topic), "topic", LAB);
+  assert.equal(config.budget.session_usd, 3);
+  assert.equal(config.budget.monthly_usd, 250);
+  assert.deepEqual(config.team.developers, { count: 1, model: "claude-opus-5-6", effort: "high" });
+  assert.equal(config.team.researchers.count, 2);
+  assert.deepEqual(config.environment.allowed_hosts, ["example.org"]);
+  assert.throws(() => parseProjectConfig(stringify(topic), "topic", "surprise: 1\n"), ConfigError);
+});
+
+test("the results repository may not be a read-only subject", () => {
+  const same = (url: string) => {
+    const c = projectConfig((r) => (r.results_repository = { url }));
+    return checkCapabilities(c).some((f) => f.code === "results.is_subject" && f.severity === "error");
+  };
+  assert.equal(same("https://github.com/juansebsol/re-pixel"), true);
+  assert.equal(same("https://github.com/JuanSebSol/Re-Pixel.git"), true);
+  assert.equal(same("https://github.com/juansebsol/ever-loop-results"), false);
 });
 
 test("unknown keys and bad names are rejected", () => {
@@ -50,6 +78,7 @@ test("an enabled schedule must fit within the ceilings", () => {
   assert.deepEqual(checkBudgetConfig(ok).filter((f) => f.severity === "error"), []);
   const tooMany = projectConfig((r) => {
     r.schedule.enabled = true;
+    r.budget.session_usd = 5;
     r.schedule.cron = "0 */4 * * *";
   });
   const errors = checkBudgetConfig(tooMany).filter((f) => f.severity === "error").map((f) => f.code);
@@ -60,11 +89,12 @@ test("an enabled schedule must fit within the ceilings", () => {
 });
 
 test("preflight assumes the new session spends its whole cap", () => {
-  const c = projectConfig();
+  const c = projectConfig((r) => (r.budget = { session_usd: 5, daily_usd: 10, monthly_usd: 450 }));
   assert.equal(preflight(c, { todayUsd: 5, monthUsd: 100, gpuMonthUsd: 0 }).allowed, true);
   const r = preflight(c, { todayUsd: 5.01, monthUsd: 100, gpuMonthUsd: 0 });
   assert.equal(r.allowed, false);
   assert.match(r.reasons[0]!, /daily ceiling/);
+  assert.equal(preflight(c, { todayUsd: 5.01, monthUsd: 100, gpuMonthUsd: 0 }, { capUsd: 4 }).allowed, true, "a smaller cap can still fit");
   assert.equal(preflight(c, { todayUsd: 0, monthUsd: 446, gpuMonthUsd: 0 }).allowed, false);
   assert.equal(preflight(c, { todayUsd: 0, monthUsd: 0, gpuMonthUsd: 0 }, { paused: true }).allowed, false);
 });
@@ -85,7 +115,7 @@ test("remaining scheduled fires are counted in the schedule's timezone", () => {
 });
 
 test("manual runs must leave room for scheduled runs still to come", () => {
-  const c = projectConfig();
+  const c = projectConfig((r) => (r.budget = { session_usd: 5, daily_usd: 10, monthly_usd: 450 }));
   const spend = { todayUsd: 0, monthUsd: 100, gpuMonthUsd: 0 };
   assert.equal(preflight(c, spend).allowed, true);
   const r = preflight(c, spend, { reserved: { todayUsd: 10, monthUsd: 200 } });

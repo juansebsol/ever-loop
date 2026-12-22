@@ -7,7 +7,7 @@ _No research sessions have run yet._
 - The trusted harness (`vreuse`, uploaded as
   `/mnt/session/uploads/harness.tar.gz`) implements the CPU reuse experiment:
   synthetic scenes, ×4 upscaling with a receptive-field-matched proxy
-  network, exact tiling, five reuse strategies and quality/consistency
+  network, exact tiling, six strategies (two baselines, four kinds of reuse) and quality/consistency
   metrics. Its own test suite passes.
 - EXP-0001, the first pre-registered experiment, is defined at
   `experiments/EXP-0001.json` in the harness and has not been run in the

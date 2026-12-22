@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "yaml";
+import { mergeConfig } from "../src/config/load.ts";
 import { projectConfigSchema, type ProjectConfig } from "../src/config/schema.ts";
 
 export const ROOT = join(import.meta.dirname, "..");
@@ -10,9 +11,10 @@ export function tempDir(prefix = "everloop-test-"): string {
   return mkdtempSync(join(tmpdir(), prefix));
 }
 
-/** The real video-upscaling config, optionally modified. */
-export function projectConfig(patch: (raw: Record<string, any>) => void = () => {}): ProjectConfig {
-  const raw = parse(readFileSync(join(ROOT, "projects", "video-upscaling", "everloop.yaml"), "utf8"));
+/** A real topic merged with lab.yaml, optionally modified. */
+export function projectConfig(patch: (raw: Record<string, any>) => void = () => {}, topic = "video-upscaling"): ProjectConfig {
+  const read = (file: string) => parse(readFileSync(join(ROOT, file), "utf8"));
+  const raw = structuredClone(mergeConfig(read("lab.yaml"), read(`topics/${topic}/everloop.yaml`))) as Record<string, any>;
   patch(raw);
   return projectConfigSchema.parse(raw);
 }

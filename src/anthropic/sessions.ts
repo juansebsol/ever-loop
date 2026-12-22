@@ -1,16 +1,18 @@
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join, basename } from "node:path";
+import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import Anthropic from "@anthropic-ai/sdk";
 import type { LoadedProject } from "../config/load.ts";
 import { projectStateDir, type Paths } from "../paths.ts";
-import { readState } from "../state.ts";
+import { readAllStates, readState } from "../state.ts";
 import { preflight, type PreflightResult } from "../budget/policy.ts";
 import { remainingFires } from "../config/cron.ts";
-import { listAgentSessions, readExternalSpend, summarizeSpend } from "../budget/ledger.ts";
+import { listLabSessions, readExternalSpend, summarizeSpend, type SessionSpend } from "../budget/ledger.ts";
 import { RemoteMemoryBackend } from "../memory/backend.ts";
-import { renderSessionContext } from "../memory/layout.ts";
+import { DIRECTION_PATH, renderSessionContext } from "../memory/layout.ts";
+import { otherTopics, readDirection } from "../topics.ts";
 import { renderKickoff } from "./prompt.ts";
+import { staleResources } from "./provision.ts";
 import { buildSessionParams, redact } from "./resources.ts";
 
 /** A session could not be started; the message is meant for the user. */
@@ -25,13 +27,15 @@ export class PreflightError extends StartError {
 }
 
 export interface StartOptions {
-  /** May be null only for a dry run of a project that is not provisioned yet. */
+  /** May be null only for a dry run of a topic that is not provisioned yet. */
   client: Anthropic | null;
   paths: Paths;
   project: LoadedProject;
   note?: string;
   dryRun?: boolean;
-  labRepoToken?: string;
+  resultsToken?: string;
+  /** Lower the spending cap for this session only. */
+  capUsd?: number;
 }
 
 export interface StartResult {
@@ -40,66 +44,93 @@ export interface StartResult {
   preflight: PreflightResult;
   /** False when spend could not be read (dry run before provisioning). */
   spendKnown: boolean;
+  capUsd: number;
 }
 
 const ACTIVE = new Set(["running", "rescheduling"]);
+
+export function isActive(s: Pick<SessionSpend, "status">): boolean {
+  return ACTIVE.has(s.status);
+}
 
 /**
  * While a schedule is active, manual runs must leave room for the scheduled
  * runs still to come, or manual plus scheduled spend could exceed the
  * ceilings: EverLoop cannot stop a scheduled run once the deployment fires.
+ * Uses each deployment's schedule as applied, not the current config file.
  */
-export function scheduleReservation(c: LoadedProject["config"], state: { deployment_id?: string; paused?: boolean }): { todayUsd: number; monthUsd: number } {
-  if (!state.deployment_id || state.paused || !c.schedule.enabled) return { todayUsd: 0, monthUsd: 0 };
-  const left = remainingFires(c.schedule.cron, c.schedule.timezone);
-  return { todayUsd: left.today * c.budget.session_usd, monthUsd: left.month * c.budget.session_usd };
+export function scheduleReservation(paths: Paths, now = new Date()): { todayUsd: number; monthUsd: number } {
+  const total = { todayUsd: 0, monthUsd: 0 };
+  for (const { state } of readAllStates(paths)) {
+    if (!state.deployment_id || state.paused || !state.schedule) continue;
+    const left = remainingFires(state.schedule.cron, state.schedule.timezone, now);
+    total.todayUsd += left.today * state.schedule.session_usd;
+    total.monthUsd += left.month * state.schedule.session_usd;
+  }
+  return total;
 }
 
 export async function startSession(opts: StartOptions): Promise<StartResult> {
   const { client, paths, project } = opts;
   const c = project.config;
   const state = readState(paths, c.name);
+  const capUsd = opts.capUsd ?? c.budget.session_usd;
+  if (!(capUsd >= 0.5 && capUsd <= c.budget.session_usd)) {
+    throw new StartError(`the cap for one session must be between $0.50 and the configured $${c.budget.session_usd}`);
+  }
   const provisioned = Boolean(state.agent_id && state.environment_id && state.memory_store_id);
-  if (!provisioned && !opts.dryRun) throw new StartError(`project ${c.name} is not provisioned yet (run: everloop provision ${c.name})`);
-  if (provisioned && c.harness && !state.harness) throw new StartError(`harness not uploaded (run: everloop provision ${c.name})`);
+  if (!provisioned && !opts.dryRun) throw new StartError(`topic ${c.name} is not set up in your Anthropic account yet (run: everloop provision ${c.name})`);
+  if (provisioned && !opts.dryRun) {
+    const stale = staleResources(paths, project);
+    if (stale.length) throw new StartError(`${stale.join(", ")} changed since the last provision (run: everloop provision ${c.name}, it is free)`);
+  }
 
-  // Budget preflight from authoritative platform usage.
+  // Budget preflight from authoritative platform usage, across all topics.
   let pf: PreflightResult;
   let spendKnown = false;
   if (provisioned && client) {
-    const sessions = await listAgentSessions(client, state.agent_id!);
+    const sessions = await listLabSessions(client, paths);
     const spend = summarizeSpend(sessions, readExternalSpend(paths, c.name), c.schedule.timezone);
-    pf = preflight(c, spend, { paused: state.paused, reserved: scheduleReservation(c, state) });
-    const active = sessions.filter((s) => ACTIVE.has(s.status));
-    if (active.length > 0) pf.reasons.push(`session ${active[0]!.id} is still ${active[0]!.status}; one session at a time per project`);
+    pf = preflight(c, spend, { paused: state.paused, reserved: scheduleReservation(paths), capUsd });
+    const active = sessions.find(isActive);
+    if (active) pf.reasons.push(`session ${active.id} (${active.topic ?? "unknown topic"}) is still ${active.status}; one session at a time`);
     pf.allowed = pf.reasons.length === 0;
     spendKnown = true;
   } else {
-    pf = preflight(c, { todayUsd: 0, monthUsd: 0, gpuMonthUsd: 0 }, { paused: state.paused });
+    pf = preflight(c, { todayUsd: 0, monthUsd: 0, gpuMonthUsd: 0 }, { paused: state.paused, capUsd });
   }
 
-  const kickoff = renderKickoff(paths.prompts, c, { trigger: "manual", extra: opts.note });
+  const notes = [
+    opts.note,
+    c.results_repository && !opts.resultsToken
+      ? "The results repository is not connected for this session. Prepare what you would publish under /workspace/results/ and pack it into /mnt/session/outputs/results-<session-label>.tar.gz."
+      : undefined,
+  ].filter(Boolean);
+  const kickoff = renderKickoff(paths.prompts, c, { trigger: "manual", extra: notes.join("\n\n") || undefined, capUsd, otherTopics: otherTopics(paths, c.name) });
   const request = buildSessionParams(c, {
     agentId: state.agent_id ?? "<agent id, after provision>",
     agentVersion: state.agent_version,
     environmentId: state.environment_id ?? "<environment id, after provision>",
     memoryStoreId: state.memory_store_id ?? "<memory store id, after provision>",
     harnessFileId: state.harness?.file_id ?? (c.harness ? "<harness file id, after provision>" : undefined),
-    labRepoToken: opts.labRepoToken,
+    resultsToken: opts.resultsToken,
+    capUsd,
     kickoff,
     title: `${c.name} ${new Date().toISOString().slice(0, 16).replace("T", " ")} (manual)`,
     trigger: "manual",
   });
 
-  if (opts.dryRun) return { sessionId: null, request: redact(request), preflight: pf, spendKnown };
+  if (opts.dryRun) return { sessionId: null, request: redact(request), preflight: pf, spendKnown, capUsd };
   if (!pf.allowed) throw new PreflightError(pf);
   if (!client) throw new StartError("no API client");
 
-  // Tell the agent this session's money and limits through memory.
-  await new RemoteMemoryBackend(client, state.memory_store_id!).write(
+  // Tell the team the owner's direction and this session's money and limits through memory.
+  const memory = new RemoteMemoryBackend(client, state.memory_store_id!);
+  await memory.write(DIRECTION_PATH, readDirection(project.dir));
+  await memory.write(
     "/state/session-context.md",
     renderSessionContext({
-      sessionBudgetUsd: c.budget.session_usd,
+      sessionBudgetUsd: capUsd,
       remainingTodayUsd: pf.remainingTodayUsd,
       remainingMonthUsd: pf.remainingMonthUsd,
       maxExperiments: c.limits.max_experiments_per_session,
@@ -112,7 +143,20 @@ export async function startSession(opts: StartOptions): Promise<StartResult> {
   );
 
   const session = await client.beta.sessions.create(request);
-  return { sessionId: session.id, request: redact(request), preflight: pf, spendKnown };
+  return { sessionId: session.id, request: redact(request), preflight: pf, spendKnown, capUsd };
+}
+
+/**
+ * Send a message to a running session. Without `now` the manager reads it at
+ * its next step; with `now` the whole team is interrupted first.
+ */
+export async function messageSession(client: Anthropic, sessionId: string, text: string, opts: { now?: boolean } = {}): Promise<void> {
+  await client.beta.sessions.events.send(sessionId, {
+    events: [
+      ...(opts.now ? [{ type: "user.interrupt" as const }] : []),
+      { type: "user.message", content: [{ type: "text", text: `Message from the owner: ${text}` }] },
+    ],
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -138,7 +182,16 @@ function summarizeInput(name: string, input: unknown): string {
   const pick = i.command ?? i.file_path ?? i.path ?? i.pattern ?? i.query ?? i.url ?? "";
   const text = typeof pick === "string" ? pick : JSON.stringify(pick);
   const first = text.split("\n")[0] ?? "";
-  return first.length > 110 ? `${first.slice(0, 109)}…` : first || name;
+  return clip(first, 110) || name;
+}
+
+function clip(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+function firstLine(content: ReadonlyArray<{ type: string }>): string {
+  const text = content.map((b) => (b.type === "text" ? (b as { type: "text"; text: string }).text : "")).join(" ").trim();
+  return clip(text.split("\n").find((l) => l.trim()) ?? "", 160);
 }
 
 /**
@@ -146,12 +199,27 @@ function summarizeInput(name: string, input: unknown): string {
  * ends early, replays history on each connect and de-duplicates by event id
  * (the SSE stream has no replay of its own).
  */
-export async function watchSession(client: Anthropic, sessionId: string, h: WatchHandlers, opts: { signal?: AbortSignal } = {}): Promise<WatchSummary> {
+export async function watchSession(client: Anthropic, sessionId: string, h: WatchHandlers, opts: { signal?: AbortSignal; settleMs?: number } = {}): Promise<WatchSummary> {
   const seen = new Set<string>();
   const answered = new Set<string>();
   let toolCalls = 0;
   let toolErrors = 0;
   let done: string | null = null;
+
+  // Name each team member once: "researcher 1", "researcher 2", "developer 1".
+  const members = new Map<string, string>();
+  const perRole = new Map<string, number>();
+  const member = (threadId: string, agentName: string | null | undefined): string => {
+    let label = members.get(threadId);
+    if (!label) {
+      const role = /(researcher|developer)$/.exec(agentName ?? "")?.[1] ?? agentName ?? "agent";
+      const n = (perRole.get(role) ?? 0) + 1;
+      perRole.set(role, n);
+      label = `${role} ${n}`;
+      members.set(threadId, label);
+    }
+    return label;
+  };
 
   const handle = async (event: Anthropic.Beta.Sessions.BetaManagedAgentsStreamSessionEvents): Promise<void> => {
     const id = "id" in event ? (event.id as string) : undefined;
@@ -171,7 +239,8 @@ export async function watchSession(client: Anthropic, sessionId: string, h: Watc
         const name = event.name;
         const summary = summarizeInput(name, event.input);
         const perm = event.evaluated_permission;
-        h.line(`  ${perm === "deny" ? "x" : ">"} ${name.padEnd(10)} ${summary}${perm === "deny" ? "  (denied)" : ""}`);
+        const by = event.session_thread_id ? `${member(event.session_thread_id, null)}: ` : "";
+        h.line(`  ${by}${perm === "deny" ? "x" : ">"} ${name.padEnd(10)} ${summary}${perm === "deny" ? "  (denied)" : ""}`);
         if (perm === "ask" && !answered.has(event.id) && h.approve) {
           answered.add(event.id);
           const ok = await h.approve({ id: event.id, name, summary });
@@ -188,6 +257,23 @@ export async function watchSession(client: Anthropic, sessionId: string, h: Watc
           toolErrors++;
           h.line(`    tool error`);
         }
+        break;
+      case "session.thread_created":
+        h.line(`  + ${member(event.session_thread_id, event.agent_name)} joined`);
+        break;
+      case "agent.thread_message_sent":
+        h.line(`  manager -> ${member(event.to_session_thread_id, event.to_agent_name)}: ${firstLine(event.content)}`);
+        break;
+      case "agent.thread_message_received":
+        h.line(`  ${member(event.from_session_thread_id, event.from_agent_name)} -> manager: ${firstLine(event.content)}`);
+        break;
+      case "session.thread_status_idle":
+        if (event.stop_reason.type !== "end_turn" && event.stop_reason.type !== "requires_action" && members.has(event.session_thread_id)) {
+          h.line(`  ${member(event.session_thread_id, event.agent_name)} stopped: ${event.stop_reason.type}`);
+        }
+        break;
+      case "user.message":
+        if (event.content.some((b) => b.type === "text" && b.text.startsWith("Message from the owner: "))) h.line(`  owner -> manager: ${firstLine(event.content)}`);
         break;
       case "agent.thread_context_compacted":
         h.line("  ~ context compacted");
@@ -251,6 +337,12 @@ export async function watchSession(client: Anthropic, sessionId: string, h: Watc
       stream?.controller.abort();
     }
     if (!done) await sleep(1000);
+    else if (done === "end_turn" && !opts.signal?.aborted) {
+      // `everloop tell --now` ends the turn just before its message starts the
+      // next one, so check that the session is really finished.
+      await sleep(opts.settleMs ?? 2000);
+      if (ACTIVE.has((await client.beta.sessions.retrieve(sessionId)).status)) done = null;
+    }
   }
 
   const s = await client.beta.sessions.retrieve(sessionId);
@@ -271,8 +363,9 @@ export async function downloadOutputs(client: Anthropic, paths: Paths, project: 
   for (let attempt = 0; attempt < 3; attempt++) {
     for await (const f of client.beta.files.list({ scope_id: sessionId, betas: ["managed-agents-2026-04-01"] })) {
       if (!f.downloadable) continue;
-      mkdirSync(dir, { recursive: true });
-      const target = join(dir, basename(f.filename));
+      // Keep subfolders, so files with the same name do not overwrite each other, but never leave `dir`.
+      const target = join(dir, ...f.filename.split(/[\\/]+/).filter((part) => part && part !== "." && part !== ".."));
+      mkdirSync(dirname(target), { recursive: true });
       const res = await client.beta.files.download(f.id);
       writeFileSync(target, Buffer.from(await res.arrayBuffer()));
       saved.push(target);

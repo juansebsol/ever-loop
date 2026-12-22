@@ -2,8 +2,8 @@
 
 ## The research sandbox (Anthropic)
 
-Each session runs in a fresh cloud container created from the project's
-environment. Facts from the Managed Agents documentation (December 2026):
+Each session runs in a fresh cloud container created from the topic's
+environment. The whole team shares it. Facts from the Managed Agents documentation (December 2026):
 
 | | |
 |---|---|
@@ -16,10 +16,10 @@ environment. Facts from the Managed Agents documentation (December 2026):
 | Networking | `limited`: only `allowed_hosts` plus, with `allow_package_managers`, the package registries and github.com. The same allowlist restricts `web_search` and `web_fetch`. Blocked requests get a 403 naming the host. |
 | Anthropic API from inside | Rejected from limited sandboxes, so the agent cannot create sessions, agents or deployments. |
 
-EverLoop's environment for `video-upscaling` allows arXiv, GitHub (including
+The allowlist in `lab.yaml` covers arXiv, GitHub (including
 raw and codeload), Hugging Face, CVF Open Access, OpenReview, Papers with
 Code, Semantic Scholar, docs.rs, crates.io, PyTorch and media.xiph.org (test
-video clips). Add a host in `everloop.yaml` and run `everloop provision` to
+video clips), Wikipedia and Hacker News. Add a host in `lab.yaml` and run `everloop provision` to
 update the environment.
 
 CPU timings from the sandbox are evidence about the sandbox's CPU only. The
@@ -86,7 +86,7 @@ Proposed design:
 
 1. **Queue in a GitHub repository, approval by merge.** The agent proposes a
    GPU job as a file (benchmark id, version, parameters) in a pull request
-   to the lab repository. Merging it is your approval.
+   to a dedicated queue repository. Merging it is your approval.
 2. **Outbound only.** A Windows scheduled task wakes the PC at set times
    ("wake the computer to run this task"), pulls the repository over HTTPS,
    and runs pending approved jobs. Nothing listens for inbound connections.
@@ -108,7 +108,9 @@ The validation in step 3 is implemented and tested now
 
 - Anthropic: `ant auth login` (browser sign-in) or `ANTHROPIC_API_KEY`.
   EverLoop never stores credentials.
-- GitHub lab repository (optional): a fine-grained token scoped to that one
-  repository, in `EVERLOOP_GITHUB_TOKEN`. It is passed to the session's git
-  proxy and never enters the sandbox.
-- Nothing else is needed for Phase 1.
+- GitHub results repository (optional): a fine-grained token scoped to that one
+  repository, in `EVERLOOP_GITHUB_TOKEN` (shell or the git-ignored `.env`). It
+  is passed to the session's git proxy and never enters the sandbox. With a
+  schedule, Anthropic stores it with the deployment.
+- EverLoop reads only `EVERLOOP_*` names from `.env`.
+- Nothing else is needed.

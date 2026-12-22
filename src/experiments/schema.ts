@@ -3,8 +3,9 @@ import { z } from "zod";
 /**
  * Experiment record: the reproducible unit of research.
  *
- * The Python harness writes these records (research/<project>/src/*\/records.py)
- * and the CLI reads, validates and indexes them. `schemas/experiment.schema.json`
+ * A topic's harness writes these records (research/<name>/src/*\/records.py);
+ * a topic without one gets the JSON Schema in its memory and the manager
+ * writes them. The CLI reads, validates and indexes them. `schemas/experiment.schema.json`
  * is generated from this definition (`everloop schema`) so both sides share
  * one contract.
  */
@@ -127,9 +128,10 @@ export const experimentRecordSchema = z
       .object({
         name: z.string(),
         scenarios: z.array(z.string()).min(1),
-        frames: z.number().int().positive(),
-        lr_size: z.tuple([z.number().int(), z.number().int()]),
-        scale: z.number().int().positive(),
+        // Video and image upscaling only.
+        frames: z.number().int().positive().optional(),
+        lr_size: z.tuple([z.number().int(), z.number().int()]).optional(),
+        scale: z.number().int().positive().optional(),
         sources: z.array(z.string()).default([]),
       })
       .strict(),

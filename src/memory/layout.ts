@@ -1,4 +1,5 @@
 import type { ProjectConfig } from "../config/schema.ts";
+import { experimentJsonSchema } from "../experiments/schema.ts";
 import type { MemoryBackend, WriteResult } from "./backend.ts";
 
 /**
@@ -10,10 +11,18 @@ import type { MemoryBackend, WriteResult } from "./backend.ts";
  *    else selectively through indexes. The full history is never loaded.
  *  - History is append-only: journal entries and experiment records are new
  *    files, never rewritten. Summaries are added next to the originals.
- *  - Files have one owner: `cli` files are rewritten by EverLoop before each
- *    session; `agent` files are maintained by the research agent; `seed`
- *    files are created once and then belong to the agent.
+ *  - Files have one owner: `cli` files are rewritten by EverLoop; `agent`
+ *    files are maintained by the team; `seed` files are created once and then
+ *    belong to the team.
  */
+
+export const DIRECTION_PATH = "/direction.md";
+
+export const NO_DIRECTION = `# Direction from the owner
+
+No special direction. Follow \`/state/backlog.md\` and the previous session's
+recommendation.
+`;
 
 export type Owner = "cli" | "agent" | "seed";
 
@@ -26,16 +35,18 @@ export interface LayoutEntry {
 export const LAYOUT: readonly LayoutEntry[] = [
   { path: "/README.md", owner: "cli", purpose: "How this memory is organized and the rules for updating it" },
   { path: "/objective.md", owner: "cli", purpose: "Current research objective, question and constraints (from everloop.yaml)" },
+  { path: "/direction.md", owner: "cli", purpose: "What the owner wants next. The first entry is in force and outranks the backlog" },
   { path: "/state/session-context.md", owner: "cli", purpose: "Budget, limits and permissions for the next session (rewritten before each manual run)" },
   { path: "/state/current.md", owner: "seed", purpose: "Latest meaningful state: where the research stands and the next recommended experiment" },
   { path: "/state/roadmap.md", owner: "seed", purpose: "Research directions with status (active, promising, stalled, abandoned)" },
   { path: "/state/backlog.md", owner: "seed", purpose: "Prioritized hypotheses not yet tested" },
   { path: "/state/problems.md", owner: "seed", purpose: "Unresolved problems and open questions" },
   { path: "/experiments/index.md", owner: "seed", purpose: "One line per experiment: id, status, verdict, key result. The entry point to experiment history" },
-  { path: "/experiments/EXP-NNNN.json", owner: "agent", purpose: "Full experiment record (schema: experiment.schema.json). Never rewritten after completion" },
+  { path: "/experiments/experiment.schema.json", owner: "cli", purpose: "JSON Schema every experiment record must match" },
+  { path: "/experiments/EXP-NNNN.json", owner: "agent", purpose: "Full experiment record. Never rewritten after completion" },
   { path: "/failures.md", owner: "seed", purpose: "Approaches that failed, why, and what would have to change to justify retrying" },
   { path: "/discoveries.md", owner: "seed", purpose: "Findings supported by evidence, with experiment ids and evidence level" },
-  { path: "/decisions.md", owner: "seed", purpose: "Research decisions with the evidence behind them" },
+  { path: "/decisions.md", owner: "seed", purpose: "Decisions with the evidence behind them, including keep, explore or drop for every experiment" },
   { path: "/literature/index.md", owner: "seed", purpose: "Papers and implementations reviewed: link, license, relevance, takeaway" },
   { path: "/literature/<slug>.md", owner: "agent", purpose: "Detailed notes on one paper or repository" },
   { path: "/best/implementations.md", owner: "seed", purpose: "Best-performing implementations: metrics, evidence level, where the code lives" },
@@ -43,30 +54,47 @@ export const LAYOUT: readonly LayoutEntry[] = [
   { path: "/journal/summary-YYYY-MM.md", owner: "agent", purpose: "Monthly rollup of journal entries (originals are kept)" },
 ];
 
+/** Only for topics in `explore` mode. */
+export const EXPLORE_LAYOUT: readonly LayoutEntry[] = [
+  { path: "/ideas/shortlist.json", owner: "seed", purpose: "Every proposed topic still open to the owner, ranked by score. `everloop ideas` reads it" },
+  { path: "/ideas/rejected.md", owner: "seed", purpose: "Topics considered and not proposed, or withdrawn, with the reason" },
+];
+
+export function layoutFor(c: ProjectConfig): readonly LayoutEntry[] {
+  return c.mode === "explore" ? [...LAYOUT, ...EXPLORE_LAYOUT] : LAYOUT;
+}
+
 /** Files every session reads before doing anything else. Keep them short. */
 export const ORIENTATION_FILES = [
   "/README.md",
   "/objective.md",
+  "/direction.md",
   "/state/session-context.md",
   "/state/current.md",
   "/experiments/index.md",
   "/failures.md",
 ] as const;
 
+function orientationFor(c: ProjectConfig): readonly string[] {
+  if (c.mode !== "explore") return ORIENTATION_FILES;
+  const shared = ORIENTATION_FILES.filter((f) => f !== "/experiments/index.md" && f !== "/failures.md");
+  return [...shared, ...EXPLORE_LAYOUT.map((e) => e.path)];
+}
+
 function bullet(items: readonly string[], empty = "_(none)_"): string {
   return items.length ? items.map((i) => `- ${i}`).join("\n") : empty;
 }
 
-export function renderReadme(): string {
-  const rows = LAYOUT.map((e) => `| \`${e.path}\` | ${e.owner} | ${e.purpose} |`).join("\n");
+export function renderReadme(c: ProjectConfig): string {
+  const rows = layoutFor(c).map((e) => `| \`${e.path}\` | ${e.owner} | ${e.purpose} |`).join("\n");
   return `# Research memory
 
-This store is the long-term memory of an EverLoop research project. It
-survives between sessions; the sandbox does not.
+This store is the long-term memory of one EverLoop topic. It survives
+between sessions; the sandbox does not.
 
 ## Read first, every session
 
-${ORIENTATION_FILES.map((f) => `1. \`${f}\``).join("\n")}
+${orientationFor(c).map((f) => `1. \`${f}\``).join("\n")}
 
 Then read only what the next experiment needs: specific experiment records,
 literature notes, or journal entries found through the indexes.
@@ -77,9 +105,14 @@ literature notes, or journal entries found through the indexes.
 |---|---|---|
 ${rows}
 
-Owners: **cli** files are rewritten by EverLoop before sessions; do not edit
-them. **seed** files were created once and are yours to maintain. **agent**
-files are created by you.
+Owners: **cli** files are written by EverLoop on the owner's behalf; do not
+edit them. **seed** files were created once and are yours to maintain.
+**agent** files are created by you.
+
+The manager maintains the shared files (state, indexes, decisions, journal).
+Researchers write only \`/literature/<slug>.md\`. Developers write experiment
+records only through the experiment harness. This avoids two agents
+overwriting each other.
 
 ## Rules
 
@@ -104,7 +137,7 @@ export function renderObjective(c: ProjectConfig): string {
   const lines = [
     `# Objective: ${c.title}`,
     "",
-    `Project id: \`${c.name}\``,
+    `Topic id: \`${c.name}\``,
     "",
     "## Objective",
     "",
@@ -118,8 +151,8 @@ export function renderObjective(c: ProjectConfig): string {
     "",
     bullet([
       ...(cons.target_vram_gb.length ? [`Target VRAM: ${cons.target_vram_gb.join(", ")} GB`] : []),
-      `Preferred implementation language for production code: ${cons.preferred_language}`,
-      `Must run locally on consumer hardware: ${cons.local_inference ? "yes" : "no"}`,
+      ...(cons.preferred_language ? [`Preferred implementation language for production code: ${cons.preferred_language}`] : []),
+      ...(cons.local_inference ? ["Must run locally on consumer hardware"] : []),
       ...(cons.licenses_allowed.length ? [`Licenses acceptable for adopted code and weights: ${cons.licenses_allowed.join(", ")}`] : []),
       ...cons.notes,
     ]),
@@ -128,7 +161,7 @@ export function renderObjective(c: ProjectConfig): string {
     "",
     bullet(c.subjects.map((s) => `${s.name}: ${s.url} (${s.access})${s.notes ? ` - ${s.notes}` : ""}`)),
     "",
-    "_This file is generated from everloop.yaml. Edit the project file, not this memory._",
+    "_This file is generated from everloop.yaml. Edit the topic file, not this memory._",
     "",
   ];
   return lines.join("\n");
@@ -154,14 +187,14 @@ Generated ${ctx.generatedAt} for a ${ctx.trigger} session.
 
 | Item | Value |
 |---|---|
-| Hard spend cap for this session (platform-enforced) | $${ctx.sessionBudgetUsd.toFixed(2)} |
-| Project budget remaining today | ${money(ctx.remainingTodayUsd)} |
-| Project budget remaining this month | ${money(ctx.remainingMonthUsd)} |
+| Hard spend cap for this session, shared by the whole team (platform-enforced) | $${ctx.sessionBudgetUsd.toFixed(2)} |
+| Budget remaining today, before this session | ${money(ctx.remainingTodayUsd)} |
+| Budget remaining this month, before this session | ${money(ctx.remainingMonthUsd)} |
 | Maximum experiments this session | ${ctx.maxExperiments} |
 | Time box | ${ctx.maxMinutes} minutes |
 | GPU execution | ${ctx.gpuEnabled ? `enabled (${ctx.gpuProviders.join(", ")})` : "disabled: CPU only"} |
 
-When the session cap is reached the platform pauses you mid-step. Save
+When the session cap is reached the platform pauses every agent mid-step. Save
 progress to memory early and often, and finish the session report before
 you are close to the cap.
 
@@ -228,6 +261,16 @@ _(none yet)_
 | Title | Link | License | Relevance | Takeaway | Notes file |
 |---|---|---|---|---|---|
 `,
+    ...(c.mode === "explore"
+      ? {
+          "/ideas/shortlist.json": `{ "ideas": [] }\n`,
+          "/ideas/rejected.md": `# Topics not proposed
+
+| Date | Topic | Reason |
+|---|---|---|
+`,
+        }
+      : {}),
     "/best/implementations.md": `# Best implementations
 
 | Task | Implementation | Key metrics | Evidence | Experiment | Code location |
@@ -243,11 +286,16 @@ _(none yet)_
 export async function syncLayout(
   backend: MemoryBackend,
   c: ProjectConfig,
-  extra: { backlog?: string; sessionContext?: SessionContext } = {},
+  extra: { backlog?: string; sessionContext?: SessionContext; direction?: string } = {},
 ): Promise<Record<string, WriteResult>> {
   const results: Record<string, WriteResult> = {};
-  results["/README.md"] = await backend.write("/README.md", renderReadme());
+  results["/README.md"] = await backend.write("/README.md", renderReadme(c));
   results["/objective.md"] = await backend.write("/objective.md", renderObjective(c));
+  results["/experiments/experiment.schema.json"] = await backend.write(
+    "/experiments/experiment.schema.json",
+    JSON.stringify(experimentJsonSchema(), null, 1) + "\n",
+  );
+  results[DIRECTION_PATH] = await backend.write(DIRECTION_PATH, extra.direction ?? NO_DIRECTION);
   if (extra.sessionContext) {
     results["/state/session-context.md"] = await backend.write("/state/session-context.md", renderSessionContext(extra.sessionContext));
   }

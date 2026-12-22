@@ -1,130 +1,178 @@
 # Agent lifecycle
 
-How a research project goes from a YAML file to research that continues
-while your computer is off.
+How a topic goes from an idea to research that continues while your computer
+is off.
 
-## 1. Configure (local, free)
+## 1. Choose a topic (local, free)
 
 ```bash
-everloop create my-project          # or edit projects/video-upscaling/everloop.yaml
-everloop doctor my-project          # validates config, budget math, capabilities
-everloop prompt my-project          # the exact system prompt the agent will get
+everloop topic                                        # list; * marks the active one
+everloop topic new battery-life --goal "Find out which background tasks drain laptop batteries most"
+everloop topic switch battery-life
+everloop doctor battery-life                          # validates settings and budget math
 ```
 
-`everloop.yaml` is validated strictly: unknown keys are errors, and budget
-and capability problems are reported before anything is created.
+A topic is a folder in `topics/`: `everloop.yaml` (title, objective, question,
+constraints), an optional `memory-seed/` and, once you steer it,
+`direction.md`. Settings shared by all topics (team, budget, schedule, results
+repository, allowed hosts) live in `lab.yaml`. A topic can override any of
+them; lists are replaced as a whole. Unknown keys are errors.
+
+`topic switch` makes a topic active and pauses the one you leave, including
+its schedule. Nothing is deleted. If the topic you return to had a schedule,
+EverLoop asks before it starts again, because that spends money.
 
 ## 2. Provision (creates resources, free)
 
 ```bash
-everloop provision video-upscaling --dry-run   # what would be created or updated
-everloop provision video-upscaling
+everloop provision --dry-run     # what would be created or updated
+everloop provision
 ```
 
-Idempotent. Each run compares fingerprints and only changes what changed:
+Provisioning registers the team in your Anthropic account. Nothing runs yet.
+Each run compares fingerprints and only changes what changed:
 
 | Resource | Created | Updated when |
 |---|---|---|
-| Environment `everloop-<project>` | first run | networking or packages change |
-| Memory store `everloop-<project>` | first run | never replaced; files seeded if absent |
-| Memory layout | first run | EverLoop-owned files are rewritten; others are created only if missing |
-| Harness file | first run | harness source content changes |
-| Agent `everloop-<project>` | first run | model, effort, prompt or tools change (new agent version) |
+| Environment `everloop-<topic>` | first run | networking or packages change |
+| Memory store `everloop-<topic>` | first run | never replaced; files are seeded if absent |
+| Memory layout | first run | EverLoop-owned files are rewritten, others only created if missing |
+| Harness file (if the topic has one) | first run | its source changes |
+| Researcher and developer agents | first run | model, effort, prompt or tools change |
+| Manager agent | last | its own settings change, or a team member got a new version |
 
-Resource ids are stored in `.everloop/projects/<project>/state.json`
-(git-ignored). Provisioning costs nothing; sessions are what is billed.
+The manager refers to exact versions of its team, so it is always updated
+after them. Resource ids are stored in `.everloop/topics/<topic>/state.json`
+(git-ignored).
 
 ## 3. Run a session (billed)
 
 ```bash
-everloop run video-upscaling --dry-run           # shows the request and preflight
-everloop run video-upscaling --note "Start with EXP-0001"
+everloop run --dry-run                       # shows the request and the budget check
+everloop run --cap 5 --note "Start with EXP-0001"
 ```
 
 Before creating the session EverLoop:
 
-1. checks the budget against platform-reported spend (and reserves budget for
-   scheduled runs still to come),
-2. refuses if another session of the project is running,
-3. writes `/state/session-context.md` into memory with this session's cap,
-   remaining budget and limits,
-4. creates the session with the hard budget cap, the memory store, the
-   harness file and the kickoff message.
+1. checks the budget against platform-reported spend of all topics, and
+   reserves money for scheduled runs still to come,
+2. refuses if any EverLoop session is already running,
+3. refuses if a results repository is configured but its token is missing
+   (`--no-repo` runs without publishing),
+4. refuses if settings, prompts or the harness changed since the last
+   provision, so a session never runs with an outdated team,
+5. writes your current direction and this session's limits into memory,
+6. creates the session with its hard budget cap, the memory store, the
+   harness, the results repository and the kickoff message.
 
-The session runs in Anthropic's cloud. The terminal follows it live, and
-Ctrl-C only detaches: the session keeps running. `everloop watch` re-attaches
-at any time and replays what happened in the meantime.
+The session runs in Anthropic's cloud. The terminal follows it live; Ctrl-C
+only detaches, and `everloop watch` re-attaches at any time and replays what
+you missed.
+
+### How long is a session?
+
+There is no fixed length. It ends when:
+
+- the manager has finished the session's goal and written the report,
+- the money cap is reached (work saved to memory by then is kept), or
+- something fails that the team cannot work around.
+
+The instructions aim for about 90 minutes (`limits.max_session_minutes`). That
+is a target for the team, not a limit the platform enforces; the money cap is.
 
 ## 4. Inside a session
 
-The system prompt (`prompts/research-agent.md`) defines a fixed protocol:
+The manager is the session's main agent. It can start researchers and
+developers as separate agents, each with its own instructions, tools and
+model. They share one sandbox disk and one budget, and they see only the task
+the manager writes for them.
 
-1. **Orient**: read the six orientation files from memory.
-2. **Choose**: pick the experiment with the best expected information per
-   dollar; check it was not already run or already failed.
-3. **Pre-register**: hypothesis, falsification condition, success criteria,
-   baseline, evidence level, all written before running.
-4. **Implement and run**: with the trusted harness; new strategies only in
-   `experimental/`; long runs in the background with polling.
-5. **Analyze honestly**: report what the criteria say, including negative
-   results.
-6. **Record**: experiment record, index, failures, discoveries, decisions,
-   backlog, current state.
-7. **Report**: a journal entry in memory and a session report in the
-   outputs.
+A research session follows `prompts/protocol-research.md`:
 
-The session ends when the agent is done, when the budget cap is reached, or
-if you interrupt it.
+1. **Orient**: read direction, limits, state, experiment index, failures.
+2. **Investigate**: researchers answer open questions with cited briefs.
+3. **Pre-register**: the manager freezes hypothesis, baseline and success
+   criteria before anything runs.
+4. **Build and run**: developers implement and measure. Timing runs take turns
+   through a lock, so that they do not disturb each other.
+5. **Review**: the manager compares claims with raw results and frozen
+   criteria, then decides keep, explore or drop.
+6. **Record** in memory, **publish** kept work, **report**.
 
-## 5. After a session (local, free)
+An exploration session (`everloop explore`, `prompts/protocol-explore.md`)
+looks for new topics instead and leaves a ranked shortlist: `everloop ideas`.
+
+Print the exact instructions with
+`everloop prompt [topic] [manager|researcher|developer]`.
+
+What is enforced and what is an instruction:
+
+| Rule | Enforced by |
+|---|---|
+| Session cap for the whole team | Platform |
+| Only the configured agents can be started; no ad-hoc agents, no dynamic workflows | Platform (agent settings) |
+| Researchers cannot run code or push | Platform (tools not available) |
+| Network allowlist; the token reaches one repository | Platform |
+| At most 2 researchers and 2 developers at once | Instruction (the platform allows up to 25 agents per session) |
+| Only the manager commits and pushes | Instruction for developers |
+| Criteria do not change after pre-registration | Harness check and `everloop experiments --audit` |
+
+## 5. Steer
 
 ```bash
-everloop status video-upscaling        # resources, budget, recent sessions
-everloop report video-upscaling        # the morning report, from memory
-everloop experiments video-upscaling   # all experiments plus integrity audit
-everloop results video-upscaling EXP-0001
-everloop sync video-upscaling          # mirror memory, download outputs
+everloop steer "Focus on noisy and compressed footage"   # from the next session, until changed
+everloop steer                                           # show the current direction
+everloop tell "Skip the literature part"                 # the running session, at its next step
+everloop tell "Stop, the dataset is wrong" --now         # interrupts the whole team first
 ```
 
-`sync` copies the memory store to `.everloop/projects/<project>/memory-mirror/`
-(memory versions expire after 30 days at Anthropic; the mirror does not) and
-downloads session outputs.
+`steer` writes `topics/<topic>/direction.md` and the team's memory, newest
+entry first. The manager is told that it outranks the backlog. `tell` is for
+the session in progress; later sessions only know about it if the manager
+records it.
 
-## 6. Schedule (billed, needs your explicit approval)
+## 6. After a session (free)
 
 ```bash
-everloop schedule video-upscaling            # plan and worst-case cost; creates nothing
-everloop schedule video-upscaling --apply    # creates or updates the deployment, asks to confirm
-everloop pause video-upscaling               # pauses the deployment and blocks manual runs
-everloop resume video-upscaling
+everloop report                  # direction, state, latest session, decisions, experiments
+everloop status                  # team, budget, recent sessions
+everloop experiments --audit     # all experiments plus integrity checks
+everloop results EXP-0001
+everloop sync                    # copy memory, download outputs
 ```
 
-The deployment stores the session template (agent version, environment,
-memory, harness, budget cap, kickoff) and a cron schedule in your timezone.
-Anthropic starts each run; your Mac can be off. With `schedule.enabled:
-false`, `--apply` creates a manual-only deployment that never fires on its
-own.
+`sync` copies the memory store to `.everloop/topics/<topic>/memory-mirror/`
+(old versions of memory files expire after 30 days at Anthropic; the copy
+does not) and downloads session outputs.
+
+## 7. Schedule (billed, needs your explicit approval)
+
+```bash
+everloop schedule            # plan and worst-case cost; creates nothing
+everloop schedule --apply    # creates or updates the deployment, asks to confirm
+everloop pause               # pauses it and blocks manual runs
+everloop resume
+```
+
+Set `schedule.enabled: true` in `lab.yaml` first; while it is false, `--apply`
+creates a deployment that never starts on its own. Only one topic can have an
+active schedule at a time.
 
 Platform behavior to know:
 
 - Runs can start up to 15% of the interval late (at most 9 minutes).
 - Missed runs are not made up after a pause.
 - Errors can pause a deployment automatically; `everloop status` shows it.
-- Scheduled runs do not refresh `session-context.md`, so the agent treats
-  its money figures as unknown and relies on the hard cap.
-- After `everloop provision` changes the agent, run `schedule --apply`
-  again so the deployment uses the new version.
+- Scheduled runs read your latest direction, because `steer` writes it to
+  memory. They do not get fresh money figures and rely on the hard cap.
+- After `everloop provision` changes the team, or when you replace the GitHub
+  token, run `schedule --apply` again so the deployment uses the new one.
 
-## 7. Continuity across sessions
+## 8. What carries over
 
-Nothing on the sandbox disk survives. What carries over:
+Nothing on the sandbox disk survives. What does:
 
-- **Memory store**: state, backlog, experiment records, journal.
-- **Harness file**: re-attached to every session.
-- **Lab repository** (optional): code the agent commits on its own branch.
-- **Outputs**: downloaded by `everloop sync`.
-
-The milestone this project is built around: you start a session from your
-Mac, it runs a real CPU experiment in the cloud, saves the record and journal
-to memory, and the next session, started manually or by the schedule with
-your computer off, reads that memory and continues.
+- **Memory store**: direction, state, backlog, decisions, records, journal.
+- **Results repository**: published code, write-ups and reports.
+- **Session outputs**: downloaded by `everloop sync`.
+- **Harness file**: attached to every session.

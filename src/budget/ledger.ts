@@ -2,13 +2,15 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
 import { projectStateDir, type Paths } from "../paths.ts";
+import { readAllStates } from "../state.ts";
 import type { SpendSnapshot } from "./policy.ts";
 
 /**
  * Spend accounting.
  *
  * Anthropic spend comes from the platform: each session's `usage.list_cost`
- * (public list prices, in cents). EverLoop never trusts its own estimates
+ * (public list prices, in cents, covering the whole team). Ceilings are
+ * shared, so the sessions of every topic are counted. EverLoop never trusts its own estimates
  * when the platform figure exists.
  *
  * External spend (GPU providers) is recorded in a local append-only JSONL
@@ -17,6 +19,7 @@ import type { SpendSnapshot } from "./policy.ts";
 
 export interface SessionSpend {
   id: string;
+  topic: string | null;
   title: string | null;
   status: string;
   createdAt: string;
@@ -35,13 +38,22 @@ export function localDate(iso: string | Date, timeZone: string): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 }
 
-export async function listAgentSessions(client: Anthropic, agentId: string, sinceDays = 32): Promise<SessionSpend[]> {
+/**
+ * Recent EverLoop sessions across all topics, newest first. A session is ours
+ * if it runs a manager recorded in local state or carries EverLoop's metadata.
+ * Archived sessions are included, because their spend still counts.
+ */
+export async function listLabSessions(client: Anthropic, paths: Paths, sinceDays = 32): Promise<SessionSpend[]> {
+  const topicOf = new Map(readAllStates(paths).flatMap(({ topic, state }) => (state.agent_id ? [[state.agent_id, topic] as const] : [])));
   const since = new Date(Date.now() - sinceDays * 86_400_000).toISOString();
   const out: SessionSpend[] = [];
-  for await (const s of client.beta.sessions.list({ agent_id: agentId, "created_at[gte]": since })) {
+  for await (const s of client.beta.sessions.list({ "created_at[gte]": since, include_archived: true })) {
+    const topic = topicOf.get(s.agent.id) ?? (s.metadata?.managed_by === "everloop" ? (s.metadata.everloop_topic ?? null) : undefined);
+    if (topic === undefined) continue;
     const u = s.usage;
     out.push({
       id: s.id,
+      topic,
       title: s.title ?? null,
       status: s.status,
       createdAt: s.created_at,
@@ -51,7 +63,7 @@ export async function listAgentSessions(client: Anthropic, agentId: string, sinc
       outputTokens: u?.output_tokens ?? 0,
       cacheReadTokens: u?.cache_read_input_tokens ?? 0,
       budgetUsd: s.budget ? Number(s.budget.max_list_cost.amount) / 100 : null,
-      deploymentId: (s as { deployment_id?: string | null }).deployment_id ?? null,
+      deploymentId: s.deployment_id ?? null,
     });
   }
   return out.sort((a, b) => b.createdAt.localeCompare(a.createdAt));

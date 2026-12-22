@@ -24,23 +24,44 @@ export interface LoadedProject {
 }
 
 export function listProjects(p: Paths): string[] {
-  if (!existsSync(p.projects)) return [];
-  return readdirSync(p.projects, { withFileTypes: true })
-    .filter((d) => d.isDirectory() && existsSync(join(p.projects, d.name, CONFIG_FILE)))
+  if (!existsSync(p.topics)) return [];
+  return readdirSync(p.topics, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && existsSync(join(p.topics, d.name, CONFIG_FILE)))
     .map((d) => d.name)
     .sort();
 }
 
-export function parseProjectConfig(text: string, source = CONFIG_FILE): { config: ProjectConfig; findings: Finding[] } {
-  let raw: unknown;
+function parseYamlFile(text: string, source: string): unknown {
   try {
-    raw = parseYaml(text);
+    return parseYaml(text);
   } catch (e) {
     throw new ConfigError(`${source}: invalid YAML: ${(e as Error).message}`);
   }
+}
+
+function isMap(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/** Topic settings win over lab settings. Maps merge key by key; lists and plain values are replaced. */
+export function mergeConfig(lab: unknown, topic: unknown): unknown {
+  if (topic === undefined || topic === null) return lab;
+  if (!isMap(lab) || !isMap(topic)) return topic;
+  const out: Record<string, unknown> = { ...lab };
+  for (const [k, v] of Object.entries(topic)) out[k] = mergeConfig(lab[k], v);
+  return out;
+}
+
+export function readLab(p: Paths): string | undefined {
+  return existsSync(p.lab) ? readFileSync(p.lab, "utf8") : undefined;
+}
+
+export function parseProjectConfig(text: string, source = CONFIG_FILE, labText?: string): { config: ProjectConfig; findings: Finding[] } {
+  const topic = parseYamlFile(text, source);
+  const raw = labText === undefined ? topic : mergeConfig(parseYamlFile(labText, "lab.yaml"), topic);
   const result = projectConfigSchema.safeParse(raw);
   if (!result.success) {
-    throw new ConfigError(`${source}: invalid project configuration`, formatZodIssues(result.error));
+    throw new ConfigError(`${source}${labText === undefined ? "" : " (merged with lab.yaml)"}: invalid configuration`, formatZodIssues(result.error));
   }
   const config = result.data;
   const findings = [...checkBudgetConfig(config), ...checkCapabilities(config)];
@@ -53,10 +74,10 @@ export function loadProject(p: Paths, name: string): LoadedProject {
   if (!existsSync(file)) {
     const known = listProjects(p);
     throw new ConfigError(
-      `no project named "${name}"` + (known.length ? ` (known: ${known.join(", ")})` : " (run: everloop create <name>)"),
+      `no topic named "${name}"` + (known.length ? ` (known: ${known.join(", ")})` : " (run: everloop topic new <name> --goal \"...\")"),
     );
   }
-  const { config, findings } = parseProjectConfig(readFileSync(file, "utf8"), file);
+  const { config, findings } = parseProjectConfig(readFileSync(file, "utf8"), file, readLab(p));
   if (config.name !== name) {
     throw new ConfigError(`${file}: name "${config.name}" does not match its directory "${name}"`);
   }
@@ -93,6 +114,15 @@ export function checkCapabilities(config: ProjectConfig): Finding[] {
       message: "web_research is on but allowed_hosts is empty: under limited networking web_search and web_fetch return nothing",
     });
   }
+  const results = config.results_repository && repoKey(config.results_repository.url);
+  const clash = config.subjects.find((s) => repoKey(s.url) === results);
+  if (results && clash) {
+    f.push({
+      severity: "error",
+      code: "results.is_subject",
+      message: `results_repository points at the read-only subject ${clash.name}; use a separate repository`,
+    });
+  }
   if (config.compute.gpu_enabled) {
     const paid = config.compute.providers.filter((p) => p === "modal" || p === "salad");
     if (paid.length > 0) {
@@ -118,6 +148,11 @@ export function checkCapabilities(config: ProjectConfig): Finding[] {
     });
   }
   return f;
+}
+
+/** Compare repository URLs regardless of case, a trailing slash or `.git`. */
+function repoKey(url: string): string {
+  return url.toLowerCase().replace(/\/+$/, "").replace(/\.git$/, "");
 }
 
 function formatZodIssues(error: z.ZodError): string[] {
