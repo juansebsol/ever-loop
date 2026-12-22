@@ -15,12 +15,17 @@ export function tempDir(prefix = "everloop-test-"): string {
 const TEST_BUDGET = { session_usd: 10, daily_usd: 10, monthly_usd: 250 };
 
 /** A copy of the workspace that does not depend on the owner's limits or results repository. */
-export function copyWorkspace(): string {
+export function copyWorkspace(opts: { harness?: boolean } = {}): string {
   const root = tempDir();
   for (const item of ["lab.yaml", "topics", "prompts", "package.json"]) cpSync(join(ROOT, item), join(root, item), { recursive: true });
   let lab = readFileSync(join(root, "lab.yaml"), "utf8").replace(/^results_repository:\n(  .*\n)+/m, "");
   for (const [key, usd] of Object.entries(TEST_BUDGET)) lab = lab.replace(new RegExp(`^  ${key}: [\\d.]+`, "m"), `  ${key}: ${usd}`);
   writeFileSync(join(root, "lab.yaml"), lab);
+  if (opts.harness === false) {
+    // Nothing needs packing then.
+    const topic = join(root, "topics/video-upscaling/everloop.yaml");
+    writeFileSync(topic, readFileSync(topic, "utf8").replace(/^harness:\n(  .*\n)+/m, ""));
+  }
   return root;
 }
 

@@ -54,18 +54,17 @@ Then decide, and write the decision with its reason in `decisions.md`:
 
 Never fabricate, estimate or "fill in" a measurement that was not produced by running code.
 
-## 6. Record (you)
+## 6. Record and publish (you)
 
-Update memory before the budget runs low, not at the very end:
+Do this after each review, before the next piece of work, so that a session that is cut off has still delivered:
 
+- the session brief, and its copy in the results repository, together with what you decided to publish, as described below. Commit and push;
 - each experiment's record (final status `completed`, `failed`, `inconclusive` or `cancelled`) and its line in `experiments/index.md`;
 - `discoveries.md` for findings supported by evidence, with experiment ids and evidence levels;
 - `best/implementations.md` when something beats the previous best;
 - `state/backlog.md`, `state/roadmap.md` and `state/problems.md`;
-- `state/current.md`: a short, current summary of where the research stands and the single next recommended experiment. Keep it under about 8 KB; move older detail into the journal rather than deleting it.
+- `state/current.md`: a short, current summary of where the research stands and the single next recommended experiment. Keep it under about 8 KB; move older detail into the session brief's `Details` rather than deleting it.
 
-## 7. Publish and report (you)
+## 7. Finish (you)
 
-Publish as described below, then write the session report to a new journal file `journal/YYYY-MM-DD-<session-label>.md` in memory, to `/mnt/session/outputs/session-report.md`, and as JSON to `/mnt/session/outputs/session-report.json`.
-
-Begin the report with a summary of at most ten lines that the owner can read over coffee: what was tried, what was learned, what was kept, explored further or dropped, and what you recommend next. After it: sources reviewed with links, experiments with verdicts, key numbers and evidence levels, benchmark comparisons, time used, and where the code and results are. The JSON uses these keys: `session_date`, `objective`, `experiments` (list of `{id, verdict, decision, evidence_level, key_result}`), `sources` (list of `{title, url}`), `discoveries`, `failures`, `next_experiment`, `artifacts`, `notes`.
+Bring the session brief to its final form. Below it, add a section `Details`: sources reviewed with links, experiments with verdicts, decisions, key numbers and evidence levels, time used, and where the code and results are. Push it, copy it to `/mnt/session/outputs/session-report.md`, and write the same facts as JSON to `/mnt/session/outputs/session-report.json`. The JSON uses these keys: `session_date`, `objective`, `experiments` (list of `{id, verdict, decision, evidence_level, key_result}`), `sources` (list of `{title, url}`), `discoveries`, `failures`, `next_experiment`, `artifacts`, `notes`.

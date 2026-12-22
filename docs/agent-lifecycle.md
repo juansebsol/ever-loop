@@ -73,12 +73,30 @@ you missed.
 
 There is no fixed length. It ends when:
 
-- the manager has finished the session's goal and written the report,
+- the manager has finished the session's goal,
 - the money cap is reached (work saved to memory by then is kept), or
 - something fails that the team cannot work around.
 
 The instructions aim for about 90 minutes (`limits.max_session_minutes`). That
 is a target for the team, not a limit the platform enforces; the money cap is.
+
+The cap can cut a session off at any moment, and the team cannot see how much
+it has spent. The manager therefore starts the session brief at the beginning
+and updates and publishes it after every review.
+
+### Continue a stopped session (billed)
+
+```bash
+everloop continue --wrap-up     # up to $2: review, brief, publish, no new work
+everloop continue --add 10      # up to $10 more to go on with the research
+```
+
+This raises the cap of the latest session, which then picks up where it
+stopped, with its conversation and files. It works for 7 days, for the money
+you name, and within your daily and monthly limits (`--ignore-daily` skips the
+daily one). The session keeps the instructions it started with. Loading a long
+conversation again costs money before any work is done, so for new research a
+new session is usually cheaper: it starts empty and reads the memory.
 
 ## 4. Inside a session
 
@@ -139,12 +157,17 @@ records it.
 ## 6. After a session (free)
 
 ```bash
-everloop report                  # direction, state, latest session, decisions, experiments
+everloop brief                   # what the latest session did
+everloop report                  # the whole topic: direction, state, decisions, experiments
 everloop status                  # team, budget, recent sessions
 everloop experiments --audit     # all experiments plus integrity checks
 everloop results EXP-0001
 everloop sync                    # copy memory, download outputs
 ```
+
+`brief` shows the manager's own brief and adds what it could not cover: how the
+session ended, and results the manager had not reviewed. It is built from the
+session's records, so it exists for every session. `run` prints it at the end.
 
 `sync` copies the memory store to `.everloop/topics/<topic>/memory-mirror/`
 (old versions of memory files expire after 30 days at Anthropic; the copy

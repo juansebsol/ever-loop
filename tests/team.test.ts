@@ -15,10 +15,7 @@ import { copyWorkspace } from "./helpers.ts";
 
 /** A copy of the workspace, without a harness so nothing needs packing. */
 function workspace(): Paths {
-  const root = copyWorkspace();
-  const file = join(root, "topics/video-upscaling/everloop.yaml");
-  writeFileSync(file, readFileSync(file, "utf8").replace(/^harness:\n(  .*\n)+/m, ""));
-  return paths(root);
+  return paths(copyWorkspace({ harness: false }));
 }
 
 const video = (p: Paths) => loadProject(p, "video-upscaling");

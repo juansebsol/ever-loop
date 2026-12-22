@@ -82,7 +82,7 @@ test("the manager may call only the pinned team; team members cannot call anyone
   assert.deepEqual(researcher.model, { id: "claude-sonnet-5-6", effort: "medium" });
   assert.equal("multiagent" in researcher, false);
   assert.equal("multiagent" in buildAgentParams(c, "developer", "x", team), false);
-  assert.equal(new Set(ROLES.map((r) => agentName(c, r))).size, 3, "names are unique");
+  assert.deepEqual(ROLES.map((r) => agentName(c, r)).sort(), ["developer", "manager", "researcher"].map((r) => `everloop-video-upscaling-${r}`));
 });
 
 test("environment is cloud, limited networking, no MCP egress", () => {
@@ -117,6 +117,8 @@ test("prompts keep the manager's context small and wake it only for finished wor
   assert.match(manager, /Do not read source code to get to know it/);
   assert.match(manager, /decide on a probe before anything runs/);
   assert.match(manager, /`cancelled` with verdict `not_evaluated`/);
+  assert.match(manager, /Create it as soon as you know what this session will do/);
+  assert.match(manager, /Do this after each review, before the next piece of work/);
   const developer = prompt(c, "developer");
   assert.match(developer, /Do not send the manager progress messages/);
   assert.match(developer, /progress\.md/);

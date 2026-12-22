@@ -8,7 +8,7 @@ import { paths as resolvePaths, projectStateDir, type Paths } from "../paths.ts"
 import { readState, statePath } from "../state.ts";
 import { createClient, credentialHint, describeApiError, sessionUrl } from "../anthropic/client.ts";
 import { provision, renderAgentPrompt, seedMemory, staleResources } from "../anthropic/provision.ts";
-import { downloadOutputs, isActive, messageSession, scheduleReservation, StartError, startSession, watchSession } from "../anthropic/sessions.ts";
+import { continueSession, downloadOutputs, isActive, messageSession, scheduleReservation, StartError, startSession, watchSession, WRAP_UP_USD } from "../anthropic/sessions.ts";
 import { applySchedule, planSchedule, setPaused } from "../anthropic/deployments.ts";
 import { redact, ROLES, type Role } from "../anthropic/resources.ts";
 import { checkResultsRepository } from "../github.ts";
@@ -29,8 +29,9 @@ import {
 import { LocalMemoryBackend, mirror, RemoteMemoryBackend, type MemoryBackend } from "../memory/backend.ts";
 import { auditLedger, loadLedger } from "../experiments/ledger.ts";
 import { experimentJsonSchema } from "../experiments/schema.ts";
-import { listLabSessions, readExternalSpend, summarizeSpend } from "../budget/ledger.ts";
+import { listLabSessions, readExternalSpend, summarizeSpend, type SessionSpend } from "../budget/ledger.ts";
 import { preflight, scheduleExposure } from "../budget/policy.ts";
+import { buildSessionBrief, readStory } from "../reports/brief.ts";
 import { buildProjectReport } from "../reports/render.ts";
 import { createLocalSim, describeProviders, selectHardware } from "../providers/registry.ts";
 import type { GpuJobSpec } from "../providers/types.ts";
@@ -402,12 +403,41 @@ export async function cmdRun(ctx: Ctx): Promise<void> {
   await runSession(ctx, project, textFlag(ctx, "note"));
 }
 
-function capFlag(ctx: Ctx): number | undefined {
-  const raw = textFlag(ctx, "cap");
+function usdFlag(ctx: Ctx, name: "cap" | "add"): number | undefined {
+  const raw = textFlag(ctx, name);
   if (raw === undefined) return undefined;
   const usd = Number(raw.replace(/^\$/, ""));
-  if (!Number.isFinite(usd)) throw new UserError(`--cap needs an amount in dollars, got "${raw}"`);
+  if (!Number.isFinite(usd)) throw new UserError(`--${name} needs an amount in dollars, got "${raw}"`);
   return usd;
+}
+
+export async function cmdContinue(ctx: Ctx): Promise<void> {
+  const { project, rest } = topicArgs(ctx, 1);
+  const name = project.config.name;
+  const wrapUp = Boolean(ctx.flags["wrap-up"]);
+  const addUsd = usdFlag(ctx, "add") ?? (wrapUp ? WRAP_UP_USD : undefined);
+  if (addUsd === undefined) {
+    throw new UserError(
+      `say what the money is for:\n  everloop continue ${name} --wrap-up   review, write up and publish what is there (up to ${money(WRAP_UP_USD)})\n  everloop continue ${name} --add 10     go on with the research (up to $10 more)`,
+    );
+  }
+  let r;
+  try {
+    r = await continueSession({ client: client(), paths: ctx.paths, project, sessionId: sessionArg(rest[0]), addUsd, wrapUp, note: textFlag(ctx, "note"), ignoreDaily: Boolean(ctx.flags["ignore-daily"]) });
+  } catch (e) {
+    if (e instanceof StartError) throw new UserError(e.message);
+    throw e;
+  }
+  out(`${mark.ok()} continuing ${c.bold(r.sessionId)}: ${money(r.spentUsd)} spent so far, new cap ${money(r.capUsd)}`);
+  out(`  ${c.dim(sessionUrl(r.sessionId))}`);
+  if (ctx.flags["no-watch"]) return;
+  out();
+  await followSession(ctx, project, r.sessionId, r.earlierEvents);
+}
+
+function sessionArg(sid: string | undefined): string | undefined {
+  if (sid && !/^se(sn|ssion)_/.test(sid)) throw new UserError(`"${sid}" is neither a topic nor a session id`);
+  return sid;
 }
 
 async function runSession(ctx: Ctx, project: LoadedProject, note: string | undefined): Promise<void> {
@@ -430,7 +460,8 @@ async function runSession(ctx: Ctx, project: LoadedProject, note: string | undef
       dryRun,
       note,
       resultsToken: token,
-      capUsd: capFlag(ctx),
+      capUsd: usdFlag(ctx, "cap"),
+      ignoreDaily: Boolean(ctx.flags["ignore-daily"]),
     });
   } catch (e) {
     if (e instanceof StartError) throw new UserError(e.message);
@@ -456,7 +487,7 @@ async function runSession(ctx: Ctx, project: LoadedProject, note: string | undef
   out(c.dim("  The session runs in Anthropic's cloud until the team is done or the cap is reached. You can close this terminal."));
   if (ctx.flags["no-watch"]) return;
   out();
-  await followSession(ctx, name, sid);
+  await followSession(ctx, project, sid);
 }
 
 function teamText(project: LoadedProject): string {
@@ -465,7 +496,8 @@ function teamText(project: LoadedProject): string {
   return `manager (${short(manager.model)}), ${researchers.count} researcher(s) (${short(researchers.model)}), ${developers.count} developer(s) (${short(developers.model)})`;
 }
 
-async function followSession(ctx: Ctx, project: string, sid: string): Promise<void> {
+async function followSession(ctx: Ctx, loaded: LoadedProject, sid: string, skip?: ReadonlySet<string>): Promise<void> {
+  const project = loaded.config.name;
   const interactive = process.stdin.isTTY && !ctx.flags["no-approve"];
   const ac = new AbortController();
   const onSigint = () => {
@@ -481,7 +513,7 @@ async function followSession(ctx: Ctx, project: string, sid: string): Promise<vo
         line: (t) => out(t),
         ...(interactive ? { approve: (call) => confirm(`  Allow ${call.name}: ${call.summary}?`) } : {}),
       },
-      { signal: ac.signal },
+      { signal: ac.signal, skip },
     );
     if (ac.signal.aborted) return;
     out();
@@ -495,8 +527,15 @@ async function followSession(ctx: Ctx, project: string, sid: string): Promise<vo
     ]);
     const files = await downloadOutputs(client(), ctx.paths, project, sid);
     if (files.length) out(`  ${mark.ok()} downloaded ${files.length} output file(s) to ${join(projectStateDir(ctx.paths, project), "sessions", sid, "outputs")}`);
-    if (summary.stopReason === "budget_reached") out(`  ${mark.warn()} the session stopped at its spending cap; work saved to memory up to then is kept`);
-    out(c.dim(`  Next: ${project === EXPLORATION_TOPIC ? "everloop ideas" : `everloop report ${project}`}`));
+    if (summary.stopReason === "budget_reached") out(`  ${mark.warn()} the session was cut off at its spending cap; what it saved up to then is kept`);
+    const session = (await listLabSessions(client(), ctx.paths)).find((s) => s.id === sid);
+    if (session) {
+      const brief = await writeBrief(ctx, loaded, session);
+      out();
+      out(brief.markdown);
+      out(c.dim(`Saved to ${brief.file}. Show it again with: everloop brief ${project}`));
+    }
+    if (project === EXPLORATION_TOPIC) out(c.dim("The ideas it found: everloop ideas"));
   } finally {
     process.off("SIGINT", onSigint);
   }
@@ -505,14 +544,45 @@ async function followSession(ctx: Ctx, project: string, sid: string): Promise<vo
 export async function cmdWatch(ctx: Ctx): Promise<void> {
   const { project, rest } = topicArgs(ctx, 1);
   const name = project.config.name;
-  let sid = rest[0];
-  if (sid && !/^se(sn|ssion)_/.test(sid)) throw new UserError(`"${sid}" is neither a topic nor a session id`);
+  let sid = sessionArg(rest[0]);
   if (!sid) {
     sid = (await listLabSessions(client(), ctx.paths, 7)).find((s) => s.topic === name)?.id;
     if (!sid) throw new UserError(`no sessions of ${name} in the last 7 days`);
   }
   out(c.dim(sessionUrl(sid)));
-  await followSession(ctx, name, sid);
+  await followSession(ctx, project, sid);
+}
+
+/** Build a session's brief from its records and keep a copy next to its downloaded files. */
+async function writeBrief(ctx: Ctx, project: LoadedProject, session: SessionSpend): Promise<{ markdown: string; file: string }> {
+  const { name, title, schedule } = project.config;
+  const markdown = await buildSessionBrief({
+    topic: { name, title },
+    session,
+    story: await readStory(client(), session.id),
+    memory: memoryFor({ ...ctx, flags: {} }, project),
+    timeZone: schedule.timezone,
+  });
+  const dir = join(projectStateDir(ctx.paths, name), "sessions", session.id);
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, "brief.md");
+  writeFileSync(file, markdown);
+  return { markdown, file };
+}
+
+export async function cmdBrief(ctx: Ctx): Promise<void> {
+  const { project, rest } = topicArgs(ctx, 1);
+  const name = project.config.name;
+  const sid = sessionArg(rest[0]);
+  const session = (await listLabSessions(client(), ctx.paths)).find((s) => s.topic === name && (!sid || s.id === sid));
+  if (!session) throw new UserError(sid ? `${sid} is not a recent session of ${name}` : `no recent session of ${name}`);
+  const brief = await writeBrief(ctx, project, session);
+  if (typeof ctx.flags.out === "string") {
+    writeFileSync(ctx.flags.out, brief.markdown);
+    return out(`${mark.ok()} wrote ${ctx.flags.out}`);
+  }
+  out(brief.markdown);
+  out(c.dim(`Saved to ${brief.file}`));
 }
 
 export async function cmdStatus(ctx: Ctx): Promise<void> {
@@ -538,13 +608,14 @@ export async function cmdStatus(ctx: Ctx): Promise<void> {
   const all = await listLabSessions(client(), ctx.paths);
   const sessions = all.filter((s) => s.topic === cfg.name);
   const spend = summarizeSpend(all, readExternalSpend(ctx.paths, cfg.name), cfg.schedule.timezone);
+  const next = preflight(cfg, spend, { paused: st.paused, reserved: scheduleReservation(ctx.paths) });
   out();
   heading("Budget (all topics)");
   kv([
     ["today", `${money(spend.todayUsd)} of ${money(cfg.budget.daily_usd)} (${spend.sessionsToday} sessions)`],
     ["this month", `${money(spend.monthUsd)} of ${money(cfg.budget.monthly_usd)} (${spend.sessionsThisMonth} sessions)`],
     ["GPU this month", `${money(spend.gpuMonthUsd)} of ${money(cfg.budget.gpu_monthly_usd)}`],
-    ["next session", preflight(cfg, spend, { paused: st.paused, reserved: scheduleReservation(ctx.paths) }).allowed ? c.green("allowed") : c.red("blocked by budget, scheduled-run reservation or pause")],
+    ["next session", next.allowed ? c.green("allowed") : c.red(`blocked: ${next.reasons.join("; ")}`)],
   ]);
   if (st.deployment_id) {
     try {

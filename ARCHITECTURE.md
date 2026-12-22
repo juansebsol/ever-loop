@@ -154,7 +154,7 @@ src/
   experiments/                   experiment record schema and ledger audit
   providers/                     GPU provider interface, catalog, local simulation,
                                  trusted benchmark registry
-  reports/                       topic report rendering
+  reports/                       topic report and session brief
 prompts/                         instructions per role, session protocols, kickoff messages
 lab.yaml                         settings shared by all topics
 topics/<name>/everloop.yaml      one topic

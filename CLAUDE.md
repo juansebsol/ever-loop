@@ -125,6 +125,18 @@ still say project (`ProjectConfig`, `LoadedProject`).
   experiment starts with a probe and a stop rule. The prompt cache lasts 5
   minutes, so each late wake-up pays for the whole context again. The owner
   wants developers to stay on Opus.
+- Session brief: the manager keeps `journal/<date>-<label>.md` current from the
+  start and publishes after each review, because it cannot see its spend and
+  the cap can cut it off. `everloop brief` adds how the session ended and what
+  was not reviewed, from session events, without a model call. The owner wants
+  briefs in plain words.
+- `everloop continue` raises a stopped session's cap (`sessions.update`), which
+  resumes it; `resume` is only about pause. Later spend is attributed to its
+  day through the session's `everloop_continued` metadata.
+- `--ignore-daily` is the owner's override for one start. The monthly ceiling
+  has no override.
+- Agents are named `everloop-<topic>-<role>` and reused by every session of the
+  topic; only a new topic gets new agents.
 - One results repository for all topics (private `ever-loop-results`, created
   December 2026); only the manager publishes, committing as "EverLoop" with no
   AI attribution.
@@ -149,7 +161,7 @@ still say project (`ProjectConfig`, `LoadedProject`).
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository). `npm run check` runs 50 TypeScript and 38 Python tests.
+repository). `npm run check` runs 57 TypeScript and 38 Python tests.
 
 The video-upscaling team was provisioned on 2026-12-21 and read back to verify
 it (provision, status, memory and agents work live). The owner started the
@@ -160,8 +172,9 @@ EXP-0003, wrote the session report or published. Pushing to the results
 repository is therefore untested. Costs are in docs/budget-management.md. The leaner prompts written
 after it have not been through a session yet, so compare the next one with
 those numbers. Not yet done (needs the owner's approval in that conversation):
-provisioning the exploration topic, any schedule. The code for tell, sync and
-schedule --apply is typechecked and tested with a fake client only.
+provisioning the exploration topic, any schedule. The code for continue, tell,
+sync and schedule --apply is typechecked and tested with a fake client only;
+`brief` was checked against the first session.
 
 Offline validation of EXP-0001 (see docs/research-methodology.md): passed
 narrowly (0.53 of tiled work saved on static scenes); zero reuse under noise

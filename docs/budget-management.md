@@ -70,6 +70,14 @@ only if today's spend plus the new session's full cap fits the daily ceiling,
 and the same for the month. An active schedule's remaining runs are reserved
 first. Only one session runs at a time, across all topics.
 
+To start one session past the daily ceiling, add `--ignore-daily`. The session
+cap and the monthly ceiling still apply; to go past those, change `lab.yaml`
+(and your Console limit).
+
+`everloop continue` runs the same check for the extra money. It raises the cap
+of a stopped session to what it has spent plus the amount you give, and that
+extra spend counts on the day you continue it.
+
 With the default settings a scheduled run reserves the whole $20 of its day, so
 a manual run that day is refused. Raise `daily_usd`, or pause the schedule.
 

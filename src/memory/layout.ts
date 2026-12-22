@@ -50,7 +50,7 @@ export const LAYOUT: readonly LayoutEntry[] = [
   { path: "/literature/index.md", owner: "seed", purpose: "Papers and implementations reviewed: link, license, relevance, takeaway" },
   { path: "/literature/<slug>.md", owner: "agent", purpose: "Detailed notes on one paper or repository" },
   { path: "/best/implementations.md", owner: "seed", purpose: "Best-performing implementations: metrics, evidence level, where the code lives" },
-  { path: "/journal/YYYY-MM-DD-<session>.md", owner: "agent", purpose: "Session report. Append-only: one new file per session" },
+  { path: "/journal/YYYY-MM-DD-<session>.md", owner: "agent", purpose: "Session brief for the owner, kept current while the session runs. One file per session; earlier ones are never changed" },
   { path: "/journal/summary-YYYY-MM.md", owner: "agent", purpose: "Monthly rollup of journal entries (originals are kept)" },
 ];
 

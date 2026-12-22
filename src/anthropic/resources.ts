@@ -44,7 +44,7 @@ export function resourceName(c: ProjectConfig): string {
 
 /** The manager sees these names and uses them to pick whom to call. */
 export function agentName(c: ProjectConfig, role: Role): string {
-  return role === "manager" ? resourceName(c) : `${resourceName(c)}-${role}`;
+  return `${resourceName(c)}-${role}`;
 }
 
 function modelFor(c: ProjectConfig, role: Role): { id: string; effort: ProjectConfig["team"]["manager"]["effort"] } {

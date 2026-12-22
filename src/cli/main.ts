@@ -20,8 +20,9 @@ interface CommandSpec {
 }
 
 const COMMANDS: Record<string, CommandSpec> = {
-  run: { run: cmd.cmdRun, usage: 'run [topic] [--note "TEXT"] [--cap USD] [--dry-run] [--no-watch] [--no-repo]', summary: "Start a research session in Anthropic's cloud", group: "Research" },
-  explore: { run: cmd.cmdExplore, usage: 'explore [--about "AREA"] [--cap USD] [--dry-run] [--no-watch] [--no-repo]', summary: "Start a session that looks for new topics", group: "Research" },
+  run: { run: cmd.cmdRun, usage: 'run [topic] [--note "TEXT"] [--cap USD] [--ignore-daily] [--dry-run] [--no-watch] [--no-repo]', summary: "Start a research session in Anthropic's cloud", group: "Research" },
+  explore: { run: cmd.cmdExplore, usage: 'explore [--about "AREA"] [--cap USD] [--ignore-daily] [--dry-run] [--no-watch] [--no-repo]', summary: "Start a session that looks for new topics", group: "Research" },
+  continue: { run: cmd.cmdContinue, usage: 'continue [topic] [session] --wrap-up | --add USD  [--note "TEXT"] [--ignore-daily] [--no-watch]', summary: "Continue a stopped session: finish it up, or give it more money", group: "Research" },
   watch: { run: cmd.cmdWatch, usage: "watch [topic] [session]", summary: "Follow a session live (Ctrl-C detaches)", group: "Research" },
   tell: { run: cmd.cmdTell, usage: 'tell [topic] "TEXT" [--now]', summary: "Send a message to the session that is running", group: "Research" },
   demo: { run: cmd.cmdDemo, usage: "demo [topic] [--quick] [--frames N]", summary: "Run the experiment harness offline with local memory", group: "Research" },
@@ -30,7 +31,8 @@ const COMMANDS: Record<string, CommandSpec> = {
   steer: { run: cmd.cmdSteer, usage: 'steer [topic] ["TEXT"]', summary: "Set the direction for the next sessions, or show it", group: "Topics" },
   ideas: { run: cmd.cmdIdeas, usage: "ideas [IDEA-ID] [--json] [--local]", summary: "Show the topics that exploration proposed", group: "Topics" },
 
-  report: { run: cmd.cmdReport, usage: "report [topic] [--out FILE] [--json] [--local|--demo]", summary: "Morning report: state, latest session, experiments", group: "Inspect" },
+  brief: { run: cmd.cmdBrief, usage: "brief [topic] [session] [--out FILE]", summary: "What a session did, even if it was cut off (free)", group: "Inspect" },
+  report: { run: cmd.cmdReport, usage: "report [topic] [--out FILE] [--json] [--local|--demo]", summary: "The whole topic: state, experiments, decisions", group: "Inspect" },
   status: { run: cmd.cmdStatus, usage: "status [topic]", summary: "Team, budget, schedule and recent sessions", group: "Inspect" },
   experiments: { run: cmd.cmdExperiments, usage: "experiments [topic] [--audit] [--json] [--local|--demo]", summary: "List experiments and integrity checks", group: "Inspect" },
   results: { run: cmd.cmdResults, usage: "results [topic] <EXP-ID> [--json] [--local|--demo]", summary: "Show one experiment in detail", group: "Inspect" },
@@ -73,7 +75,7 @@ function help(): void {
 export function parseArgv(argv: string[]): { args: string[]; flags: cmd.Flags } {
   const args: string[] = [];
   const flags: cmd.Flags = {};
-  const valueFlags = new Set(["note", "title", "out", "frames", "goal", "question", "from", "about", "cap"]);
+  const valueFlags = new Set(["note", "title", "out", "frames", "goal", "question", "from", "about", "cap", "add"]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === "--") {

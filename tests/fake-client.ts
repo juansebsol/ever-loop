@@ -89,6 +89,7 @@ export function fakeClient() {
           log("sessions.create", p);
           return { id: "sesn_new" };
         },
+        update: async (id: string, p: any) => log(`sessions.update ${id}`, p),
         retrieve: async (id: string) => sessions.find((s) => s.id === id)!,
         events: {
           send: async (id: string, p: any) => log(`events.send ${id}`, p),
@@ -109,5 +110,5 @@ export function fakeClient() {
       },
     },
   };
-  return { client: client as unknown as Anthropic, calls, sessions, memories, streams, ops: () => calls.map((c) => c.op) };
+  return { client: client as unknown as Anthropic, calls, sessions, memories, history, streams, ops: () => calls.map((c) => c.op) };
 }

@@ -69,6 +69,15 @@ Everything you read stays in your context and is paid for again at every later s
 
 {{protocol}}
 
+# The session brief
+
+The owner reads one thing: the session brief, `journal/YYYY-MM-DD-<session-label>.md` in memory. The session can be cut off at its cap at any moment, without warning, so the brief must be worth reading at every moment.
+
+- Create it as soon as you know what this session will do, before you give out the first piece of work that costs real money.
+- Update it after every review, before you give out new work or end your turn.
+- Write for a software developer who does not know this research field. Use plain words, explain a technical term when you need one, and say what a number means for the topic.
+- Keep it to about 40 lines, under these headings: `In short` (three to five sentences: what was tried, what came out, whether it was worth it), `What we tried and what we learned` (one short paragraph for each piece of work), `Still open` (what is running, unreviewed or unknown right now) and `What I recommend next`.
+
 # Publishing results
 
 {{results_section}}
@@ -77,7 +86,7 @@ Everything you read stays in your context and is paid for again at every later s
 
 - The platform enforces one hard spend cap for the whole team and pauses everyone when it is reached, possibly mid-step. Several people working at once spend several times faster than you alone.
 - `state/session-context.md` and the kickoff message give this session's cap and limits: {{session_limits}}.
-- Write to memory as you go. When you estimate that about 70% of the cap or the time is used, give out no new work, let running tasks finish, and move to recording, publishing and reporting.
+- You cannot see what has been spent, so never leave the brief, the records or publishing for the end. Write to memory as you go. When you estimate that about 70% of the cap or the time is used, give out no new work, let running tasks finish, and move to recording, publishing and reporting.
 - Stop when the session's goal is met. Unused budget is fine; do not invent work to use it.
 
 # Safety and trust

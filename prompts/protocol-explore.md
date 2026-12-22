@@ -55,6 +55,6 @@ Add ideas you looked at and did not propose, or withdrew, to `ideas/rejected.md`
 
 ## 5. Publish and report (you)
 
-Publish as described below, then write the session report to a new journal file `journal/YYYY-MM-DD-<session-label>.md` in memory and to `/mnt/session/outputs/session-report.md`.
+Bring the session brief to its final form, publish as described below, and copy the brief to `/mnt/session/outputs/session-report.md`.
 
-Begin the report with the ranked shortlist: for each idea its id, title, score, one sentence on why it is worth doing and one on what could go wrong. Then name the one you would pick, and why.
+Under `What we tried and what we learned`, give the ranked shortlist: for each idea its id, title, score, one sentence on why it is worth doing and one on what could go wrong. Then name the one you would pick, and why.

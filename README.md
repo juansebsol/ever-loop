@@ -66,8 +66,12 @@ Then with an Anthropic account:
 ant auth login                    # or: export ANTHROPIC_API_KEY=...
 everloop provision                # free: creates the team and its memory in your account
 everloop run --cap 5              # billed: one session, stopped at $5
-everloop report                   # what happened
+everloop brief                    # what happened, even if it was cut off
+everloop continue --wrap-up       # billed: let a session that was cut off finish up
 ```
+
+A topic's three agents are created once and used by all its sessions. A new
+topic gets its own three, because their instructions contain its goal.
 
 ## Steering the research
 
@@ -79,6 +83,8 @@ everloop report                   # what happened
 | Go back | `everloop topic switch video-upscaling` (its memory was kept) |
 | Get suggestions for topics | `everloop explore`, then `everloop ideas` |
 | Research a suggestion | `everloop topic new --from IDEA-001` |
+| Go on with a session that stopped | `everloop continue --add 10` |
+| Start although today's limit is used up | `everloop run --ignore-daily` |
 
 Exploration is a separate topic with its own team. It only proposes and never
 starts research by itself. Set it up once with
@@ -93,7 +99,7 @@ README.md                          one row per topic
 topics/<topic>/README.md           where the topic stands, best results
 topics/<topic>/experiments/<id>/   code, data and write-up of work worth keeping
 topics/<topic>/dropped.md          what did not work, and why
-topics/<topic>/reports/            one report per session
+topics/<topic>/reports/            one brief per session
 ideas/                             shortlists from exploration
 ```
 
@@ -119,10 +125,12 @@ outputs, which `everloop sync` downloads.
 
 | | |
 |---|---|
-| `run`, `explore` | Start a session (`--cap`, `--dry-run`, `--no-watch`, `--no-repo`) |
+| `run`, `explore` | Start a session (`--cap`, `--ignore-daily`, `--dry-run`, `--no-watch`, `--no-repo`) |
+| `continue` | Finish up a stopped session, or give it more money |
 | `watch`, `tell` | Follow a running session, or send it a message |
 | `topic`, `steer`, `ideas` | Choose what is researched |
-| `report`, `status` | Morning report; team, budget and recent sessions |
+| `brief` | What one session did |
+| `report`, `status` | The whole topic; team, budget and recent sessions |
 | `experiments`, `results`, `memory` | Look at records and notes |
 | `sync` | Copy memory and session outputs to this computer |
 | `costs`, `schedule`, `pause`, `resume` | Spending and automatic sessions |

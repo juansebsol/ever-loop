@@ -143,6 +143,8 @@ export function preflight(
     reserved?: { todayUsd: number; monthUsd: number };
     /** Cap for this session when it differs from budget.session_usd. */
     capUsd?: number;
+    /** The owner chose to go over today's ceiling for this start. The monthly ceiling still applies. */
+    ignoreDaily?: boolean;
   } = {},
 ): PreflightResult {
   const b = config.budget;
@@ -154,8 +156,8 @@ export function preflight(
   const remainingMonthUsd = round2(b.monthly_usd - spend.monthUsd - rMonth);
   const forSchedule = (usd: number) => (usd > 0 ? ` + $${usd.toFixed(2)} reserved for scheduled runs still to come` : "");
   if (opts.paused) reasons.push("topic is paused (everloop resume to continue)");
-  if (spend.todayUsd + rToday + cap > b.daily_usd + 1e-9) {
-    reasons.push(`today's spend $${spend.todayUsd.toFixed(2)}${forSchedule(rToday)} + session cap $${cap} would exceed daily ceiling $${b.daily_usd}`);
+  if (!opts.ignoreDaily && spend.todayUsd + rToday + cap > b.daily_usd + 1e-9) {
+    reasons.push(`today's spend $${spend.todayUsd.toFixed(2)}${forSchedule(rToday)} + session cap $${cap} would exceed daily ceiling $${b.daily_usd} (to go ahead anyway, add --ignore-daily)`);
   }
   if (spend.monthUsd + rMonth + cap > b.monthly_usd + 1e-9) {
     reasons.push(`this month's spend $${spend.monthUsd.toFixed(2)}${forSchedule(rMonth)} + session cap $${cap} would exceed monthly ceiling $${b.monthly_usd}`);

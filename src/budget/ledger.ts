@@ -30,7 +30,26 @@ export interface SessionSpend {
   cacheReadTokens: number;
   budgetUsd: number | null;
   deploymentId: string | null;
+  /** When `everloop continue` raised the cap, and what the session had cost by then. */
+  continued: Array<{ at: string; spentUsd: number }>;
 }
+
+/** Session metadata key: `<ISO time>=<cents spent by then>`, separated by `;`. */
+export const CONTINUED_KEY = "everloop_continued";
+
+export function parseContinued(value: string | undefined): SessionSpend["continued"] {
+  return (value ?? "").split(";").flatMap((entry) => {
+    const [at, cents] = entry.split("=");
+    return at && cents && !Number.isNaN(Date.parse(at)) && Number.isFinite(Number(cents)) ? [{ at, spentUsd: Number(cents) / 100 }] : [];
+  });
+}
+
+export function formatContinued(marks: SessionSpend["continued"]): string {
+  return marks.map((m) => `${m.at}=${Math.round(m.spentUsd * 100)}`).join(";");
+}
+
+/** Older sessions cannot be continued, so every session that can still spend stays inside the listing window. */
+export const CONTINUE_WITHIN_DAYS = 7;
 
 /** Calendar date (YYYY-MM-DD) of an instant in a timezone. */
 export function localDate(iso: string | Date, timeZone: string): string {
@@ -43,7 +62,7 @@ export function localDate(iso: string | Date, timeZone: string): string {
  * if it runs a manager recorded in local state or carries EverLoop's metadata.
  * Archived sessions are included, because their spend still counts.
  */
-export async function listLabSessions(client: Anthropic, paths: Paths, sinceDays = 32): Promise<SessionSpend[]> {
+export async function listLabSessions(client: Anthropic, paths: Paths, sinceDays = 31 + CONTINUE_WITHIN_DAYS + 1): Promise<SessionSpend[]> {
   const topicOf = new Map(readAllStates(paths).flatMap(({ topic, state }) => (state.agent_id ? [[state.agent_id, topic] as const] : [])));
   const since = new Date(Date.now() - sinceDays * 86_400_000).toISOString();
   const out: SessionSpend[] = [];
@@ -64,6 +83,7 @@ export async function listLabSessions(client: Anthropic, paths: Paths, sinceDays
       cacheReadTokens: u?.cache_read_input_tokens ?? 0,
       budgetUsd: s.budget ? Number(s.budget.max_list_cost.amount) / 100 : null,
       deploymentId: s.deployment_id ?? null,
+      continued: parseContinued(s.metadata?.[CONTINUED_KEY]),
     });
   }
   return out.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -109,18 +129,18 @@ export function summarizeSpend(
   let sessionsThisMonth = 0;
   let unpricedSessions = 0;
   for (const s of sessions) {
-    const day = localDate(s.createdAt, timeZone);
     // A session without a reported cost yet is counted at its cap (conservative).
     const cost = s.listCostUsd ?? s.budgetUsd ?? 0;
     if (s.listCostUsd === null) unpricedSessions++;
-    if (day === today) {
-      todayUsd += cost;
-      sessionsToday++;
+    // A continued session spends in several parts, each counted on the day it started.
+    const starts = [{ at: s.createdAt, spentUsd: 0 }, ...s.continued];
+    const parts = starts.map((p, i) => ({ day: localDate(p.at, timeZone), usd: Math.max(0, (starts[i + 1]?.spentUsd ?? cost) - p.spentUsd) }));
+    for (const p of parts) {
+      if (p.day === today) todayUsd += p.usd;
+      if (p.day.startsWith(month)) monthUsd += p.usd;
     }
-    if (day.startsWith(month)) {
-      monthUsd += cost;
-      sessionsThisMonth++;
-    }
+    if (parts.some((p) => p.day === today)) sessionsToday++;
+    if (parts.some((p) => p.day.startsWith(month))) sessionsThisMonth++;
   }
   const gpuMonthUsd = external
     .filter((e) => !e.simulated && localDate(e.ts, timeZone).startsWith(month))

@@ -66,7 +66,7 @@ function resultsSection(c: ProjectConfig, ctx: PromptContext): string {
       : `- \`${folder}README.md\`: a plain-language summary of where the topic stands, the best results so far with their evidence level, and what comes next.
 - \`${folder}experiments/<EXP-id>/\`: for work you decided to keep. Its code, the definition and the record, small result files, and a \`README.md\` with what it shows, its limits and the commands to reproduce it.
 - \`${folder}dropped.md\`: one line for every idea that was dropped, and why, so that nobody repeats it.
-- \`${folder}reports/YYYY-MM-DD-<session-label>.md\`: this session's report.
+- \`${folder}reports/YYYY-MM-DD-<session-label>.md\`: this session's brief. Update it whenever the brief changes.
 - \`README.md\` at the root: one row per topic with its status and best result. Update only this topic's row.`;
   const rules =
     "Do not publish other people's papers, datasets, weights or code; link to them, and credit every idea you built on. Keep each file under 5 MB.";
@@ -145,6 +145,17 @@ export function renderRolePrompt(promptsDir: string, c: ProjectConfig, role: Rol
   const vars = promptVars(c, ctx, role);
   if (role === "manager") vars.protocol = renderTemplate(read(`protocol-${c.mode}`), vars).trim();
   return renderTemplate(read(role), vars).trim() + "\n";
+}
+
+/**
+ * The message that lets a stopped session finish without starting new work.
+ * Complete in itself, because that session may run older instructions.
+ */
+export function renderWrapUp(promptsDir: string, opts: { addUsd: number; note?: string }): string {
+  return renderTemplate(readFileSync(join(promptsDir, "wrap-up.md"), "utf8"), {
+    add_usd: opts.addUsd.toFixed(2),
+    note: opts.note ? `\nNote from the owner: ${opts.note}\n` : "",
+  }).trim();
 }
 
 export interface KickoffOptions {

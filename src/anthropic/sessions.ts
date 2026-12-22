@@ -5,13 +5,13 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { LoadedProject } from "../config/load.ts";
 import { projectStateDir, type Paths } from "../paths.ts";
 import { readAllStates, readState } from "../state.ts";
-import { preflight, type PreflightResult } from "../budget/policy.ts";
+import { preflight, usdToCents, type PreflightResult } from "../budget/policy.ts";
 import { remainingFires } from "../config/cron.ts";
-import { listLabSessions, readExternalSpend, summarizeSpend, type SessionSpend } from "../budget/ledger.ts";
+import { CONTINUE_WITHIN_DAYS, CONTINUED_KEY, formatContinued, listLabSessions, readExternalSpend, summarizeSpend, type SessionSpend } from "../budget/ledger.ts";
 import { RemoteMemoryBackend } from "../memory/backend.ts";
 import { DIRECTION_PATH, renderSessionContext } from "../memory/layout.ts";
 import { otherTopics, readDirection } from "../topics.ts";
-import { renderKickoff } from "./prompt.ts";
+import { renderKickoff, renderWrapUp } from "./prompt.ts";
 import { staleResources } from "./provision.ts";
 import { buildSessionParams, redact } from "./resources.ts";
 
@@ -36,6 +36,8 @@ export interface StartOptions {
   resultsToken?: string;
   /** Lower the spending cap for this session only. */
   capUsd?: number;
+  /** Start even if it goes over today's ceiling. */
+  ignoreDaily?: boolean;
 }
 
 export interface StartResult {
@@ -91,7 +93,7 @@ export async function startSession(opts: StartOptions): Promise<StartResult> {
   if (provisioned && client) {
     const sessions = await listLabSessions(client, paths);
     const spend = summarizeSpend(sessions, readExternalSpend(paths, c.name), c.schedule.timezone);
-    pf = preflight(c, spend, { paused: state.paused, reserved: scheduleReservation(paths), capUsd });
+    pf = preflight(c, spend, { paused: state.paused, reserved: scheduleReservation(paths), capUsd, ignoreDaily: opts.ignoreDaily });
     const active = sessions.find(isActive);
     if (active) pf.reasons.push(`session ${active.id} (${active.topic ?? "unknown topic"}) is still ${active.status}; one session at a time`);
     pf.allowed = pf.reasons.length === 0;
@@ -144,6 +146,66 @@ export async function startSession(opts: StartOptions): Promise<StartResult> {
 
   const session = await client.beta.sessions.create(request);
   return { sessionId: session.id, request: redact(request), preflight: pf, spendKnown, capUsd };
+}
+
+/** What finishing a stopped session may cost unless the owner says otherwise. */
+export const WRAP_UP_USD = 2;
+
+export interface ContinueOptions {
+  client: Anthropic;
+  paths: Paths;
+  project: LoadedProject;
+  /** Default: the topic's latest session. */
+  sessionId?: string;
+  /** How much more the session may spend. */
+  addUsd: number;
+  /** Only review, brief, record and publish what is there. */
+  wrapUp?: boolean;
+  note?: string;
+  ignoreDaily?: boolean;
+}
+
+/**
+ * Continue a stopped session where it left off, with its conversation and
+ * files. Raising the cap makes the platform resume work the cap had paused;
+ * the message tells the manager what the money is for, and also wakes a
+ * session that had ended its turn.
+ */
+export async function continueSession(opts: ContinueOptions): Promise<{ sessionId: string; spentUsd: number; capUsd: number; earlierEvents: Set<string> }> {
+  const { client, paths, project, addUsd } = opts;
+  const c = project.config;
+  if (!(addUsd >= 0.5 && addUsd <= c.budget.session_usd)) {
+    throw new StartError(`the extra amount must be between $0.50 and the configured session cap of $${c.budget.session_usd}`);
+  }
+  const sessions = await listLabSessions(client, paths);
+  const s = opts.sessionId ? sessions.find((x) => x.id === opts.sessionId) : sessions.find((x) => x.topic === c.name);
+  if (!s) throw new StartError(opts.sessionId ? `${opts.sessionId} is not one of EverLoop's recent sessions` : `${c.name} has no recent session to continue`);
+  if (s.topic !== c.name) throw new StartError(`${s.id} belongs to the topic ${s.topic}`);
+  if (isActive(s)) throw new StartError(`${s.id} is still running (to send it a message: everloop tell ${c.name} "...")`);
+  if (s.status === "terminated") throw new StartError(`${s.id} has ended for good; start a new session with: everloop run ${c.name}`);
+  if (Date.now() - Date.parse(s.createdAt) > CONTINUE_WITHIN_DAYS * 86_400_000) {
+    throw new StartError(`${s.id} is more than ${CONTINUE_WITHIN_DAYS} days old; start a new session with: everloop run ${c.name}`);
+  }
+  if (s.listCostUsd === null || s.budgetUsd === null) throw new StartError(`${s.id} reports no cost or has no cap, so its spending could not be limited`);
+
+  const spend = summarizeSpend(sessions, readExternalSpend(paths, c.name), c.schedule.timezone);
+  const pf = preflight(c, spend, { paused: readState(paths, c.name).paused, reserved: scheduleReservation(paths), capUsd: addUsd, ignoreDaily: opts.ignoreDaily });
+  const active = sessions.find(isActive);
+  if (active) pf.reasons.push(`session ${active.id} (${active.topic ?? "unknown topic"}) is still ${active.status}; one session at a time`);
+  if (pf.reasons.length) throw new PreflightError({ ...pf, allowed: false });
+
+  const earlierEvents = new Set<string>();
+  for await (const e of client.beta.sessions.events.list(s.id)) earlierEvents.add(e.id);
+  const capUsd = Math.round((s.listCostUsd + addUsd) * 100) / 100;
+  await client.beta.sessions.update(s.id, {
+    budget: { type: "limit", max_list_cost: { amount: usdToCents(capUsd), currency: "USD" } },
+    metadata: { [CONTINUED_KEY]: formatContinued([...s.continued, { at: new Date().toISOString(), spentUsd: s.listCostUsd }]) },
+  });
+  const text = opts.wrapUp
+    ? renderWrapUp(paths.prompts, { addUsd, note: opts.note })
+    : `The session may spend up to $${addUsd.toFixed(2)} more. Continue where you stopped.${opts.note ? ` ${opts.note}` : ""}`;
+  await messageSession(client, s.id, text);
+  return { sessionId: s.id, spentUsd: s.listCostUsd, capUsd, earlierEvents };
 }
 
 /**
@@ -199,7 +261,7 @@ function firstLine(content: ReadonlyArray<{ type: string }>): string {
  * ends early, replays history on each connect and de-duplicates by event id
  * (the SSE stream has no replay of its own).
  */
-export async function watchSession(client: Anthropic, sessionId: string, h: WatchHandlers, opts: { signal?: AbortSignal; settleMs?: number } = {}): Promise<WatchSummary> {
+export async function watchSession(client: Anthropic, sessionId: string, h: WatchHandlers, opts: { signal?: AbortSignal; settleMs?: number; /** Ids of events to leave out. */ skip?: ReadonlySet<string> } = {}): Promise<WatchSummary> {
   const seen = new Set<string>();
   const answered = new Set<string>();
   let toolCalls = 0;
@@ -224,6 +286,10 @@ export async function watchSession(client: Anthropic, sessionId: string, h: Watc
   const handle = async (event: Anthropic.Beta.Sessions.BetaManagedAgentsStreamSessionEvents): Promise<void> => {
     const id = "id" in event ? (event.id as string) : undefined;
     if (id) {
+      if (opts.skip?.has(id)) {
+        if (event.type === "session.thread_created") member(event.session_thread_id, event.agent_name);
+        return;
+      }
       if (seen.has(id)) return;
       if ("processed_at" in event && !event.processed_at) return; // queued; arrives again when processed
       seen.add(id);
