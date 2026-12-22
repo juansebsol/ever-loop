@@ -36,11 +36,11 @@ schedule:
   timezone: America/Los_Angeles
   cron: "0 6 * * 1-5"       # weekdays at 06:00; at most 23 runs x $10 = $230 in 31 days
 
-# Where finished work is published. Create the repository first (private, with
-# a README so that it has a main branch), then uncomment. The access token goes
-# in .env as EVERLOOP_GITHUB_TOKEN, never in this file.
-# results_repository:
-#   url: https://github.com/juansebsol/ever-loop-results
+# Where finished work is published. The access token goes in .env as
+# EVERLOOP_GITHUB_TOKEN, never in this file. Remove this block to keep results
+# in memory and session outputs only.
+results_repository:
+  url: https://github.com/juansebsol/ever-loop-results
 
 environment:
   networking: limited

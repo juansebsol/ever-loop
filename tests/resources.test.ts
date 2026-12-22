@@ -117,6 +117,7 @@ test("the manager's prompt names the team, the direction file and where results 
   assert.match(manager, /everloop-video-upscaling-developer/);
   assert.match(manager, /direction\.md/);
   assert.match(manager, /cloned at `\/workspace\/results`/);
+  assert.match(manager, /git config user\.name "EverLoop"/);
   assert.match(prompt(c, "manager"), /No results repository is connected/);
   const explore = projectConfig(() => {}, "exploration");
   for (const repo of [false, true]) {

@@ -101,11 +101,16 @@ To connect it:
 
 1. Create a private GitHub repository **with a README** (an empty one has no
    branch to push to).
-2. Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new)
-   for **only that repository**, with the permission "Contents: Read and write".
+2. Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new?name=EverLoop+results&expires_in=90&contents=write)
+   (the link fills in the permission "Contents: Read and write"). Under
+   "Repository access" choose "Only select repositories" and pick **only that
+   repository**.
 3. Put the token in `.env` as `EVERLOOP_GITHUB_TOKEN=...`. Git ignores that
    file.
-4. Uncomment `results_repository` in `lab.yaml`, then run `everloop doctor`.
+4. Set `results_repository` in `lab.yaml`, then run `everloop doctor` and
+   `everloop provision`, so the manager knows about the repository.
+
+The team commits there as "EverLoop", not under your name.
 
 Without it, everything still works: results stay in memory and in the session
 outputs, which `everloop sync` downloads.

@@ -14,6 +14,8 @@ import { ROOT, tempDir } from "./helpers.ts";
 function workspace(): Paths {
   const root = tempDir();
   for (const item of ["lab.yaml", "topics", "prompts", "package.json"]) cpSync(join(ROOT, item), join(root, item), { recursive: true });
+  // Tests must not depend on the owner's own results repository.
+  writeFileSync(join(root, "lab.yaml"), readFileSync(join(root, "lab.yaml"), "utf8").replace(/^results_repository:\n(  .*\n)+/m, ""));
   return paths(root);
 }
 

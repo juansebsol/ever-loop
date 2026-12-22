@@ -29,6 +29,10 @@ function bullets(items: string[]): string {
   return items.length ? items.map((i) => `- ${i}`).join("\n") : "- (none)";
 }
 
+/** Who the team's commits are from. The address is reserved, so it can never belong to a GitHub user. */
+const COMMIT_NAME = "EverLoop";
+const COMMIT_EMAIL = "everloop@noreply.invalid";
+
 export interface PromptContext {
   harnessMountPath: string | null;
   resultsMountPath: string | null;
@@ -80,6 +84,8 @@ ${
   return `The results repository is cloned at \`${ctx.resultsMountPath}\`. It is what the owner reads and what other people may see. Only you commit and push to it, and only after your review:
 
 ${content}
+
+Before the first commit, set the lab's own identity in that clone: \`git config user.name "${COMMIT_NAME}" && git config user.email "${COMMIT_EMAIL}"\`. Never commit under the owner's name, and never mention an AI model, vendor or assistant in commit messages, not even as co-author.
 
 Commit with a short message that says what was learned and push to the checked-out branch. Never force-push, never rewrite history, and change nothing that belongs to another topic. If a push is rejected, run \`git pull --rebase\` and try once more. If it still fails, save the work to \`/mnt/session/outputs/\` as a \`git bundle\` and say so in the report.
 

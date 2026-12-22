@@ -119,7 +119,9 @@ still say project (`ProjectConfig`, `LoadedProject`).
 - Harness uploaded via Files API (re-uploaded only on content change).
 - Team: 1 manager (Opus 5.6), 2 researchers (Sonnet 5.6, no shell), 2
   developers (Opus 5.6). Team counts are instructions, not platform limits.
-- One results repository for all topics, optional; only the manager publishes.
+- One results repository for all topics (private `ever-loop-results`, created
+  December 2026); only the manager publishes, committing as "EverLoop" with no
+  AI attribution.
 - `steer` changes direction.md (all later sessions); `tell` messages the
   running session. Exploration proposes topics and never starts them.
 - Budget ceilings, the one-session rule and the one-schedule rule apply across

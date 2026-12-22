@@ -15,6 +15,7 @@ export function tempDir(prefix = "everloop-test-"): string {
 export function projectConfig(patch: (raw: Record<string, any>) => void = () => {}, topic = "video-upscaling"): ProjectConfig {
   const read = (file: string) => parse(readFileSync(join(ROOT, file), "utf8"));
   const raw = structuredClone(mergeConfig(read("lab.yaml"), read(`topics/${topic}/everloop.yaml`))) as Record<string, any>;
+  delete raw.results_repository; // tests that need one set their own
   patch(raw);
   return projectConfigSchema.parse(raw);
 }
