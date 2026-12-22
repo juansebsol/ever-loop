@@ -4,7 +4,6 @@
  */
 
 export const MENUS = {
-  explore: "Explore new ideas",
   results: "Results",
   topics: "Topics and direction",
   money: "Money and schedule",
@@ -25,9 +24,6 @@ export const PLACES = {
   brief: { label: "Read the brief" },
   watch: { label: "Full log" },
 
-  explore: { menu: MENUS.explore, label: "Start exploring" },
-  ideas: { menu: MENUS.explore, label: "Ideas found so far" },
-
   experiments: { menu: MENUS.results, label: "Experiments" },
   results: { menu: MENUS.results, label: "Experiments" },
   report: { menu: MENUS.results, label: "Report on the whole topic" },
@@ -37,6 +33,8 @@ export const PLACES = {
   steer: { menu: MENUS.topics, label: "Change the direction" },
   topic: { menu: MENUS.topics, label: "Switch topic" },
   "topic new": { menu: MENUS.topics, label: "Create a topic" },
+  explore: { menu: MENUS.topics, label: "Explore new ideas" },
+  ideas: { menu: MENUS.topics, label: "Ideas found so far" },
 
   costs: { menu: MENUS.money, label: "Spending per session" },
   schedule: { menu: MENUS.money, label: "Plan for automatic sessions" },

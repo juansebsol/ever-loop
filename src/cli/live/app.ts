@@ -232,7 +232,7 @@ export class LiveScreen {
         // Beside the refreshes: this can take a while and nothing waits for it.
         void downloadOutputs(client, this.#o.paths, shown.topic!, shown.id).catch(() => {});
         this.#budgetAt = 0;
-        this.#notice = { kind: "ok", text: `The session is over: ${this.#ending()}. Its brief is in the menu${shown.topic === EXPLORATION_TOPIC ? `, and its ideas are under "${MENUS.explore}"` : ""}.` };
+        this.#notice = { kind: "ok", text: `The session is over: ${this.#ending()}. Its brief is in the menu${shown.topic === EXPLORATION_TOPIC ? `, and its ideas are under "${MENUS.topics}"` : ""}.` };
       }
       await this.#loadBrief();
     }
@@ -669,19 +669,11 @@ export class LiveScreen {
     return [
       ...session,
       ...reading,
-      { ...menu("explore", "Let the team look for cool things to build or research", () => this.#exploreMenu()), gap: true },
-      ...(this.#project ? [menu("results", "Experiments, reports, the team's notes", () => this.#resultsMenu())] : []),
-      menu("topics", "What the team works on", () => this.#topicsMenu()),
+      ...(this.#project ? [{ ...menu("results", "Experiments, reports, the team's notes", () => this.#resultsMenu()), gap: true }] : []),
+      menu("topics", "What the team works on, and exploring new ideas", () => this.#topicsMenu()),
       ...(this.#project ? [menu("money", "What was spent, and sessions that start by themselves", () => this.#moneyMenu())] : []),
       menu("setup", "The team, your sign-in, health check, tools", () => this.#setupMenu()),
       { id: "close", label: "Close", hint: running ? "The session keeps running" : undefined, run: () => this.#quit() },
-    ];
-  }
-
-  #exploreMenu(): Entry[] {
-    return [
-      entry("explore", "A session that searches for ideas. Asks what it may spend", () => this.#start(EXPLORATION_TOPIC)),
-      entry("ideas", "Read them, and turn one into a topic", () => this.#ideas()),
     ];
   }
 
@@ -707,6 +699,8 @@ export class LiveScreen {
       ...direction,
       { ...entry("topic", this.#project ? `Now ${activeTopic(this.#o.paths) ?? "none"}` : "", () => this.#switchTopic()), gap: direction.length > 0 },
       entry("topic new", "You give it a name and a goal", () => this.#newTopic()),
+      { ...entry("explore", "A session that looks for cool things to build or research", () => this.#start(EXPLORATION_TOPIC)), gap: true },
+      entry("ideas", "Read them, and turn one into a topic", () => this.#ideas()),
     ];
   }
 

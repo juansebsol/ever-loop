@@ -292,14 +292,14 @@ test("continuing a session of another topic switches to it first", async (t) => 
   assert.ok(f.ops().includes("sessions.update sesn_battery"));
 });
 
-test("exploring starts from the first menu, also when it was paused", async (t) => {
+test("exploring starts from the topics menu, also when it was paused", async (t) => {
   const { f, p, terminal, commands, effects } = await screen(t, "idle", async (p, f) => {
     await provision({ client: f.client, paths: p, project: loadProject(p, "exploration") });
     writeState(p, "exploration", { ...readState(p, "exploration"), paused: true });
   });
   effects["resume exploration"] = () => writeState(p, "exploration", { ...readState(p, "exploration"), paused: false });
+  await terminal.choose("Topics and direction");
   await terminal.choose("Explore new ideas");
-  await terminal.choose("Start exploring");
   await terminal.sees(/How much may this session spend/);
   await terminal.choose("$2");
   await terminal.sees(/area you are curious about/);
@@ -445,7 +445,7 @@ test("command output fits the page and names the menus", async () => {
   const topics = ["battery-life", "video-upscaling"];
   assert.equal(inMenu("(run: everloop provision battery-life)", topics), '(choose "Setup and checks › Set up or update the team")');
   assert.equal(inMenu("`npm run everloop -- continue video-upscaling --add 10`", topics), '"Continue a session"');
-  assert.equal(inMenu('then run "everloop explore" (billed)', topics), 'then choose "Explore new ideas › Start exploring" (billed)');
+  assert.equal(inMenu('then run "everloop explore" (billed)', topics), 'then choose "Topics and direction › Explore new ideas" (billed)');
   assert.equal(inMenu("  2. \x1b[1meverloop doctor\x1b[22m", topics), '  2. \x1b[1m"Setup and checks › Check that everything works"\x1b[22m');
   assert.equal(inMenu("EverLoop doctor, everloop-video-upscaling-manager", topics), "EverLoop doctor, everloop-video-upscaling-manager");
 });
