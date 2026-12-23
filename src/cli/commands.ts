@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { parseEnv } from "node:util";
 import type Anthropic from "@anthropic-ai/sdk";
 import { listBuilds, listProjects, listTopics, loadProject, type LoadedProject } from "../config/load.ts";
 import { maxRuns } from "../config/cron.ts";
@@ -13,6 +14,7 @@ import { applySchedule, planSchedule, setPaused } from "../anthropic/deployments
 import { memberSettings, redact, ROLES, rolesOf, teamRoles, type Role } from "../anthropic/resources.ts";
 import { approvalOf, codePlace, createBuild, pathFromInput } from "../builds.ts";
 import { checkResultsRepository } from "../github.ts";
+import { checkVercel, makePreview, PreviewError, vercelSettings, waitForPreview, type PreviewOptions } from "../previews.ts";
 import { addRule, listRules, removeRule, ROLE_PLURAL, rulesFile } from "../rules.ts";
 import { DIRECTION_PATH, PLAN_PATH } from "../memory/layout.ts";
 import {
@@ -59,6 +61,24 @@ let cachedClient: Anthropic | null = null;
 function client(): Anthropic {
   cachedClient ??= createClient();
   return cachedClient;
+}
+
+const fromFile = new Set<string>();
+
+/**
+ * Read EVERLOOP_* settings from the git-ignored .env file. Variables already
+ * set in the shell win. Other names are ignored on purpose: an empty
+ * ANTHROPIC_API_KEY copied from .env.example would hide an `ant` sign-in.
+ * It can be read again later: what came from the file follows the file.
+ */
+export function loadEnvFile(root: string): void {
+  const file = join(root, ".env");
+  if (!existsSync(file)) return;
+  for (const [key, value] of Object.entries(parseEnv(readFileSync(file, "utf8")))) {
+    if (!key.startsWith("EVERLOOP_") || !value || (process.env[key] && !fromFile.has(key))) continue;
+    process.env[key] = value;
+    fromFile.add(key);
+  }
 }
 
 export function requireTopic(name: string, paths: Paths): LoadedProject {
@@ -172,7 +192,11 @@ export async function cmdDoctor(ctx: Ctx): Promise<void> {
       checks.push([false, `Anthropic API: ${describeApiError(e)}`]);
     }
   }
+  const vercel = await checkVercel(vercelSettings());
+  if (vercel.ok !== null) checks.push([vercel.ok, vercel.message]);
   for (const [ok, msg] of checks) out(`  ${ok === true ? mark.ok() : ok === "warn" ? mark.warn() : mark.fail()} ${msg}`);
+
+  if (vercel.ok === null) out(`  ${mark.info()} ${vercel.message}`);
 
   const names = ctx.args[0] ? [ctx.args[0]] : listProjects(ctx.paths);
   const checkedRepos = new Map<string, Awaited<ReturnType<typeof checkResultsRepository>>>();
@@ -438,6 +462,29 @@ export async function cmdBuild(ctx: Ctx): Promise<void> {
   if (ctx.flags["no-watch"]) return;
   out();
   await followSession(ctx, project, r.sessionId, r.earlierEvents);
+}
+
+export function previewOptions(paths: Paths, project: LoadedProject): PreviewOptions {
+  loadEnvFile(paths.root); // the key may be new, while the live screen or the office is open
+  return { paths, project, githubToken: resultsToken(project), ...vercelSettings() };
+}
+
+export async function cmdPreview(ctx: Ctx): Promise<void> {
+  const builds = listBuilds(ctx.paths);
+  const name = ctx.args[0] ?? (builds.length === 1 ? builds[0]! : undefined);
+  if (!name || ctx.args.length > 1 || !builds.includes(name)) throw new UserError(`${name ? `no build named "${name}"` : "say which build"} (builds: ${builds.join(", ") || "none"})`);
+  const o = previewOptions(ctx.paths, requireTopic(name, ctx.paths));
+  try {
+    if (o.vercelToken) out("Sending what the team published last to Vercel, which builds it. That takes a minute or two.");
+    await makePreview(o);
+    const p = await waitForPreview(o);
+    if (p.state === "building") return out(`Vercel is still building it. Look again with: everloop preview ${name}`);
+    if (p.state !== "ready") throw new UserError(`Vercel could not build it: ${p.problem}${p.details ? `\n  The whole log: ${p.details}` : ""}`);
+    out(`${mark.ok()} ${p.url}`);
+    if (p.open !== null) out(c.dim(p.open ? "  Anyone who has the link can open it." : "  Only you can open it, signed in to Vercel. To show it to someone, use Share on that page."));
+  } catch (e) {
+    throw e instanceof PreviewError ? new UserError(e.message) : e;
+  }
 }
 
 function printBuilds(ctx: Ctx): void {

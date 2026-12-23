@@ -192,6 +192,7 @@ description to the result in one session, with the manager in charge:
    (websites in a browser at phone and computer width). What is wrong goes back to
    the developer. The manager ticks only what the tester or it saw working.
 4. **Publish** and update the brief after every part, then go on with the next.
+   From the first part on, you can look at the website with "Preview it in the browser".
 
 With "Show me the plan first" (`ask_first: true` in `builds/<name>/everloop.yaml`),
 the session ends after the plan. "Approve the plan, and build it" copies the

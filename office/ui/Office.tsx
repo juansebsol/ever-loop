@@ -75,7 +75,7 @@ export function Office() {
     let last: Promise<void> = Promise.resolve();
     const once = async () => {
       try {
-        const state = await readState(stage.state?.session?.id ?? null, stage.seq, stop.signal);
+        const state = await readState(stage.state?.session?.id ?? null, stage.seq, stage.seen, stop.signal);
         if (stop.signal.aborted) return;
         stage.receive(state);
         setOffline(null);
@@ -193,7 +193,9 @@ export function Office() {
     else if (running) compose();
     else open({ at: "read" });
   };
-  const chosen = view?.at === "person" ? view.name : null;
+  const chosen = view?.at === "person" || view?.at === "screen" ? view.name : null;
+  // The camera goes to a person who was chosen, and stays there while their computer is open.
+  const visited = chosen !== null && views.some((v) => v.at === "person" && v.name === chosen) ? chosen : null;
 
   return (
     <OfficeProvider value={tools}>
@@ -203,13 +205,14 @@ export function Office() {
             stage={stage}
             insets={insets}
             light={light}
-            chosen={chosen}
+            chosen={visited}
             still={still}
             things={things}
             home={home}
             onMoved={setMoved}
             onChoose={(name) => open({ at: "person", name })}
             onThing={onThing}
+            onComputer={(name) => open({ at: "screen", name })}
             onMessage={(id) => open({ at: "message", id })}
             onChange={redraw}
           />

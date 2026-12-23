@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { DESKS, DOOR, isFree, LOUNGE, STROLL, way, type Point } from "../world/plan.ts";
 import { Stage } from "../world/stage.ts";
 import { World, type Wanted } from "../world/world.ts";
-import type { FeedItem, OfficeState, SessionInfo } from "../server/types.ts";
+import type { FeedItem, OfficeState, ScreenItem, SessionInfo } from "../server/types.ts";
 
 const MANAGER: Wanted = { name: "Manager", role: "manager", state: "working", doing: "" };
 const DEVELOPER: Wanted = { name: "Developer", role: "developer", state: "working", doing: "writes app.ts" };
@@ -102,7 +102,7 @@ const FEED: FeedItem[] = [
   { seq: 3, id: "e3", at: at(100), who: "Developer", text: "writes app.ts", step: true },
   { seq: 4, id: "e4", at: at(900), who: "Developer", to: "Manager", text: "The page is done", headline: "The page is done" },
 ];
-const state = (patch: Partial<OfficeState>) => ({ session: SESSION, feed: [], team: [], ...patch }) as OfficeState;
+const state = (patch: Partial<OfficeState>) => ({ session: SESSION, feed: [], screens: [], team: [], ...patch }) as OfficeState;
 
 test("live, only what was just said is acted out", () => {
   const s = new Stage(new World(() => 0.5));
@@ -119,7 +119,7 @@ test("live, only what was just said is acted out", () => {
 test("a session watched again shows everything in order, and ends with everyone resting", () => {
   const s = new Stage(new World(() => 0.5));
   s.receive(state({ feed: FEED }), Date.parse(at(2000)));
-  s.watch({ session: SESSION, feed: FEED });
+  s.watch({ session: SESSION, feed: FEED, screens: [] });
   assert.deepEqual([...s.world.actors.keys()], ["Manager"], "the developer has not come yet");
   const heard: string[] = [];
   let working = false;
@@ -133,4 +133,25 @@ test("a session watched again shows everything in order, and ends with everyone 
   assert.deepEqual(s.people.map((p) => p.state), ["done", "done"]);
   s.backToNow();
   assert.deepEqual(s.people.map((p) => p.state), ["waiting", "working"]);
+});
+
+test("a computer shows what was on it at the moment that is watched", () => {
+  const picture = (id: string, seconds: number): ScreenItem => ({ id, at: at(seconds), who: "Developer", kind: "picture", title: `/shots/${id}.png` });
+  const [early, late] = [picture("p1", 300), picture("p2", 800)];
+  const s = new Stage(new World(() => 0.5));
+  assert.equal(s.computers().size, 0, "nobody was here yet");
+  // Lists of different people are read at the same time, so the order is not the order in time.
+  s.receive(state({ feed: FEED, screens: [late, early] }), Date.parse(at(2000)));
+  assert.equal(s.seen, 2);
+  assert.deepEqual(s.screenOf("Developer").map((i) => i.id), ["p2", "p1"]);
+  assert.equal(s.pictures.get("Developer")?.id, "p2");
+  assert.deepEqual([...s.computers()], [["manager", "Manager"], ["developer 0", "Developer"]]);
+
+  s.watch({ session: SESSION, feed: FEED, screens: [late, early] });
+  assert.deepEqual(s.screenOf("Developer"), []);
+  s.seek(Date.parse(at(500)));
+  assert.deepEqual(s.screenOf("Developer").map((i) => i.id), ["p1"]);
+  assert.equal(s.pictures.get("Developer")?.id, "p1");
+  s.backToNow();
+  assert.equal(s.pictures.get("Developer")?.id, "p2");
 });

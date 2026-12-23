@@ -23,8 +23,10 @@ async function get<T>(path: string, query: Record<string, string | undefined> = 
   return answer<T>(await reach(`/api/${path}?${q}`, { signal }));
 }
 
-export const readState = (session: string | null, seq: number, signal: AbortSignal) => get<OfficeState>("state", { session: session ?? undefined, seq: String(seq) }, signal);
+export const readState = (session: string | null, seq: number, screens: number, signal: AbortSignal) => get<OfficeState>("state", { session: session ?? undefined, seq: String(seq), screens: String(screens) }, signal);
 export const readStory = (session: string) => get<Story>("story", { session });
+/** Where a picture from someone's computer is. */
+export const pictureAt = (session: string, id: string) => `/api/picture?${new URLSearchParams({ session, id })}`;
 export const readPage = (query: Record<string, string | undefined>) => get<Page>("page", query);
 export const readList = <K extends keyof Lists>(name: K, query: Record<string, string> = {}) => get<Lists[K]>("list", { ...query, name });
 

@@ -28,6 +28,26 @@ export interface FeedItem {
   headline?: string;
 }
 
+/** Something that was on a team member's computer. */
+export interface ScreenItem {
+  id: string;
+  at: string;
+  who: string;
+  kind: "picture" | "file" | "command" | "web";
+  /** The path of the file or picture, the command, or what was searched or opened. */
+  title: string;
+}
+
+/** What is in a file or was printed by a command. */
+export interface ScreenText {
+  /** The file as they left it, or the whole command. Null when only a change to the file is known. */
+  text: string | null;
+  change?: { from: string; to: string };
+  /** What a command printed. Missing while it runs. */
+  output?: string;
+  failed?: boolean;
+}
+
 export interface SessionInfo {
   id: string;
   topic: string;
@@ -66,6 +86,8 @@ export interface OfficeState {
   session: SessionInfo | null;
   /** New since the last request, or everything when the session is another one. */
   feed: FeedItem[];
+  /** The same for what was on their computers. */
+  screens: ScreenItem[];
   /** The team as it would be, for an office without a session. */
   team: Array<{ role: Role; name: string }>;
   money: Money | null;
@@ -84,6 +106,7 @@ export interface OfficeState {
 export interface Story {
   session: SessionInfo;
   feed: FeedItem[];
+  screens: ScreenItem[];
 }
 
 export interface SessionRow {
@@ -130,6 +153,25 @@ export interface BuildInfo {
   needsApproval: boolean;
   running: boolean;
   lastSession: string | null;
+}
+
+/** The website of a build, on Vercel. */
+export interface PreviewInfo {
+  /** Whether there is a key for Vercel. Without one there are no previews. */
+  key: boolean;
+  /** Where to get one. */
+  keyPage: string;
+  /** What to call it in .env. */
+  keyName: string;
+  state: "none" | "uploading" | "building" | "ready" | "failed";
+  url: string | null;
+  details: string | null;
+  madeAt: string | null;
+  problem: string | null;
+  /** The team has published something newer since. */
+  outdated: boolean;
+  /** Whether anyone with the link can open it. Null when that is not known. */
+  open: boolean | null;
 }
 
 /** What has to be true before a session can start. */

@@ -15,11 +15,12 @@ import { RemoteMemoryBackend } from "../../memory/backend.ts";
 import { checkResultsRepository } from "../../github.ts";
 import { DIRECTION_PATH, layoutFor, PLAN_PATH } from "../../memory/layout.ts";
 import { isBuild, projectStateDir, type Paths } from "../../paths.ts";
+import { makePreview, waitForPreview } from "../../previews.ts";
 import { addRule, ensureRules, listRules, readRules, removeRule, ROLE_PLURAL } from "../../rules.ts";
 import { readState } from "../../state.ts";
 import { activeTopic, addDirection, EXPLORATION_TOPIC, FEEDBACK_PATH, IDEAS_PATH, markIdea, markText, orderIdeas, parseIdeas, parseMarks, readDirection, VERDICT_TEXT, type Idea, type IdeaMark } from "../../topics.ts";
 import { capture, err, out } from "../ui.ts";
-import { requireTopic, resultsToken, writeBrief } from "../commands.ts";
+import { previewOptions, requireTopic, resultsToken, writeBrief } from "../commands.ts";
 import { Activity, SESSION_EVENTS, THREAD_EVENTS } from "./activity.ts";
 import { inMenu, MENUS, PLACES, type Command } from "./menu.ts";
 import type { Key, Terminal } from "./terminal.ts";
@@ -1322,6 +1323,7 @@ export class LiveScreen {
             { id: "notes", label: "The team's notes", about: "Everything it wrote down.", run: () => this.#notes(project) },
           ]
         : []),
+      ...(sessions().length ? [entry("preview", "Puts what is finished so far on Vercel and opens it. Only you can see it. Free, also while the team works.", () => this.#preview(project))] : []),
       { id: "add", label: "Add files for the team", about: "Opens a folder. Used from the next session on.", run: () => this.#addFiles(project) },
     ];
     this.#enter(name, entries, { detail: () => about });
@@ -1369,6 +1371,20 @@ export class LiveScreen {
       return;
     }
     this.#notice = { kind: "ok", text: "The team has not made any pictures or files yet." };
+  }
+
+  /** The website as it is in the repository now, on Vercel. */
+  async #preview(project: LoadedProject): Promise<void> {
+    const o = previewOptions(this.#o.paths, project);
+    await this.#send("Sending it to Vercel", () => makePreview(o));
+    this.#working("Vercel is building it. That takes a minute or two");
+    const { state, url, problem, details } = await waitForPreview(o);
+    if (state === "building") this.#notice = { kind: "ok", text: "Vercel is still building it. Choose it again in a few minutes." };
+    else if (!url) throw new Error(`Vercel could not build it: ${problem}${details ? `. The whole log: ${details}` : ""}`);
+    else {
+      this.#o.openPath(url);
+      this.#notice = { kind: "ok", text: `Opened ${url}` };
+    }
   }
 
   #addFiles(project: LoadedProject): void {

@@ -158,6 +158,9 @@ const LISTS = {
     };
   },
 
+  preview: async (o: Office, q: Query) => o.preview(need(q, "name")),
+  screen: async (o: Office, q: Query) => (await o.screens(need(q, "session"))).text(need(q, "id")),
+
   rules: async (o: Office) => ROLES.map((role) => ({ role, who: ROLE_PLURAL[role], rules: listRules(o.paths, role) })),
 
   topics: async (o: Office) => {

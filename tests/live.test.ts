@@ -143,6 +143,12 @@ test("every command is in the menus", async (t) => {
   for (const { terminal } of Object.values(screens)) await visit(terminal, []);
   writeState(screens.idle.p, "video-upscaling", { ...readState(screens.idle.p, "video-upscaling"), paused: true });
   await visit(screens.idle.terminal, []);
+  // What can be done with one build is in the menu of that build.
+  const { terminal: build } = await screen(t, "idle", plannedBuild);
+  await build.choose(MENUS.builds);
+  await build.choose("bakery-site");
+  await build.sees(/One page that shows/);
+  seen[MENUS.builds] += build.text;
 
   assert.deepEqual(Object.values(MENUS).filter((m) => !Object.keys(seen).some((key) => key.endsWith(m))), [], "every menu can be opened");
   const places: Record<string, Place> = PLACES;
@@ -815,4 +821,17 @@ test("the shortened demo does not collide with the whole experiment", async () =
     if (python === undefined) delete process.env.EVERLOOP_PYTHON;
     else process.env.EVERLOOP_PYTHON = python;
   }
+});
+
+test("a preview of a build says what is missing before anything is sent", async (t) => {
+  const before = process.env.EVERLOOP_VERCEL_TOKEN;
+  delete process.env.EVERLOOP_VERCEL_TOKEN;
+  t.after(() => before === undefined || (process.env.EVERLOOP_VERCEL_TOKEN = before));
+  const { terminal, opened } = await screen(t, "idle", plannedBuild);
+  await terminal.choose("Builds");
+  await terminal.choose("bakery-site");
+  await terminal.sees(/One page that shows/);
+  await terminal.choose("Preview it in the browser");
+  await terminal.sees(/Previews need a key from Vercel/);
+  assert.deepEqual(opened, []);
 });

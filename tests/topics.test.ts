@@ -9,7 +9,7 @@ import { readState, writeState } from "../src/state.ts";
 import { LocalMemoryBackend } from "../src/memory/backend.ts";
 import { activeTopic, addDirection, createTopic, FEEDBACK_PATH, markIdea, orderIdeas, parseIdeas, parseMarks, readDirection, resolveTopic, setActiveTopic, TopicError, topicFromIdea, type Idea } from "../src/topics.ts";
 import { checkResultsRepository } from "../src/github.ts";
-import { loadEnvFile } from "../src/cli/main.ts";
+import { loadEnvFile } from "../src/cli/commands.ts";
 import { ROOT, copyWorkspace, tempDir } from "./helpers.ts";
 
 function workspace(): Paths {
@@ -177,6 +177,10 @@ test("only EVERLOOP_ settings are read from .env, and the shell wins", () => {
   assert.equal(process.env.EVERLOOP_TEST_A, "from-file");
   assert.equal(process.env.EVERLOOP_TEST_B, "from-shell");
   assert.equal(process.env.OTHER_TEST, undefined);
+  // A key that was corrected in the file while the live screen or the office is open.
+  writeFileSync(join(root, ".env"), "EVERLOOP_TEST_A=corrected\nEVERLOOP_TEST_B=corrected\n");
+  loadEnvFile(root);
+  assert.deepEqual([process.env.EVERLOOP_TEST_A, process.env.EVERLOOP_TEST_B], ["corrected", "from-shell"]);
 });
 
 test("the results repository check explains what is missing", async () => {

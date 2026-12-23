@@ -55,6 +55,8 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
     res.setHeader("Content-Security-Policy", policy);
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "no-referrer");
+    // Other websites cannot show the pictures of the team either.
+    res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
     const url = new URL(req.url ?? "/", "http://office");
     if (!url.pathname.startsWith("/api/")) return page(req, res);
     void answer(req, res, url).catch((e: unknown) => {
@@ -69,6 +71,8 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
       if (!isOwnPage(req)) return send(res, 403, { error: "Only the office itself may do that" });
       const parsed = actionSchema.safeParse(JSON.parse(await body(req)));
       if (!parsed.success) throw new Error(parsed.error.issues.map((i) => i.message).join("; "));
+      // Uploading takes a while and has nothing to do with sessions, so stopping one never waits for it.
+      if (parsed.data.action === "preview") return send(res, 200, { said: await act(office, parsed.data) });
       const said = await inTurn(async () => {
         try {
           return await act(office, parsed.data);
@@ -81,9 +85,14 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
     if (req.method !== "GET") return send(res, 405, { error: "Not possible" });
     switch (url.pathname) {
       case "/api/state":
-        return send(res, 200, await office.state({ session: q.get("session"), seq: Number(q.get("seq")) || 0 }));
+        return send(res, 200, await office.state({ session: q.get("session"), seq: Number(q.get("seq")) || 0, screens: Number(q.get("screens")) || 0 }));
       case "/api/story":
         return send(res, 200, await office.story(q.get("session") ?? ""));
+      case "/api/picture": {
+        const picture = (await office.screens(q.get("session") ?? "")).picture(q.get("id") ?? "");
+        if (!picture) return send(res, 404, { error: "This picture is not there any more" });
+        return void res.writeHead(200, { "Content-Type": picture.type, "Content-Length": picture.data.length, "Cache-Control": "private, max-age=86400, immutable" }).end(picture.data);
+      }
       case "/api/page":
         return send(res, 200, await readPage(office, q));
       case "/api/list":

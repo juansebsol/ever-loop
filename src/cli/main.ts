@@ -1,9 +1,6 @@
 import { ConfigError } from "../config/load.ts";
 import { TopicError } from "../topics.ts";
 import { describeApiError } from "../anthropic/client.ts";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { parseEnv } from "node:util";
 import { createClient } from "../anthropic/client.ts";
 import * as cmd from "./commands.ts";
 import { LiveScreen } from "./live/app.ts";
@@ -26,6 +23,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
   run: { run: cmd.cmdRun, usage: 'run [topic] [--note "TEXT"] [--cap USD] [--ignore-daily] [--dry-run] [--no-watch] [--no-repo]', summary: "Start a session in Anthropic's cloud", group: "Work" },
   explore: { run: cmd.cmdExplore, usage: 'explore [--about "AREA"] [--cap USD] [--ignore-daily] [--dry-run] [--no-watch] [--no-repo]', summary: "Start a session that looks for new topics", group: "Work" },
   build: { run: cmd.cmdBuild, usage: 'build [list] | build new <name> --goal "TEXT" [--title T] [--must "TEXT"] [--style "TEXT"] [--files FOLDER] [--repo URL] [--ask-first] | build plan <name> | build change <name> "TEXT" --cap USD | build continue <name> --cap USD [--note "TEXT"] | build approve <name> --cap USD [--note "TEXT"]', summary: "Have the team plan, design, build and test something", group: "Work" },
+  preview: { run: cmd.cmdPreview, usage: "preview [build]", summary: "Put a build's website on Vercel, to click through (only you can open it)", group: "Work" },
   continue: { run: cmd.cmdContinue, usage: 'continue [topic] [session] --wrap-up | --add USD  [--note "TEXT"] [--ignore-daily] [--no-watch]', summary: "Continue a stopped session: finish it up, or give it more money", group: "Work" },
   watch: { run: cmd.cmdWatch, usage: "watch [topic] [session]", summary: "Follow a session live (Ctrl-C detaches)", group: "Work" },
   tell: { run: cmd.cmdTell, usage: 'tell [topic] "TEXT" [--now]', summary: "Send a message to the session that is running", group: "Work" },
@@ -103,23 +101,10 @@ export function parseArgv(argv: string[]): { args: string[]; flags: cmd.Flags } 
   return { args, flags };
 }
 
-/**
- * Read EVERLOOP_* settings from the git-ignored .env file. Variables already
- * set in the shell win. Other names are ignored on purpose: an empty
- * ANTHROPIC_API_KEY copied from .env.example would hide an `ant` sign-in.
- */
-export function loadEnvFile(root: string): void {
-  const file = join(root, ".env");
-  if (!existsSync(file)) return;
-  for (const [key, value] of Object.entries(parseEnv(readFileSync(file, "utf8")))) {
-    if (key.startsWith("EVERLOOP_") && value && !process.env[key]) process.env[key] = value;
-  }
-}
-
 /** The live screen, for `npm start` and for the CLI without a command. */
 async function live(): Promise<number> {
   const paths = cmd.resolveCtxPaths();
-  loadEnvFile(paths.root);
+  cmd.loadEnvFile(paths.root);
   await new LiveScreen({ client: createClient(), paths, terminal: new RealTerminal(), command: main, openPath }).run();
   return 0;
 }
@@ -149,7 +134,7 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     }
     const paths = cmd.resolveCtxPaths();
-    loadEnvFile(paths.root);
+    cmd.loadEnvFile(paths.root);
     await spec.run({ paths, args, flags });
     return 0;
   } catch (e) {

@@ -137,6 +137,19 @@ Good to know:
 
 The same as commands: `npm run everloop -- build --help`.
 
+### See the website
+
+"Preview it in the browser", in the menu of a build, puts the website on
+[Vercel](https://vercel.com) and gives you a link. It works as soon as the team has
+published a first part, also while it goes on building, and costs no credits. Only
+you can open the link, signed in to Vercel, also on your phone.
+
+Once, before the first preview: create a key on
+[Vercel's token page](https://vercel.com/account/tokens) and put it into `.env` as
+`EVERLOOP_VERCEL_TOKEN=...`. The key stays on your computer; the team never gets it.
+Vercel's free plan is for personal use, paid client work needs its paid plan. It
+works for Next.js, Nuxt, Astro, SvelteKit, Gatsby, Vite and plain HTML.
+
 ## Your rules for each role
 
 What a role must always or never do, such as which frameworks to use, stands in
@@ -198,6 +211,9 @@ and a click on a person or a bubble shows everything they said. Write to the tea
 bar at the bottom. All menus of the live screen are there too. Drag to turn the room,
 scroll to get closer.
 
+Click a computer to see what is on it: the pictures someone looked at, the files they
+wrote and the commands they ran. It changes while they work, and costs nothing.
+
 ```bash
 npm --prefix office install   # once
 npm --prefix office start     # then open http://localhost:4310
@@ -216,6 +232,7 @@ CLI, and asks before it spends anything. Closing it does not stop a session.
 | `watch`, `tell`, `stop` | Follow a running session, send it a message, or stop it |
 | `topic`, `steer`, `ideas` | Choose what is researched |
 | `build` | Have something built: `new`, `plan`, `change`, `continue`, `approve` |
+| `preview` | See a build's website in the browser |
 | `rules` | Your own rules for each role |
 | `brief` | What one session did |
 | `report`, `status` | The whole topic; team, budget and recent sessions |

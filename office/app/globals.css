@@ -974,7 +974,7 @@ input[type="radio"]:checked::before {
 }
 
 /* What the CLI prints has long lines. */
-.panel:has(.body > pre) {
+.panel:has(.body > :is(pre, .screen)) {
   z-index: 3;
   width: min(940px, calc(100% - var(--gap) * 2));
 }
@@ -1347,6 +1347,277 @@ li::marker {
   gap: 9px;
   padding: 14px 0;
   border-top: 1px solid var(--line);
+}
+
+/* ---- What is on a computer ---- */
+
+.screen {
+  display: grid;
+  gap: 20px;
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: -13px;
+}
+
+.tabs button {
+  padding: 6px 13px 7px;
+  border-radius: 99px;
+  color: var(--soft);
+  font-size: 14px;
+  font-weight: 540;
+}
+
+.tabs button:hover {
+  background: var(--fill);
+  color: var(--ink);
+}
+
+.tabs button[aria-pressed="true"] {
+  background: var(--fill-more);
+  color: var(--ink);
+}
+
+.tabs small {
+  margin-left: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.screen figure {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+  margin: 0;
+}
+
+.screen figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 14px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.screen time,
+.screen figcaption a {
+  color: var(--soft);
+  font-size: 13.5px;
+}
+
+.screen figcaption a[href^="/api"] {
+  margin-left: auto;
+}
+
+/* A dark bed, because most websites are light. Long pages scroll inside. */
+.picture {
+  max-height: 62vh;
+  border-radius: 12px;
+  background: #12161e;
+  box-shadow: 0 0 0 1px var(--line);
+  overflow: auto;
+}
+
+.picture img {
+  display: block;
+  max-width: 100%;
+  margin: 0 auto;
+}
+
+.office .screen pre {
+  position: relative;
+  max-height: 56vh;
+  margin: 0;
+  padding: 14px 16px 16px;
+  border-radius: 12px;
+  background: #171c26;
+  box-shadow: 0 0 0 1px var(--line);
+  color: #dde3ee;
+  font: 12.5px/1.6 ui-monospace, "SF Mono", Menlo, monospace;
+  tab-size: 2;
+  overflow: auto;
+}
+
+/* Beside others, each of them takes less. */
+.office .screen figure:not(:only-of-type) > pre {
+  max-height: 34vh;
+}
+
+.office .screen pre.typed {
+  max-height: 24vh;
+  margin-bottom: -9px;
+  padding-bottom: 12px;
+  border-radius: 12px 12px 0 0;
+  background: #202735;
+  color: #fff;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.office .screen pre.typed + pre {
+  max-height: 36vh;
+  border-radius: 0 0 12px 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.office .screen pre[data-quiet="true"] {
+  color: #9aa5b8;
+}
+
+.office .screen pre[data-failed="true"] {
+  color: #ffb3a8;
+}
+
+.office .screen pre :is(mark, ins, del) {
+  display: inline-block;
+  min-width: 100%;
+  color: inherit;
+  text-decoration: none;
+}
+
+.office .screen pre :is(mark, ins) {
+  background: rgb(96 200 140 / 0.17);
+}
+
+.office .screen pre del {
+  background: rgb(240 110 95 / 0.17);
+}
+
+.thumbs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 16px 12px;
+}
+
+.thumbs button {
+  display: grid;
+  gap: 5px;
+  width: 100%;
+  border-radius: 9px;
+}
+
+.thumbs img {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: 9px;
+  background: #12161e;
+  box-shadow: 0 0 0 1px var(--line);
+  object-fit: cover;
+  object-position: top;
+}
+
+.thumbs button:hover img {
+  box-shadow: 0 0 0 2px var(--soft);
+}
+
+.thumbs button[aria-pressed="true"] img {
+  box-shadow: 0 0 0 2.5px var(--ink);
+}
+
+.versions {
+  margin: 0 -12px;
+}
+
+.versions li > :is(a, span) {
+  display: block;
+  padding: 7px 12px 8px;
+}
+
+.versions button {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  width: 100%;
+  padding: 7px 12px 8px;
+  border-radius: 10px;
+}
+
+.versions :is(span, a) {
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.versions b {
+  font-weight: 560;
+}
+
+.versions time {
+  flex: none;
+}
+
+.versions button:hover {
+  background: var(--fill);
+}
+
+.versions button[aria-pressed="true"] {
+  background: var(--fill-more);
+}
+
+.screen .more {
+  justify-self: start;
+  padding: 8px 17px 9px;
+  border-radius: 12px;
+  background: var(--fill-more);
+  font-weight: 560;
+}
+
+.peek {
+  display: block;
+  border-radius: 14px;
+  background: var(--fill-more);
+  overflow: hidden;
+}
+
+.peek img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  background: #12161e;
+  object-fit: cover;
+  object-position: top;
+}
+
+.peek span {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 12px 16px 13px;
+  font-weight: 560;
+  line-height: 1.25;
+}
+
+.body > .peek {
+  flex: none;
+  padding: 0;
+  text-align: left;
+}
+
+.preview ol {
+  display: grid;
+  gap: 10px;
+  padding-left: 20px;
+  list-style: decimal;
+}
+
+.preview a.wide {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border-radius: 12px;
+  font-weight: 560;
+  text-decoration: none;
+}
+
+.preview code {
+  font: 13px ui-monospace, "SF Mono", Menlo, monospace;
+  overflow-wrap: anywhere;
 }
 
 /* ---- Buttons and forms ---- */
@@ -1768,7 +2039,7 @@ fieldset legend {
   }
 
   .panel,
-  .panel:has(.body > pre) {
+  .panel:has(.body > :is(pre, .screen)) {
     inset: 38% 0 0;
     z-index: 4;
     width: 100%;

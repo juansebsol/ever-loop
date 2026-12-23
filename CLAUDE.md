@@ -53,7 +53,8 @@ Three kinds of work (`mode`): `research`, `explore` (finds new topics) and
   each command is in the menus, `view.ts` pure drawing, `activity.ts` events to
   clock, log and steps, `terminal.ts`).
   `topics.ts` (active topic, direction, ideas), `builds.ts` (new builds, their
-  files, `approvalOf`), `rules.ts` (the owner's rules), `github.ts` (repo check).
+  files, `approvalOf`), `rules.ts` (the owner's rules), `github.ts` (repo check),
+  `previews.ts` (a build's website on Vercel).
   Modules: `config` (schema, YAML loading, cron math), `budget` (policy,
   preflight, spend ledger), `anthropic` (client, provision, sessions,
   deployments, prompt rendering, upload of the harness or of a build's files
@@ -83,7 +84,7 @@ Three kinds of work (`mode`): `research`, `explore` (finds new topics) and
   tested). `scene/` draws it with three.js: `Room.tsx` furniture, `figure.ts` and
   `Person.tsx` people, `portrait.ts` their pictures in the list, `Light.tsx` and
   `picture.ts` light and the finished picture, `fuse.ts` makes one mesh of all parts that
-  never move. `ui/` has the panels, `app/globals.css` all colors and sizes. `src/` knows nothing about it, and the CLI must not change for it.
+  never move. `server/screens.ts` keeps what was on the team's computers. `ui/` has the panels, `app/globals.css` all colors and sizes. `src/` knows nothing about it, and the CLI must not change for it.
 - `.everloop/` local state (git-ignored): `active-topic`,
   `topics/<name>/state.json` (resource ids, fingerprints, applied schedule),
   demo memory, mirror, outputs.
@@ -159,6 +160,9 @@ Three kinds of work (`mode`): `research`, `explore` (finds new topics) and
 - Event stream has no replay: open the stream, then list history, dedupe by id.
 - Limited networking: `allowed_hosts` (wildcards like `*.hf.co` allowed)
   also restricts web tools. Claude API calls from inside are rejected.
+- Tool results of all agents, the manager included, are in
+  `sessions.threads.events.list`, with pictures as base64. The `read` tool does show
+  pictures in the sandbox (234 of them in the first build session).
 - Deployments: 5-field cron + IANA timezone, jitter up to 9 minutes, no
   backfill, errors auto-pause. Omitting `schedule` makes it manual-only.
 
@@ -248,6 +252,18 @@ Three kinds of work (`mode`): `research`, `explore` (finds new topics) and
   beside the active topic like exploration, are never the active topic, never on a
   schedule, and exploration is not told about them. Results go to
   `builds/<date>-<name>/` in the results repository or to a repository of their own.
+- Previews (December 2026, asked for by the owner): the build's folder goes from GitHub to
+  Vercel as plain files, so it works during a session, after every published part.
+  Not through Vercel's Git connection: it refuses commits of private repositories by
+  others than the account's members, and the team commits as "EverLoop". Only the owner
+  starts one; the key is `EVERLOOP_VERCEL_TOKEN` in `.env`. A new Vercel project gets
+  `ssoProtection: all` before any upload, because its first deployment always counts as
+  production. The state is in `.everloop/topics/<name>/preview.json`. Vercel's free
+  plan forbids commercial use.
+- Computers in the office (same request): a click shows the pictures, files and commands
+  of that person. They come from the steps that the office loads anyway: no model call,
+  no live video. Only png, jpeg, gif and webp are served. Watched again, a computer
+  shows only what was there at that moment.
 - The owner approved the open web for builds only; research keeps its allowlist.
   The team never puts anything online. Option B (three versions, a taste profile, a
   nightly job list) was offered and not chosen.
@@ -278,7 +294,7 @@ Three kinds of work (`mode`): `research`, `explore` (finds new topics) and
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 109 TypeScript and 45
+repository) and the live screen. `npm run check` runs 115 TypeScript and 45
 Python tests.
 
 The video-upscaling team was provisioned on 2026-12-21 and read back to verify
@@ -295,10 +311,12 @@ yet, because a continued session keeps its old ones; compare the next one with
 those numbers. Not yet done (needs the owner's approval in that conversation):
 any schedule.
 
-Builds, the designer and tester roles and the rules are finished and tested with a
-fake client; no build session has run yet, so its cost is unknown. Not known either: whether the `read` tool shows pictures in the
-sandbox (the docs do not say), and whether files of an idle session survive for days
-(the instructions cope with an empty disk).
+The owner ran the first build session on 2026-12-22: `fernando-solano-website` (Next.js),
+finished on its own after 199 minutes for $44.89 of $45.45, published in
+`ever-loop-results`. So builds, the designer and the tester work live. Not known yet:
+whether files of an idle session survive for days (the instructions cope with an empty
+disk). Previews are tested with a pretend Vercel only: the first real one needs the
+owner's key. Reading that build from GitHub works live (67 files, 6 MB, 4 seconds).
 
 The owner ran two exploration sessions on 2026-12-22 (UTC): $5.24 in 12 minutes
 and $6.11 in 15 minutes, each with a $20 cap, nine ideas together. Both ended by

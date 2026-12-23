@@ -103,6 +103,72 @@ test("the state shows the running session, and what is new after that", async (t
   assert.deepEqual(later.feed.map((x) => x.text), ["Compression is next."]);
 });
 
+test("the computers show pictures, files and commands of the team, and nothing else", async (t) => {
+  const { state, session, f, o, ask, own } = await office(t);
+  session("running");
+  f.threads.push({ id: "t1", parent_thread_id: "t0", agent: { name: "everloop-video-upscaling-developer" }, status: "running", created_at: now(), updated_at: now(), usage: {} });
+  const png = Buffer.from("not really a png");
+  let n = 0;
+  const step = (name: string, input: object, content?: object[], is_error = false) => {
+    const id = `s${++n}`;
+    const use = { id, type: "agent.tool_use", name, input, processed_at: now() };
+    return content ? [use, { id: `r${n}`, type: "agent.tool_result", tool_use_id: id, content, is_error, processed_at: now() }] : [use];
+  };
+  const image = (media_type: string) => [{ type: "image", source: { type: "base64", media_type, data: png.toString("base64") } }];
+  const steps = [
+    ...step("write", { file_path: "/w/a.ts", content: "const a = 1;\nconst b = 2;" }, say("ok")),
+    ...step("edit", { file_path: "/w/a.ts", old_string: "b = 2", new_string: "b = $&3" }, say("ok")),
+    ...step("edit", { file_path: "/w/a.ts", old_string: "gone", new_string: "x" }, say("not found"), true),
+    ...step("edit", { file_path: "/w/other.ts", old_string: "one", new_string: "two" }, say("ok")),
+    ...step("read", { file_path: "/w/home.png" }, image("image/png")),
+    ...step("read", { file_path: "/w/evil.svg" }, image("image/svg+xml")),
+    ...step("read", { file_path: "/w/a.ts" }, say("const a = 1;")),
+    ...step("bash", { command: "npm test" }),
+  ];
+  f.threadEvents.set("t1", steps);
+  await o.reload();
+  // The steps come a moment after the session itself.
+  let screens = (await state()).screens;
+  for (let i = 0; i < 50 && screens.length < 5; i++) screens = (await state()).screens;
+  assert.deepEqual(screens.map((s) => [s.who, s.kind, s.title]), [
+    ["Developer", "file", "/w/a.ts"],
+    ["Developer", "file", "/w/a.ts"],
+    ["Developer", "file", "/w/other.ts"],
+    ["Developer", "picture", "/w/home.png"],
+    ["Developer", "command", "npm test"],
+  ]);
+  const text = async (i: number) => (await ask(`/api/list?name=screen&session=sesn_1&id=${screens[i]!.id}`)).body;
+  assert.deepEqual(await text(1), { text: "const a = 1;\nconst b = $&3;", change: { from: "b = 2", to: "b = $&3" } });
+  assert.deepEqual(await text(2), { text: null, change: { from: "one", to: "two" } });
+  assert.deepEqual(await text(4), { text: "npm test" });
+
+  // The command is done. The same page of steps is read again, and nothing shows up twice.
+  steps.push({ id: "r8", type: "agent.tool_result", tool_use_id: "s8", content: say("\x1b[31m2 failed\x1b[0m"), is_error: true, processed_at: now() } as never);
+  await o.reload();
+  for (let i = 0; i < 50 && !(await text(4)).output; i++);
+  assert.deepEqual(await text(4), { text: "npm test", output: "2 failed", failed: true });
+  assert.deepEqual((await state(`?session=sesn_1&screens=${screens.length}`)).screens, []);
+
+  const picture = await ask(`/api/picture?session=sesn_1&id=${screens[3]!.id}`);
+  assert.equal(picture.body, png.toString());
+  assert.equal(picture.headers["content-type"], "image/png");
+  assert.equal(picture.headers["x-content-type-options"], "nosniff");
+  assert.equal(picture.headers["cross-origin-resource-policy"], "same-origin");
+  assert.equal((await ask("/api/picture?session=sesn_1&id=s6")).status, 404);
+  assert.equal((await ask(`/api/picture?session=sesn_1&id=${screens[3]!.id}`, { headers: { Host: `evil.example:${own.split(":")[1]}` } })).status, 403);
+});
+
+test("a preview without a key says how to get one, and sends nothing", async (t) => {
+  const before = process.env.EVERLOOP_VERCEL_TOKEN;
+  delete process.env.EVERLOOP_VERCEL_TOKEN;
+  t.after(() => before === undefined || (process.env.EVERLOOP_VERCEL_TOKEN = before));
+  const { act, ask } = await office(t);
+  await act({ action: "new-build", name: "bakery", goal: "A small website for a bakery.", askFirst: false });
+  const { key, state, keyName } = (await ask("/api/list?name=preview&of=bakery")).body;
+  assert.deepEqual([key, state, keyName], [false, "none", "EVERLOOP_VERCEL_TOKEN"]);
+  assert.match((await act({ action: "preview", build: "bakery" })).body.error, /key from Vercel/);
+});
+
 test("starting keeps to the limits, and to one session at a time", async (t) => {
   const { act, session, f } = await office(t);
   assert.match((await act({ action: "start", topic: "video-upscaling", usd: 50 })).body.error, /\$10/);

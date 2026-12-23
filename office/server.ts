@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import next from "next";
 import { createClient } from "../src/anthropic/client.ts";
-import { loadEnvFile } from "../src/cli/main.ts";
+import { loadEnvFile } from "../src/cli/commands.ts";
 import { openPath } from "../src/cli/ui.ts";
 import { paths } from "../src/paths.ts";
 import { handler } from "./server/http.ts";

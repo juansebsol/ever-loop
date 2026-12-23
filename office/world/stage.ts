@@ -1,4 +1,5 @@
-import type { FeedItem, OfficeState, Person, SessionInfo, Story } from "../server/types.ts";
+import type { FeedItem, OfficeState, Person, ScreenItem, SessionInfo, Story } from "../server/types.ts";
+import { DESKS } from "./plan.ts";
 import { World, type Wanted } from "./world.ts";
 
 /**
@@ -16,6 +17,7 @@ const BUSY_MS = 25_000;
 export interface Replay {
   session: SessionInfo;
   feed: FeedItem[];
+  screens: ScreenItem[];
   from: number;
   to: number;
   /** The moment of the session that is shown. */
@@ -37,6 +39,10 @@ export class Stage {
   /** Everything of the session shown live, in the order it happened. */
   feed: FeedItem[] = [];
   seq = 0;
+  /** What was on their computers, in the order it became known. */
+  #screens: ScreenItem[] = [];
+  /** The last picture each of them looked at, up to the moment shown. */
+  pictures = new Map<string, ScreenItem>();
   people: Seen[] = [];
   replay: Replay | null = null;
   /** Goes up when something changed that is shown outside the 3D view. */
@@ -58,17 +64,43 @@ export class Stage {
     return this.replay ? this.replay.feed.slice(0, this.#next) : this.feed;
   }
 
+  /** How much of `screens` is known already. */
+  get seen(): number {
+    return this.#screens.length;
+  }
+
+  /** What was on someone's computer up to the moment shown, latest first. */
+  screenOf(name: string): ScreenItem[] {
+    const { replay } = this;
+    return (replay?.screens ?? this.#screens).filter((i) => i.who === name && (!replay || Date.parse(i.at) <= replay.at)).sort((a, b) => b.at.localeCompare(a.at));
+  }
+
+  /** Whose computer is on each desk: of whoever sits there, else of someone of that role without a desk. */
+  computers(): Map<string, string> {
+    const at = new Map<string, string>();
+    if (!this.session) return at;
+    for (const a of this.world.actors.values()) if (a.desk) at.set(a.desk.id, a.name);
+    const seated = new Set(at.values());
+    for (const p of this.people) {
+      const free = seated.has(p.name) ? undefined : DESKS.find((d) => d.role === p.role && !at.has(d.id));
+      if (free) at.set(free.id, p.name);
+    }
+    return at;
+  }
+
   receive(state: OfficeState, now = Date.now()): void {
     const before = this.state;
     const other = before === null || state.session?.id !== before.session?.id;
     this.state = state;
     if (other) {
       this.feed = [];
+      this.#screens = [];
       this.seq = 0;
       this.#told.clear();
     }
     this.seq = Math.max(this.seq, ...state.feed.map((f) => f.seq));
     if (state.feed.length) this.feed = [...this.feed, ...state.feed].sort((a, b) => a.at.localeCompare(b.at));
+    this.#screens.push(...state.screens);
     this.version++;
     if (this.replay) return;
     this.#showLive(other, now);
@@ -76,6 +108,7 @@ export class Stage {
   }
 
   #showLive(placed: boolean, now = Date.now()): void {
+    this.pictures = lastPictures(this.#screens);
     const s = this.state!;
     const doing = new Map(this.feed.filter((f) => f.step).map((f) => [f.who, f.text]));
     this.people = s.session
@@ -103,11 +136,11 @@ export class Stage {
   // -------------------------------------------------------------------------
   // Watching a session again
 
-  watch({ session, feed }: Story): void {
+  watch({ session, feed, screens }: Story): void {
     const sorted = feed.toSorted((a, b) => a.at.localeCompare(b.at));
     const from = Date.parse(session.people[0]?.joinedAt ?? session.createdAt);
     const to = Math.max(from, ...sorted.slice(-1).map((f) => Date.parse(f.at)));
-    this.replay = { session: { ...session, running: false }, feed: sorted, from, to, at: from, playing: true, speed: 1 };
+    this.replay = { session: { ...session, running: false }, feed: sorted, screens, from, to, at: from, playing: true, speed: 1 };
     this.seek(from);
   }
 
@@ -141,6 +174,7 @@ export class Stage {
 
   #showThen(placed: boolean): void {
     const r = this.replay!;
+    this.pictures = lastPictures(r.screens, r.at);
     this.people = peopleAt(r.session, r.feed.slice(0, this.#next), r.at, r.at >= r.to);
     this.#want(placed, r.at);
     this.version++;
@@ -173,6 +207,12 @@ export class Stage {
     }
     this.world.tick(seconds);
   }
+}
+
+function lastPictures(screens: readonly ScreenItem[], until = Infinity): Map<string, ScreenItem> {
+  const last = new Map<string, ScreenItem>();
+  for (const i of screens) if (i.kind === "picture" && Date.parse(i.at) <= until && i.at >= (last.get(i.who)?.at ?? "")) last.set(i.who, i);
+  return last;
 }
 
 const who = ({ name, role }: Person) => ({ name, role });

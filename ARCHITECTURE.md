@@ -45,7 +45,7 @@ flowchart LR
 |---|---|---|
 | **Your Mac** | `everloop` CLI: validates config, provisions resources, starts and watches sessions, enforces budget preflight, downloads outputs, mirrors memory, renders reports. The offline demo and all tests. | Node 24+, Python 3.10+ for the demo. Nothing runs in the background. |
 | **Anthropic** | The agents (Opus 5.6 and Sonnet 5.6), the sandbox container where their tools run (bash, files, web), the memory store, uploaded files, the session event log, scheduled deployments, budget enforcement. | An API credential; Managed Agents beta access. |
-| **External** | The web (allowlisted hosts only for research, any for builds). Optional: one GitHub repository for results (fine-grained token, that repository only). Later: GPU providers and the home RTX 3070 worker, each behind its own spend cap. | Nothing until you enable it. |
+| **External** | The web (allowlisted hosts only for research, any for builds). Optional: one GitHub repository for results (fine-grained token, that repository only), and Vercel for previews of websites. Later: GPU providers and the home RTX 3070 worker, each behind its own spend cap. | Nothing until you enable it. |
 
 There is no EverLoop server, no daemon, no local cron, no webhook endpoint
 and no database. State lives in three places: your config files (git), the
@@ -159,6 +159,10 @@ Layered, from hardest to softest (details in
 - Builds can reach any website, so a malicious page could try to make the team
   leak what it can read: the attached files, that build's memory and the clone of
   the repository it publishes to. A repository of its own keeps other work out.
+- A preview is started by you, never by the team. Your computer copies the files
+  of the build from GitHub to Vercel, which runs them there. The Vercel project is
+  created so that only your Vercel account can open it; if Vercel does not confirm
+  that, nothing is uploaded.
 - The experiment harness under `research/` is trusted, reviewed code.
   Agent-written strategies go in its `experimental/` package and are never
   promoted or run on your PC without review.
@@ -175,6 +179,7 @@ src/
   cli/live/                      the live screen (npm start)
   topics.ts                      active topic, direction, ideas, new topics
   builds.ts                      new builds, their files, how far the team may go
+  previews.ts                    a build's website on Vercel, to look at
   rules.ts                       the owner's rules for each role
   github.ts                      read-only check of the results repository
   config/                        lab.yaml + everloop.yaml schema, loading, cron math

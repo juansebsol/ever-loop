@@ -1,5 +1,5 @@
 import { useFrame, type ThreeEvent } from "@react-three/fiber";
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BoxGeometry, BufferGeometry, Color, CylinderGeometry, Euler, Group, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, PlaneGeometry, Quaternion, Vector3 } from "three";
 import type { Role } from "../server/types.ts";
 import { ROLE_COLORS } from "../world/look.ts";
@@ -252,10 +252,63 @@ const onScreen = (role: Role) =>
 
 const LOOKS_UP = 0.06;
 
-function Screen({ at, w = 0.62, on, role, turn = 0 }: { at: Vec; w?: number; on: boolean; role: Role; turn?: number }) {
+/** A computer on a desk: whose it is, and the last picture they looked at. */
+export interface Computer {
+  name: string;
+  picture: string | null;
+}
+
+/** For the screens of one desk. */
+const OnDesk = createContext<{ picture: string | null; click?(): void; point?(at: boolean): void }>({ picture: null });
+
+/** A picture of any shape as it looks on a monitor: its upper part, as in a browser. */
+function usePicture(src: string | null, shape: number): MeshBasicMaterial | null {
+  const [shown, setShown] = useState<MeshBasicMaterial | null>(null);
+  useEffect(() => {
+    if (!src) return setShown(null);
+    let current = true;
+    const image = new Image();
+    image.src = src;
+    image.decode().then(
+      () => {
+        if (!current) return;
+        const wide = 640;
+        const high = Math.round(wide / shape);
+        const { naturalWidth: w, naturalHeight: h } = image;
+        const size = Math.max(wide / w, high / h);
+        setShown(new MeshBasicMaterial({ map: drawn(wide, high, (c) => c.drawImage(image, (wide - w * size) / 2, 0, w * size, h * size)) }));
+      },
+      () => {}, // the last one stays
+    );
+    return () => void (current = false);
+  }, [src, shape]);
+  useEffect(() => () => (shown?.map?.dispose(), shown?.dispose()), [shown]);
+  return shown;
+}
+
+function Screen({ at, w = 0.62, on, role, turn = 0, second }: { at: Vec; w?: number; on: boolean; role: Role; turn?: number; /** Beside the main one: it never shows the picture. */ second?: boolean }) {
   const h = w * 0.6;
+  const { picture, click, point } = useContext(OnDesk);
+  const real = usePicture(second ? null : picture, (w - 0.028) / (h - 0.028));
   return (
-    <group position={at} rotation-y={turn}>
+    <group
+      position={at}
+      rotation-y={turn}
+      onClick={
+        click &&
+        ((e: ThreeEvent<MouseEvent>) => {
+          if (e.delta > 4) return; // the view was turned
+          e.stopPropagation();
+          click();
+        })
+      }
+      onPointerOver={point && ((e: ThreeEvent<PointerEvent>) => (e.stopPropagation(), point(true)))}
+      onPointerOut={point && (() => point(false))}
+    >
+      {/* Unseen, and a little larger, so that it is easy to hit. */}
+      <mesh position={[0, 0.1 + h / 2, 0]} visible={false}>
+        <boxGeometry args={[w + 0.16, h + 0.26, 0.2]} />
+      </mesh>
       <Box at={[0, 0, 0.05]} size={[0.2, 0.01, 0.16]} color={STEEL} finish="metal" round={0.004} />
       <Box at={[0, 0, 0.06]} size={[0.07, 0.22, 0.012]} color={STEEL} finish="metal" round={0.005} />
       <group position={[0, 0.12, 0]} rotation-x={LOOKS_UP}>
@@ -263,8 +316,8 @@ function Screen({ at, w = 0.62, on, role, turn = 0 }: { at: Vec; w?: number; on:
         <mesh position={[0, h / 2, -0.0098]} rotation-y={Math.PI} material={paint("#0d0f13", "gloss")}>
           <planeGeometry args={[w - 0.004, h - 0.004]} />
         </mesh>
-        {on && (
-          <mesh position={[0, h / 2, -0.0106]} rotation-y={Math.PI} material={onScreen(role)} userData={LIVE}>
+        {(on || real) && (
+          <mesh position={[0, h / 2, -0.0106]} rotation-y={Math.PI} material={real ?? onScreen(role)} userData={LIVE}>
             <planeGeometry args={[w - 0.028, h - 0.028]} />
           </mesh>
         )}
@@ -360,7 +413,7 @@ function Workplace({ desk, world, on }: { desk: Desk; world: World; on: boolean 
         {role === "developer" && (
           <>
             <Screen at={[-0.18, 0.747, 0.15]} w={0.6} on={on} role={role} turn={-0.1} />
-            <Screen at={[0.42, 0.747, 0.1]} w={0.44} on={on} role={role} turn={0.34} />
+            <Screen at={[0.42, 0.747, 0.1]} w={0.44} on={on} role={role} turn={0.34} second />
             <Keyboard x={-0.08} />
             <Mug at={[0.62, 0.747, -0.18]} color="#5b6b74" />
           </>
@@ -748,7 +801,20 @@ const Fixed = memo(function Fixed({ world }: { world: World }) {
   );
 });
 
-export function Room({ world, busy, board, font, onThing, onHover }: { world: World; busy: ReadonlySet<string>; board: string; font: string; onThing(thing: Thing): void; onHover(thing: Thing | null): void }) {
+export interface RoomProps {
+  world: World;
+  busy: ReadonlySet<string>;
+  /** By desk. */
+  computers: ReadonlyMap<string, Computer>;
+  board: string;
+  font: string;
+  onThing(thing: Thing): void;
+  onComputer(name: string): void;
+  onHover(thing: Thing | null): void;
+  onDesk(desk: string | null): void;
+}
+
+export function Room({ world, busy, computers, board, font, onThing, onComputer, onHover, onDesk }: RoomProps) {
   const thing = (name: Thing, children: ReactNode) => (
     <group
       onClick={(e: ThreeEvent<MouseEvent>) => {
@@ -767,9 +833,14 @@ export function Room({ world, busy, board, font, onThing, onHover }: { world: Wo
   return (
     <group ref={all}>
       <Fixed world={world} />
-      {DESKS.map((d) => (
-        <Workplace key={d.id} desk={d} world={world} on={busy.has(d.id)} />
-      ))}
+      {DESKS.map((d) => {
+        const mine = computers.get(d.id);
+        return (
+          <OnDesk key={d.id} value={mine ? { picture: mine.picture, click: () => onComputer(mine.name), point: (at) => onDesk(at ? d.id : null) } : { picture: null }}>
+            <Workplace desk={d} world={world} on={busy.has(d.id)} />
+          </OnDesk>
+        );
+      })}
       {thing("door", <Door world={world} />)}
       {thing("board", <WhiteBoard text={board} font={font} />)}
       {thing("shelf", <Shelf />)}

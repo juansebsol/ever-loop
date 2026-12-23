@@ -8,7 +8,7 @@ import { memberSettings, teamRoles } from "../../src/anthropic/resources.ts";
 import { canContinue, downloadOutputs, isActive, scheduleReservation } from "../../src/anthropic/sessions.ts";
 import { listLabSessions, readExternalSpend, summarizeSpend, type SessionSpend } from "../../src/budget/ledger.ts";
 import { approvalOf } from "../../src/builds.ts";
-import { resultsToken, writeBrief } from "../../src/cli/commands.ts";
+import { previewOptions, resultsToken, writeBrief } from "../../src/cli/commands.ts";
 import { Activity, SESSION_EVENTS, THREAD_EVENTS } from "../../src/cli/live/activity.ts";
 import { inShort } from "../../src/cli/live/app.ts";
 import { COMMANDS, parseArgv } from "../../src/cli/main.ts";
@@ -19,9 +19,11 @@ import { capture } from "../../src/cli/ui.ts";
 import { listBuilds, listProjects, listTopics, loadProject, type LoadedProject } from "../../src/config/load.ts";
 import { RemoteMemoryBackend } from "../../src/memory/backend.ts";
 import { isBuild, projectStateDir, type Paths } from "../../src/paths.ts";
+import { makePreview, readPreview, VERCEL_KEY, VERCEL_KEY_PAGE } from "../../src/previews.ts";
 import { readState } from "../../src/state.ts";
 import { activeTopic, EXPLORATION_TOPIC } from "../../src/topics.ts";
-import type { FeedItem, Money, OfficeState, Person, Ready, Role, SessionInfo, SessionRow, Story } from "./types.ts";
+import { Screens } from "./screens.ts";
+import type { FeedItem, Money, OfficeState, Person, PreviewInfo, Ready, Role, SessionInfo, SessionRow, Story } from "./types.ts";
 
 /**
  * What the team is doing, for the browser. It reads the same things at the same
@@ -30,6 +32,8 @@ import type { FeedItem, Money, OfficeState, Person, Ready, Role, SessionInfo, Se
 
 const SESSION_EVERY_MS = 3_000;
 const OVERVIEW_EVERY_MS = 30_000;
+/** Finished sessions kept to watch again. Each can hold a hundred megabytes of pictures. */
+const MAX_STORIES = 3;
 
 type Thread = Anthropic.Beta.Sessions.BetaManagedAgentsSessionThread;
 
@@ -48,10 +52,11 @@ class Recording {
   readonly activity = new Activity();
   threads: Thread[] = [];
   readonly feed: FeedItem[] = [];
+  readonly screens = new Screens();
   readonly #known = new Set<string>();
   /** Per team member: where its list of steps continues, and when it was read up to there. */
   readonly #steps = new Map<string, { page: string | null; readAt: string }>();
-  #loadingSteps: Promise<void> | null = null;
+  #loadingSteps: Promise<boolean> | null = null;
   loadedAt = 0;
 
   constructor(spend: SessionSpend) {
@@ -79,24 +84,29 @@ class Recording {
     this.loadedAt = Date.now();
   }
 
-  /** The steps of everyone but the manager. Reading goes on from the last page, because these lists are long. */
-  loadSteps(client: Anthropic): Promise<void> {
+  /**
+   * The steps of everyone. Reading goes on from the last page, because these
+   * lists are long. The manager's steps are in the session's own list too, but
+   * without what came of them. False if something could not be loaded.
+   */
+  loadSteps(client: Anthropic): Promise<boolean> {
     this.#loadingSteps ??= Promise.all(
       this.threads
-        .filter((t) => t.parent_thread_id && (t.status !== "idle" || t.updated_at !== this.#steps.get(t.id)?.readAt))
+        .filter((t) => t.status !== "idle" || t.updated_at !== this.#steps.get(t.id)?.readAt)
         .map(async (t) => {
-          this.activity.name(t.id, agentName(t));
+          const name = t.parent_thread_id ? this.activity.name(t.id, agentName(t)) : "Manager";
           let page = this.#steps.get(t.id)?.page ?? null;
           const limit = page ? 10 : 100;
           for (;;) {
             const r = await client.beta.sessions.threads.events.list(t.id, { session_id: this.spend.id, limit, ...(page ? { page } : {}) });
-            this.activity.add(r.data.filter((e) => THREAD_EVENTS.has(e.type)), t.id);
+            if (t.parent_thread_id) this.activity.add(r.data.filter((e) => THREAD_EVENTS.has(e.type)), t.id);
+            this.screens.add(r.data, name);
             if (!r.next_page) break;
             page = r.next_page;
           }
           this.#steps.set(t.id, { page, readAt: t.updated_at });
         }),
-    ).then(() => this.#collect(), () => {}).finally(() => (this.#loadingSteps = null));
+    ).then(() => (this.#collect(), true), () => false).finally(() => (this.#loadingSteps = null));
     return this.#loadingSteps;
   }
 
@@ -165,7 +175,9 @@ export class Office {
   topic: LoadedProject | null = null;
   #shown: Recording | null = null;
   /** Finished sessions that were watched again. They do not change. */
-  readonly #stories = new Map<string, Recording>();
+  readonly #stories = new Map<string, Promise<Recording>>();
+  /** Builds that are on their way to Vercel. */
+  readonly #uploading = new Map<string, Promise<void>>();
   #attention: string | null = null;
   #problem: string | null = null;
   #overviewAt = 0;
@@ -182,17 +194,18 @@ export class Office {
   // Reading
 
   /** Everything the browser shows, with what is new in the feed since `after`. */
-  async state(after: { session: string | null; seq: number }): Promise<OfficeState> {
+  async state(after: { session: string | null; seq: number; screens: number }): Promise<OfficeState> {
     const refreshed = this.#refresh();
     if (!this.#overviewAt) await refreshed; // later, the numbers of a moment ago will do
     const shown = this.#shown;
-    const from = shown && after.session === shown.spend.id ? after.seq : 0;
+    const same = shown !== null && after.session === shown.spend.id;
     const topic = this.topic?.config;
     return {
       timeZone: this.timeZone,
       topic: topic ? { name: topic.name, title: topic.title, paused: Boolean(readState(this.paths, topic.name).paused) } : null,
       session: shown?.threads.length ? this.#info(shown) : null,
-      feed: shown?.threads.length ? shown.feed.slice(from) : [],
+      feed: shown?.threads.length ? shown.feed.slice(same ? after.seq : 0) : [],
+      screens: shown?.threads.length ? shown.screens.items.slice(same ? after.screens : 0) : [],
       team: this.#team(),
       money: this.money(),
       attention: this.#attention,
@@ -222,7 +235,7 @@ export class Office {
           this.sessions = this.sessions.map((s) => (s.id === shown.spend.id ? shown.spend : s));
           const steps = shown.loadSteps(this.client);
           if (!shown.running) {
-            await steps; // nothing would ask for them again
+            if (!(await steps)) shown.loadedAt = 0; // else nothing would ask for them again
             if (wasRunning) {
               this.#overviewAt = 0;
               void downloadOutputs(this.client, this.paths, shown.spend.topic!, shown.spend.id).catch(() => {});
@@ -299,16 +312,54 @@ export class Office {
 
   /** A session from its beginning, to watch it again. */
   async story(id: string): Promise<Story> {
-    let r = this.#shown?.spend.id === id ? this.#shown : this.#stories.get(id);
-    if (!r) {
-      const spend = this.sessions.find((s) => s.id === id && s.topic);
-      if (!spend) throw new Error("that session is not one of EverLoop's recent sessions");
-      r = new Recording(spend);
+    const r = await this.#recording(id);
+    return { session: this.#info(r), feed: r.feed, screens: r.screens.items };
+  }
+
+  /** What was on the computers in a session. */
+  async screens(id: string): Promise<Screens> {
+    return (await this.#recording(id)).screens;
+  }
+
+  async #recording(id: string): Promise<Recording> {
+    if (this.#shown?.spend.id === id) return this.#shown;
+    const known = this.#stories.get(id);
+    if (known) return known;
+    const spend = this.sessions.find((s) => s.id === id && s.topic);
+    if (!spend) throw new Error("that session is not one of EverLoop's recent sessions");
+    const loading = (async () => {
+      const r = new Recording(spend);
       await r.load(this.client);
-      await r.loadSteps(this.client);
-      if (!r.running) this.#stories.set(id, r);
+      if (!(await r.loadSteps(this.client))) throw new Error("the session could not be loaded completely. Try again");
+      return r;
+    })();
+    this.#stories.set(id, loading);
+    for (const oldest of [...this.#stories.keys()].slice(0, -MAX_STORIES)) this.#stories.delete(oldest);
+    try {
+      const r = await loading;
+      if (r.running) this.#stories.delete(id); // it still changes
+      return r;
+    } catch (e) {
+      this.#stories.delete(id);
+      throw e;
     }
-    return { session: this.#info(r), feed: r.feed };
+  }
+
+  // -------------------------------------------------------------------------
+  // Previews of builds
+
+  /** Send what the team published last to Vercel. Asking twice sends it once. */
+  makePreview(build: string): Promise<void> {
+    const now = this.#uploading.get(build) ?? makePreview(previewOptions(this.paths, loadProject(this.paths, build))).finally(() => this.#uploading.delete(build));
+    this.#uploading.set(build, now);
+    return now;
+  }
+
+  async preview(build: string): Promise<PreviewInfo> {
+    const o = previewOptions(this.paths, loadProject(this.paths, build));
+    const about = { key: Boolean(o.vercelToken), keyPage: VERCEL_KEY_PAGE, keyName: VERCEL_KEY };
+    if (!about.key || this.#uploading.has(build)) return { ...about, state: about.key ? "uploading" : "none", url: null, details: null, madeAt: null, problem: null, outdated: false, open: null };
+    return { ...about, ...(await readPreview(o)) };
   }
 
   #team(): OfficeState["team"] {

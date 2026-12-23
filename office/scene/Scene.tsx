@@ -4,10 +4,11 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { PCFShadowMap, PerspectiveCamera, Vector3 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { pictureAt } from "../ui/api.ts";
 import { StepIcon } from "../ui/bits.tsx";
 import type { Light } from "../world/light.ts";
 import { ROLE_COLORS } from "../world/look.ts";
-import { ROOM } from "../world/plan.ts";
+import { DESKS, ROOM } from "../world/plan.ts";
 import type { Stage } from "../world/stage.ts";
 import { Lighting } from "./Light.tsx";
 import { Person, topOf } from "./Person.tsx";
@@ -35,6 +36,8 @@ export interface SceneProps {
   onMoved(moved: boolean): void;
   onChoose(name: string): void;
   onThing(thing: Thing): void;
+  /** The computer of this person was clicked. */
+  onComputer(name: string): void;
   /** The message in a bubble was clicked. */
   onMessage(id: string): void;
   /** Something changed that is shown outside the 3D view. */
@@ -48,10 +51,18 @@ export function Scene(props: SceneProps) {
   const [, redraw] = useState(0);
   const [hovered, setHovered] = useState<string | null>(null);
   const [thing, setThing] = useState<Thing | null>(null);
+  /** The desk whose computer is pointed at. */
+  const [desk, setDesk] = useState<string | null>(null);
   const [font, setFont] = useState("sans-serif");
   const [sharpness, setSharpness] = useState(2);
   const labels = useRef(new Map<string, HTMLElement>());
   const { world } = stage;
+  const computers = new Map(
+    [...stage.computers()].map(([id, name]) => {
+      const picture = stage.pictures.get(name);
+      return [id, { name, picture: picture ? pictureAt(stage.session!.id, picture.id) : null }];
+    }),
+  );
 
   useEffect(() => {
     let current = true;
@@ -61,7 +72,7 @@ export function Scene(props: SceneProps) {
 
   // The room moves under a mouse that stays where it is, so nothing is pointed at any more.
   useEffect(() => {
-    const clear = () => (setHovered(null), setThing(null));
+    const clear = () => (setHovered(null), setThing(null), setDesk(null));
     clear();
     const settled = setTimeout(clear, 900);
     return () => clearTimeout(settled);
@@ -73,7 +84,7 @@ export function Scene(props: SceneProps) {
   };
 
   return (
-    <div className="scene" data-pointing={hovered !== null || thing !== null}>
+    <div className="scene" data-pointing={hovered !== null || thing !== null || desk !== null}>
       <Canvas shadows={{ type: PCFShadowMap }} gl={{ antialias: false, powerPreference: "high-performance" }} dpr={[1, sharpness]} camera={{ fov: 21, near: 4, far: 220, position: [14, 18, 22] }}>
         <Loop {...props} labels={labels} onRedraw={() => redraw((n) => n + 1)} />
         <Rig {...props} />
@@ -84,8 +95,11 @@ export function Scene(props: SceneProps) {
           busy={new Set([...world.actors.values()].flatMap((a) => (a.desk && a.state === "working" ? [a.desk.id] : [])))}
           board={world.board}
           font={font}
+          computers={computers}
           onThing={props.onThing}
+          onComputer={props.onComputer}
           onHover={setThing}
+          onDesk={setDesk}
         />
         {[...world.actors.values()].map((a) => (
           <Person key={a.name} actor={a} chosen={a.name === chosen} still={props.still} onChoose={() => onChoose(a.name)} onHover={(over) => setHovered(over ? a.name : null)} />
@@ -124,6 +138,13 @@ export function Scene(props: SceneProps) {
             </span>
           </div>
         )}
+        {desk && computers.has(desk) && (
+          <div key={desk} ref={label(`desk ${desk}`)} className="label" data-front>
+            <span className="tag" data-thing>
+              {computers.get(desk)!.name}'s computer
+            </span>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -143,7 +164,7 @@ function Loop({ stage, insets, still, labels, onRedraw, onChange }: SceneProps &
     const { world } = stage;
     world.still = still;
     stage.tick(delta);
-    const now = [world.version, world.board, ...[...world.actors.values()].map((a) => `${a.name} ${a.bubble?.id} ${a.state} ${a.doing} ${a.desk?.id}`)].join("|");
+    const now = [world.version, world.board, ...[...world.actors.values()].map((a) => `${a.name} ${a.bubble?.id} ${a.state} ${a.doing} ${a.desk?.id}`), ...[...stage.pictures.values()].map((p) => p.id)].join("|");
     if (now !== shown.current) {
       shown.current = now;
       onRedraw();
@@ -157,6 +178,9 @@ function Loop({ stage, insets, still, labels, onRedraw, onChange }: SceneProps &
       const a = world.actors.get(name);
       if (a) {
         at.set(a.x, topOf(a), a.z);
+      } else if (name.startsWith("desk ")) {
+        const d = DESKS.find((x) => x.id === name.slice(5))!;
+        at.set(d.x, 1.3, d.z);
       } else if (name.startsWith("thing ")) at.set(...THING_AT[name.slice(6) as Thing]);
       else continue;
       at.project(camera);

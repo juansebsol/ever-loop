@@ -6,13 +6,14 @@ import type { Stage } from "../world/stage.ts";
 /** What the panel on the right can show. */
 export type View =
   | { at: "person"; name: string }
+  | { at: "screen"; name: string }
   | { at: "message"; id: string }
   | { at: "start" | "new-build" | "continue" | "read" | "updates" | "log" | "sessions" | "session" | "raise" | "wrap-up" | "stop" }
   | { at: "builds" | "research" | "ideas" | "topics" | "new-topic" | "team" | "costs" | "rules" | "automatic" | "tools" | "instructions" }
   | { at: "start-on"; topic: string }
   | { at: "continue-one"; session: string }
   | { at: "notes" | "experiments" | "direction" | "schedule-on"; topic: string }
-  | { at: "build"; name: string }
+  | { at: "build" | "preview"; name: string }
   | { at: "answer"; name: string; kind: "approve" | "change" | "more"; approved: boolean }
   | { at: "rules-of"; role: string }
   | { at: "page"; title: string; query: Record<string, string> };

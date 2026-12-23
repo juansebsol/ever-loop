@@ -1,16 +1,18 @@
 import {
   Activity, BookMarked, Bot, CalendarClock, CalendarCheck, CirclePause, CirclePlay, ClipboardCheck, Compass, Cpu, DollarSign, Download, Eye, FileText, FlaskConical, FolderOpen, Hammer, HeartPulse, History, KeyRound, Lightbulb, ListChecks,
-  MapPin, MessageCircle, NotebookText, OctagonX, PackageCheck, Plus, RefreshCw, RotateCw, ScrollText, Search, Signpost, SquarePen, Timer, TrendingUp, Wrench,
+  MapPin, MessageCircle, NotebookText, Monitor, MonitorPlay, OctagonX, PackageCheck, Plus, RefreshCw, RotateCw, ScrollText, Search, Signpost, SquarePen, Timer, TrendingUp, Wrench,
 } from "lucide-react";
 import { useState } from "react";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
 import type { FeedItem, Role } from "../server/types.ts";
-import { readList, readPage } from "./api.ts";
+import { pictureAt, readList, readPage } from "./api.ts";
 import { clock, day, Loaded, Menu, minutes, nameOf, Portrait, Prose, Sections, usd, useLoaded } from "./bits.tsx";
 import { useOffice, type OfficeTools, type View } from "./context.ts";
 import { Choices, Confirm, Spend, TextField } from "./forms.tsx";
 import { Answer, BuildView, Builds, NewBuild, StartOn } from "./builds.tsx";
 import { doingOf } from "./Office.tsx";
+import { Preview } from "./Preview.tsx";
+import { ScreenView } from "./Screen.tsx";
 
 const WRAP_UP_USD = 2;
 
@@ -44,6 +46,7 @@ const TITLES: Partial<Record<View["at"], string>> = {
   notes: PLACES.memory.label,
   experiments: PLACES.experiments.label,
   direction: PLACES.steer.label,
+  preview: PLACES.preview.label,
 };
 
 export function titleOf(view: View, { state }: OfficeTools): string {
@@ -52,6 +55,8 @@ export function titleOf(view: View, { state }: OfficeTools): string {
       return view.title;
     case "person":
       return view.name;
+    case "screen":
+      return `${view.name}'s computer`;
     case "build":
     case "answer":
       return view.name;
@@ -67,11 +72,14 @@ export function titleOf(view: View, { state }: OfficeTools): string {
 export function Panel({ view }: { view: View }) {
   const { stage, state, session, go, act } = useOffice();
   const topic = state.topic?.name;
+  const preview = session?.mode === "build" && { label: PLACES.preview.label, icon: MonitorPlay, about: session.running ? "The website as far as the team has published it." : "The website the team made.", onChoose: () => go({ at: "preview", name: session.topic }) };
   const page = (title: string, query: Record<string, string>) => () => go({ at: "page", title, query });
 
   switch (view.at) {
     case "person":
       return <PersonView name={view.name} />;
+    case "screen":
+      return <ScreenView name={view.name} />;
     case "message":
       return <Message item={stage.history.find((f) => f.id === view.id) ?? stage.feed.find((f) => f.id === view.id)} />;
     case "page":
@@ -103,6 +111,7 @@ export function Panel({ view }: { view: View }) {
         <Menu
           entries={[
             session && { label: PLACES.brief.label, icon: FileText, about: session.running ? "What the team has written so far, in plain words." : "What the last session did, in plain words.", onChoose: page("Brief", { name: "brief", session: session.id }) },
+            preview,
             session && { label: "The updates", icon: MessageCircle, about: "What they told each other. Open any message in full.", onChoose: () => go({ at: "updates" }) },
             session && { label: PLACES.watch.label, icon: ScrollText, about: session.running ? "Every message and step, as it happens." : "Every message and step of the last session.", onChoose: () => go({ at: "log" }) },
             session && { label: PLACES.memory.label, icon: NotebookText, about: "What the team wrote down for its next sessions.", onChoose: () => go({ at: "notes", topic: session.topic }) },
@@ -124,6 +133,7 @@ export function Panel({ view }: { view: View }) {
       return session?.running ? (
         <Menu
           entries={[
+            preview,
             { label: "Raise the cap", hint: session.capUsd === null ? undefined : `Now ${usd(session.capUsd)}`, icon: TrendingUp, about: "Let this session spend more. You choose how much.", onChoose: () => go({ at: "raise" }) },
             { label: "Wrap up", icon: PackageCheck, about: "No new work: the team reviews what is there, writes the brief and publishes.", onChoose: () => go({ at: "wrap-up" }) },
             { label: PLACES.stop.label, icon: OctagonX, about: "Right now. You can continue it later.", onChoose: () => go({ at: "stop" }) },
@@ -144,6 +154,8 @@ export function Panel({ view }: { view: View }) {
       return <Builds />;
     case "build":
       return <BuildView name={view.name} />;
+    case "preview":
+      return <Preview name={view.name} />;
     case "answer":
       return <Answer name={view.name} kind={view.kind} approved={view.approved} />;
 
@@ -252,6 +264,7 @@ function PersonView({ name }: { name: string }) {
   const mine = stage.history.filter((f) => f.who === name || f.to === name);
   const messages = mine.filter((f) => f.headline).toReversed();
   const steps = mine.filter((f) => f.step).slice(-15).toReversed();
+  const picture = stage.pictures.get(name);
   return (
     <>
       <div className="person">
@@ -266,6 +279,15 @@ function PersonView({ name }: { name: string }) {
           {p.seconds !== null && `${minutes(p.seconds * 1000)} of work`}
           {p.costUsd !== null && `, ${usd(p.costUsd)} so far`}
         </p>
+      )}
+      {stage.screenOf(name).length > 0 && (
+        <button type="button" className="peek" onClick={() => go({ at: "screen", name })}>
+          {picture && <img src={pictureAt(stage.session!.id, picture.id)} alt="" />}
+          <span>
+            <Monitor size={18} strokeWidth={1.7} aria-hidden />
+            See what is on the screen
+          </span>
+        </button>
       )}
       {session?.running && !stage.replay && (
         <button type="button" className="wide" onClick={compose}>

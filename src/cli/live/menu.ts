@@ -37,6 +37,7 @@ export const PLACES = {
 
   build: { label: MENUS.builds },
   "build new": { menu: MENUS.builds, label: "Start a new build" },
+  preview: { menu: MENUS.builds, label: "Preview it in the browser" },
 
   ideas: { menu: MENUS.research, label: "Ideas found so far" },
   experiments: { menu: MENUS.research, label: "Experiments" },

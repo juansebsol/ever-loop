@@ -49,6 +49,7 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("remove-rule"), role: z.enum(ROLES), index: z.number().int().min(0), rule: z.string() }),
   z.object({ action: z.literal("open-rules"), role: z.enum(ROLES) }),
   z.object({ action: z.literal("open-build-files"), build: name }),
+  z.object({ action: z.literal("preview"), build: name }),
   z.object({ action: z.literal("open-results"), topic: name }),
   z.object({ action: z.literal("schedule-on"), topic: name }),
   z.object({ action: z.literal("pause"), topic: name, paused: z.boolean() }),
@@ -166,6 +167,10 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       o.open(folder);
       return `Put them into ${folder}. The team gets them in a new session.`;
     }
+
+    case "preview":
+      await o.makePreview(a.build);
+      return "Vercel is building the preview. That takes a minute or two.";
 
     case "open-results":
       for (const s of o.sessions.filter((x) => x.topic === a.topic)) {

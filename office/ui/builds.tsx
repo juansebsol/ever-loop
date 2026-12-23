@@ -1,4 +1,4 @@
-import { FileText, FolderOpen, FolderPlus, NotebookText, Plus, ScrollText } from "lucide-react";
+import { FileText, FolderOpen, FolderPlus, MonitorPlay, NotebookText, Plus, ScrollText } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { PLACES } from "../../src/cli/live/menu.ts";
 import type { Ready } from "../server/types.ts";
@@ -93,6 +93,7 @@ export function BuildView({ name }: { name: string }) {
             )}
             <Menu
               entries={[
+                b.lastSession !== null && { label: PLACES.preview.label, icon: MonitorPlay, about: b.running ? "The website as far as the team has published it." : "The website the team made.", onChoose: () => go({ at: "preview", name }) },
                 b.lastSession !== null && { label: "Open its pictures and files", icon: FolderOpen, about: "Copies them to this computer and opens the folder.", onChoose: () => void act({ action: "open-results", topic: name }, "stay") },
                 b.lastSession !== null && { label: "Read the brief", icon: FileText, about: "What the last session did.", onChoose: () => go({ at: "page", title: "Brief", query: { name: "brief", session: b.lastSession! } }) },
                 b.lastSession !== null && { label: "The team's notes", icon: NotebookText, about: "Everything it wrote down.", onChoose: () => go({ at: "notes", topic: name }) },
