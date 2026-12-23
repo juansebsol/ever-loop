@@ -167,6 +167,7 @@ test("a preview without a key says how to get one, and sends nothing", async (t)
   const { key, state, keyName } = (await ask("/api/list?name=preview&of=bakery")).body;
   assert.deepEqual([key, state, keyName], [false, "none", "EVERLOOP_VERCEL_TOKEN"]);
   assert.match((await act({ action: "preview", build: "bakery" })).body.error, /key from Vercel/);
+  assert.match((await act({ action: "open-preview", build: "bakery" })).body.error, /no preview of this build yet/);
 });
 
 test("starting keeps to the limits, and to one session at a time", async (t) => {

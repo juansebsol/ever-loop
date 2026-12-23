@@ -226,13 +226,13 @@ async function chooseTeam(o: PreviewOptions): Promise<string | undefined> {
 
 interface VercelProject {
   id: string;
-  ssoProtection?: { deploymentType: string } | null;
 }
 
 /**
- * The build's own project at Vercel. A new one can only be opened with the
- * owner's Vercel account, on every address: Vercel treats the first upload to a
- * project as the real website, which other settings would leave open to anyone.
+ * The build's own project at Vercel. Anyone with the link can open a new one,
+ * which is what the owner wants; Vercel would ask visitors to sign in unless
+ * told so. One that is there already stays as it is, because the owner may have
+ * closed it to others at Vercel.
  */
 async function ensureProject(o: PreviewOptions): Promise<Saved> {
   const saved = readSaved(o);
@@ -249,14 +249,11 @@ async function ensureProject(o: PreviewOptions): Promise<Saved> {
   const name = projectName(o);
   let made: VercelProject;
   try {
-    made = await api<VercelProject>("POST", "/v11/projects", { json: { name, ssoProtection: { deploymentType: "all" } } });
+    made = await api<VercelProject>("POST", "/v11/projects", { json: { name, ssoProtection: null } });
   } catch (e) {
     if (!(e instanceof Refused && e.status === 409)) throw e;
     made = await api<VercelProject>("GET", `/v9/projects/${name}`); // from an earlier copy of this workspace
   }
-  // The answer does not have to say how it is protected.
-  if (made.ssoProtection === undefined) made = await api<VercelProject>("GET", `/v9/projects/${made.id}`);
-  if (made.ssoProtection?.deploymentType !== "all") throw new PreviewError(`the project ${name} at Vercel is not protected, so anyone could open the preview. Nothing was uploaded. Turn on Vercel Authentication for all deployments there, or delete the project`);
   const fresh: Saved = { project_id: made.id, ...(team ? { team } : {}) };
   save(o, fresh);
   return fresh;
@@ -350,6 +347,20 @@ async function isOpen(url: string, fetcher: typeof fetch): Promise<boolean | nul
   } catch {
     return null;
   }
+}
+
+/** Turn off Vercel's sign-in for a build, so that anyone with the link can open its previews. Only on the owner's yes. */
+export async function openToAnyone(o: PreviewOptions, { everyMs = 1000, tries = 10 } = {}): Promise<void> {
+  const saved = readSaved(o);
+  if (!saved?.deployment_id) throw new PreviewError("there is no preview of this build yet");
+  await vercel(o, saved.team)("PATCH", `/v9/projects/${saved.project_id}`, { json: { ssoProtection: null } });
+  const url = address((await deployment(o, saved))?.url);
+  if (!url) return;
+  for (let i = 0; i < tries; i++) {
+    if (await isOpen(url, o.fetcher ?? fetch)) return;
+    await new Promise((r) => setTimeout(r, everyMs));
+  }
+  throw new PreviewError("Vercel still asks visitors to sign in. Look again in a minute, or check Deployment Protection in the settings of the project there");
 }
 
 /** Wait until Vercel has built it, or failed. After `limitMs` it is given back as it is then. */

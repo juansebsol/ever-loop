@@ -19,7 +19,7 @@ import { capture } from "../../src/cli/ui.ts";
 import { listBuilds, listProjects, listTopics, loadProject, type LoadedProject } from "../../src/config/load.ts";
 import { RemoteMemoryBackend } from "../../src/memory/backend.ts";
 import { isBuild, projectStateDir, type Paths } from "../../src/paths.ts";
-import { makePreview, readPreview, VERCEL_KEY, VERCEL_KEY_PAGE } from "../../src/previews.ts";
+import { makePreview, openToAnyone, readPreview, VERCEL_KEY, VERCEL_KEY_PAGE } from "../../src/previews.ts";
 import { readState } from "../../src/state.ts";
 import { activeTopic, EXPLORATION_TOPIC } from "../../src/topics.ts";
 import { Screens } from "./screens.ts";
@@ -353,6 +353,10 @@ export class Office {
     const now = this.#uploading.get(build) ?? makePreview(previewOptions(this.paths, loadProject(this.paths, build))).finally(() => this.#uploading.delete(build));
     this.#uploading.set(build, now);
     return now;
+  }
+
+  openPreview(build: string): Promise<void> {
+    return openToAnyone(previewOptions(this.paths, loadProject(this.paths, build)));
   }
 
   async preview(build: string): Promise<PreviewInfo> {

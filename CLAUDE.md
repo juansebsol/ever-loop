@@ -256,9 +256,12 @@ Three kinds of work (`mode`): `research`, `explore` (finds new topics) and
   Vercel as plain files, so it works during a session, after every published part.
   Not through Vercel's Git connection: it refuses commits of private repositories by
   others than the account's members, and the team commits as "EverLoop". Only the owner
-  starts one; the key is `EVERLOOP_VERCEL_TOKEN` in `.env`. A new Vercel project gets
-  `ssoProtection: all` before any upload, because its first deployment always counts as
-  production. The state is in `.everloop/topics/<name>/preview.json`. Vercel's free
+  starts one; the key is `EVERLOOP_VERCEL_TOKEN` in `.env`. Previews are public: the owner
+  asked for it on 2026-12-23, after Vercel's sign-in locked them out (the browser had
+  another Vercel account than the key). New projects get `ssoProtection: null`; one that
+  is protected already is only opened by the owner's click or `preview --public`. The
+  first deployment of a project always counts as production, so
+  `everloop-<build>.vercel.app` is open too. The state is in `.everloop/topics/<name>/preview.json`. Vercel's free
   plan forbids commercial use.
 - Computers in the office (same request): a click shows the pictures, files and commands
   of that person. They come from the steps that the office loads anyway: no model call,
@@ -294,7 +297,7 @@ Three kinds of work (`mode`): `research`, `explore` (finds new topics) and
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 115 TypeScript and 45
+repository) and the live screen. `npm run check` runs 116 TypeScript and 45
 Python tests.
 
 The video-upscaling team was provisioned on 2026-12-21 and read back to verify
@@ -315,8 +318,8 @@ The owner ran the first build session on 2026-12-22: `fernando-solano-website` (
 finished on its own after 199 minutes for $44.89 of $45.45, published in
 `ever-loop-results`. So builds, the designer and the tester work live. Not known yet:
 whether files of an idle session survive for days (the instructions cope with an empty
-disk). Previews are tested with a pretend Vercel only: the first real one needs the
-owner's key. Reading that build from GitHub works live (67 files, 6 MB, 4 seconds).
+disk). Its preview, the first real one, was built by Vercel on 2026-12-23 (made while
+previews were still protected; opening it to anyone is tested with a pretend Vercel only).
 
 The owner ran two exploration sessions on 2026-12-22 (UTC): $5.24 in 12 minutes
 and $6.11 in 15 minutes, each with a $20 cap, nine ideas together. Both ended by

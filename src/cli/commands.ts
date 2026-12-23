@@ -14,7 +14,7 @@ import { applySchedule, planSchedule, setPaused } from "../anthropic/deployments
 import { memberSettings, redact, ROLES, rolesOf, teamRoles, type Role } from "../anthropic/resources.ts";
 import { approvalOf, codePlace, createBuild, pathFromInput } from "../builds.ts";
 import { checkResultsRepository } from "../github.ts";
-import { checkVercel, makePreview, PreviewError, vercelSettings, waitForPreview, type PreviewOptions } from "../previews.ts";
+import { checkVercel, makePreview, openToAnyone, PreviewError, readPreview, vercelSettings, waitForPreview, type PreviewOptions } from "../previews.ts";
 import { addRule, listRules, removeRule, ROLE_PLURAL, rulesFile } from "../rules.ts";
 import { DIRECTION_PATH, PLAN_PATH } from "../memory/layout.ts";
 import {
@@ -477,11 +477,15 @@ export async function cmdPreview(ctx: Ctx): Promise<void> {
   try {
     if (o.vercelToken) out("Sending what the team published last to Vercel, which builds it. That takes a minute or two.");
     await makePreview(o);
-    const p = await waitForPreview(o);
+    let p = await waitForPreview(o);
+    if (ctx.flags.public && p.open === false) {
+      await openToAnyone(o);
+      p = await readPreview(o);
+    }
     if (p.state === "building") return out(`Vercel is still building it. Look again with: everloop preview ${name}`);
     if (p.state !== "ready") throw new UserError(`Vercel could not build it: ${p.problem}${p.details ? `\n  The whole log: ${p.details}` : ""}`);
     out(`${mark.ok()} ${p.url}`);
-    if (p.open !== null) out(c.dim(p.open ? "  Anyone who has the link can open it." : "  Only you can open it, signed in to Vercel. To show it to someone, use Share on that page."));
+    if (p.open !== null) out(c.dim(p.open ? "  Anyone who has the link can open it." : `  Only you can open it, signed in to the Vercel account of your key. To let anyone with the link open it: everloop preview ${name} --public`));
   } catch (e) {
     throw e instanceof PreviewError ? new UserError(e.message) : e;
   }

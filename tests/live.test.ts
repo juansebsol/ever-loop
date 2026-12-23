@@ -6,7 +6,7 @@ import { stripVTControlCharacters } from "node:util";
 import { setTimeout as sleep } from "node:timers/promises";
 import { approvalOf, createBuild } from "../src/builds.ts";
 import { loadProject } from "../src/config/load.ts";
-import { paths, type Paths } from "../src/paths.ts";
+import { paths, projectStateDir, type Paths } from "../src/paths.ts";
 import { provision } from "../src/anthropic/provision.ts";
 import { raiseCap, stopSession, wrapUpRunning } from "../src/anthropic/sessions.ts";
 import { Activity, describeStep, digest } from "../src/cli/live/activity.ts";
@@ -470,8 +470,8 @@ One page that shows what the bakery sells.
 `;
 
 /** A build whose team planned and then stopped. */
-async function plannedBuild(p: Paths, f: ReturnType<typeof fakeClient>): Promise<void> {
-  createBuild(p, { name: "bakery-site", goal: "A website for a small bakery, with a form to order cakes.", askFirst: true });
+async function plannedBuild(p: Paths, f: ReturnType<typeof fakeClient>, repository?: string): Promise<void> {
+  createBuild(p, { name: "bakery-site", goal: "A website for a small bakery, with a form to order cakes.", askFirst: true, repository });
   await provision({ client: f.client, paths: p, project: loadProject(p, "bakery-site") });
   f.memories.set("/plan.md", { id: "mem_plan", path: "/plan.md", content: PLAN });
   f.sessions.push(fakeSession({ id: "sesn_build", metadata: { managed_by: "everloop", everloop_topic: "bakery-site" }, created_at: ago(5), budget: { max_list_cost: { amount: "300" } }, usage: { list_cost: { amount: "150" } } }));
@@ -834,4 +834,42 @@ test("a preview of a build says what is missing before anything is sent", async 
   await terminal.choose("Preview it in the browser");
   await terminal.sees(/Previews need a key from Vercel/);
   assert.deepEqual(opened, []);
+});
+
+test("a preview that is closed to others is opened to anyone only after a yes", async (t) => {
+  const keys = { EVERLOOP_VERCEL_TOKEN: "vercel-key", EVERLOOP_GITHUB_TOKEN: "github-token" };
+  const before = Object.keys(keys).map((key) => [key, process.env[key]] as const);
+  Object.assign(process.env, keys);
+  t.after(() => before.forEach(([key, value]) => (value === undefined ? delete process.env[key] : (process.env[key] = value))));
+  const { terminal, opened } = await screen(t, "idle", async (at, f) => {
+    await plannedBuild(at, f, "https://github.com/me/bakery");
+    writeFileSync(join(projectStateDir(at, "bakery-site"), "preview.json"), JSON.stringify({ project_id: "prj_1", deployment_id: "dpl_1", version: "v1" }));
+  });
+  let isPublic = false;
+  const answer = (path: string, method = "GET"): unknown => {
+    if (path.includes("/git/trees/")) return { sha: "v1", tree: [{ path: "index.html", mode: "100644", type: "blob", sha: "b" }] };
+    if (method === "PATCH") isPublic = true;
+    return path.startsWith("/v13/deployments/") ? { id: "dpl_1", readyState: "READY", url: "bakery-1.vercel.app" } : { id: "prj_1" };
+  };
+  t.mock.method(globalThis, "fetch", async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(input);
+    return url.hostname === "bakery-1.vercel.app" ? new Response("", { status: isPublic ? 200 : 401 }) : new Response(JSON.stringify(answer(url.pathname, init?.method)));
+  });
+  const choosePreview = async () => {
+    await terminal.sees(/One page that shows/);
+    await terminal.choose("Preview it in the browser");
+  };
+  await terminal.choose("Builds");
+  await terminal.choose("bakery-site");
+  await choosePreview();
+  await terminal.sees(/only the Vercel account of your key/);
+  terminal.press("return"); // the cursor starts on what changes nothing
+  await terminal.sees(/Opened https:\/\/bakery-1/);
+  assert.deepEqual([isPublic, opened], [false, ["https://bakery-1.vercel.app"]]);
+
+  await choosePreview();
+  await terminal.sees(/only the Vercel account of your key/);
+  await terminal.choose("Let anyone with the link open it");
+  await terminal.sees(/Opened https:\/\/bakery-1/);
+  assert.deepEqual([isPublic, opened.length], [true, 2]);
 });

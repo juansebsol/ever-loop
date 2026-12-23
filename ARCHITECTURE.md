@@ -160,9 +160,8 @@ Layered, from hardest to softest (details in
   leak what it can read: the attached files, that build's memory and the clone of
   the repository it publishes to. A repository of its own keeps other work out.
 - A preview is started by you, never by the team. Your computer copies the files
-  of the build from GitHub to Vercel, which runs them there. The Vercel project is
-  created so that only your Vercel account can open it; if Vercel does not confirm
-  that, nothing is uploaded.
+  of the build from GitHub to Vercel, which runs them there. Anyone who has the link
+  can open it. A project that you closed to others at Vercel stays closed.
 - The experiment harness under `research/` is trusted, reviewed code.
   Agent-written strategies go in its `experimental/` package and are never
   promoted or run on your PC without review.

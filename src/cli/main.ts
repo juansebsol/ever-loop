@@ -23,7 +23,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
   run: { run: cmd.cmdRun, usage: 'run [topic] [--note "TEXT"] [--cap USD] [--ignore-daily] [--dry-run] [--no-watch] [--no-repo]', summary: "Start a session in Anthropic's cloud", group: "Work" },
   explore: { run: cmd.cmdExplore, usage: 'explore [--about "AREA"] [--cap USD] [--ignore-daily] [--dry-run] [--no-watch] [--no-repo]', summary: "Start a session that looks for new topics", group: "Work" },
   build: { run: cmd.cmdBuild, usage: 'build [list] | build new <name> --goal "TEXT" [--title T] [--must "TEXT"] [--style "TEXT"] [--files FOLDER] [--repo URL] [--ask-first] | build plan <name> | build change <name> "TEXT" --cap USD | build continue <name> --cap USD [--note "TEXT"] | build approve <name> --cap USD [--note "TEXT"]', summary: "Have the team plan, design, build and test something", group: "Work" },
-  preview: { run: cmd.cmdPreview, usage: "preview [build]", summary: "Put a build's website on Vercel, to click through (only you can open it)", group: "Work" },
+  preview: { run: cmd.cmdPreview, usage: "preview [build] [--public]", summary: "Put a build's website on Vercel and get a link to it", group: "Work" },
   continue: { run: cmd.cmdContinue, usage: 'continue [topic] [session] --wrap-up | --add USD  [--note "TEXT"] [--ignore-daily] [--no-watch]', summary: "Continue a stopped session: finish it up, or give it more money", group: "Work" },
   watch: { run: cmd.cmdWatch, usage: "watch [topic] [session]", summary: "Follow a session live (Ctrl-C detaches)", group: "Work" },
   tell: { run: cmd.cmdTell, usage: 'tell [topic] "TEXT" [--now]', summary: "Send a message to the session that is running", group: "Work" },

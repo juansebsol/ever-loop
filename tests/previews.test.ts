@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { createBuild } from "../src/builds.ts";
 import { loadProject } from "../src/config/load.ts";
 import { paths, projectStateDir } from "../src/paths.ts";
-import { checkVercel, findSite, makePreview, readPreview, type PreviewOptions } from "../src/previews.ts";
+import { checkVercel, findSite, makePreview, openToAnyone, readPreview, type PreviewOptions } from "../src/previews.ts";
 import { copyWorkspace } from "./helpers.ts";
 
 const hash = (data: string) => createHash("sha1").update(data).digest("hex");
@@ -19,13 +19,10 @@ function services(files: Record<string, string>) {
   const vercel = {
     teams: [{ id: "team_1", slug: "me" }],
     project: null as null | { id: string; name: string; ssoProtection: { deploymentType: string } | null },
-    /** What a project is protected with when it asks for "all". */
-    protects: { deploymentType: "all" } as { deploymentType: string } | null,
-    /** Whether its answer leaves out how the project is protected. */
-    silent: false,
     state: "BUILDING",
     error: null as string | null,
-    stranger: 401,
+    /** What people without the owner's account get. Null: as the project is set. */
+    stranger: null as number | null,
     deployments: 0,
     key: "vercel-key",
   };
@@ -53,16 +50,19 @@ function services(files: Record<string, string>) {
     }
     if (url.hostname === "bakery-1.vercel.app") {
       assert.equal(auth, null, "the address itself must be tried without any key");
-      return vercel.stranger === 302 ? reply(200, "", {}) && new Response(null, { status: 302, headers: { location: "https://vercel.com/sso-api?url=x" } }) : reply(vercel.stranger);
+      const status = vercel.stranger ?? (vercel.project!.ssoProtection ? 401 : 200);
+      return status === 302 ? new Response(null, { status, headers: { location: "https://vercel.com/sso-api?url=x" } }) : reply(status);
     }
     assert.equal(url.hostname, "api.vercel.com");
     if (auth !== `Bearer ${vercel.key}`) return reply(403, { error: { code: "forbidden", message: "Not authorized" } });
     if (url.pathname === "/v2/teams") return reply(200, { teams: vercel.teams });
     if (url.pathname === "/v11/projects") {
       if (vercel.project) return reply(409, { error: { message: "exists" } });
-      vercel.project = { id: "prj_1", name: json.name, ssoProtection: vercel.protects };
-      return reply(200, vercel.silent ? { id: "prj_1", name: json.name } : vercel.project);
+      // Without a word about it, Vercel protects a new project.
+      vercel.project = { id: "prj_1", name: json.name, ssoProtection: json.ssoProtection === undefined ? { deploymentType: "all" } : json.ssoProtection };
+      return reply(200, vercel.project);
     }
+    if (init.method === "PATCH" && url.pathname === "/v9/projects/prj_1") return reply(200, Object.assign(vercel.project!, json));
     if (url.pathname.startsWith("/v9/projects/")) return vercel.project && [vercel.project.id, vercel.project.name].includes(url.pathname.split("/")[3]!) ? reply(200, vercel.project) : reply(404, { error: { message: "gone" } });
     if (url.pathname === "/v10/projects") return reply(200, { projects: [] });
     if (url.pathname === "/v2/files") {
@@ -88,13 +88,13 @@ function setUp(files: Record<string, string>, patch: Partial<PreviewOptions> = {
   return { ...s, o };
 }
 
-test("a preview uploads what was published, and only the owner can open it", async () => {
-  const { o, to, uploads, vercel, calls } = setUp({ ...NEXT_APP, ".env": "KEY=secret", ".env.example": "KEY=", "node_modules/x/index.js": "x", "out-link": "/etc/passwd" });
+test("a preview uploads what was published, and anyone with the link can open it", async () => {
+  const { o, to, uploads, vercel } = setUp({ ...NEXT_APP, ".env": "KEY=secret", ".env.example": "KEY=", "node_modules/x/index.js": "x", "out-link": "/etc/passwd" });
   assert.equal((await readPreview(o)).state, "none");
   await makePreview(o);
 
   const project = to("/v11/projects")[0]!;
-  assert.deepEqual(project.json, { name: "everloop-bakery", ssoProtection: { deploymentType: "all" } });
+  assert.deepEqual(project.json, { name: "everloop-bakery", ssoProtection: null });
   const { json, url } = to("/v13/deployments")[0]!;
   assert.deepEqual(json.files.map((f: any) => f.file).sort(), [".env.example", "README.md", "app/page.tsx", "package.json"]);
   for (const f of json.files) assert.equal(uploads.get(f.sha)!.length, f.size);
@@ -102,11 +102,10 @@ test("a preview uploads what was published, and only the owner can open it", asy
   // Nothing says "production", and nothing about git, whose author Vercel would refuse.
   assert.deepEqual(Object.keys(json).sort(), ["files", "name", "project", "projectSettings"]);
   assert.equal(url.searchParams.get("teamId"), "team_1");
-  assert.ok(calls.findIndex((c) => c === project) < calls.findIndex((c) => c.url.pathname === "/v2/files"), "protected before anything is uploaded");
 
   assert.deepEqual(await readPreview(o).then(({ state, url: at }) => ({ state, at })), { state: "building", at: null });
   vercel.state = "READY";
-  for (const [stranger, open] of [[401, false], [302, false], [200, true]] as const) {
+  for (const [stranger, open] of [[401, false], [302, false], [200, true], [null, true]] as const) {
     vercel.stranger = stranger;
     const p = await readPreview(o);
     assert.deepEqual([p.state, p.url, p.open, p.outdated], ["ready", "https://bakery-1.vercel.app", open, false]);
@@ -136,20 +135,25 @@ test("the same version is uploaded once, a newer one again", async () => {
   assert.equal(to("/v13/deployments").length, 3);
 });
 
-test("nothing is uploaded when it could be seen by anyone", async () => {
-  const { o, to, vercel } = setUp({ ...NEXT_APP });
-  vercel.protects = null;
-  await assert.rejects(makePreview(o), /is not protected.*Nothing was uploaded/);
-  await assert.rejects(makePreview(o), /is not protected/); // the project exists by now
-  assert.equal(to("/v2/files").length + to("/v13/deployments").length, 0);
+test("a project that is closed to others stays closed until the owner opens it", async () => {
+  const { o, to, vercel, files, calls } = setUp({ ...NEXT_APP });
+  await assert.rejects(openToAnyone(o), /no preview of this build yet/);
+  vercel.project = { id: "prj_1", name: "everloop-bakery", ssoProtection: { deploymentType: "all" } };
+  await makePreview(o);
+  vercel.state = "READY";
+  assert.equal((await readPreview(o)).open, false);
+  files["app/page.tsx"] = "export default () => 'new'";
+  await makePreview(o);
+  assert.deepEqual([to("/v13/deployments").length, vercel.project.ssoProtection], [2, { deploymentType: "all" }]);
 
-  const second = setUp({ ...NEXT_APP });
-  second.vercel.silent = true;
-  await makePreview(second.o);
-  assert.equal(second.to("/v13/deployments").length, 1);
-  const third = setUp({ ...NEXT_APP });
-  Object.assign(third.vercel, { silent: true, protects: null });
-  await assert.rejects(makePreview(third.o), /is not protected/);
+  await openToAnyone(o);
+  const change = calls.find((c) => c.method === "PATCH")!;
+  assert.deepEqual([change.json, change.url.searchParams.get("teamId")], [{ ssoProtection: null }, "team_1"]);
+  vercel.state = "READY";
+  assert.equal((await readPreview(o)).open, true);
+
+  vercel.stranger = 401; // Vercel says yes, but still asks visitors to sign in
+  await assert.rejects(openToAnyone(o, { everyMs: 1, tries: 2 }), /still asks visitors to sign in/);
 });
 
 test("problems are said in words, before anything is uploaded", async () => {

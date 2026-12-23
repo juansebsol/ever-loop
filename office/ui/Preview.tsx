@@ -1,5 +1,6 @@
 import { ExternalLink } from "lucide-react";
 import { useEffect, useState } from "react";
+import type { Action } from "../server/actions.ts";
 import type { PreviewInfo } from "../server/types.ts";
 import { readList, send } from "./api.ts";
 import { clock, day, Loaded, useLoaded } from "./bits.tsx";
@@ -10,6 +11,7 @@ export function Preview({ name }: { name: string }) {
   const { state } = useOffice();
   const preview = useLoaded(() => readList("preview", { of: name }), name);
   const [sending, setSending] = useState(false);
+  const [opening, setOpening] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const { value: p, again } = preview;
   const works = sending || p?.state === "uploading" || p?.state === "building";
@@ -21,17 +23,18 @@ export function Preview({ name }: { name: string }) {
   }, [sending, p?.state]);
 
   // Not through `act`: the rest of the office can be used meanwhile, such as to stop the team.
-  const make = async () => {
-    setSending(true);
+  const ask = async (action: Action, busy: (on: boolean) => void) => {
+    busy(true);
     setProblem(null);
     try {
-      await send({ action: "preview", build: name });
+      await send(action);
     } catch (e) {
       setProblem((e as Error).message);
     }
     again();
-    setSending(false);
+    busy(false);
   };
+  const make = () => ask({ action: "preview", build: name }, setSending);
   const button = (label: string, main = true) => (
     <button type="button" className={main ? "primary wide" : "wide"} disabled={works} onClick={() => void make()}>
       {label}
@@ -56,8 +59,13 @@ export function Preview({ name }: { name: string }) {
                 </a>
                 <p>
                   {info.madeAt && `From ${time(info.madeAt)}. `}
-                  {info.open === null ? "" : info.open ? "Anyone who has the link can open it." : "Only you can open it, signed in to Vercel, also on your phone. To show it to someone, use Share on that page."}
+                  {info.open === null ? "" : info.open ? "Anyone who has the link can open it." : "Only you can open it, signed in to the Vercel account of your key."}
                 </p>
+                {info.open === false && (
+                  <button type="button" className="wide" disabled={opening} onClick={() => void ask({ action: "open-preview", build: name }, setOpening)}>
+                    {opening ? "One moment" : "Let anyone with the link open it"}
+                  </button>
+                )}
                 {info.outdated && (
                   <>
                     <p>The team has published something newer since.</p>
@@ -79,7 +87,7 @@ export function Preview({ name }: { name: string }) {
               </>
             ) : (
               <>
-                <p>Vercel builds the website from what the team has published so far, and you get a link. Only you can open it. It costs no credits, and works while the team is still building.</p>
+                <p>Vercel builds the website from what the team has published so far, and you get a link that anyone who has it can open. It costs no credits, and works while the team is still building.</p>
                 {button("Make the preview")}
               </>
             )}

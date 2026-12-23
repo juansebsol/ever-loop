@@ -50,6 +50,7 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("open-rules"), role: z.enum(ROLES) }),
   z.object({ action: z.literal("open-build-files"), build: name }),
   z.object({ action: z.literal("preview"), build: name }),
+  z.object({ action: z.literal("open-preview"), build: name }),
   z.object({ action: z.literal("open-results"), topic: name }),
   z.object({ action: z.literal("schedule-on"), topic: name }),
   z.object({ action: z.literal("pause"), topic: name, paused: z.boolean() }),
@@ -171,6 +172,10 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
     case "preview":
       await o.makePreview(a.build);
       return "Vercel is building the preview. That takes a minute or two.";
+
+    case "open-preview":
+      await o.openPreview(a.build);
+      return "Anyone who has the link can open it now.";
 
     case "open-results":
       for (const s of o.sessions.filter((x) => x.topic === a.topic)) {

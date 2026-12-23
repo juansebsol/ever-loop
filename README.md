@@ -141,8 +141,12 @@ The same as commands: `npm run everloop -- build --help`.
 
 "Preview it in the browser", in the menu of a build, puts the website on
 [Vercel](https://vercel.com) and gives you a link. It works as soon as the team has
-published a first part, also while it goes on building, and costs no credits. Only
-you can open the link, signed in to Vercel, also on your phone.
+published a first part, also while it goes on building, and costs no credits.
+
+Anyone who has the link can open it, without an account. The website also gets a short
+address, `everloop-<build>.vercel.app`, which someone could guess. To close a preview to
+others, turn on Vercel Authentication for its project at Vercel, under Deployment
+Protection; EverLoop leaves it that way until you choose "Let anyone with the link open it".
 
 Once, before the first preview: create a key on
 [Vercel's token page](https://vercel.com/account/tokens) and put it into `.env` as
