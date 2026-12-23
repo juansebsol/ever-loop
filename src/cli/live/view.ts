@@ -30,8 +30,10 @@ export interface SessionView {
 
 export interface ListItem {
   label: string;
-  /** What it does or contains, in a few words. */
+  /** A fact beside it, such as an amount or a state. */
   hint?: string;
+  /** What it does or contains. Shown below the list while the cursor is on it. */
+  about?: string;
   /** Leave a line free above it, if there is room. */
   gap?: boolean;
 }
@@ -51,7 +53,7 @@ export interface HomeView {
 
 /** The lower part of the screen: a list to choose from, or a line to type in. */
 export type PanelView =
-  | { kind: "list"; title?: string; items: ListItem[]; cursor: number; keys: string; /** May cover the agents and the log. */ tall?: boolean }
+  | { kind: "list"; title?: string; items: ListItem[]; cursor: number; keys: string; /** May cover the agents and the log. */ tall?: boolean; /** The entry under the cursor is shown in full above the list. */ detailed?: boolean }
   | { kind: "text"; title: string; hint?: string; value: string; cursor: number };
 
 export interface Notice {
@@ -187,20 +189,32 @@ function panelLines(p: PanelView, notice: Notice | null, columns: number, rows: 
   }
 
   const { items, cursor } = p;
-  const one = (text: string) => clean(text).replace(/\s+/g, " ");
+  const one = (text: string) => clean(text).replace(/\s+/g, " ").trimEnd();
   const longest = Math.max(0, ...items.map((i) => width(one(i.label))));
   const label = Math.min(longest, items.some((i) => i.hint) ? Math.floor(columns / 2) : columns - 4);
+  // What the entry under the cursor does, or all of it if its line is cut off.
+  // The space for it is the same for every entry, so that the list does not move.
+  const below = (i: ListItem): string[] => {
+    const cutLabel = width(one(i.label)) > label;
+    const cutHint = i.hint !== undefined && label + 5 + width(one(i.hint)) > columns;
+    const full = p.detailed || !(cutLabel || cutHint) ? "" : [cutLabel ? one(i.label).trimStart() : "", i.hint ? one(i.hint) : ""].filter(Boolean).join(": ");
+    return [i.about ?? "", full].filter(Boolean).flatMap((text) => cut(wrap(one(text), columns - 2), 3, columns - 2));
+  };
+  const free = rows - head.length - 1 - Math.min(items.length, 5);
+  const notes = Math.max(0, Math.min(free, Math.max(0, ...items.map((i) => below(i).length))));
+  const note = items[cursor] ? below(items[cursor]).slice(0, notes) : [];
+  const foot = [...note.map((l) => ` ${l}`), ...Array<string>(notes - note.length).fill("")];
   const line = (item: ListItem, i: number) => {
     const text = pad(clip(one(item.label), label), label);
     return clip(` ${i === cursor ? c.cyan(`❯ ${c.bold(text)}`) : `  ${text}`}${item.hint ? `  ${c.dim(one(item.hint))}` : ""}`, columns);
   };
-  const room = Math.max(1, rows - head.length - 1);
+  const room = Math.max(1, rows - head.length - 1 - notes);
   if (items.length > room) {
     const from = Math.max(0, Math.min(items.length - room, cursor - Math.floor(room / 2)));
-    return [...head, ...items.slice(from, from + room).map((item, i) => line(item, from + i)), c.dim(` ${p.keys}   (${cursor + 1} of ${items.length})`)];
+    return [...head, ...items.slice(from, from + room).map((item, i) => line(item, from + i)), ...foot, c.dim(` ${p.keys}   (${cursor + 1} of ${items.length})`)];
   }
   const spaced = items.length + items.filter((i) => i.gap).length + 1 <= room;
-  return [...head, ...items.flatMap((item, i) => (spaced && item.gap ? ["", line(item, i)] : [line(item, i)])), ...(spaced ? [""] : []), c.dim(` ${p.keys}`)];
+  return [...head, ...items.flatMap((item, i) => (spaced && item.gap ? ["", line(item, i)] : [line(item, i)])), ...(spaced ? [""] : []), ...foot, c.dim(` ${p.keys}`)];
 }
 
 function fill(top: string[], bottom: string[], size: Size): string[] {

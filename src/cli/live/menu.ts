@@ -4,59 +4,68 @@
  */
 
 export const MENUS = {
-  builds: "Build something",
-  rules: "Rules for the team",
-  results: "Results",
-  topics: "Topics and direction",
-  money: "Money and schedule",
-  setup: "Setup and checks",
+  start: "Start something",
+  read: "Read",
+  session: "Raise, wrap up or stop",
+  builds: "Builds",
+  research: "Research",
+  team: "Team and settings",
+  automatic: "Automatic sessions",
+  tools: "More tools",
 } as const;
 
+const AUTOMATIC = `${MENUS.team} › ${MENUS.automatic}`;
+const TOOLS = `${MENUS.team} › ${MENUS.tools}`;
+
 export interface Place {
-  /** The menu it is in; none means the first one. */
+  /** The menu it is in, with the ones on the way there; none means the first one. */
   menu?: string;
   label: string;
 }
 
 export const PLACES = {
-  run: { label: "Start a session" },
-  continue: { label: "Continue a session" },
   tell: { label: "Message the team" },
-  stop: { label: "Stop the session" },
+  continue: { label: "Continue a session" },
+
+  run: { menu: MENUS.start, label: "Research your topic" },
+  explore: { menu: MENUS.start, label: "Explore new ideas" },
+
+  brief: { menu: MENUS.read, label: "The brief" },
+  watch: { menu: MENUS.read, label: "The full log" },
+
+  stop: { menu: MENUS.session, label: "Stop the session" },
+
   build: { label: MENUS.builds },
   "build new": { menu: MENUS.builds, label: "Start a new build" },
-  rules: { label: MENUS.rules },
-  brief: { label: "Read the brief" },
-  watch: { label: "Full log" },
 
-  experiments: { menu: MENUS.results, label: "Experiments" },
-  results: { menu: MENUS.results, label: "Experiments" },
-  report: { menu: MENUS.results, label: "Report on the whole topic" },
-  memory: { menu: MENUS.results, label: "The team's notes" },
-  sync: { menu: MENUS.results, label: "Copy everything to this computer" },
+  ideas: { menu: MENUS.research, label: "Ideas found so far" },
+  experiments: { menu: MENUS.research, label: "Experiments" },
+  results: { menu: MENUS.research, label: "Experiments" },
+  report: { menu: MENUS.research, label: "Report on the whole topic" },
+  memory: { menu: MENUS.research, label: "The team's notes" },
+  steer: { menu: MENUS.research, label: "Change the direction" },
+  topic: { menu: MENUS.research, label: "Switch topic" },
+  "topic new": { menu: MENUS.research, label: "Create a topic" },
 
-  steer: { menu: MENUS.topics, label: "Change the direction" },
-  topic: { menu: MENUS.topics, label: "Switch topic" },
-  "topic new": { menu: MENUS.topics, label: "Create a topic" },
-  explore: { menu: MENUS.topics, label: "Explore new ideas" },
-  ideas: { menu: MENUS.topics, label: "Ideas found so far" },
+  rules: { menu: MENUS.team, label: "Rules for the team" },
+  provision: { menu: MENUS.team, label: "Set up or update the team" },
+  costs: { menu: MENUS.team, label: "Spending per session" },
+  doctor: { menu: MENUS.team, label: "Check that everything works" },
 
-  costs: { menu: MENUS.money, label: "Spending per session" },
-  schedule: { menu: MENUS.money, label: "Plan for automatic sessions" },
-  "schedule --apply": { menu: MENUS.money, label: "Turn on automatic sessions" },
-  pause: { menu: MENUS.money, label: "Pause this topic" },
-  resume: { menu: MENUS.money, label: "Resume this topic" },
+  schedule: { menu: AUTOMATIC, label: "Plan for automatic sessions" },
+  "schedule --apply": { menu: AUTOMATIC, label: "Turn on automatic sessions" },
+  pause: { menu: AUTOMATIC, label: "Pause this topic" },
+  resume: { menu: AUTOMATIC, label: "Resume this topic" },
 
-  doctor: { menu: MENUS.setup, label: "Check that everything works" },
-  status: { menu: MENUS.setup, label: "Overview of team and sessions" },
-  login: { menu: MENUS.setup, label: "Sign-in to Anthropic" },
-  provision: { menu: MENUS.setup, label: "Set up or update the team" },
-  prompt: { menu: MENUS.setup, label: "Read the team's instructions" },
-  agents: { menu: MENUS.setup, label: "Agents in your account" },
-  providers: { menu: MENUS.setup, label: "GPU options and prices" },
-  demo: { menu: MENUS.setup, label: "Try an experiment offline" },
-  init: { menu: MENUS.setup, label: "Where things are stored" },
-  schema: { menu: MENUS.setup, label: "Write the record format file" },
+  status: { menu: TOOLS, label: "Overview of team and sessions" },
+  prompt: { menu: TOOLS, label: "Read the team's instructions" },
+  agents: { menu: TOOLS, label: "Agents in your account" },
+  login: { menu: TOOLS, label: "Sign-in to Anthropic" },
+  init: { menu: TOOLS, label: "Where things are stored" },
+  sync: { menu: TOOLS, label: "Copy everything to this computer" },
+  demo: { menu: TOOLS, label: "Try an experiment offline" },
+  providers: { menu: TOOLS, label: "GPU options and prices" },
+  schema: { menu: TOOLS, label: "Write the record format file" },
 } as const satisfies Record<string, Place>;
 
 export type Command = keyof typeof PLACES;

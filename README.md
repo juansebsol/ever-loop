@@ -104,7 +104,7 @@ only proposes and never starts research by itself. Set it up once with
 ## Build something
 
 For work that is not research: a website, an app, a tool. In the live screen,
-choose "Build something":
+choose "Start something", then "Build something":
 
 1. **You describe it**: type or paste your prompt, and optionally attach a folder
    with a logo, texts or photos. Choose what it may cost at most.
@@ -141,8 +141,8 @@ The same as commands: `npm run everloop -- build --help`.
 
 What a role must always or never do, such as which frameworks to use, stands in
 `rules/<role>.md`, one file each for the manager, researchers, designers,
-developers and testers. In the live screen, "Rules for the team" shows them, adds
-one, removes one or opens the file. As a command:
+developers and testers. In the live screen, "Rules for the team" under "Team and
+settings" shows them, adds one, removes one or opens the file. As a command:
 
 ```bash
 npm run everloop -- rules developer

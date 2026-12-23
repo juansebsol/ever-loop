@@ -120,26 +120,55 @@ async function screen(t: TestContext, status: "running" | "idle", prepare: (p: P
     assert.equal(terminal.isOpen, false, "the terminal is given back");
   });
   await terminal.sees(/Developer/);
-  await terminal.sees(status === "running" ? /Message the team/ : /Start a session/);
-  return { f, p, session, terminal, commands, answers, effects, opened, over };
+  await terminal.sees(status === "running" ? /Message the team/ : /Start something/);
+  return { f, p, session, terminal, commands, answers, effects, opened, app, over };
 }
 
 test("every command is in the menus", async (t) => {
   assert.deepEqual(Object.keys(COMMANDS).filter((name) => !(name in PLACES)), []);
-  const running = await screen(t, "running");
-  const idle = await screen(t, "idle");
-  const seen: Record<string, string> = { "": running.terminal.text + idle.terminal.text };
-  for (const menu of Object.values(MENUS)) {
-    await idle.terminal.choose(menu);
-    seen[menu] = idle.terminal.text;
-    idle.terminal.press("escape");
-    assert.match(idle.terminal.selected, new RegExp(`^${menu}`), "back where it was");
-  }
-  writeState(idle.p, "video-upscaling", { ...readState(idle.p, "video-upscaling"), paused: true });
-  await idle.terminal.choose(MENUS.money);
-  seen[MENUS.money] += idle.terminal.text;
+  const screens = { running: await screen(t, "running"), idle: await screen(t, "idle") };
+  const seen: Record<string, string> = {};
+  /** Open a menu and the ones in it, and come back. */
+  const visit = async (terminal: FakeTerminal, path: string[]) => {
+    const key = path.join(" › ");
+    seen[key] = `${seen[key] ?? ""}${terminal.text}\n`;
+    const inside = terminal.text.split("\n").map((l) => l.replace(/^ ❯? */, "").trimEnd());
+    for (const menu of Object.values(MENUS).filter((m) => !path.includes(m) && inside.some((l) => l === m))) {
+      await terminal.choose(menu);
+      await visit(terminal, [...path, menu]);
+      terminal.press("escape");
+      assert.match(terminal.selected, new RegExp(`^${menu}`), "back where it was");
+    }
+  };
+  for (const { terminal } of Object.values(screens)) await visit(terminal, []);
+  writeState(screens.idle.p, "video-upscaling", { ...readState(screens.idle.p, "video-upscaling"), paused: true });
+  await visit(screens.idle.terminal, []);
+
+  assert.deepEqual(Object.values(MENUS).filter((m) => !Object.keys(seen).some((key) => key.endsWith(m))), [], "every menu can be opened");
   const places: Record<string, Place> = PLACES;
-  for (const [command, { menu = "", label }] of Object.entries(places)) assert.ok(seen[menu]!.includes(` ${label} `), `${command}: "${label}" is not in ${menu || "the first menu"}`);
+  for (const [command, { menu = "", label }] of Object.entries(places)) assert.match(seen[menu] ?? "", new RegExp(`^ [ ❯] ${label}( |$)`, "m"), `${command}: "${label}" is not in ${menu || "the first menu"}`);
+  for (const { terminal } of Object.values(screens)) {
+    const entries = terminal.text.slice(terminal.text.indexOf("───\n")).split("\n").filter((l) => /^ [ ❯] \S/.test(l));
+    assert.ok(entries.length <= 7, `the first menu stays short:\n${entries.join("\n")}`);
+  }
+});
+
+test("only the entry under the cursor is explained, in full, and the list does not move", () => {
+  const home = { topic: "x", title: "X", timeZone: "UTC", targetMinutes: 90, session: null, budget: null, attention: null, loading: false };
+  const items = [
+    { label: "Read", about: "The brief, the updates, the full log and the team's notes of the session." },
+    { label: "Close", about: "Ends it." },
+    { label: "Tuesday", hint: "a fact beside it that is too long for a telephone" },
+  ];
+  const draw = (cursor: number, columns = 40, rows = 24) => renderHome(home, { kind: "list", items, cursor, keys: "Enter choose" }, null, { columns, rows }).map(stripVTControlCharacters);
+  const text = (lines: string[]) => lines.join(" ").replace(/\s+/g, " ");
+  assert.match(text(draw(0)), /The brief, the updates, the full log and the team's notes of the session\. Enter choose$/);
+  assert.doesNotMatch(text(draw(0)), /Ends it/);
+  assert.match(text(draw(1)), /Ends it\. Enter choose$/);
+  assert.match(text(draw(2)), /a fact beside it that is…? .*a fact beside it that is too long for a telephone Enter choose$/);
+  const top = (cursor: number) => draw(cursor).findIndex((l) => /Read/.test(l));
+  assert.deepEqual([top(1), top(2)], [top(0), top(0)]);
+  for (const rows of [4, 6, 8, 10]) assert.ok(draw(1, 40, rows).length === rows && draw(1, 40, rows).some((l) => l.startsWith(" ❯ Close")), `${rows} rows:\n${draw(1, 40, rows).join("\n")}`);
 });
 
 test("the live screen shows time, cost, pace and what each agent is doing", async (t) => {
@@ -150,7 +179,7 @@ test("the live screen shows time, cost, pace and what each agent is doing", asyn
   assert.match(terminal.text, /Cost +\$3\.00 of \$6\.00 .*the money lasts (29|30) min more/);
   assert.match(terminal.text, /Manager +waiting +4 min +\$1\.20 +for Developer/);
   assert.match(terminal.text, /[AP]M +Manager\n +EXP-0004 looks promising\./, "control codes from agents never reach the terminal");
-  assert.doesNotMatch(terminal.text, /Start a session/);
+  assert.doesNotMatch(terminal.text, /Start something/);
 });
 
 test("updates are listed with their headline and open in full", async (t) => {
@@ -159,7 +188,9 @@ test("updates are listed with their headline and open in full", async (t) => {
     f.history.push({ id: "r", type: "agent.thread_message_received", from_session_thread_id: "t1", from_agent_name: "everloop-video-upscaling-developer", content: say(report), processed_at: ago(3) });
   });
   await terminal.sees(/Developer to Manager\n +Skipping unchanged areas saved no work\n +Real video changes almost everywhere\./);
-  await terminal.choose("Read the updates");
+  await terminal.choose("Read");
+  await terminal.sees(/^ Read · video-upscaling/m);
+  await terminal.choose("The updates");
   await terminal.sees(/❯ .*Developer to Manager +Skipping unchanged areas saved no work/);
   assert.match(terminal.text, /Manager +EXP-0004 looks promising\./);
 
@@ -171,11 +202,12 @@ test("updates are listed with their headline and open in full", async (t) => {
   terminal.press("escape");
   await terminal.sees(/❯ .*Developer to Manager/);
   terminal.press("escape");
-  await terminal.sees(/❯ Read the updates/);
+  await terminal.sees(/❯ The updates/);
 });
 
 test("raising the cap asks for the amount and a yes", async (t) => {
   const { f, terminal } = await screen(t, "running");
+  await terminal.choose("Raise, wrap up or stop");
   await terminal.choose("Raise the cap");
   await terminal.sees(/Raise the cap of \$6\.00 by how much/);
   assert.match(terminal.selected, /^\$5 +to \$11\.00/);
@@ -209,8 +241,11 @@ test("raising the cap asks for the amount and a yes", async (t) => {
 
 test("messages, stopping and leaving a question with Esc", async (t) => {
   const { f, terminal } = await screen(t, "running");
+  await terminal.choose("Raise, wrap up or stop");
   await terminal.choose("Stop the session");
   await terminal.sees(/Stop the whole team now/);
+  terminal.press("escape");
+  await terminal.sees(/❯ Stop the session/);
   terminal.press("escape");
   await terminal.sees(/Message the team/);
   assert.equal(f.ops().filter((op) => op.startsWith("events.send")).length, 0);
@@ -225,15 +260,16 @@ test("messages, stopping and leaving a question with Esc", async (t) => {
 });
 
 test("closing the screen waits for a change that is being sent", async (t) => {
-  const { f, terminal, over } = await screen(t, "running");
+  const { f, terminal, app, over } = await screen(t, "running");
   const sessions = (f.client as any).beta.sessions;
   const update = sessions.update;
   sessions.update = async (...args: unknown[]) => (await sleep(100), update(...args));
+  await terminal.choose("Raise, wrap up or stop");
   await terminal.choose("Wrap up");
   await terminal.sees(/finish now/);
   await terminal.choose("Yes, wrap up");
   await terminal.sees(/Asking the team to finish/);
-  await terminal.choose("Close");
+  app.close();
   await over;
   assert.deepEqual(f.ops().filter((op) => /sesn_1$/.test(op) && /update|send/.test(op)), ["sessions.update sesn_1", "events.send sesn_1"]);
 });
@@ -245,7 +281,9 @@ test("with no session running the screen shows how the last one ended and can st
   assert.match(terminal.text, /cut off at its spending cap/);
   assert.doesNotMatch(terminal.text, /Wrap up/);
 
-  await terminal.choose("Start a session");
+  await terminal.choose("Start something");
+  assert.match(terminal.text, /❯ Build something/);
+  await terminal.choose("Research your topic");
   await terminal.sees(/Left today: \$7\.00/);
   assert.match(terminal.selected, /^\$7 +all that is left/);
   assert.match(terminal.text, /\$10 +goes over today's limit/);
@@ -322,13 +360,13 @@ test("continuing a session of another topic switches to it first", async (t) => 
   assert.ok(f.ops().includes("sessions.update sesn_battery"));
 });
 
-test("exploring starts from the topics menu, also when it was paused", async (t) => {
+test("exploring starts beside the other kinds of work, also when it was paused", async (t) => {
   const { f, p, terminal, commands, effects } = await screen(t, "idle", async (p, f) => {
     await provision({ client: f.client, paths: p, project: loadProject(p, "exploration") });
     writeState(p, "exploration", { ...readState(p, "exploration"), paused: true });
   });
   effects["resume exploration"] = () => writeState(p, "exploration", { ...readState(p, "exploration"), paused: false });
-  await terminal.choose("Topics and direction");
+  await terminal.choose("Start something");
   await terminal.choose("Explore new ideas");
   await terminal.sees(/How much may this session spend/);
   await terminal.choose("$2");
@@ -352,7 +390,7 @@ test("ideas are read in full while moving through the list", async (t) => {
     const ideas = [idea("IDEA-001", 6, "Second best"), idea("IDEA-002", 8, "Best of all"), idea("IDEA-003", 11, "Impossible score")];
     f.memories.set("/ideas/shortlist.json", { id: "mem_ideas", path: "/ideas/shortlist.json", content: JSON.stringify({ ideas }) });
   });
-  await terminal.choose("Topics and direction");
+  await terminal.choose("Research");
   await terminal.choose("Ideas found so far");
   await terminal.sees(/^ Best of all\n IDEA-002 · 8 of 10 · about 4 sessions/);
   assert.match(terminal.text, /Why +Because of IDEA-002\./);
@@ -382,7 +420,7 @@ test("the owner marks ideas, and the next exploration reads it", async (t) => {
   });
   const saved = () => JSON.parse(f.memories.get("/ideas/feedback.json")!.content).feedback.map((m: any) => [m.id, m.verdict, m.note]);
   assert.deepEqual(saved(), [], "provisioning creates the file");
-  await terminal.choose("Topics and direction");
+  await terminal.choose("Research");
   await terminal.choose("Ideas found so far");
   await terminal.sees(/Builds on +A paper on Maps/);
   terminal.press("return");
@@ -435,7 +473,7 @@ async function plannedBuild(p: Paths, f: ReturnType<typeof fakeClient>): Promise
 
 test("a build is described in one go and made without asking, once the amount is confirmed", async (t) => {
   const { f, p, terminal, commands } = await screen(t, "idle");
-  await terminal.choose("Build something");
+  await terminal.choose("Builds");
   await terminal.sees(/2 The manager[\s\S]*Your part +None, until it is done/);
   await terminal.choose("Start a new build");
   await terminal.sees(/What should the team build/);
@@ -493,6 +531,7 @@ test("a build is described in one go and made without asking, once the amount is
 
 test("the owner's rules are read, added and removed in the live screen", async (t) => {
   const { p, terminal, opened } = await screen(t, "idle");
+  await terminal.choose("Team and settings");
   await terminal.choose("Rules for the team");
   await terminal.sees(/Your rules for the manager[\s\S]*You have not set any/);
   for (const name of ["Manager", "Researcher", "Designer", "Developer", "Tester"]) assert.match(terminal.text, new RegExp(` ${name} +No rules of yours yet`));
@@ -517,7 +556,7 @@ test("a plan is read in full, and building starts only after a yes and an amount
   const { f, p, terminal } = await screen(t, "idle", plannedBuild);
   await terminal.sees(/The plan for bakery-site is waiting for your answer/);
   assert.match(terminal.text, /EverLoop · video-upscaling/, "a build does not change the topic");
-  await terminal.choose("Build something");
+  await terminal.choose("Builds");
   await terminal.sees(/bakery-site +waiting for your answer/);
   await terminal.choose("bakery-site");
   await terminal.sees(/One page that shows what the bakery sells/);
@@ -542,7 +581,7 @@ test("a plan is read in full, and building starts only after a yes and an amount
 
 test("changes to a plan go back to the team, which plans again", async (t) => {
   const { f, p, terminal, opened } = await screen(t, "idle", plannedBuild);
-  await terminal.choose("Build something");
+  await terminal.choose("Builds");
   await terminal.choose("bakery-site");
   await terminal.sees(/One page that shows/);
   await terminal.choose("Add files for the team");
@@ -563,19 +602,51 @@ test("changes to a plan go back to the team, which plans again", async (t) => {
   assert.equal(approvalOf(loadProject(p, "bakery-site")), "needed");
 });
 
+test("while a build runs, the research menu stays with the topic, and the session's menu closes when it ends", async (t) => {
+  const { f, p, terminal, commands } = await screen(t, "idle", plannedBuild);
+  const build = f.sessions.find((s: any) => s.id === "sesn_build") as any;
+  build.status = "running";
+  await terminal.choose("Team and settings"); // an update reads everything again at once
+  await terminal.choose("Set up or update the team");
+  await terminal.sees(/printed by provision/);
+  terminal.press("escape");
+  terminal.press("escape");
+  await terminal.sees(/EverLoop · bakery-site/);
+  await terminal.choose("Research");
+  await terminal.sees(/^ Research · video-upscaling/m);
+  await terminal.choose("Change the direction");
+  await terminal.sees(/What should the next sessions focus on/);
+  terminal.type("Noisy footage");
+  terminal.press("return");
+  await terminal.sees(/Saved\. It applies from the next session on/);
+  assert.match(readFileSync(join(loadProject(p, "video-upscaling").dir, "direction.md"), "utf8"), /Noisy footage/);
+  assert.ok(!existsSync(join(p.builds, "bakery-site", "direction.md")) || !/Noisy footage/.test(readFileSync(join(p.builds, "bakery-site", "direction.md"), "utf8")));
+  terminal.press("down");
+  assert.doesNotMatch(terminal.text, /Saved\. It applies/, "what was done is not shown longer than needed");
+  terminal.press("escape");
+
+  await terminal.choose("Raise, wrap up or stop");
+  await terminal.sees(/Raise the cap +Now \$3\.00/);
+  build.status = "idle";
+  await terminal.sees(/The session is over/);
+  await terminal.sees(/❯ Start something/);
+  assert.deepEqual(commands, [["provision", "video-upscaling"]]);
+});
+
 test("commands open as pages, and their hints name the menus", async (t) => {
   const { terminal, commands, answers } = await screen(t, "idle");
   answers.costs = ["\x1b[1mSpending\x1b[22m so far\x1b[2J, next: everloop provision video-upscaling", 0];
-  await terminal.choose("Money and schedule");
+  await terminal.choose("Team and settings");
   await terminal.choose("Spending per session");
-  await terminal.sees(/Spending so far, next: "Setup and checks › Set up or update the team"/);
+  await terminal.sees(/Spending so far, next: "Team and settings › Set up or update the team"/);
   assert.deepEqual(commands, [["costs", "video-upscaling"]]);
   terminal.press("escape");
   await terminal.sees(/❯ Spending per session/);
 
   answers.pause = ["\x1b[31merror\x1b[39m that is not possible (run: everloop status)", 1];
+  await terminal.choose("Automatic sessions");
   await terminal.choose("Pause this topic");
-  await terminal.sees(/That is not possible \(choose "Setup and checks › Overview of team and sessions"\)/);
+  await terminal.sees(/That is not possible \(choose "Team and settings › More tools › Overview of team and sessions"\)/);
 
   await terminal.choose("Turn on automatic sessions");
   await terminal.sees(/switched off in topics\/video-upscaling\/everloop\.yaml/);
@@ -584,7 +655,7 @@ test("commands open as pages, and their hints name the menus", async (t) => {
 
 test("a new topic is created from two questions, and switching is offered", async (t) => {
   const { terminal, commands } = await screen(t, "idle");
-  await terminal.choose("Topics and direction");
+  await terminal.choose("Research");
   await terminal.choose("Create a topic");
   await terminal.sees(/short name/);
   terminal.type("battery-life");
@@ -723,11 +794,11 @@ test("command output fits the page and names the menus", async () => {
   assert.ok(lines.every((l) => width(l) <= 40), lines.join("\n"));
 
   const topics = ["battery-life", "video-upscaling"];
-  assert.equal(inMenu("(run: everloop provision battery-life)", topics), '(choose "Setup and checks › Set up or update the team")');
+  assert.equal(inMenu("(run: everloop provision battery-life)", topics), '(choose "Team and settings › Set up or update the team")');
   assert.equal(inMenu("`npm run everloop -- continue video-upscaling --add 10`", topics), '"Continue a session"');
-  assert.equal(inMenu("Approve it: `everloop build approve bakery-site --cap 15`", [...topics, "bakery-site"]), 'Approve it: "Build something"');
-  assert.equal(inMenu('then run "everloop explore" (billed)', topics), 'then choose "Topics and direction › Explore new ideas" (billed)');
-  assert.equal(inMenu("  2. \x1b[1meverloop doctor\x1b[22m", topics), '  2. \x1b[1m"Setup and checks › Check that everything works"\x1b[22m');
+  assert.equal(inMenu("Approve it: `everloop build approve bakery-site --cap 15`", [...topics, "bakery-site"]), 'Approve it: "Builds"');
+  assert.equal(inMenu('then run "everloop explore" (billed)', topics), 'then choose "Start something › Explore new ideas" (billed)');
+  assert.equal(inMenu("  2. \x1b[1meverloop doctor\x1b[22m", topics), '  2. \x1b[1m"Team and settings › Check that everything works"\x1b[22m');
   assert.equal(inMenu("EverLoop doctor, everloop-video-upscaling-manager", topics), "EverLoop doctor, everloop-video-upscaling-manager");
 });
 

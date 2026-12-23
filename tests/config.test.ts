@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { stringify } from "yaml";
-import { checkCapabilities, ConfigError, listProjects, loadProject, parseProjectConfig } from "../src/config/load.ts";
+import { checkCapabilities, ConfigError, listTopics, loadProject, parseProjectConfig } from "../src/config/load.ts";
 import { paths } from "../src/paths.ts";
 import { maxRuns, parseCron, CronError, remainingFires } from "../src/config/cron.ts";
 import { checkBudgetConfig, preflight, usdToCents, scheduleExposure } from "../src/budget/policy.ts";
@@ -13,7 +13,7 @@ const LAB = readFileSync(join(ROOT, "lab.yaml"), "utf8");
 
 test("every topic in the repository is valid with lab.yaml, with nothing to warn about", () => {
   const fixedLimits = paths(copyWorkspace());
-  for (const name of listProjects(paths(ROOT))) {
+  for (const name of listTopics(paths(ROOT))) {
     const { config, findings } = loadProject(paths(ROOT), name);
     assert.equal(config.name, name);
     // The owner's limits may not fit the unused schedule, which is only a warning.

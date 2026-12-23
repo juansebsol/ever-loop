@@ -84,16 +84,20 @@ you missed.
 
 - **Latest** shows the newest messages of the team, each with its headline and
   the sentences after it. The agents are told to start every message that way,
-  in plain words. "Read the updates" in the menu lists all of them; Enter opens
+  in plain words. "The updates" under "Read" lists all of them; Enter opens
   one in full. Notes that only say a report was sent are left out there, and
   are in the full log.
+
+The first menu has what there is to do now, and below it always the same places:
+Builds, Research, and Team and settings. Below a list stands what the entry
+under the cursor does.
 
 | In the menu | What happens |
 |---|---|
 | Message the team | The manager reads it at its next step, or at once if you choose to interrupt |
-| Wrap up | No new work: review, brief, publish. Lowers the cap to what is spent plus $2, if that is less |
-| Raise the cap | Within your daily and monthly limits; going over today's limit asks separately |
-| Stop the session | Interrupts the whole team. What is in memory is kept; the session can be continued |
+| Raise, wrap up or stop › Wrap up | No new work: review, brief, publish. Lowers the cap to what is spent plus $2, if that is less |
+| Raise, wrap up or stop › Raise the cap | Within your daily and monthly limits; going over today's limit asks separately |
+| Raise, wrap up or stop › Stop the session | Interrupts the whole team. What is in memory is kept; the session can be continued |
 
 Wrapping up is an instruction the team follows; the lowered cap is what the
 platform enforces.

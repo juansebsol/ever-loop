@@ -98,7 +98,9 @@ Three kinds of work (`mode`): `research`, `explore` (finds new topics) and
   give the owner: nothing is installed globally.
 - Text from agents goes through `clean()` before it reaches the live screen.
 - A new command needs a line in `PLACES` (`live/menu.ts`) and an entry in a menu
-  of `app.ts`; a test fails otherwise. The live screen runs commands through
+  of `app.ts`; a test fails otherwise. A menu entry has an `about` (what it does,
+  shown in full below the list while the cursor is on it) and only for facts, such
+  as an amount or a state, a `hint` beside it. The live screen runs commands through
   `capture()` and shows what they print as a page, and `inMenu()` turns their
   "run: everloop ..." hints into menu names. A command that asks with
   `confirm()` needs a flag that skips the question (`--yes`); the menu asks
@@ -172,7 +174,11 @@ Three kinds of work (`mode`): `research`, `explore` (finds new topics) and
   folder (their choice, December 2026: no global install, no `npm link`). It is
   arrow-key lists only, with every command in them: the owner does not want to
   remember commands or letter shortcuts. Every action that raises what may be
-  spent asks for a yes there, with the cursor starting on No. The end of a session cannot be
+  spent asks for a yes there, with the cursor starting on No. The first menu has at
+  most 7 entries (the owner found 14 too long; a test checks it): what there is to do
+  now, then always Builds, Research, Team and settings, Close. Everything that starts
+  a session is under "Start something". Research and automatic sessions are about the
+  active topic (`#topic`), also while a build runs (`#project` is what is on screen). The end of a session cannot be
   predicted; the screen shows how long the money lasts at the average pace.
 - The owner reads what the team says on the live screen, so cut-off lines are not
   good enough (December 2026). The prompts make every message start with a
@@ -246,7 +252,7 @@ Three kinds of work (`mode`): `research`, `explore` (finds new topics) and
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 107 TypeScript and 45
+repository) and the live screen. `npm run check` runs 109 TypeScript and 45
 Python tests.
 
 The video-upscaling team was provisioned on 2026-12-21 and read back to verify
