@@ -18,7 +18,7 @@ const REMARKS: Record<Role, string[]> = {
 /** More would not fit next to each other. */
 const CARDS = 7;
 /** How long the last remark can be read. */
-const PAUSE_MS = 750;
+const PAUSE_MS = 1_600;
 
 interface Props {
   /** Null while nobody knows yet who works here. */
@@ -65,7 +65,7 @@ export function ClockIn({ people, timeZone, drawn, still, problem, onOpen, onDon
       onDone();
       return;
     }
-    const t = setTimeout(lift, skipped ? 0 : cards.length ? 6_000 : PAUSE_MS);
+    const t = setTimeout(lift, skipped ? 0 : cards.length ? 8_000 : PAUSE_MS);
     return () => clearTimeout(t);
   }, [stamping, up, still, skipped, cards.length === 0]);
   useEffect(() => {

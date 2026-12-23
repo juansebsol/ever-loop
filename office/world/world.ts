@@ -60,7 +60,7 @@ interface Active extends Talk {
 
 const WALK = 1.9;
 /** How much quicker people march in when the office opens. */
-const HURRY = 1.75;
+const HURRY = 1.5;
 const same = (a: Spot | null, b: Spot | null) => a !== null && b !== null && a.x === b.x && a.z === b.z;
 
 export class World {
