@@ -38,7 +38,8 @@ list price, web searches ($10 per 1,000) and running time ($0.08 per hour).
 
 - The check runs before each model request, so the total can exceed the cap by
   **one request per agent that is working at that moment**: with a manager,
-  two researchers and two developers, at most five. That is typically cents
+  two researchers and two developers, at most five; in a build, with a designer
+  and a tester, at most seven. That is typically cents
   each, and can be more for a very long answer.
 - At the cap everyone stops (`budget_reached`). Work saved to memory by then
   is kept, which is why the manager is told to save as it goes and to wind

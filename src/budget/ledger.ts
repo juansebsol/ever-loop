@@ -20,6 +20,8 @@ import type { SpendSnapshot } from "./policy.ts";
 export interface SessionSpend {
   id: string;
   topic: string | null;
+  /** The version of the manager it runs. A session keeps the instructions it started with. */
+  agentVersion: number | null;
   title: string | null;
   status: string;
   createdAt: string;
@@ -73,6 +75,7 @@ export async function listLabSessions(client: Anthropic, paths: Paths, sinceDays
     out.push({
       id: s.id,
       topic,
+      agentVersion: s.agent.version ?? null,
       title: s.title ?? null,
       status: s.status,
       createdAt: s.created_at,

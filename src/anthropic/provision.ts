@@ -7,11 +7,11 @@ import { readState, writeState, type ProjectState } from "../state.ts";
 import { RemoteMemoryBackend, type MemoryBackend } from "../memory/backend.ts";
 import { syncLayout } from "../memory/layout.ts";
 import { readApproval } from "../builds.ts";
+import { readRules } from "../rules.ts";
 import { readDirection } from "../topics.ts";
 import { renderRolePrompt } from "./prompt.ts";
 import { attachmentOf, contentHash, pack, upload } from "./attachment.ts";
 import {
-  agentName,
   buildAgentParams,
   buildEnvironmentParams,
   buildMemoryStoreParams,
@@ -19,7 +19,8 @@ import {
   attachmentMount,
   RESULTS_MOUNT,
   ROLES,
-  TEAM_ROLES,
+  rolesOf,
+  teamRoles,
   type Role,
 } from "./resources.ts";
 
@@ -55,7 +56,7 @@ export function renderAgentPrompt(paths: Paths, project: LoadedProject, role: Ro
   return renderRolePrompt(paths.prompts, c, role, {
     attachmentPath: attachmentOf(paths, project) ? `/mnt/session/uploads${attachmentMount(c)}` : null,
     resultsMountPath: c.results_repository ? RESULTS_MOUNT : null,
-    agentNames: { researcher: agentName(c, "researcher"), developer: agentName(c, "developer") },
+    rules: Object.fromEntries(ROLES.map((r) => [r, readRules(paths, r)])),
   });
 }
 
@@ -85,7 +86,7 @@ export async function seedMemory(backend: MemoryBackend, project: LoadedProject)
   for (const [path, content] of Object.entries(readMemorySeed(project.dir))) {
     results[path] = await backend.write(path, content, { ifAbsent: true });
   }
-  Object.assign(results, await syncLayout(backend, project.config, { direction: readDirection(project.dir), approval: readApproval(project.dir) }));
+  Object.assign(results, await syncLayout(backend, project.config, { direction: readDirection(project.dir), approval: readApproval(project) }));
   return results;
 }
 
@@ -101,7 +102,7 @@ export function staleResources(paths: Paths, project: LoadedProject): string[] {
   if (state.pushed.environment !== fingerprint(buildEnvironmentParams(c))) stale.push("environment");
   const attached = attachmentOf(paths, project);
   if (attached && state.harness?.sha256 !== contentHash(attached)) stale.push(attached.kind);
-  for (const role of ROLES) {
+  for (const role of rolesOf(c)) {
     if (state.pushed[role] !== fingerprint(buildAgentParams(c, role, renderAgentPrompt(paths, project, role), state.team))) stale.push(role);
   }
   return stale;
@@ -201,7 +202,7 @@ export async function provision(opts: ProvisionOptions): Promise<{ state: Projec
       return { id: agent.id, version: agent.version };
     }
     // In a dry run the team's versions have not moved yet, so infer the manager's update from theirs.
-    const teamChanges = opts.dryRun && role === "manager" && steps.some((s) => s.resource !== "manager" && (TEAM_ROLES as readonly string[]).includes(s.resource) && s.action !== "unchanged");
+    const teamChanges = opts.dryRun && role === "manager" && steps.some((s) => (teamRoles(c) as readonly string[]).includes(s.resource) && s.action !== "unchanged");
     if (state.pushed[role] === fp && !teamChanges) {
       step({ resource: role, action: "unchanged", id: current.id, detail: `version ${current.version}` });
       return current;
@@ -225,7 +226,7 @@ export async function provision(opts: ProvisionOptions): Promise<{ state: Projec
     return { id: agent.id, version: agent.version };
   };
 
-  for (const role of TEAM_ROLES) {
+  for (const role of teamRoles(c)) {
     const agent = await syncAgent(role, state.team[role]);
     if (agent) state.team[role] = agent;
     save();

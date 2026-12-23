@@ -53,7 +53,7 @@ Three kinds of work (`mode`): `research`, `explore` (finds new topics) and
   each command is in the menus, `view.ts` pure drawing, `activity.ts` events to
   clock, log and steps, `terminal.ts`).
   `topics.ts` (active topic, direction, ideas), `builds.ts` (new builds, their
-  files, the owner's approval), `github.ts` (repo check).
+  files, `approvalOf`), `rules.ts` (the owner's rules), `github.ts` (repo check).
   Modules: `config` (schema, YAML loading, cron math), `budget` (policy,
   preflight, spend ledger), `anthropic` (client, provision, sessions,
   deployments, prompt rendering, upload of the harness or of a build's files
@@ -64,8 +64,10 @@ Three kinds of work (`mode`): `research`, `explore` (finds new topics) and
 - `prompts/`: `manager.md`, `researcher.md`, `developer.md` (system prompts),
   `protocol-{research,explore}.md` (rendered into the manager's), and
   `kickoff-{research,explore}.md` (first message of a session). Builds have
-  their own set (`*-build.md`). `shared-{cost,money,safety}.md` are part of both
-  managers' instructions.
+  their own set (`*-build.md`, also designer and tester). `shared-{cost,money,safety}.md`
+  are part of both managers' instructions.
+- `rules/<role>.md`: the owner's rules, added to that role's instructions everywhere.
+  They are the owner's text: add or change them only when asked.
 - `lab.yaml` (shared settings), merged under `topics/<name>/everloop.yaml`
   (+ `memory-seed/`, `direction.md`). `topics/exploration` has `mode: explore`.
 - `builds/<name>/` (git-ignored, may be client work): `everloop.yaml`, `files/` from
@@ -150,7 +152,8 @@ Three kinds of work (`mode`): `research`, `explore` (finds new topics) and
   (compact copy; full record in session outputs).
 - Harness uploaded via Files API (re-uploaded only on content change).
 - Team: 1 manager (Opus 5.6), 2 researchers (Sonnet 5.6, no shell), 2
-  developers (Opus 5.6). Team counts are instructions, not platform limits.
+  developers (Opus 5.6); builds also 1 designer (Opus 5.6) and 1 tester (Sonnet
+  5.6, no web). `teamRoles(c)` says who is in a team. Team counts are instructions, not platform limits.
 - Cost rules in the prompts (December 2026, after measuring the first session):
   the manager is woken only by finished work (developers keep `progress.md`
   and send one report under 250 words), does not read source code, and every
@@ -202,17 +205,25 @@ Three kinds of work (`mode`): `research`, `explore` (finds new topics) and
   "Continue a session" offers every stopped session of the last 7 days; one of
   another topic switches to that topic first. The owner wants exploration to
   look for cool things to build as well as to research, not only video.
-- Builds (December 2026, the owner chose "option A"): the team plans and stops, the
-  owner approves or asks for changes, then it builds. The yes is a money gate:
-  planning has its own small cap, and `answerBuild()` raises it (same session, if it
-  can be continued and has the current files) or starts a new session. The approved
-  checklist is copied to `approval.md`, so later changes to it show. Builds run
+- Builds (December 2026): the owner sends the job and the manager is in charge until
+  it is finished; the owner does not want to be asked in between. `ask_first: true`
+  ("Show me the plan first") brings back the stop after the plan, as a money gate:
+  planning has its own small cap, and `answerBuild()` raises it. `approval.md` in
+  memory says which it is, so the prompts are the same for both. `answerBuild()`
+  uses the same session if it can be continued and has the current files and
+  instructions, or starts a new one. The approved checklist is copied to
+  `approval.md`, so later changes to it show. Builds run
   beside the active topic like exploration, are never the active topic, never on a
   schedule, and exploration is not told about them. Results go to
   `builds/<date>-<name>/` in the results repository or to a repository of their own.
 - The owner approved the open web for builds only; research keeps its allowlist.
-  The team never puts anything online. Option B (three versions, an independent
-  tester, a taste profile, a nightly job list) was offered and not chosen.
+  The team never puts anything online. Option B (three versions, a taste profile, a
+  nightly job list) was offered and not chosen.
+- Rules per role (December 2026, asked for by the owner), e.g. which frameworks to
+  use. They outrank the prompts except on money, safety and honest results.
+  `rules/developer.md` and the icon rule in `rules/designer.md` are an adapted copy
+  from the owner's private okf-context-library (tech stack, ground rules); its Docs
+  folder habits were left out, because the team keeps its plan in memory.
 - Budget ceilings, the one-session rule and the one-schedule rule apply across
   all topics.
 - Polling instead of webhooks (no public endpoint).
@@ -232,7 +243,7 @@ Three kinds of work (`mode`): `research`, `explore` (finds new topics) and
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 99 TypeScript and 45
+repository) and the live screen. `npm run check` runs 107 TypeScript and 45
 Python tests.
 
 The video-upscaling team was provisioned on 2026-12-21 and read back to verify
@@ -249,8 +260,8 @@ yet, because a continued session keeps its old ones; compare the next one with
 those numbers. Not yet done (needs the owner's approval in that conversation):
 any schedule.
 
-Builds are finished and tested with a fake client; no build session has run yet, so
-its cost is unknown. Not known either: whether the `read` tool shows pictures in the
+Builds, the designer and tester roles and the rules are finished and tested with a
+fake client; no build session has run yet, so its cost is unknown. Not known either: whether the `read` tool shows pictures in the
 sandbox (the docs do not say), and whether files of an idle session survive for days
 (the instructions cope with an empty disk).
 

@@ -39,7 +39,7 @@ Each run compares fingerprints and only changes what changed:
 | Memory store `everloop-<topic>` | first run | never replaced; files are seeded if absent |
 | Memory layout | first run | EverLoop-owned files are rewritten, others only created if missing |
 | Harness file (if the topic has one) | first run | its source changes |
-| Researcher and developer agents | first run | model, effort, prompt or tools change |
+| Team agents (researcher, developer; for builds also designer, tester) | first run | model, effort, prompt, your rules or tools change |
 | Manager agent | last | its own settings change, or a team member got a new version |
 
 The manager refers to exact versions of its team, so it is always updated
@@ -133,7 +133,7 @@ new session is usually cheaper: it starts empty and reads the memory.
 ## 4. Inside a session
 
 The manager is the session's main agent. It can start researchers and
-developers as separate agents, each with its own instructions, tools and
+developers, and for builds designers and testers, as separate agents, each with its own instructions, tools and
 model. They share one sandbox disk and one budget, and they see only the task
 the manager writes for them.
 
@@ -175,25 +175,35 @@ say "More like this" or "Not for me", with a reason if you like, or make it a
 topic. The next exploration session reads your marks before anything else
 (`ideas/feedback.json` in its memory).
 
-A build (`npm run everloop -- build`, `prompts/protocol-build.md`) has two halves
-with your yes between them:
+A build (`npm run everloop -- build`, `prompts/protocol-build.md`) goes from your
+description to the result in one session, with the manager in charge:
 
 1. **Plan**: researchers answer up to three questions that would change the plan, a
-   developer makes two style sketches when looks matter, and the manager writes
-   `plan.md` with a checklist of what "done" means. Then the session ends.
-2. **Your answer**: "Approve the plan, and build it" copies the checklist to
-   `approval.md`, so that a later change to it would show. "Ask for changes" sends
-   the team back to the plan. Both ask for an amount.
-3. **Build**: part by part, most important first. The manager starts each part,
-   uses it (websites in a browser at phone and computer width), ticks what it saw
-   working, publishes and updates the brief before the next part.
+   designer sketches the most important screen when looks matter, and the manager
+   writes `plan.md` with a checklist of what "done" means. It decides open
+   questions itself and lists those decisions in the brief.
+2. **Build**: part by part, most important first. The designer writes `design.md`,
+   and developers build from it.
+3. **Test**: a tester who did not build the part uses it as its user would
+   (websites in a browser at phone and computer width). What is wrong goes back to
+   the developer. The manager ticks only what the tester or it saw working.
+4. **Publish** and update the brief after every part, then go on with the next.
 
-Your answer goes to the same session while it can be continued (7 days, and no new
-files attached); that team still knows what it did. Otherwise a new session
-starts from memory and the repository.
+With "Show me the plan first" (`ask_first: true` in `builds/<name>/everloop.yaml`),
+the session ends after the plan. "Approve the plan, and build it" copies the
+checklist to `approval.md`, so that a later change to it would show. "Ask for
+changes to the plan" sends the team back to it. Both ask for an amount.
+
+What you say to a build that stopped goes to the same session while it can be
+continued (7 days, no new files attached, and no changed instructions or rules);
+that team still knows what it did. Otherwise a new session starts from memory and
+the repository.
+
+Your own rules for a role, in `rules/<role>.md`, are added at the end of its
+instructions in every topic and build.
 
 Print the exact instructions with
-`npm run everloop -- prompt [topic] [manager|researcher|developer]`.
+`npm run everloop -- prompt [topic] [manager|researcher|designer|developer|tester]`.
 
 What is enforced and what is an instruction:
 
@@ -201,12 +211,14 @@ What is enforced and what is an instruction:
 |---|---|
 | Session cap for the whole team | Platform |
 | Only the configured agents can be started; no ad-hoc agents, no dynamic workflows | Platform (agent settings) |
-| Researchers cannot run code or push | Platform (tools not available) |
+| Researchers cannot run code or push; testers have no web tools | Platform (tools not available) |
 | Network allowlist (research and exploring; builds are open); the token reaches one repository | Platform |
-| A build costs no more than the planning cap before your yes | Platform |
-| Nothing but style sketches is built before your yes | Instruction |
-| At most 2 researchers and 2 developers at once | Instruction (the platform allows up to 25 agents per session) |
-| Only the manager commits and pushes | Instruction for developers |
+| With "Show me the plan first": a build costs no more than the planning cap before your yes | Platform |
+| With "Show me the plan first": nothing but style sketches is built before your yes | Instruction |
+| Testers change nothing in the product, and parts count only after a test | Instruction |
+| Your rules for each role | Instruction |
+| At most 2 researchers and 2 developers at once, and 1 designer and 1 tester | Instruction (the platform allows up to 25 agents per session) |
+| Only the manager commits and pushes | Instruction for everybody else |
 | Criteria do not change after pre-registration | Harness check and `npm run everloop -- experiments --audit` |
 
 ## 5. Steer

@@ -8,7 +8,7 @@ import type Anthropic from "@anthropic-ai/sdk";
  */
 export interface FakeSession {
   id: string;
-  agent: { id: string };
+  agent: { id: string; version?: number };
   metadata: Record<string, string>;
   status: string;
   created_at: string;

@@ -139,8 +139,8 @@ export async function confirm(question: string): Promise<boolean> {
 
 export class UserError extends Error {}
 
-/** Show a folder in the file manager. Its place is always printed too, so a failure needs no message. */
-export function openFolder(path: string): void {
+/** Show a folder in the file manager, or open a file in its usual app. Its place is always printed too, so a failure needs no message. */
+export function openPath(path: string): void {
   const command = process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer" : "xdg-open";
   spawn(command, [path], { stdio: "ignore", detached: true }).on("error", () => {}).unref();
 }

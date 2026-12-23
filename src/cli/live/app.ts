@@ -5,16 +5,17 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { describeApiError, sessionUrl } from "../../anthropic/client.ts";
 import { planSchedule } from "../../anthropic/deployments.ts";
 import { staleResources } from "../../anthropic/provision.ts";
-import { ROLES } from "../../anthropic/resources.ts";
+import { ROLES, rolesOf, type Role } from "../../anthropic/resources.ts";
 import { answerBuild, canContinue, continueSession, downloadOutputs, isActive, messageSession, raiseCap, scheduleReservation, startSession, stopSession, wrapUpRunning, WRAP_UP_USD } from "../../anthropic/sessions.ts";
 import { CONTINUE_WITHIN_DAYS, listLabSessions, readExternalSpend, summarizeSpend, type SessionSpend } from "../../budget/ledger.ts";
-import { codePlace, createBuild, filesDir, filesProblem, isApproved, nameProblem, pathFromInput, type NewBuild } from "../../builds.ts";
+import { approvalOf, codePlace, createBuild, filesDir, filesProblem, nameProblem, pathFromInput } from "../../builds.ts";
 import { listBuilds, listProjects, listTopics, loadProject, readLab, type LoadedProject } from "../../config/load.ts";
 import { loadLedger } from "../../experiments/ledger.ts";
 import { RemoteMemoryBackend } from "../../memory/backend.ts";
 import { checkResultsRepository } from "../../github.ts";
 import { DIRECTION_PATH, layoutFor, PLAN_PATH } from "../../memory/layout.ts";
 import { isBuild, projectStateDir, type Paths } from "../../paths.ts";
+import { addRule, ensureRules, listRules, readRules, removeRule, ROLE_PLURAL } from "../../rules.ts";
 import { readState } from "../../state.ts";
 import { activeTopic, addDirection, EXPLORATION_TOPIC, FEEDBACK_PATH, IDEAS_PATH, markIdea, markText, orderIdeas, parseIdeas, parseMarks, readDirection, VERDICT_TEXT, type Idea, type IdeaMark } from "../../topics.ts";
 import { capture, err, out } from "../ui.ts";
@@ -47,7 +48,7 @@ interface Page {
 /** A question on screen. Its answer is null when the owner cancels. */
 type Prompt =
   | { kind: "list"; title: string; items: ListItem[]; cursor: number; answer(index: number | null): void }
-  | { kind: "text"; title: string; hint?: string; value: string; cursor: number; answer(value: string | null): void };
+  | { kind: "text"; title: string; hint?: string; value: string; cursor: number; /** Line breaks in pasted text are kept. */ long?: boolean; answer(value: string | null): void };
 
 interface Entry extends ListItem {
   id: string;
@@ -69,8 +70,8 @@ export interface LiveOptions {
   terminal: Terminal;
   /** Run any other command. Resolves to its exit code. */
   command(argv: string[]): Promise<number>;
-  /** Show a folder in the computer's file manager. */
-  openFolder(path: string): void;
+  /** Show a folder in the computer's file manager, or open a file in its usual app. */
+  openPath(path: string): void;
 }
 
 export function parseUsd(text: string): number | null {
@@ -468,7 +469,7 @@ export class LiveScreen {
     else if (key.name === "paste-start") this.#pasting = true;
     else if (key.name === "paste-end") this.#pasting = false;
     else if (isEnter(key)) {
-      if (this.#pasting) set(chars.toSpliced(p.cursor, 0, " "), p.cursor + 1);
+      if (this.#pasting) set(chars.toSpliced(p.cursor, 0, p.long ? "\n" : " "), p.cursor + 1);
       else answer(p.value.trim());
     } else if (key.name === "backspace") {
       if (p.cursor) set(chars.toSpliced(p.cursor - 1, 1), p.cursor - 1);
@@ -507,16 +508,16 @@ export class LiveScreen {
   // -------------------------------------------------------------------------
   // Questions
 
-  #ask(title: string, opts: { value?: string; hint?: string } = {}): Promise<string | null> {
+  #ask(title: string, opts: { value?: string; hint?: string; long?: boolean } = {}): Promise<string | null> {
     const value = opts.value ?? "";
-    return new Promise((answer) => this.#show({ kind: "text", title, hint: opts.hint, value, cursor: [...value].length, answer }));
+    return new Promise((answer) => this.#show({ kind: "text", title, hint: opts.hint, long: opts.long, value, cursor: [...value].length, answer }));
   }
 
   /** Ask until the answer is fine. `problem` says what is wrong with it, which is then shown as the hint. */
-  async #askValid(title: string, hint: string, problem: (value: string) => Promise<string | null> | string | null): Promise<string | null> {
+  async #askValid(title: string, hint: string, problem: (value: string) => Promise<string | null> | string | null, long = false): Promise<string | null> {
     let value = "";
     for (let wrong: string | null = null; ; ) {
-      const answer = await this.#ask(title, { value, hint: wrong ? `${wrong.charAt(0).toUpperCase()}${wrong.slice(1)}.` : hint });
+      const answer = await this.#ask(title, { value, long, hint: wrong ? `${wrong.charAt(0).toUpperCase()}${wrong.slice(1)}.` : hint });
       if (answer === null) return null;
       wrong = await problem(answer);
       if (!wrong) return answer;
@@ -671,7 +672,7 @@ export class LiveScreen {
     const question =
       needs === "setup"
         ? `The team of ${name} is not set up in your Anthropic account yet. That is free. Set it up now?`
-        : "The team has to be updated with your latest settings and instructions first. That is free. Update it now?";
+        : "The team has to be updated with your latest settings, rules and instructions first. That is free. Update it now?";
     if (!(await this.#confirm(question, needs === "setup" ? "Yes, set it up" : "Yes, update it", { harmless: true }))) return false;
     await this.#send(needs === "setup" ? "Setting up the team" : "Updating the team", () => this.#collect(["provision", name]));
     await this.#reload();
@@ -717,6 +718,7 @@ export class LiveScreen {
       ...session,
       ...reading,
       { ...menu("builds", this.#buildsHint(), () => []), gap: true, run: () => this.#builds() },
+      entry("rules", "What each role must always do, such as which frameworks to use", () => this.#rules()),
       ...(this.#project ? [menu("results", "Experiments, reports, the team's notes", () => this.#resultsMenu())] : []),
       menu("topics", "What the team works on, and exploring new ideas", () => this.#topicsMenu()),
       ...(this.#project ? [menu("money", "What was spent, and sessions that start by themselves", () => this.#moneyMenu())] : []),
@@ -1107,23 +1109,33 @@ export class LiveScreen {
   // -------------------------------------------------------------------------
   // Builds
 
+  /** How far the team may go. Settings that cannot be read count as "do not go on". */
+  #approval(name: string): ReturnType<typeof approvalOf> {
+    try {
+      return approvalOf(loadProject(this.#o.paths, name));
+    } catch {
+      return "needed";
+    }
+  }
+
   /** Whether the team planned something and stopped, so that the owner has to answer. */
   #planWaits(name: string): boolean {
     const last = this.#sessions.find((s) => s.topic === name);
-    return isBuild(this.#o.paths, name) && last !== undefined && !isActive(last) && !isApproved(join(this.#o.paths.builds, name));
+    return isBuild(this.#o.paths, name) && last !== undefined && !isActive(last) && this.#approval(name) === "needed";
   }
 
   #buildsHint(): string {
     const waiting = listBuilds(this.#o.paths).filter((name) => this.#planWaits(name));
-    return waiting.length ? `Waiting for your answer: ${waiting.join(", ")}` : "A website, an app, a tool. The team plans first and builds after your yes";
+    return waiting.length ? `Waiting for your answer: ${waiting.join(", ")}` : "A website, an app, a tool. You describe it, the team does the rest";
   }
 
   #buildState(name: string): string {
     const sessions = this.#sessions.filter((s) => s.topic === name);
-    const approved = isApproved(join(this.#o.paths.builds, name));
-    if (sessions[0] && isActive(sessions[0])) return approved ? "building now" : "planning now";
-    if (approved) return "approved";
-    return sessions.length ? "waiting for your answer to the plan" : "not started";
+    const last = sessions[0];
+    if (!last) return "not started";
+    const planning = this.#approval(name) === "needed";
+    if (isActive(last)) return planning ? "planning now" : "being built now";
+    return planning ? "waiting for your answer to the plan" : `last worked on ${when(last.createdAt, this.#project!.config.schedule.timezone)}`;
   }
 
   #builds(): void {
@@ -1133,7 +1145,7 @@ export class LiveScreen {
     this.#enter(
       MENUS.builds,
       () => [
-        entry("build new", "You describe it. Free, until you start planning", () => this.#newBuild()),
+        entry("build new", "You describe it. Free, until the team starts", () => this.#newBuild()),
         ...names.map((name, i) => ({ id: `build ${name}`, label: name, hint: this.#buildState(name), gap: i === 0, run: () => this.#build(name) })),
       ],
       { at: names.length ? `build ${names[0]}` : undefined, detail: (id) => (id === "build new" ? BUILD_HELP : this.#buildDetail(id.slice("build ".length))) },
@@ -1170,28 +1182,30 @@ export class LiveScreen {
 
   async #newBuild(): Promise<void> {
     const { paths } = this.#o;
-    const name = await this.#askValid("A short name for it, such as bakery-site:", "Lowercase letters, numbers and dashes.", (v) => nameProblem(paths, v));
-    if (!name) return;
-    const goal = await this.#askValid("What should the team build?", "What it is, who it is for and what it must do. Write as much as you like, or paste it.", (v) =>
-      v.length < 20 ? "please say a little more, in a sentence or two" : v.length > 4000 ? "that is too long. Put the long version into a file, and attach it in a moment" : null,
+    const goal = await this.#askValid(
+      "What should the team build?",
+      "What it is, who it is for, what it must have, and sites or styles you like. Write as much as you want, or paste your whole prompt.",
+      (v) => (v.length < 20 ? "please say a little more, in a sentence or two" : v.length > 20_000 ? "that is too long. Put the long version into a file, and attach it in a moment" : null),
+      true,
     );
     if (!goal) return;
-    const tooLong = (v: string) => (v.length > 4000 ? "that is too long. Put the long version into a file, and attach it in a moment" : null);
-    const mustHave = await this.#askValid("What must it have, or never do?", "Such as: works on phones, two languages, no cookies. Leave it empty if there is nothing.", tooLong);
-    if (mustHave === null) return;
-    const style = await this.#askValid("Sites, apps or styles you like?", "Links and names help most. Leave it empty to let the team suggest something.", tooLong);
-    if (style === null) return;
+    const name = await this.#askValid("A short name for it, such as bakery-site:", "Lowercase letters, numbers and dashes.", (v) => nameProblem(paths, v));
+    if (!name) return;
     const files = await this.#askValid("Files for the team, such as a logo, texts or photos?", "Drag a folder into this window, or leave it empty. Nothing confidential: this team can open any website.", (v) => (v ? filesProblem(pathFromInput(v)) : null));
     if (files === null) return;
     const repository = await this.#askRepository();
     if (repository === null) return;
-    const build: NewBuild = { name, goal, mustHave, style, files: files ? pathFromInput(files) : undefined, repository: repository || undefined };
-    const r = createBuild(paths, build);
-    const attached = r.files ? ` with ${r.files} attached file${r.files === 1 ? "" : "s"}` : "";
+    const way = await this.#choose("How should the team work?", [
+      { label: "From start to finish", hint: "The manager decides and delivers. Nobody asks you anything" },
+      { label: "Show me the plan first", hint: "The team plans, then stops until you say yes" },
+    ]);
+    if (way === null) return;
+    const r = createBuild(paths, { name, goal, files: files ? pathFromInput(files) : undefined, repository: repository || undefined, askFirst: way === 1 });
     this.#levels.length = 1;
     this.#builds();
-    if (await this.#confirm(`${name} is saved${attached}. Should the team plan it now? You choose the amount next.`, "Yes, plan it", { harmless: true })) return this.#plan(name);
-    this.#notice = { kind: "ok", text: `${name} is saved. You can start planning at any time.` };
+    const saved = `${name} is saved${r.files ? ` with ${r.files} attached file${r.files === 1 ? "" : "s"}` : ""}`;
+    if (await this.#confirm(`${saved}. Start the team now? You choose the amount next.`, "Yes, start", { harmless: true })) return this.#startBuild(name);
+    this.#notice = { kind: "ok", text: `${name} is saved. You can start the team at any time.` };
   }
 
   /** Where the code goes: empty for the shared results repository, else an address. Null if cancelled. */
@@ -1211,8 +1225,8 @@ export class LiveScreen {
     });
   }
 
-  /** The first session of a build: it ends with a plan. */
-  async #plan(name: string): Promise<void> {
+  /** The first session of a build. */
+  async #startBuild(name: string): Promise<void> {
     const { client, paths } = this.#o;
     this.#mustBeIdle();
     const project = requireTopic(name, paths);
@@ -1220,12 +1234,16 @@ export class LiveScreen {
     await this.#wake(name);
     const token = await this.#publishing(project);
     if (token === null) return;
-    const cap = await this.#askCap("How much may planning cost at most? You decide about building when you have the plan.", 5);
+    const planning = approvalOf(project) === "needed";
+    const cap = await this.#askCap(planning ? "How much may planning cost at most? You decide about building when you have the plan." : "How much may the whole job cost at most?", planning ? 5 : undefined);
     if (cap === null) return;
-    const go = await this.#confirmSpend(`Let the team plan ${name} for up to $${cap.toFixed(2)}? It builds nothing before you say yes to the plan.`, "Yes, plan it", cap);
+    const question = planning
+      ? `Let the team plan ${name} for up to $${cap.toFixed(2)}? It builds nothing before you say yes to the plan.`
+      : `Let the team make ${name} from start to finish, for up to $${cap.toFixed(2)}?`;
+    const go = await this.#confirmSpend(question, "Yes, start", cap);
     if (!go) return;
     await this.#send("Starting the session", () => startSession({ client, paths, project, ...token, capUsd: cap, ignoreDaily: go.ignoreDaily }));
-    await this.#finished("The team is planning. It runs in Anthropic's cloud, so you can close this window at any time.");
+    await this.#finished(`The manager has your job and is ${planning ? "planning it" : "in charge"}. It runs in Anthropic's cloud, so you can close this window at any time.`);
   }
 
   /** One build: its plan in full, and what can be done with it. */
@@ -1242,12 +1260,12 @@ export class LiveScreen {
     const work = (): Entry[] => {
       const last = sessions()[0];
       if (last && isActive(last)) return [];
-      const approved = isApproved(project.dir);
-      if (!last && !approved) return [{ id: "plan", label: "Start planning", hint: "You choose the amount. Nothing is built before your yes", run: () => this.#plan(name) }];
+      const approved = approvalOf(project) !== "needed";
+      if (!last) return [{ id: "start", label: "Start the team", hint: approved ? "You choose the amount. The manager does the rest" : "You choose the amount. Nothing is built before your yes", run: () => this.#startBuild(name) }];
       return [
         ...(plan && !approved ? [{ id: "approve", label: "Approve the plan, and build it", hint: "You choose the amount", run: () => this.#answer(project, "approve") }] : []),
-        ...(plan ? [{ id: "change", label: approved ? "Ask for changes" : "Ask for changes to the plan", hint: approved ? "The team changes what is built" : "The team changes it, and asks you again", run: () => this.#answer(project, "change") }] : []),
-        ...(approved || !plan ? [{ id: "more", label: approved ? "Go on building" : "Go on planning", hint: approved ? "What is still open on the checklist" : "The session stopped before the plan was written", run: () => this.#answer(project, "more") }] : []),
+        ...(plan || approved ? [{ id: "change", label: approved ? "Ask for changes" : "Ask for changes to the plan", hint: approved ? "The team changes what is built" : "The team changes it, and asks you again", run: () => this.#answer(project, "change") }] : []),
+        ...(approved || !plan ? [{ id: "more", label: approved ? "Go on" : "Go on planning", hint: approved ? "With what is still open on the checklist" : "The session stopped before the plan was written", run: () => this.#answer(project, "more") }] : []),
       ];
     };
     const entries = (): Entry[] => [
@@ -1272,16 +1290,17 @@ export class LiveScreen {
     const { client, paths } = this.#o;
     const { name } = project.config;
     this.#mustBeIdle();
-    const approved = isApproved(project.dir);
+    const approved = approvalOf(project) !== "needed";
     if (!(await this.#teamReady(project))) return;
     await this.#wake(name);
     const token = await this.#publishing(project);
     if (token === null) return;
     const note =
       kind === "change"
-        ? await this.#ask(approved ? "What should change?" : "What should change in the plan?", { hint: "Name everything at once. The team reads this as it is." })
+        ? await this.#ask(approved ? "What should change?" : "What should change in the plan?", { hint: "Name everything at once. The team reads this as it is.", long: true })
         : await this.#ask(kind === "approve" ? "Anything to add, or answers to its questions?" : "Anything it should do first?", {
             hint: kind === "approve" ? "Such as: style B, and call it Pão Quente. Leave it empty to go with the plan and what it suggests." : "Leave it empty to let it go on where it stopped.",
+            long: true,
           });
     if (note === null || (kind === "change" && !note)) return;
     const building = approved || kind === "approve";
@@ -1290,7 +1309,7 @@ export class LiveScreen {
     const question =
       kind === "approve"
         ? `Approve the plan and let the team build ${name} for up to $${usd.toFixed(2)}?`
-        : `Let the team ${kind === "change" ? (approved ? "make these changes" : "change the plan") : approved ? "go on building" : "go on planning"} for up to $${usd.toFixed(2)}?`;
+        : `Let the team ${kind === "change" ? (approved ? "make these changes" : "change the plan") : approved ? "go on" : "go on planning"} for up to $${usd.toFixed(2)}?`;
     const go = await this.#confirmSpend(question, kind === "approve" ? "Yes, build it" : "Yes, go on", usd);
     if (!go) return;
     await this.#send("Telling the team", () => answerBuild({ client, paths, project, kind, note: note || undefined, usd, ...token, ignoreDaily: go.ignoreDaily }));
@@ -1304,7 +1323,7 @@ export class LiveScreen {
     for (const s of this.#sessions.filter((x) => x.topic === name)) {
       if (!(await downloadOutputs(client, paths, name, s.id)).length) continue;
       const folder = join(projectStateDir(paths, name), "sessions", s.id, "outputs");
-      this.#o.openFolder(folder);
+      this.#o.openPath(folder);
       this.#notice = { kind: "ok", text: `Opened ${folder}` };
       return;
     }
@@ -1314,12 +1333,62 @@ export class LiveScreen {
   #addFiles(project: LoadedProject): void {
     const folder = filesDir(project.dir);
     mkdirSync(folder, { recursive: true });
-    this.#o.openFolder(folder);
+    this.#o.openPath(folder);
     this.#notice = { kind: "ok", text: `Put them into ${folder}. The team gets them in a new session. Nothing confidential: this team can open any website.` };
   }
 
   #mustBeIdle(): void {
     if (this.#shown && isActive(this.#shown)) throw new Error("a session is running, and only one can run at a time. Wrap it up or stop it first; you can continue it later");
+  }
+
+  // -------------------------------------------------------------------------
+  // The owner's rules for each role
+
+  #rules(): void {
+    this.#enter(
+      MENUS.rules,
+      () =>
+        ROLES.map((role) => {
+          const count = listRules(this.#o.paths, role).length;
+          return { id: role, label: capitalized(role), hint: count ? `${count} rule${count === 1 ? "" : "s"} of yours` : "No rules of yours yet", run: () => this.#roleRules(role) };
+        }),
+      { detail: (role) => this.#rulesDetail(role as Role) },
+    );
+  }
+
+  #rulesDetail(role: Role): Detail {
+    const body = readRules(this.#o.paths, role) || `You have not set any. What you add here, ${ROLE_PLURAL[role]} must follow in every session, on top of the instructions they already have.`;
+    return { title: `Your rules for ${ROLE_PLURAL[role]}`, facts: ROLE_JOBS[role], body };
+  }
+
+  #roleRules(role: Role): void {
+    const { paths } = this.#o;
+    const saved = "Every team gets it before its next session";
+    this.#enter(
+      capitalized(role),
+      () => [
+        { id: "add", label: "Add a rule", hint: "In your own words", run: async () => {
+          const rule = await this.#ask(`What must ${ROLE_PLURAL[role]} always, or never, do?`, { hint: "One rule at a time, such as: use this database for anything that stores data." });
+          if (!rule) return;
+          addRule(paths, role, rule);
+          this.#notice = { kind: "ok", text: `Added. ${saved}.` };
+        } },
+        ...(listRules(paths, role).length
+          ? [{ id: "remove", label: "Remove a rule", hint: "Pick it from the list", run: async () => {
+              const rules = listRules(paths, role);
+              const picked = await this.#choose("Which rule should go?", rules.map((label) => ({ label })));
+              if (picked === null) return;
+              this.#notice = { kind: "ok", text: `Removed: ${removeRule(paths, role, picked)}` };
+            } }]
+          : []),
+        { id: "open", label: "Edit the file", hint: "Opens it in your editor, for longer changes", run: () => {
+          const file = ensureRules(paths, role);
+          this.#o.openPath(file);
+          this.#notice = { kind: "ok", text: `Opened ${file}. ${saved}.` };
+        } },
+      ],
+      { detail: () => this.#rulesDetail(role) },
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -1355,8 +1424,9 @@ export class LiveScreen {
 
   async #instructions(): Promise<void> {
     const name = this.#name();
-    const choice = await this.#choose("Whose instructions?", ROLES.map((r) => ({ label: r.charAt(0).toUpperCase() + r.slice(1) })));
-    if (choice !== null) await this.#output(`Instructions: ${ROLES[choice]}`, ["prompt", name, ROLES[choice]!], { markdown: true });
+    const roles = rolesOf(this.#project!.config);
+    const choice = await this.#choose("Whose instructions?", roles.map((r) => ({ label: capitalized(r) })));
+    if (choice !== null) await this.#output(`Instructions: ${roles[choice]}`, ["prompt", name, roles[choice]!], { markdown: true });
   }
 
   async #demo(): Promise<void> {
@@ -1392,12 +1462,24 @@ const BUILD_HELP: Detail = {
   title: "Have the team build something",
   facts: "A website, an app, a tool, a script: whatever can be written as code",
   sections: [
-    ["1 You", "Describe it, and attach what you have, such as a logo or texts."],
-    ["2 The plan", "Researchers look around, and developers sketch how it could look. You get a plan with a checklist of what done means. Then the team stops."],
-    ["3 Your yes", "Approve the plan, or ask for changes. Only then does the team build, for the amount you choose."],
-    ["4 The result", "The manager tries out every part before it counts. You get the code, how to start it, and pictures. Nothing is put online."],
+    ["1 You", "Describe the job, attach what you have, and choose what it may cost."],
+    ["2 The manager", "Takes over. Plans the job and gives each piece of work to the right person."],
+    ["3 The team", "Researchers find out what is needed, designers decide how it looks, developers build it, and testers try out every part before it counts."],
+    ["4 The result", "The code, how to start it, pictures and a brief. Nothing is put online."],
+    ["Your part", "None, until it is done. If you prefer, the team can show you the plan first."],
   ],
 };
+
+/** What each role does, for the owner. */
+const ROLE_JOBS: Record<Role, string> = {
+  manager: "Plans, gives out the work, decides and publishes",
+  researcher: "Reads and finds out what a decision needs",
+  designer: "Decides how a build looks, reads and feels",
+  developer: "Writes and runs the code",
+  tester: "Tries out what was built, and finds what is wrong",
+};
+
+const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 const isEnter = (key: Key) => key.name === "return" || key.name === "enter";
 const isBack = (key: Key) => key.name === "escape" || key.name === "left";

@@ -67,7 +67,7 @@ export class Activity {
   name(threadId: string, agentName?: string | null): string {
     let label = this.#names.get(threadId);
     if (!label) {
-      const role = /(researcher|developer)$/.exec(agentName ?? "")?.[1];
+      const role = /(researcher|designer|developer|tester)$/.exec(agentName ?? "")?.[1];
       const title = role ? role[0]!.toUpperCase() + role.slice(1) : "Agent";
       const n = (this.#perRole.get(title) ?? 0) + 1;
       this.#perRole.set(title, n);

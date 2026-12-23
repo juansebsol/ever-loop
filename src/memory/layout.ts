@@ -24,7 +24,7 @@ No special direction. Follow \`/state/backlog.md\` and the previous session's
 recommendation.
 `;
 
-/** Whether the owner approved a build's plan, with the checklist as approved. */
+/** How far the team may go with a build, and the checklist if the owner approved it. */
 export const APPROVAL_PATH = "/approval.md";
 
 export const PLAN_PATH = "/plan.md";
@@ -32,6 +32,12 @@ export const PLAN_PATH = "/plan.md";
 export const NOT_APPROVED = `# The owner's answer to the plan
 
 **Not approved yet.** Plan, then stop. Build nothing except style sketches.
+`;
+
+export const LEFT_TO_TEAM = `# The owner's answer to the plan
+
+**Left to you.** The owner does not want to be asked. Write the plan, then go on
+from start to finish: build, test, publish, report.
 `;
 
 export type Owner = "cli" | "agent" | "seed";
@@ -77,11 +83,12 @@ export const BUILD_LAYOUT: readonly LayoutEntry[] = [
   { path: "/README.md", owner: "cli", purpose: "How this memory is organized and the rules for updating it" },
   { path: "/objective.md", owner: "cli", purpose: "What the owner wants built, in their words" },
   { path: DIRECTION_PATH, owner: "cli", purpose: "What the owner asked for later. The first entry is in force and outranks the plan" },
-  { path: APPROVAL_PATH, owner: "cli", purpose: "Whether the owner approved the plan, and the checklist as approved" },
+  { path: APPROVAL_PATH, owner: "cli", purpose: "Whether the plan is left to the team, needs the owner's yes, or is approved, with the checklist as approved" },
   { path: "/state/session-context.md", owner: "cli", purpose: "Budget and limits for the next session (rewritten before each session)" },
   { path: "/state/current.md", owner: "seed", purpose: "Where the build stands: what works, what is half done, the next step" },
-  { path: PLAN_PATH, owner: "agent", purpose: "The plan the owner reads and approves, with the checklist of what done means" },
-  { path: "/decisions.md", owner: "seed", purpose: "Decisions with their reason, including every change to the approved plan" },
+  { path: PLAN_PATH, owner: "agent", purpose: "The plan everybody works from, with the checklist of what done means" },
+  { path: "/design.md", owner: "agent", purpose: "How it looks, reads and feels: what developers build from. Written by a designer" },
+  { path: "/decisions.md", owner: "seed", purpose: "Decisions with their reason, including every change to the plan once building has begun" },
   { path: "/state/problems.md", owner: "seed", purpose: "Unresolved problems, and what is needed from the owner" },
   { path: "/notes/<slug>.md", owner: "agent", purpose: "What a researcher found out, with sources" },
   { path: "/journal/YYYY-MM-DD-<session>.md", owner: "agent", purpose: "Session brief for the owner, kept current while the session runs. One file per session; earlier ones are never changed" },
@@ -186,7 +193,8 @@ edit them. **seed** files were created once and are yours to maintain.
 **agent** files are created by you.
 
 The manager maintains the shared files (plan, state, decisions, journal).
-Researchers write only \`/notes/<slug>.md\`. Developers write nothing here.
+Researchers write only \`/notes/<slug>.md\`, designers only \`/design.md\`.
+Developers and testers write nothing here.
 
 ## Rules
 

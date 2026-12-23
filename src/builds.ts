@@ -4,36 +4,40 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stringify } from "yaml";
 import { FILES_DIR, FILES_EXCLUDES, isExcluded, listFiles } from "./anthropic/attachment.ts";
-import { listProjects, parseProjectConfig, readLab } from "./config/load.ts";
+import { listProjects, parseProjectConfig, readLab, type LoadedProject } from "./config/load.ts";
 import type { ProjectConfig } from "./config/schema.ts";
 import { localDate } from "./budget/ledger.ts";
 import type { Finding } from "./budget/policy.ts";
 import type { MemoryBackend } from "./memory/backend.ts";
-import { APPROVAL_PATH, NOT_APPROVED, PLAN_PATH } from "./memory/layout.ts";
+import { APPROVAL_PATH, LEFT_TO_TEAM, NOT_APPROVED, PLAN_PATH } from "./memory/layout.ts";
 import { CONFIG_FILE, type Paths } from "./paths.ts";
 import { TopicError } from "./topics.ts";
 
 /**
  * Builds: things the owner wants made, such as a website, an app or a tool.
- * A build is set up like a topic, but plans first and builds only after the
- * owner's yes. It runs beside the active topic, like exploration. Everything
+ * A build is set up like a topic. Its team plans and then builds, without
+ * asking or after the owner's yes to the plan. It runs beside the active topic, like exploration. Everything
  * about it stays in the git-ignored `builds/` folder, because it can be work
  * for a client.
  */
 
 // ---------------------------------------------------------------------------
-// The owner's yes
+// How far the team may go
 
 const APPROVAL_FILE = "approval.md";
 
-/** The owner's answer to the plan, as kept in builds/<name>/ and copied to memory. */
-export function readApproval(buildDir: string): string {
-  const file = join(buildDir, APPROVAL_FILE);
-  return existsSync(file) ? readFileSync(file, "utf8") : NOT_APPROVED;
+/** `left`: the team decides and goes from start to finish. `needed`: it stops after the plan. `given`: the owner said yes. */
+export type Approval = "left" | "needed" | "given";
+
+export function approvalOf({ dir, config }: LoadedProject): Approval {
+  if (existsSync(join(dir, APPROVAL_FILE))) return "given";
+  return config.build?.ask_first ? "needed" : "left";
 }
 
-export function isApproved(buildDir: string): boolean {
-  return existsSync(join(buildDir, APPROVAL_FILE));
+/** The same in words, for the team's memory. */
+export function readApproval(project: LoadedProject): string {
+  const approval = approvalOf(project);
+  return approval === "given" ? readFileSync(join(project.dir, APPROVAL_FILE), "utf8") : approval === "needed" ? NOT_APPROVED : LEFT_TO_TEAM;
 }
 
 /** The checklist of a plan: its part "Done means". */
@@ -109,6 +113,8 @@ export interface NewBuild {
   goal: string;
   mustHave?: string;
   style?: string;
+  /** Stop after the plan and wait for the owner's yes. */
+  askFirst?: boolean;
   /** A file or folder to copy for the team. */
   files?: string;
   /** Its own repository. Default: a folder in the shared results repository. */
@@ -141,6 +147,7 @@ ${stringify(
     objective: b.goal.trim(),
     build: {
       folder: b.repository ? "." : `builds/${localDate(now, Intl.DateTimeFormat().resolvedOptions().timeZone)}-${b.name}`,
+      ask_first: b.askFirst ?? false,
       ...(b.mustHave?.trim() ? { must_have: b.mustHave.trim() } : {}),
       ...(b.style?.trim() ? { style: b.style.trim() } : {}),
     },

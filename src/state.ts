@@ -16,7 +16,7 @@ export const projectStateSchema = z
     agent_id: z.string().optional(),
     agent_version: z.number().int().optional(),
     /** The agents the manager can call on. */
-    team: z.partialRecord(z.enum(["researcher", "developer"]), z.object({ id: z.string(), version: z.number().int() })).default({}),
+    team: z.partialRecord(z.enum(["researcher", "designer", "developer", "tester"]), z.object({ id: z.string(), version: z.number().int() })).default({}),
     memory_store_id: z.string().optional(),
     harness: z
       .object({

@@ -131,7 +131,7 @@ test("a session that was cut off still gets a brief from its records", async () 
   const f = fakeClient();
   const created = "2026-12-22T05:07:42Z";
   const session: SessionSpend = {
-    id: "sesn_1", topic: "video-upscaling", title: null, status: "idle", createdAt: created, listCostUsd: 10.55, activeSeconds: 4560,
+    id: "sesn_1", topic: "video-upscaling", agentVersion: null, title: null, status: "idle", createdAt: created, listCostUsd: 10.55, activeSeconds: 4560,
     inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, budgetUsd: 10, deploymentId: null, continued: [],
   };
   const say = (text: string) => [{ type: "text", text }];

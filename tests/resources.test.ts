@@ -9,7 +9,7 @@ import {
   buildSessionParams,
   buildToolset,
   redact,
-  ROLES,
+  rolesOf,
   type Role,
 } from "../src/anthropic/resources.ts";
 import { renderKickoff, renderRolePrompt, renderTemplate } from "../src/anthropic/prompt.ts";
@@ -23,7 +23,6 @@ function prompt(c: ReturnType<typeof projectConfig>, role: Role, repo = false): 
   return renderRolePrompt(PROMPTS, c, role, {
     attachmentPath: c.harness ? "/mnt/session/uploads/harness.tar.gz" : null,
     resultsMountPath: repo ? "/workspace/results" : null,
-    agentNames: { researcher: agentName(c, "researcher"), developer: agentName(c, "developer") },
   });
 }
 
@@ -60,7 +59,7 @@ test("toolsets: researchers cannot run code, web follows config, approvals map t
   assert.deepEqual(enabled("developer"), ["bash", "edit", "glob", "grep", "read", "web_fetch", "write"]);
   assert.equal(buildToolset(projectConfig(), "researcher").default_config?.enabled, false, "tools not listed stay off");
   const noWeb = projectConfig((r) => (r.agent.web_research = false));
-  for (const role of ROLES) assert.ok(!enabled(role, noWeb).some((t) => t?.startsWith("web_")), role);
+  for (const role of rolesOf(noWeb)) assert.ok(!enabled(role, noWeb).some((t) => t?.startsWith("web_")), role);
   const ask = cfg(buildToolset(projectConfig((r) => (r.approvals = { require_for: ["bash"] })), "developer"));
   assert.deepEqual(ask.bash?.permission_policy, { type: "always_ask" });
 });
@@ -83,7 +82,7 @@ test("the manager may call only the pinned team; team members cannot call anyone
   assert.deepEqual(researcher.model, { id: "claude-sonnet-5-6", effort: "medium" });
   assert.equal("multiagent" in researcher, false);
   assert.equal("multiagent" in buildAgentParams(c, "developer", "x", team), false);
-  assert.deepEqual(ROLES.map((r) => agentName(c, r)).sort(), ["developer", "manager", "researcher"].map((r) => `everloop-video-upscaling-${r}`));
+  assert.deepEqual(rolesOf(c).map((r) => agentName(c, r)).sort(), ["developer", "manager", "researcher"].map((r) => `everloop-video-upscaling-${r}`));
 });
 
 test("environment is cloud, limited networking, no MCP egress", () => {
@@ -98,7 +97,7 @@ test("environment is cloud, limited networking, no MCP egress", () => {
 test("every prompt renders with no unfilled placeholders, for every role, mode and repository setting", () => {
   for (const topic of ["video-upscaling", "exploration"]) {
     const c = projectConfig(() => {}, topic);
-    for (const role of ROLES) {
+    for (const role of rolesOf(c)) {
       for (const repo of [false, true]) {
         const text = prompt(c, role, repo);
         assert.ok(!/\{\{\w+\}\}/.test(text), `${topic} ${role}`);

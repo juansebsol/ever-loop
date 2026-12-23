@@ -14,7 +14,7 @@ flowchart LR
     LOCAL[".everloop/ (git-ignored): resource ids, memory mirror, session outputs"]
   end
   subgraph Anthropic["Anthropic: Claude Managed Agents (runs while the Mac is off)"]
-    AGENT["Agents (versioned): manager, researcher, developer"]
+    AGENT["Agents (versioned): manager, researcher, developer; for builds also designer, tester"]
     ENV["Environment: cloud sandbox template, limited networking (open for builds)"]
     MEM[("Memory store: research memory")]
     FILES[("Files API: harness, or files for a build")]
@@ -56,11 +56,12 @@ git-ignored `.everloop/` directory holding resource ids and downloads.
 
 - **Agent**: a versioned configuration (model, system prompt, tools,
   permission policies). EverLoop creates three per topic: manager, researcher
-  and developer. Every change creates a new version, and sessions pin the
-  version they ran with. Prompts are rendered from `prompts/` and the topic's
-  settings, and an agent is updated only when its fingerprint changes.
+  and developer. A build also gets a designer and a tester. Every change creates
+  a new version, and sessions pin the version they ran with. Prompts are rendered
+  from `prompts/`, the owner's rules in `rules/` and the topic's settings, and an
+  agent is updated only when its fingerprint changes.
 - **Multi-agent session**: the manager is the session's main agent and may
-  start copies of the other two, listed by exact version. Each gets its own
+  start copies of the others, listed by exact version. Each gets its own
   conversation, model and tools; all share the sandbox disk, the memory mount
   and the session budget. Team members cannot start agents themselves.
   Ad-hoc agents and dynamic workflows are switched off, so a session can only
@@ -113,8 +114,8 @@ only through the harness. Memory versions are kept for 30 days by Anthropic, so
 `npm run everloop -- sync` mirrors the store locally where you can commit it.
 
 The memory of a build is smaller: `objective.md`, `direction.md`, `approval.md`
-(the owner's yes and the checklist as approved, EverLoop-owned), `plan.md`,
-`state/`, `decisions.md`, `notes/` and `journal/`.
+(how far the team may go, and the checklist if the owner approved it;
+EverLoop-owned), `plan.md`, `design.md`, `state/`, `decisions.md`, `notes/` and `journal/`.
 
 ## Three kinds of work
 
@@ -125,12 +126,13 @@ team gets. Team, budget, live screen, briefs and publishing are shared.
 |---|---|---|---|
 | `research` | `topics/<name>/` | the topic's backlog and your direction | experiments kept, explored or dropped |
 | `explore` | `topics/exploration/` | recent papers and your marks | a shortlist of ideas |
-| `build` | `builds/<name>/` (git-ignored) | your description and files | a plan; after your yes, working code |
+| `build` | `builds/<name>/` (git-ignored) | your description and files | working, tested code; or first a plan, if you ask for it |
 
-The yes between planning and building is a money gate, not only an instruction:
-the planning session has its own small cap, and only your approval raises it or
-starts another session. That the team does not build before the yes, within
-the planning cap, is an instruction.
+A build goes from your description to the result without asking; the session cap
+is what limits it. With `ask_first`, the team stops after the plan. That stop is
+a money gate, not only an instruction: the planning session has its own small
+cap, and only your approval raises it or starts another session. That the team
+does not build before the yes, within the planning cap, is an instruction.
 
 ## Budget enforcement
 
@@ -172,7 +174,8 @@ src/
   cli/                           commands, argument parsing, terminal output
   cli/live/                      the live screen (npm start)
   topics.ts                      active topic, direction, ideas, new topics
-  builds.ts                      new builds, their files, the owner's approval
+  builds.ts                      new builds, their files, how far the team may go
+  rules.ts                       the owner's rules for each role
   github.ts                      read-only check of the results repository
   config/                        lab.yaml + everloop.yaml schema, loading, cron math
   budget/                        budget policy, preflight, spend ledger
@@ -184,6 +187,7 @@ src/
                                  trusted benchmark registry
   reports/                       topic report and session brief
 prompts/                         instructions per role, session protocols, kickoff messages
+rules/<role>.md                  the owner's own rules, added to the instructions
 lab.yaml                         settings shared by all topics
 topics/<name>/everloop.yaml      one topic
 topics/<name>/memory-seed/       initial memory (backlog, literature, state)
@@ -209,9 +213,11 @@ docs/                            methodology, infrastructure, budget, lifecycle
 | Memory store as the research memory | It is the platform's native persistence across sessions; plain text the agent reads with normal file tools. |
 | Experiment harness uploaded as a file | Same trusted code in every session without needing a GitHub token. |
 | A fixed team with a manager, not dynamic workflows | Roles limit what each agent can do (researchers have no shell), and the number of agents stays what you approved. |
-| Researchers on Sonnet, manager and developers on Opus | Reading is the bulk of the tokens and the easier part; judgment and code are not. Configurable per role. |
+| Researchers and testers on Sonnet, the others on Opus | Reading and trying things out is the bulk of the tokens and the easier part; judgment, design and code are not. Configurable per role. |
+| A tester who did not build it | Whoever built something knows how it is meant and overlooks what is wrong. It also keeps screenshots and logs out of the manager's context, which is paid for again at every step. |
+| The owner's rules in files of their own | They hold for every topic and build, survive changes to the prompts, and need no knowledge of them. |
 | Exploration as a separate topic | It has its own memory and protocol, and cannot mix proposals with research in progress. |
-| Builds beside the topics, not as topics | They need a plan and a yes instead of hypotheses, may be work for a client, and never run on a schedule. |
+| Builds beside the topics, not as topics | They need a plan and a checklist instead of hypotheses, may be work for a client, and never run on a schedule. |
 | Direction as a file outside the prompt | You can change it at any time without creating new agent versions, and scheduled runs pick it up. |
 | One results repository for all topics, optional | One place to read and one narrow token. Without it, memory and downloaded outputs still hold everything. |
 | Polling (`watch`, `sync`) instead of webhooks | Webhooks need a public HTTPS endpoint, which means infrastructure. |

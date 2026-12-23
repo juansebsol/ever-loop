@@ -26,6 +26,8 @@ export interface Paths {
   /** What the owner wants built. Git-ignored, because client work does not belong in this repository. */
   builds: string;
   prompts: string;
+  /** The owner's own rules for each role. */
+  rules: string;
   /** Local, git-ignored state: resource IDs, ledgers, local memory mirrors. */
   state: string;
 }
@@ -37,6 +39,7 @@ export function paths(root: string = findRoot()): Paths {
     topics: join(root, "topics"),
     builds: join(root, "builds"),
     prompts: join(root, "prompts"),
+    rules: join(root, "rules"),
     state: join(root, ".everloop"),
   };
 }

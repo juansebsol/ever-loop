@@ -8,7 +8,7 @@ import { createClient } from "../anthropic/client.ts";
 import * as cmd from "./commands.ts";
 import { LiveScreen } from "./live/app.ts";
 import { RealTerminal } from "./live/terminal.ts";
-import { c, err, openFolder, out, UserError } from "./ui.ts";
+import { c, err, openPath, out, UserError } from "./ui.ts";
 import Anthropic from "@anthropic-ai/sdk";
 
 const VERSION = "0.1.0";
@@ -25,7 +25,7 @@ interface CommandSpec {
 export const COMMANDS: Record<string, CommandSpec> = {
   run: { run: cmd.cmdRun, usage: 'run [topic] [--note "TEXT"] [--cap USD] [--ignore-daily] [--dry-run] [--no-watch] [--no-repo]', summary: "Start a session in Anthropic's cloud", group: "Work" },
   explore: { run: cmd.cmdExplore, usage: 'explore [--about "AREA"] [--cap USD] [--ignore-daily] [--dry-run] [--no-watch] [--no-repo]', summary: "Start a session that looks for new topics", group: "Work" },
-  build: { run: cmd.cmdBuild, usage: 'build [list] | build new <name> --goal "TEXT" [--title T] [--must "TEXT"] [--style "TEXT"] [--files FOLDER] [--repo URL] | build plan <name> | build approve <name> --cap USD [--note "TEXT"] | build change <name> "TEXT" --cap USD', summary: "Have the team plan something, and build it after your yes", group: "Work" },
+  build: { run: cmd.cmdBuild, usage: 'build [list] | build new <name> --goal "TEXT" [--title T] [--must "TEXT"] [--style "TEXT"] [--files FOLDER] [--repo URL] [--ask-first] | build plan <name> | build change <name> "TEXT" --cap USD | build continue <name> --cap USD [--note "TEXT"] | build approve <name> --cap USD [--note "TEXT"]', summary: "Have the team plan, design, build and test something", group: "Work" },
   continue: { run: cmd.cmdContinue, usage: 'continue [topic] [session] --wrap-up | --add USD  [--note "TEXT"] [--ignore-daily] [--no-watch]', summary: "Continue a stopped session: finish it up, or give it more money", group: "Work" },
   watch: { run: cmd.cmdWatch, usage: "watch [topic] [session]", summary: "Follow a session live (Ctrl-C detaches)", group: "Work" },
   tell: { run: cmd.cmdTell, usage: 'tell [topic] "TEXT" [--now]', summary: "Send a message to the session that is running", group: "Work" },
@@ -33,6 +33,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
   demo: { run: cmd.cmdDemo, usage: "demo [topic] [--quick] [--frames N]", summary: "Run the experiment harness offline with local memory", group: "Work" },
 
   topic: { run: cmd.cmdTopic, usage: 'topic [list] | topic new <name> --goal "TEXT" [--title T] [--question Q] | topic new [name] --from IDEA-ID | topic switch <name> [--yes]', summary: "List, create or switch research topics", group: "Topics" },
+  rules: { run: cmd.cmdRules, usage: 'rules [manager|researcher|designer|developer|tester] [--add "TEXT"] [--remove NUMBER]', summary: "Your own rules for each role, such as which frameworks to use", group: "Topics" },
   steer: { run: cmd.cmdSteer, usage: 'steer [topic] ["TEXT"]', summary: "Set the direction for the next sessions, or show it", group: "Topics" },
   ideas: { run: cmd.cmdIdeas, usage: 'ideas [IDEA-ID [--like | --dislike | --unmark] [--note "WHY"]] [--json] [--local]', summary: "Show the ideas that exploration proposed, and say which you like", group: "Topics" },
 
@@ -80,7 +81,7 @@ function help(): void {
 export function parseArgv(argv: string[]): { args: string[]; flags: cmd.Flags } {
   const args: string[] = [];
   const flags: cmd.Flags = {};
-  const valueFlags = new Set(["note", "title", "out", "frames", "goal", "question", "from", "about", "cap", "add", "must", "style", "files", "repo"]);
+  const valueFlags = new Set(["note", "title", "out", "frames", "goal", "question", "from", "about", "cap", "add", "must", "style", "files", "repo", "remove"]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === "--") {
@@ -119,7 +120,7 @@ export function loadEnvFile(root: string): void {
 async function live(): Promise<number> {
   const paths = cmd.resolveCtxPaths();
   loadEnvFile(paths.root);
-  await new LiveScreen({ client: createClient(), paths, terminal: new RealTerminal(), command: main, openFolder }).run();
+  await new LiveScreen({ client: createClient(), paths, terminal: new RealTerminal(), command: main, openPath }).run();
   return 0;
 }
 

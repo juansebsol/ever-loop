@@ -35,9 +35,12 @@ you run one, or on a schedule if you turn that on.
 | Manager | 1 × Opus 5.6 | everything below, give out tasks, publish |
 | Researcher | 2 × Sonnet 5.6 | search and read the web, write briefs; cannot run code |
 | Developer | 2 × Opus 5.6 | write and run code, fetch documentation |
+| Designer, for builds | 1 × Opus 5.6 | decide how it looks and reads, make sketches, judge finished screens |
+| Tester, for builds | 1 × Sonnet 5.6 | try out what others built, as its user would; changes nothing |
 
 Change the team, models and budget for all topics in `lab.yaml`, or for one
-topic in `topics/<name>/everloop.yaml`.
+topic in `topics/<name>/everloop.yaml`. What each role must always do, you decide
+in [your own rules](#your-rules-for-each-role).
 
 ## Quick start
 
@@ -103,16 +106,21 @@ only proposes and never starts research by itself. Set it up once with
 For work that is not research: a website, an app, a tool. In the live screen,
 choose "Build something":
 
-1. **You describe it**: what it is and who it is for, what it must have, what you
-   like, and optionally a folder with a logo, texts or photos.
-2. **The team plans, then stops.** You get a plan in plain words, a checklist of
-   what "done" means, and style sketches when looks matter.
-3. **You approve it or ask for changes.** Only after your yes does the team build,
-   for the amount you choose then.
-4. **The team builds in parts.** The manager uses each part itself, in a real
-   browser for websites, before it counts as done and is published.
-5. **You get** the code with instructions to start it, pictures and a brief. Say
-   what should change, and the team goes on.
+1. **You describe it**: type or paste your prompt, and optionally attach a folder
+   with a logo, texts or photos. Choose what it may cost at most.
+2. **The manager takes over.** It writes a plan with a checklist of what "done"
+   means, and gives each piece of work to the right role.
+3. **The team works**: researchers find out what is needed, a designer decides how
+   it looks, developers build it part by part, and a tester who did not build it
+   tries out every part, in a real browser for websites. Only then does it count
+   as done and is published.
+4. **You get** the code with instructions to start it, pictures and a brief, which
+   also lists what the manager decided for you. Say what should change, and the
+   team goes on.
+
+It needs nothing from you in between. If you would rather see the plan first,
+choose "Show me the plan first" (`--ask-first`): the team then stops after
+planning, and builds only after your yes, for the amount you choose then.
 
 The code goes to `builds/<date>-<name>/` in the results repository, or to a
 repository of its own, which is better for work you hand over.
@@ -128,6 +136,27 @@ Good to know:
 - Settings and files stay in `builds/`, which Git ignores.
 
 The same as commands: `npm run everloop -- build --help`.
+
+## Your rules for each role
+
+What a role must always or never do, such as which frameworks to use, stands in
+`rules/<role>.md`, one file each for the manager, researchers, designers,
+developers and testers. In the live screen, "Rules for the team" shows them, adds
+one, removes one or opens the file. As a command:
+
+```bash
+npm run everloop -- rules developer
+npm run everloop -- rules developer --add "Use PostgreSQL for anything that stores data"
+```
+
+- They hold for every topic and build. The manager also gets the rules of its
+  team, so that it plans with them.
+- They outrank the other instructions, except those about money, safety and honest
+  results. They are still instructions: a model can get one wrong, and is told to
+  say so when it cannot keep one.
+- New rules reach the team with its next update, which is free and offered before
+  the next session. A session that already started keeps the rules it began with.
+- The files are part of this repository. Rules you add are public if it is.
 
 ## Results repository
 
@@ -169,7 +198,8 @@ outputs, which `npm run everloop -- sync` downloads.
 | `continue` | Finish up a stopped session, or give it more money |
 | `watch`, `tell`, `stop` | Follow a running session, send it a message, or stop it |
 | `topic`, `steer`, `ideas` | Choose what is researched |
-| `build` | Have something built: `new`, `plan`, `approve`, `change` |
+| `build` | Have something built: `new`, `plan`, `change`, `continue`, `approve` |
+| `rules` | Your own rules for each role |
 | `brief` | What one session did |
 | `report`, `status` | The whole topic; team, budget and recent sessions |
 | `experiments`, `results`, `memory` | Look at records and notes |

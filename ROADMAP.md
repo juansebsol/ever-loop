@@ -13,7 +13,8 @@
 | Agent team: manager, researchers, developers, with separate tools and models | done, used in the first session |
 | Topics: create, switch, steer, message a running session | done; messages not yet tried on a real session |
 | Exploration sessions that propose new topics | done, three sessions run |
-| Builds: plan, your yes, then websites, apps and tools | done, not yet run against the API |
+| Builds: websites, apps and tools, from your description to the tested result | done, not yet run against the API |
+| Designer and tester for builds, and your own rules for each role | done, not yet run against the API |
 | Results repository, published by the manager | done, used in the first session |
 | Persistent memory (store, layout, seed, local mirror) | done, used in the first session |
 | Manual session execution with native budget cap | done, used in the first session |

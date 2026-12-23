@@ -5,6 +5,7 @@
 
 export const MENUS = {
   builds: "Build something",
+  rules: "Rules for the team",
   results: "Results",
   topics: "Topics and direction",
   money: "Money and schedule",
@@ -24,6 +25,7 @@ export const PLACES = {
   stop: { label: "Stop the session" },
   build: { label: MENUS.builds },
   "build new": { menu: MENUS.builds, label: "Start a new build" },
+  rules: { label: MENUS.rules },
   brief: { label: "Read the brief" },
   watch: { label: "Full log" },
 
@@ -62,7 +64,7 @@ export type Command = keyof typeof PLACES;
 /** Messages name commands to type. In the live screen, name the menu line instead. */
 export function inMenu(text: string, topics: string[]): string {
   const names = topics.map((t) => `|${t}`).join("");
-  const argument = ` (?:--[a-z-]+|\\d+|"[^"]*"|<[^>]+>|(?:EXP|IDEA)-\\w+|new|switch|list|plan|approve|change${names})(?![\\w-])`;
+  const argument = ` (?:--[a-z-]+|\\d+|"[^"]*"|<[^>]+>|(?:EXP|IDEA)-\\w+|new|switch|list|plan|approve|change|continue|manager|researcher|designer|developer|tester${names})(?![\\w-])`;
   const command = new RegExp(`(["\`]?)(?:npm run everloop -- |(?<=^|[^\\w/-]|\\x1b\\[\\d+m)everloop )([a-z]+)((?:${argument})*)\\1`, "gm");
   return text
     .replace(command, (all, _quote, name: string, args: string) => {

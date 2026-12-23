@@ -41,19 +41,19 @@ const teamMember = (model: (typeof MODEL_IDS)[number], effort: (typeof EFFORT_LE
 });
 
 /** How many of a role may work at once. Soft: the manager is told, the session budget is the hard stop. */
-const headcount = z.number().int().min(1).max(5).default(2);
+const headcount = (count: number) => z.number().int().min(1).max(5).default(count);
 
 export const projectConfigSchema = z
   .object({
     name: slug,
     title: z.string().min(1).max(200),
-    objective: z.string().min(20).max(4000),
+    objective: z.string().min(20).max(20_000),
     /** Required, except for a build. */
     research_question: z.string().min(10).max(2000).optional(),
 
     /**
      * `research` runs experiments on the topic; `explore` looks for new topics to
-     * propose; `build` plans something, and makes it once the owner approved the plan.
+     * propose; `build` plans something and makes it.
      */
     mode: z.enum(["research", "explore", "build"]).default("research"),
 
@@ -62,6 +62,8 @@ export const projectConfigSchema = z
       .object({
         /** Its folder in the results repository; "." when the repository is only for this build. */
         folder: z.string().regex(/^(\.|[a-z0-9][a-z0-9-]*(\/[a-z0-9][a-z0-9-]*)*)$/, "use lowercase letters, digits, dashes and slashes, or a single dot"),
+        /** Stop after the plan and wait for the owner's yes, instead of going from start to finish. */
+        ask_first: z.boolean().default(false),
         /** What it must have or never do. */
         must_have: z.string().max(4000).optional(),
         /** Sites, apps or styles the owner likes. */
@@ -73,8 +75,11 @@ export const projectConfigSchema = z
     team: z
       .object({
         manager: z.object(teamMember("claude-opus-5-6", "high")).strict().prefault({}),
-        researchers: z.object({ count: headcount, ...teamMember("claude-sonnet-5-6", "medium") }).strict().prefault({}),
-        developers: z.object({ count: headcount, ...teamMember("claude-opus-5-6", "high") }).strict().prefault({}),
+        researchers: z.object({ count: headcount(2), ...teamMember("claude-sonnet-5-6", "medium") }).strict().prefault({}),
+        developers: z.object({ count: headcount(2), ...teamMember("claude-opus-5-6", "high") }).strict().prefault({}),
+        /** Designers and testers work only on builds. */
+        designers: z.object({ count: headcount(1), ...teamMember("claude-opus-5-6", "high") }).strict().prefault({}),
+        testers: z.object({ count: headcount(1), ...teamMember("claude-sonnet-5-6", "high") }).strict().prefault({}),
       })
       .strict()
       .prefault({}),

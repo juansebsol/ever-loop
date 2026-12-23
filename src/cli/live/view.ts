@@ -152,19 +152,38 @@ export function latest(updates: readonly Update[], timeZone: string, columns: nu
   return fit(blocks, 0).flat();
 }
 
+/** Typed text over as many lines as it needs, with the cursor. If that is more than `most`, the lines around the cursor. */
+function inputLines(value: string, cursor: number, room: number, most: number): string[] {
+  const lines = [""];
+  let used = 0;
+  let at = 0;
+  [...value, " "].forEach((ch, i) => {
+    const size = ch === "\n" ? 1 : width(ch);
+    if (used + size > room) {
+      lines.push("");
+      used = 0;
+    }
+    if (i === cursor) at = lines.length - 1;
+    const shown = ch === "\n" ? " " : ch;
+    lines[lines.length - 1] += i === cursor ? `\x1b[7m${shown}\x1b[27m` : shown;
+    used += size;
+    if (ch === "\n") {
+      lines.push("");
+      used = 0;
+    }
+  });
+  const from = Math.max(0, Math.min(at - most + 1, lines.length - most));
+  return lines.slice(from, from + most);
+}
+
 function panelLines(p: PanelView, notice: Notice | null, columns: number, rows: number): string[] {
   const say = (text: string) => clean(text).split("\n").flatMap((l) => wrap(l, columns - 2)).map((l) => ` ${l}`);
   const color = notice?.kind === "error" ? c.red : notice?.kind === "ok" ? c.green : c.dim;
   const head = [c.dim("─".repeat(columns)), ...(notice ? [...say(notice.text).map((l) => color(l)), ""] : []), ...(p.title ? say(p.title).map((l) => c.bold(l)) : [])];
 
   if (p.kind === "text") {
-    // Keep the end of a long text in view.
-    const chars = [...p.value];
-    const room = columns - 6;
-    const from = Math.max(0, p.cursor - room + 1);
-    const before = chars.slice(from, p.cursor).join("");
-    const after = chars.slice(p.cursor + 1, from + room).join("");
-    return [...head, ` ${c.cyan(">")} ${before}\x1b[7m${chars[p.cursor] ?? " "}\x1b[27m${after}`, ...(p.hint ? say(p.hint).map((l) => c.dim(l)) : []), "", c.dim(" Enter to continue   Esc to cancel")];
+    const lines = inputLines(p.value, p.cursor, columns - 4, Math.max(1, Math.min(12, rows - head.length - 5)));
+    return [...head, ...lines.map((l, i) => ` ${i ? " " : c.cyan(">")} ${l}`), ...(p.hint ? say(p.hint).map((l) => c.dim(l)) : []), "", c.dim(" Enter to continue   Esc to cancel")];
   }
 
   const { items, cursor } = p;

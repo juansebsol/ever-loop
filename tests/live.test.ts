@@ -4,7 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { setTimeout as sleep } from "node:timers/promises";
-import { createBuild, isApproved } from "../src/builds.ts";
+import { approvalOf, createBuild } from "../src/builds.ts";
 import { loadProject } from "../src/config/load.ts";
 import { paths, type Paths } from "../src/paths.ts";
 import { provision } from "../src/anthropic/provision.ts";
@@ -18,6 +18,7 @@ import { latest, moneyLastsMs, renderHome } from "../src/cli/live/view.ts";
 import { cmdDemo } from "../src/cli/commands.ts";
 import { COMMANDS } from "../src/cli/main.ts";
 import { capture, out, table, typed } from "../src/cli/ui.ts";
+import { listRules } from "../src/rules.ts";
 import { readState, writeState } from "../src/state.ts";
 import { createTopic, setActiveTopic } from "../src/topics.ts";
 import { fakeClient, fakeSession } from "./fake-client.ts";
@@ -111,7 +112,7 @@ async function screen(t: TestContext, status: "running" | "idle", prepare: (p: P
     return code;
   };
   const opened: string[] = [];
-  const app = new LiveScreen({ client: f.client, paths: p, terminal, command, openFolder: (path) => opened.push(path) });
+  const app = new LiveScreen({ client: f.client, paths: p, terminal, command, openPath: (path) => opened.push(path) });
   const over = app.run();
   t.after(async () => {
     app.close();
@@ -426,33 +427,34 @@ One page that shows what the bakery sells.
 
 /** A build whose team planned and then stopped. */
 async function plannedBuild(p: Paths, f: ReturnType<typeof fakeClient>): Promise<void> {
-  createBuild(p, { name: "bakery-site", goal: "A website for a small bakery, with a form to order cakes." });
+  createBuild(p, { name: "bakery-site", goal: "A website for a small bakery, with a form to order cakes.", askFirst: true });
   await provision({ client: f.client, paths: p, project: loadProject(p, "bakery-site") });
   f.memories.set("/plan.md", { id: "mem_plan", path: "/plan.md", content: PLAN });
   f.sessions.push(fakeSession({ id: "sesn_build", metadata: { managed_by: "everloop", everloop_topic: "bakery-site" }, created_at: ago(5), budget: { max_list_cost: { amount: "300" } }, usage: { list_cost: { amount: "150" } } }));
 }
 
-test("a build is described in the live screen, and planned after a yes", async (t) => {
+test("a build is described in one go and made without asking, once the amount is confirmed", async (t) => {
   const { f, p, terminal, commands } = await screen(t, "idle");
   await terminal.choose("Build something");
-  await terminal.sees(/3 Your yes/);
+  await terminal.sees(/2 The manager[\s\S]*Your part +None, until it is done/);
   await terminal.choose("Start a new build");
+  await terminal.sees(/What should the team build/);
+  terminal.type("A site");
+  terminal.press("return");
+  await terminal.sees(/Please say a little more/);
+  terminal.type(" for a small bakery in Porto.");
+  terminal.press("paste-start");
+  terminal.press("return");
+  terminal.type("It must work on phones.");
+  terminal.press("paste-end");
+  await terminal.sees(/ > A site for a small bakery in Porto\. *\n +It must work on phones\./);
+  terminal.press("return");
   await terminal.sees(/A short name/);
   terminal.type("Bakery Site");
   terminal.press("return");
   await terminal.sees(/Use lowercase letters/);
   for (let i = 0; i < 11; i++) terminal.press("backspace");
   terminal.type("bakery-site");
-  terminal.press("return");
-  await terminal.sees(/What should the team build/);
-  terminal.type("A site");
-  terminal.press("return");
-  await terminal.sees(/Please say a little more/);
-  terminal.type(" for a small bakery in Porto");
-  terminal.press("return");
-  await terminal.sees(/What must it have/);
-  terminal.press("return");
-  await terminal.sees(/styles you like/);
   terminal.press("return");
   await terminal.sees(/Files for the team[\s\S]*Nothing confidential/);
   terminal.type("/no/such/folder");
@@ -462,13 +464,53 @@ test("a build is described in the live screen, and planned after a yes", async (
   terminal.press("return");
   await terminal.sees(/Where should the code go/);
   terminal.press("return");
-  await terminal.sees(/bakery-site is saved\. Should the team plan it now/);
-  assert.equal(loadProject(p, "bakery-site").config.objective.trim(), "A site for a small bakery in Porto");
+  await terminal.sees(/How should the team work/);
+  assert.match(terminal.selected, /^From start to finish/);
+  terminal.press("return");
+  await terminal.sees(/bakery-site is saved\. Start the team now/);
+  const project = loadProject(p, "bakery-site");
+  assert.equal(project.config.objective.trim(), "A site for a small bakery in Porto.\nIt must work on phones.", "a pasted prompt keeps its lines");
+  assert.equal(approvalOf(project), "left");
   assert.ok(!f.ops().includes("sessions.create"), "saving is free");
   terminal.press("escape");
-  await terminal.sees(/You can start planning at any time/);
+  await terminal.sees(/You can start the team at any time/);
   assert.match(terminal.text, /bakery-site +not started/);
+
+  await provision({ client: f.client, paths: p, project });
+  await terminal.choose("bakery-site");
+  await terminal.choose("Start the team");
+  await terminal.sees(/How much may the whole job cost at most/);
+  terminal.press("return");
+  await terminal.sees(/Let the team make bakery-site from start to finish, for up to \$/);
+  assert.match(terminal.selected, /^No/, "spending starts on No");
+  assert.ok(!f.ops().includes("sessions.create"));
+  terminal.press("down");
+  terminal.press("return");
+  await terminal.sees(/The manager has your job and is in charge/);
+  assert.match(JSON.stringify(f.calls.find((c) => c.op === "sessions.create")!.params), /does not want to be asked/);
   assert.deepEqual(commands, []);
+});
+
+test("the owner's rules are read, added and removed in the live screen", async (t) => {
+  const { p, terminal, opened } = await screen(t, "idle");
+  await terminal.choose("Rules for the team");
+  await terminal.sees(/Your rules for the manager[\s\S]*You have not set any/);
+  for (const name of ["Manager", "Researcher", "Designer", "Developer", "Tester"]) assert.match(terminal.text, new RegExp(` ${name} +No rules of yours yet`));
+  await terminal.choose("Developer");
+  await terminal.choose("Add a rule");
+  await terminal.sees(/What must developers always, or never, do/);
+  terminal.type("Use PostgreSQL for data");
+  terminal.press("return");
+  await terminal.sees(/Added\. Every team gets it before its next session/);
+  assert.match(terminal.text, /Your rules for developers[\s\S]*- Use PostgreSQL for data/);
+  assert.deepEqual(listRules(p, "developer"), ["Use PostgreSQL for data"]);
+  await terminal.choose("Edit the file");
+  assert.deepEqual(opened, [join(p.rules, "developer.md")]);
+  await terminal.choose("Remove a rule");
+  await terminal.sees(/Which rule should go/);
+  terminal.press("return");
+  await terminal.sees(/Removed: Use PostgreSQL for data/);
+  assert.deepEqual(listRules(p, "developer"), []);
 });
 
 test("a plan is read in full, and building starts only after a yes and an amount", async (t) => {
@@ -488,12 +530,12 @@ test("a plan is read in full, and building starts only after a yes and an amount
   terminal.press("return");
   await terminal.sees(/let the team build bakery-site for up to/);
   assert.match(terminal.selected, /^No/, "spending starts on No");
-  assert.equal(isApproved(join(p.builds, "bakery-site")), false);
+  assert.equal(approvalOf(loadProject(p, "bakery-site")), "needed");
   assert.ok(!f.ops().some((op) => op.startsWith("sessions.update")));
   terminal.press("down");
   terminal.press("return");
   await terminal.sees(/The team is building/);
-  assert.ok(isApproved(join(p.builds, "bakery-site")));
+  assert.equal(approvalOf(loadProject(p, "bakery-site")), "given");
   assert.match(JSON.stringify(f.calls.find((c) => c.op === "events.send sesn_build")!.params), /I approve the plan[\s\S]*Pão Quente/);
   assert.ok(!f.ops().includes("sessions.create"));
 });
@@ -518,7 +560,7 @@ test("changes to a plan go back to the team, which plans again", async (t) => {
   terminal.press("return");
   await terminal.sees(/The team is planning, for up to \$2\.00/);
   assert.match(JSON.stringify(f.calls.find((c) => c.op === "events.send sesn_build")!.params), /Build nothing yet: No form, only a phone number/);
-  assert.equal(isApproved(join(p.builds, "bakery-site")), false);
+  assert.equal(approvalOf(loadProject(p, "bakery-site")), "needed");
 });
 
 test("commands open as pages, and their hints name the menus", async (t) => {

@@ -10,7 +10,7 @@ import { remainingFires } from "../config/cron.ts";
 import { CONTINUE_WITHIN_DAYS, CONTINUED_KEY, formatContinued, listLabSessions, readExternalSpend, summarizeSpend, type SessionSpend } from "../budget/ledger.ts";
 import { RemoteMemoryBackend } from "../memory/backend.ts";
 import { APPROVAL_PATH, DIRECTION_PATH, renderSessionContext } from "../memory/layout.ts";
-import { approvePlan, isApproved, readApproval } from "../builds.ts";
+import { approvalOf, approvePlan, readApproval } from "../builds.ts";
 import { otherTopics, readDirection } from "../topics.ts";
 import { attachmentOf } from "./attachment.ts";
 import { renderBuildAnswer, renderKickoff, renderWrapUp } from "./prompt.ts";
@@ -110,7 +110,7 @@ export async function startSession(opts: StartOptions): Promise<StartResult> {
       ? "The results repository is not connected for this session. Prepare what you would publish under /workspace/results/ and pack it into /mnt/session/outputs/results-<session-label>.tar.gz."
       : undefined,
   ].filter(Boolean);
-  const kickoff = renderKickoff(paths.prompts, c, { trigger: "manual", extra: notes.join("\n\n") || undefined, capUsd, otherTopics: otherTopics(paths, c.name), approved: isApproved(project.dir) });
+  const kickoff = renderKickoff(paths.prompts, c, { trigger: "manual", extra: notes.join("\n\n") || undefined, capUsd, otherTopics: otherTopics(paths, c.name), approval: approvalOf(project) });
   const attached = attachmentOf(paths, project);
   const request = buildSessionParams(c, {
     agentId: state.agent_id ?? "<agent id, after provision>",
@@ -132,7 +132,7 @@ export async function startSession(opts: StartOptions): Promise<StartResult> {
   // Tell the team the owner's direction and this session's money and limits through memory.
   const memory = new RemoteMemoryBackend(client, state.memory_store_id!);
   await memory.write(DIRECTION_PATH, readDirection(project.dir));
-  if (c.mode === "build") await memory.write(APPROVAL_PATH, readApproval(project.dir));
+  if (c.mode === "build") await memory.write(APPROVAL_PATH, readApproval(project));
   await memory.write(
     "/state/session-context.md",
     renderSessionContext({
@@ -225,15 +225,18 @@ export async function answerBuild(opts: { client: Anthropic; paths: Paths; proje
   const { client, paths, project, kind, note, usd, ignoreDaily } = opts;
   const { name } = project.config;
   const store = readState(paths, name).memory_store_id;
+  if (kind === "approve" && approvalOf(project) === "left") throw new StartError("you left this plan to the team, so there is nothing to approve");
   if (kind === "approve" && !store) throw new StartError("there is no plan to approve yet");
   if (staleResources(paths, project).includes("files")) throw new StartError(`the files for the team changed (run: everloop provision ${name}, it is free)`);
   const last = (await listLabSessions(client, paths)).find((s) => s.topic === name);
   if (last && isActive(last)) throw new StartError("the team is still working on it. Wait until it stops, or send it a message");
   if (kind === "approve") await approvePlan(project.dir, new RemoteMemoryBackend(client, store!), note);
-  // Files are attached when a session is created, so newer ones need a new session.
-  const uploaded = attachmentOf(paths, project) ? readState(paths, name).harness?.uploaded_at : undefined;
-  if (last && canContinue(last) && !(uploaded && uploaded > last.createdAt)) {
-    const message = renderBuildAnswer(kind, { usd, approved: isApproved(project.dir), note });
+  // A session keeps the files and instructions it was created with, so newer ones need a new session.
+  const state = readState(paths, name);
+  const uploaded = attachmentOf(paths, project) ? state.harness?.uploaded_at : undefined;
+  const current = last && !(uploaded && uploaded > last.createdAt) && (last.agentVersion ?? state.agent_version) === state.agent_version;
+  if (last && current && canContinue(last)) {
+    const message = renderBuildAnswer(kind, { usd, approval: approvalOf(project), note });
     const r = await continueSession({ client, paths, project, sessionId: last.id, addUsd: usd, message, ignoreDaily });
     return { sessionId: r.sessionId, continued: true, earlierEvents: r.earlierEvents };
   }

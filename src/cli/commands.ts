@@ -10,9 +10,10 @@ import { createClient, credentialHint, describeApiError, sessionUrl } from "../a
 import { provision, renderAgentPrompt, seedMemory, staleResources } from "../anthropic/provision.ts";
 import { answerBuild, continueSession, downloadOutputs, isActive, messageSession, scheduleReservation, StartError, startSession, stopSession, watchSession, WRAP_UP_USD } from "../anthropic/sessions.ts";
 import { applySchedule, planSchedule, setPaused } from "../anthropic/deployments.ts";
-import { redact, ROLES, type Role } from "../anthropic/resources.ts";
-import { codePlace, createBuild, isApproved, pathFromInput } from "../builds.ts";
+import { memberSettings, redact, ROLES, rolesOf, teamRoles, type Role } from "../anthropic/resources.ts";
+import { approvalOf, codePlace, createBuild, pathFromInput } from "../builds.ts";
 import { checkResultsRepository } from "../github.ts";
+import { addRule, listRules, removeRule, ROLE_PLURAL, rulesFile } from "../rules.ts";
 import { DIRECTION_PATH, PLAN_PATH } from "../memory/layout.ts";
 import {
   activeTopic,
@@ -401,30 +402,33 @@ export async function cmdExplore(ctx: Ctx): Promise<void> {
 
 const BUILD_USAGE = `usage:
   everloop build                                      your builds
-  everloop build new <name> --goal "what to build and for whom" [--title T] [--must "TEXT"] [--style "TEXT"] [--files FOLDER] [--repo URL]
+  everloop build new <name> --goal "what to build and for whom" [--title T] [--must "TEXT"] [--style "TEXT"] [--files FOLDER] [--repo URL] [--ask-first]
   everloop build plan <name>                          read the plan
-  everloop build approve <name> --cap 15 [--note "TEXT"]
-  everloop build change <name> "what should change" --cap 5`;
+  everloop build change <name> "what should change" --cap 5
+  everloop build continue <name> --cap 10 [--note "TEXT"]
+  everloop build approve <name> --cap 15 [--note "TEXT"]   only with --ask-first`;
+const ANSWERS = { approve: "approve", change: "change", continue: "more" } as const;
 
 export async function cmdBuild(ctx: Ctx): Promise<void> {
   const [sub, name, ...rest] = ctx.args;
   if ((sub === undefined || sub === "list") && !name) return printBuilds(ctx);
   if (sub === "new" && name && !rest.length) return newBuild(ctx, name);
-  if (!name || !["plan", "approve", "change"].includes(sub!) || rest.length !== (sub === "change" ? 1 : 0)) throw new UserError(BUILD_USAGE);
+  if (!name || !["plan", ...Object.keys(ANSWERS)].includes(sub!) || rest.length !== (sub === "change" ? 1 : 0)) throw new UserError(BUILD_USAGE);
   if (!isBuild(ctx.paths, name)) throw new UserError(`no build named "${name}" (builds: ${listBuilds(ctx.paths).join(", ") || "none"})`);
   const project = requireTopic(name, ctx.paths);
   if (sub === "plan") {
     const plan = readState(ctx.paths, name).memory_store_id ? await memoryFor(ctx, project).read(PLAN_PATH) : null;
-    if (plan === null) throw new UserError(`there is no plan yet (start planning with: everloop run ${name})`);
+    if (plan === null) throw new UserError(`there is no plan yet (start the team with: everloop run ${name})`);
     return out(plan.trimEnd());
   }
-  // The amount is never assumed: this is where building starts to cost money.
+  // The amount is never assumed: this is where it starts to cost money.
   const usd = usdFlag(ctx, "cap");
   if (usd === undefined) throw new UserError(`say what it may spend at most, such as: everloop build ${sub} ${name}${sub === "change" ? ' "..."' : ""} --cap ${sub === "change" ? 5 : 15}`);
+  if (!readState(ctx.paths, name).agent_id) throw new UserError(`the team has not worked on ${name} yet (start it with: everloop run ${name})`);
   const token = sessionToken(ctx, project, false);
   let r;
   try {
-    r = await answerBuild({ client: client(), paths: ctx.paths, project, kind: sub as "approve" | "change", note: rest[0] ?? textFlag(ctx, "note"), usd, resultsToken: token, ignoreDaily: Boolean(ctx.flags["ignore-daily"]) });
+    r = await answerBuild({ client: client(), paths: ctx.paths, project, kind: ANSWERS[sub as keyof typeof ANSWERS], note: rest[0] ?? textFlag(ctx, "note"), usd, resultsToken: token, ignoreDaily: Boolean(ctx.flags["ignore-daily"]) });
   } catch (e) {
     if (e instanceof StartError) throw new UserError(e.message);
     throw e;
@@ -440,13 +444,13 @@ function printBuilds(ctx: Ctx): void {
   const rows = listBuilds(ctx.paths).map((name) => {
     try {
       const p = loadProject(ctx.paths, name);
-      return [name, p.config.title, isApproved(p.dir) ? "approved" : "not approved", codePlace(p.config).replace("https://github.com/", "")];
+      return [name, p.config.title, { left: "left to the team", needed: "needs your yes", given: "approved" }[approvalOf(p)], codePlace(p.config).replace("https://github.com/", "")];
     } catch (e) {
       return [name, c.red((e as Error).message), "", ""];
     }
   });
   if (!rows.length) return out('No builds yet. Start one with: everloop build new <name> --goal "what to build and for whom"');
-  table(["BUILD", "TITLE", "PLAN", "CODE"], rows, { maxWidth: [30, 60, 12, 80] });
+  table(["BUILD", "TITLE", "PLAN", "CODE"], rows, { maxWidth: [30, 60, 16, 80] });
 }
 
 async function newBuild(ctx: Ctx, name: string): Promise<void> {
@@ -461,12 +465,40 @@ async function newBuild(ctx: Ctx, name: string): Promise<void> {
     style: textFlag(ctx, "style"),
     files: files && pathFromInput(files),
     repository: textFlag(ctx, "repo"),
+    askFirst: Boolean(ctx.flags["ask-first"]),
   });
   out(`${mark.ok()} created ${dir}`);
   for (const f of findings) out(`  ${f.severity === "error" ? mark.fail() : mark.warn()} ${f.message}`);
   out("Next:");
   out(`  everloop provision ${name}${c.dim("     creates its team and memory (free)")}`);
-  out(`  everloop run ${name} --cap 5${c.dim("   the team plans, then waits for your yes (billed)")}`);
+  out(`  everloop run ${name} --cap ${ctx.flags["ask-first"] ? `5${c.dim("   the team plans, then waits for your yes (billed)")}` : `20${c.dim("  the team works from start to finish (billed)")}`}`);
+}
+
+// ---------------------------------------------------------------------------
+// The owner's rules
+
+export async function cmdRules(ctx: Ctx): Promise<void> {
+  const [role, ...rest] = ctx.args;
+  const { add, remove } = ctx.flags;
+  if (rest.length || (role && !(ROLES as readonly string[]).includes(role)) || (!role && (add || remove))) {
+    throw new UserError(`usage: everloop rules [${ROLES.join("|")}] [--add "TEXT"] [--remove NUMBER]`);
+  }
+  if (add !== undefined) {
+    addRule(ctx.paths, role as Role, textFlag(ctx, "add") ?? "");
+    out(`${mark.ok()} added for ${ROLE_PLURAL[role as Role]}`);
+  } else if (remove !== undefined) {
+    out(`${mark.ok()} removed: ${removeRule(ctx.paths, role as Role, Number(remove) - 1)}`);
+  } else {
+    for (const r of role ? [role as Role] : ROLES) {
+      const rules = listRules(ctx.paths, r);
+      heading(`Rules for ${ROLE_PLURAL[r]}`);
+      rules.forEach((text, i) => out(`${String(i + 1).padStart(3)}. ${text}`));
+      out(rules.length ? c.dim(`Edit them in ${rulesFile(ctx.paths, r)}`) : c.dim("  none of your own yet"));
+      out();
+    }
+    return;
+  }
+  out(c.dim("Every team gets it with its next update, which is free and offered before its next session."));
 }
 
 export async function cmdAgents(_ctx: Ctx): Promise<void> {
@@ -482,7 +514,8 @@ export async function cmdAgents(_ctx: Ctx): Promise<void> {
 export async function cmdPrompt(ctx: Ctx): Promise<void> {
   const { project, rest } = topicArgs(ctx, 1);
   const role = rest[0] ?? "manager";
-  if (!(ROLES as readonly string[]).includes(role)) throw new UserError(`unknown role "${role}" (roles: ${ROLES.join(", ")})`);
+  const roles: readonly string[] = rolesOf(project.config);
+  if (!roles.includes(role)) throw new UserError(`${project.config.name} has no role "${role}" (roles: ${roles.join(", ")})`);
   out(renderAgentPrompt(ctx.paths, project, role as Role));
 }
 
@@ -604,9 +637,9 @@ async function runSession(ctx: Ctx, project: LoadedProject, note: string | undef
 }
 
 function teamText(project: LoadedProject): string {
-  const { manager, researchers, developers } = project.config.team;
   const short = (model: string) => model.replace(/^claude-/, "");
-  return `manager (${short(manager.model)}), ${researchers.count} researcher(s) (${short(researchers.model)}), ${developers.count} developer(s) (${short(developers.model)})`;
+  const team = teamRoles(project.config).map((role) => ({ role, ...memberSettings(project.config, role) }));
+  return [`manager (${short(project.config.team.manager.model)})`, ...team.map((m) => `${m.count} ${m.role}(s) (${short(m.model)})`)].join(", ");
 }
 
 async function followSession(ctx: Ctx, loaded: LoadedProject, sid: string, skip?: ReadonlySet<string>): Promise<void> {
@@ -674,7 +707,7 @@ export async function writeBrief(api: Anthropic, paths: Paths, project: LoadedPr
   const markdown = typed(
     await buildSessionBrief({
       topic: { name, title },
-      planWaiting: project.config.mode === "build" && !isApproved(project.dir),
+      planWaiting: project.config.mode === "build" && approvalOf(project) === "needed",
       session,
       story: await readStory(api, session.id),
       memory: new RemoteMemoryBackend(api, store),
@@ -712,8 +745,7 @@ export async function cmdStatus(ctx: Ctx): Promise<void> {
     ["topic", `${cfg.name}${activeTopic(ctx.paths) === cfg.name ? " (active)" : ""}`],
     ["team", teamText(project)],
     ["manager", st.agent_id ? `${st.agent_id} v${st.agent_version}` : null],
-    ["researcher", st.team.researcher ? `${st.team.researcher.id} v${st.team.researcher.version}` : null],
-    ["developer", st.team.developer ? `${st.team.developer.id} v${st.team.developer.version}` : null],
+    ...teamRoles(cfg).map((role): [string, string | null] => [role, st.team[role] ? `${st.team[role].id} v${st.team[role].version}` : null]),
     ["results", cfg.results_repository?.url ?? "memory and session outputs only"],
     ["environment", st.environment_id],
     ["memory store", st.memory_store_id],
