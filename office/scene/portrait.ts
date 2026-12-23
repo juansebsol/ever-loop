@@ -29,13 +29,17 @@ function open(): typeof studio {
   }
 }
 
-/** Null where 3D graphics do not work. */
-export function portraitOf(name: string, role: Role): HTMLCanvasElement | null {
-  const key = `${role} ${name}`;
+/** Null where 3D graphics do not work. With `tin`, as they look when they clock in. */
+export function portraitOf(name: string, role: Role, tin = false): HTMLCanvasElement | null {
+  const key = `${role} ${name} ${tin}`;
   if (taken.has(key)) return taken.get(key)!;
   if (studio === undefined) studio = open();
   if (!studio) return null;
-  const { root, letGo } = buildFigure({ ...lookOf(name, role), size: 1 }, role);
+  const { root, tin: head, letGo } = buildFigure({ ...lookOf(name, role), size: 1 }, role);
+  head.visible = tin;
+  // The tin head is bigger, so it is taken from further away.
+  studio.camera.fov = tin ? 27 : 19;
+  studio.camera.updateProjectionMatrix();
   studio.scene.add(root);
   studio.gl.render(studio.scene, studio.camera);
   studio.scene.remove(root);

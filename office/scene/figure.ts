@@ -22,6 +22,8 @@ export interface Figure {
   mug: Group;
   paddle: Group;
   phone: Group;
+  /** A tin head to wear over the own one. */
+  tin: Group;
   /** Frees the memory of the graphics chip. */
   letGo(): void;
 }
@@ -124,7 +126,25 @@ export function buildFigure(look: Look, role: Role): Figure {
     for (const s of [-1, 1]) put(head, once("ear pad", () => new CylinderGeometry(0.046, 0.046, 0.034, 28)), INK, "leather", [s * 0.144, 0.182, -0.008], [1, 1, 0.86], [0, 0, Math.PI / 2]);
   }
   hair(head, look);
-  return { root, body, torso, head, smile, mouth, arms, elbows, legs, knees, mug, paddle, phone, letGo: fuse(root, true) };
+  const tin = tinHead(head, shirt);
+  tin.visible = false;
+  return { root, body, torso, head, smile, mouth, arms, elbows, legs, knees, mug, paddle, phone, tin, letGo: fuse(root, true) };
+}
+
+function tinHead(head: Group, color: string): Group {
+  const tin = group(head, 0, 0.215, 0);
+  const box = (w: number, h: number, d: number, r = 0.012) => once(`tin ${w} ${h} ${d}`, () => new RoundedBoxGeometry(w, h, d, 4, r));
+  const TIN = "#c3cacf";
+  put(tin, box(0.4, 0.4, 0.38, 0.05), TIN, "gloss");
+  put(tin, box(0.32, 0.15, 0.03), INK, "gloss", [0, 0.055, 0.183]);
+  for (const s of [-1, 1]) {
+    put(tin, ball(0.044), "#ffd877", "matte", [s * 0.078, 0.055, 0.194], [1, 1, 0.45]).material = paint("#ffc94d", "matte", 1.7);
+    put(tin, once("tin ear", () => new CylinderGeometry(0.055, 0.055, 0.05, 24)), color, "gloss", [s * 0.215, 0.02, 0], [1, 1, 1], [0, 0, Math.PI / 2]);
+  }
+  for (const i of [-2, -1, 0, 1, 2]) put(tin, box(0.022, 0.062, 0.02, 0.008), INK, "satin", [i * 0.043, -0.108, 0.187]);
+  put(tin, once("antenna", () => new CylinderGeometry(0.009, 0.013, 0.13, 12)), INK, "satin", [0, 0.255, 0]);
+  put(tin, ball(0.036), color, "gloss", [0, 0.335, 0]);
+  return tin;
 }
 
 /** A cap that leaves the face free: a part of a ball, tilted back. */

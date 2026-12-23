@@ -43,6 +43,36 @@ test("a new person comes in through the door and sits down at a desk of their ro
   assert.deepEqual([dev.x, dev.z, dev.pose], [dev.desk!.sit.x, dev.desk!.sit.z, "type"]);
 });
 
+test("when the office opens, everyone clocks in: one after the other, with a tin head on until they are there", () => {
+  const stage = new Stage(new World(() => 0.5));
+  stage.shut = true;
+  const session = { id: "sesn_1", mode: "build", running: true, people: [
+    { name: "Manager", role: "manager", joinedAt: "2026-01-01T10:00:00Z", state: "working" },
+    { name: "Developer", role: "developer", joinedAt: "2026-01-01T10:01:00Z", state: "working" },
+    { name: "Tester", role: "tester", joinedAt: "2026-01-01T10:02:00Z", state: "done" },
+  ] } as unknown as SessionInfo;
+  stage.receive({ session, team: [], feed: [], screens: [] } as unknown as OfficeState);
+  const people = [...stage.world.actors.values()];
+  const places = people.map((a) => [a.x, a.z, a.pose]);
+  run(stage, 2);
+  assert.deepEqual(people.map((a) => [a.x, a.z, a.pose]), places, "nothing moves behind the closed door");
+
+  stage.open();
+  assert.ok(people.every((a) => a.x === DOOR.outside.x && a.clanker && a.queues > 0));
+  const inside: string[] = [];
+  run(stage, 14, () => {
+    for (const a of people) {
+      if (a.x > DOOR.inside.x && !inside.includes(a.name)) inside.push(a.name);
+      if (a.pose === "walk") assert.ok(a.clanker);
+    }
+  });
+  assert.deepEqual(inside, people.map((a) => a.name));
+  assert.deepEqual(people.map((a) => [a.x, a.z, a.pose]), places);
+  assert.ok(people.every((a) => !a.clanker));
+  stage.open();
+  assert.deepEqual(people.map((a) => [a.x, a.z, a.pose]), places, "the office opens once");
+});
+
 test("the manager walks over, says it, and goes back to work", () => {
   const w = new World(() => 0.5);
   w.want([MANAGER, DEVELOPER], true);

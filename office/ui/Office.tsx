@@ -11,6 +11,7 @@ import { hourIn, isDark, lightAt, MIDNIGHT, NOON } from "../world/light.ts";
 import { Stage, type Replay, type Seen } from "../world/stage.ts";
 import { readState, readStory, send } from "./api.ts";
 import { clock, day, minutes, Portrait, usd, usdShort } from "./bits.tsx";
+import { ClockIn } from "./ClockIn.tsx";
 import { OfficeProvider, useOffice, type OfficeTools, type View } from "./context.ts";
 import { Panel, titleOf } from "./Panel.tsx";
 
@@ -54,7 +55,7 @@ function useLight(at: number, timeZone: string) {
 }
 
 export function Office() {
-  const [stage] = useState(() => new Stage());
+  const [stage] = useState(() => Object.assign(new Stage(), { shut: true }));
   const [, changed] = useState(0);
   const redraw = useCallback(() => changed((n) => n + 1), []);
   const [views, setViews] = useState<View[]>([]);
@@ -66,6 +67,11 @@ export function Office() {
   const small = useMedia("(max-width: 820px)");
   const narrow = useMedia("(max-width: 1180px)");
   const still = useMedia("(prefers-reduced-motion: reduce)");
+  const [entrance, setEntrance] = useState(true);
+  const [drawn, setDrawn] = useState(false);
+  const ready = useCallback(() => setDrawn(true), []);
+  const enter = useCallback(() => (still ? void (stage.shut = false) : stage.open()), [stage, still]);
+  const entered = useCallback(() => setEntrance(false), []);
   const ask = useRef<() => Promise<void>>(async () => {});
 
   // Ask what is new, but only while someone looks.
@@ -165,7 +171,16 @@ export function Office() {
     [small, narrow, view !== null, dock],
   );
 
-  if (!state) return <p className="opening">{offline ?? "Opening the office"}</p>;
+  // At the same place in both, so that it goes on when the office appears behind it.
+  const door = entrance && <ClockIn people={state && stage.people} timeZone={state?.timeZone} drawn={drawn} still={still} problem={state ? null : offline} onOpen={enter} onDone={entered} />;
+  if (!state) {
+    return (
+      <>
+        {null}
+        {door}
+      </>
+    );
+  }
 
   const session = state.session;
   const running = session?.running ?? false;
@@ -198,105 +213,109 @@ export function Office() {
   const visited = chosen !== null && views.some((v) => v.at === "person" && v.name === chosen) ? chosen : null;
 
   return (
-    <OfficeProvider value={tools}>
-      <main className="office" data-panel={view !== null} style={{ "--dock": `${dock}px` } as CSSProperties}>
-        <NoPicture>
-          <Scene
-            stage={stage}
-            insets={insets}
-            light={light}
-            chosen={visited}
-            still={still}
-            things={things}
-            home={home}
-            onMoved={setMoved}
-            onChoose={(name) => open({ at: "person", name })}
-            onThing={onThing}
-            onComputer={(name) => open({ at: "screen", name })}
-            onMessage={(id) => open({ at: "message", id })}
-            onChange={redraw}
-          />
-        </NoPicture>
-        {moved && (
-          <button type="button" className="whole" onClick={() => setHome((n) => n + 1)}>
-            <Scan size={16} strokeWidth={1.8} aria-hidden />
-            Show the whole office
-          </button>
-        )}
-
-        <aside className="side" aria-label="The team and its work">
-          <header>
-            <div>
-              <h1>{stage.session ? stage.session.title : (state.topic?.title ?? "EverLoop")}</h1>
-              <Status stage={stage} state={state} />
-            </div>
-            <button type="button" className="plain" aria-label={dark ? "Turn on daylight" : "Make it night"} title={dark ? "Turn on daylight" : "Make it night"} onClick={turn}>
-              {dark ? <Sun size={18} strokeWidth={1.7} aria-hidden /> : <Moon size={18} strokeWidth={1.7} aria-hidden />}
+    <>
+      <OfficeProvider value={tools}>
+        <main className="office" data-panel={view !== null} style={{ "--dock": `${dock}px` } as CSSProperties}>
+          <NoPicture>
+            <Scene
+              stage={stage}
+              insets={insets}
+              light={light}
+              chosen={visited}
+              still={still}
+              things={things}
+              home={home}
+              onMoved={setMoved}
+              onChoose={(name) => open({ at: "person", name })}
+              onThing={onThing}
+              onComputer={(name) => open({ at: "screen", name })}
+              onMessage={(id) => open({ at: "message", id })}
+              onChange={redraw}
+              onReady={ready}
+            />
+          </NoPicture>
+          {moved && (
+            <button type="button" className="whole" onClick={() => setHome((n) => n + 1)}>
+              <Scan size={16} strokeWidth={1.8} aria-hidden />
+              Show the whole office
             </button>
-          </header>
-          <Attention state={state} replay={stage.replay} onAnswer={(name) => open({ at: "build", name })} />
-          <Team people={stage.people} chosen={chosen} onChoose={(name) => open({ at: "person", name })} />
-          <nav aria-label="Menu">
-            <Item icon={BookOpen} label={MENUS.read} on={views[0]?.at === "read"} onClick={() => open({ at: "read" })} />
-            <Item icon={Hammer} label={MENUS.builds} on={views[0]?.at === "builds"} badge={state.waiting.length} onClick={() => open({ at: "builds" })} />
-            <Item icon={FlaskConical} label={MENUS.research} on={views[0]?.at === "research"} onClick={() => open({ at: "research" })} />
-            <Item icon={SlidersHorizontal} label={MENUS.team} on={views[0]?.at === "team"} onClick={() => open({ at: "team" })} />
-          </nav>
-          <Money state={state} watched={stage.replay?.session ?? null} onOpen={() => open({ at: "costs" })} />
-        </aside>
+          )}
 
-        <section className="console" ref={measure} aria-label="Talk to the team">
-          <Latest stage={stage} timeZone={state.timeZone} onMessage={(id) => open({ at: "message", id })} onAll={() => open({ at: "updates" })} />
-          {stage.replay ? (
-            <Player stage={stage} replay={stage.replay} timeZone={state.timeZone} redraw={redraw} />
-          ) : running ? (
-            <Composer key={session!.id} field={composer} onSession={() => open({ at: "session" })} />
-          ) : (
-            <div className="starts">
-              <button type="button" className="primary" onClick={() => open({ at: "start" })}>
-                {MENUS.start}
+          <aside className="side" aria-label="The team and its work">
+            <header>
+              <div>
+                <h1>{stage.session ? stage.session.title : (state.topic?.title ?? "EverLoop")}</h1>
+                <Status stage={stage} state={state} />
+              </div>
+              <button type="button" className="plain" aria-label={dark ? "Turn on daylight" : "Make it night"} title={dark ? "Turn on daylight" : "Make it night"} onClick={turn}>
+                {dark ? <Sun size={18} strokeWidth={1.7} aria-hidden /> : <Moon size={18} strokeWidth={1.7} aria-hidden />}
               </button>
-              {state.canContinue && (
-                <button type="button" onClick={() => open({ at: "continue" })}>
-                  {PLACES.continue.label}
+            </header>
+            <Attention state={state} replay={stage.replay} onAnswer={(name) => open({ at: "build", name })} />
+            <Team people={stage.people} chosen={chosen} onChoose={(name) => open({ at: "person", name })} />
+            <nav aria-label="Menu">
+              <Item icon={BookOpen} label={MENUS.read} on={views[0]?.at === "read"} onClick={() => open({ at: "read" })} />
+              <Item icon={Hammer} label={MENUS.builds} on={views[0]?.at === "builds"} badge={state.waiting.length} onClick={() => open({ at: "builds" })} />
+              <Item icon={FlaskConical} label={MENUS.research} on={views[0]?.at === "research"} onClick={() => open({ at: "research" })} />
+              <Item icon={SlidersHorizontal} label={MENUS.team} on={views[0]?.at === "team"} onClick={() => open({ at: "team" })} />
+            </nav>
+            <Money state={state} watched={stage.replay?.session ?? null} onOpen={() => open({ at: "costs" })} />
+          </aside>
+
+          <section className="console" ref={measure} aria-label="Talk to the team">
+            <Latest stage={stage} timeZone={state.timeZone} onMessage={(id) => open({ at: "message", id })} onAll={() => open({ at: "updates" })} />
+            {stage.replay ? (
+              <Player stage={stage} replay={stage.replay} timeZone={state.timeZone} redraw={redraw} />
+            ) : running ? (
+              <Composer key={session!.id} field={composer} onSession={() => open({ at: "session" })} />
+            ) : (
+              <div className="starts">
+                <button type="button" className="primary" onClick={() => open({ at: "start" })}>
+                  {MENUS.start}
+                </button>
+                {state.canContinue && (
+                  <button type="button" onClick={() => open({ at: "continue" })}>
+                    {PLACES.continue.label}
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
+
+          {(notice || offline || state.problem) && (
+            <div className="notice" data-wrong={notice?.wrong ?? true} role="status">
+              <p>{notice?.text ?? offline ?? state.problem}</p>
+              {notice && (
+                <button type="button" className="plain" aria-label="Close this message" onClick={() => setNotice(null)}>
+                  <X size={18} aria-hidden />
                 </button>
               )}
             </div>
           )}
-        </section>
 
-        {(notice || offline || state.problem) && (
-          <div className="notice" data-wrong={notice?.wrong ?? true} role="status">
-            <p>{notice?.text ?? offline ?? state.problem}</p>
-            {notice && (
-              <button type="button" className="plain" aria-label="Close this message" onClick={() => setNotice(null)}>
-                <X size={18} aria-hidden />
-              </button>
-            )}
-          </div>
-        )}
-
-        {view && (
-          <aside className="panel" aria-label={titleOf(view, tools)}>
-            <header>
-              {views.length > 1 && (
-                <button type="button" className="plain" aria-label="Back" onClick={back}>
-                  <ArrowLeft size={19} strokeWidth={1.8} aria-hidden />
+          {view && (
+            <aside className="panel" aria-label={titleOf(view, tools)}>
+              <header>
+                {views.length > 1 && (
+                  <button type="button" className="plain" aria-label="Back" onClick={back}>
+                    <ArrowLeft size={19} strokeWidth={1.8} aria-hidden />
+                  </button>
+                )}
+                <h2>{titleOf(view, tools)}</h2>
+                <button type="button" className="plain" aria-label="Close" onClick={() => setViews([])}>
+                  <X size={19} strokeWidth={1.8} aria-hidden />
                 </button>
-              )}
-              <h2>{titleOf(view, tools)}</h2>
-              <button type="button" className="plain" aria-label="Close" onClick={() => setViews([])}>
-                <X size={19} strokeWidth={1.8} aria-hidden />
-              </button>
-            </header>
-            {/* A new view starts at its top, with empty fields. */}
-            <div className="body" key={`${views.length} ${JSON.stringify(view)}`} tabIndex={-1} ref={takeFocus}>
-              <Panel view={view} />
-            </div>
-          </aside>
-        )}
-      </main>
-    </OfficeProvider>
+              </header>
+              {/* A new view starts at its top, with empty fields. */}
+              <div className="body" key={`${views.length} ${JSON.stringify(view)}`} tabIndex={-1} ref={takeFocus}>
+                <Panel view={view} />
+              </div>
+            </aside>
+          )}
+        </main>
+      </OfficeProvider>
+      {door}
+    </>
   );
 }
 
@@ -497,6 +516,6 @@ class NoPicture extends Component<{ children: ReactNode }, { failed: boolean }> 
     return { failed: true };
   }
   override render() {
-    return this.state.failed ? <p className="opening">This browser cannot draw the office in 3D. The team and the menus below work without it.</p> : this.props.children;
+    return this.state.failed ? <p className="unseen">This browser cannot draw the office in 3D. The team and the menus below work without it.</p> : this.props.children;
   }
 }

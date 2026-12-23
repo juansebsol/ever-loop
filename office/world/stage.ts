@@ -47,6 +47,8 @@ export class Stage {
   replay: Replay | null = null;
   /** Goes up when something changed that is shown outside the 3D view. */
   version = 0;
+  /** Nothing moves before the office opens. */
+  shut = false;
   #told = new Set<string>();
   #next = 0;
 
@@ -86,6 +88,13 @@ export class Stage {
       if (free) at.set(free.id, p.name);
     }
     return at;
+  }
+
+  /** The working day begins: everyone clocks in. */
+  open(): void {
+    if (!this.shut) return;
+    this.shut = false;
+    this.world.clockIn();
   }
 
   receive(state: OfficeState, now = Date.now()): void {
@@ -181,6 +190,7 @@ export class Stage {
   }
 
   tick(seconds: number): void {
+    if (this.shut) return;
     const r = this.replay;
     if (r) {
       this.world.pace = r.playing ? r.speed : 0;

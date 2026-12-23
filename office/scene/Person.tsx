@@ -19,16 +19,20 @@ type Pair = [number, number];
 
 /** How much lower the hip is than when standing. */
 const DROP: Record<Seat, number> = { chair: 0.27, sofa: 0.33, armchair: 0.33, beanbag: 0.44 };
+/** How long a tin head is in the air. */
+const POP = 0.8;
 /** Where names are shown, above the head. */
 export const topOf = (a: Actor): number => {
   const seat = seatOf(a);
-  return 1.84 - (seat ? DROP[seat] : 0);
+  return (a.clanker ? 2.08 : 1.84) - (seat ? DROP[seat] : 0);
 };
 
 export function Person({ actor, chosen, still, onChoose, onHover }: { actor: Actor; chosen: boolean; still: boolean; onChoose(): void; onHover(over: boolean): void }) {
   const figure = useMemo(() => buildFigure(lookOf(actor.name, actor.role), actor.role), [actor.name, actor.role]);
   useEffect(() => figure.letGo, [figure]);
   const ring = useRef<Mesh>(null);
+  /** Seconds since the tin head came off. */
+  const bare = useRef(Infinity);
   const offset = useMemo(() => actor.name.length * 1.7 + actor.name.charCodeAt(actor.name.length - 1), [actor.name]);
 
   useFrame(({ clock }, delta) => {
@@ -37,6 +41,14 @@ export function Person({ actor, chosen, still, onChoose, onHover }: { actor: Act
     const t = (still ? 0 : clock.elapsedTime) + offset;
     f.root.position.set(a.x, 0, a.z);
     f.root.rotation.y = a.face;
+    f.root.visible = a.queues <= 0;
+
+    // Off it goes: up, around and gone.
+    const off = (bare.current = a.clanker ? 0 : bare.current + delta);
+    f.tin.visible = off < POP;
+    f.tin.position.y = 0.215 + off * 3.1 - off * off * 3.4;
+    f.tin.rotation.set(-off * 5, off * 7, 0);
+    f.tin.scale.setScalar(Math.max(0.001, 1 - (off / POP) ** 4));
 
     const seat = seatOf(a);
     const breath = Math.sin(t * 1.7);
@@ -65,7 +77,20 @@ export function Person({ actor, chosen, still, onChoose, onHover }: { actor: Act
         if (seat === "armchair") [leg, knee] = [[-1.5, -1.78], [1.4, 1.2]];
       }
     }
-    switch (a.pose) {
+    const marches = a.clanker && a.pose === "walk";
+    switch (marches ? "march" : a.pose) {
+      case "march": {
+        // In step with the others, and in jerks, like a wind-up toy.
+        const beat = Math.floor(clock.elapsedTime * 13) * 0.82;
+        const swing = Math.sin(beat);
+        arm = [swing * 0.75, -swing * 0.75];
+        elbow = [-1.45, -1.45];
+        leg = [-swing * 0.72 - 0.1, swing * 0.72 - 0.1];
+        knee = [Math.max(0, Math.cos(beat)) * 0.9, Math.max(0, -Math.cos(beat)) * 0.9];
+        lift = Math.abs(Math.cos(beat)) * 0.05 - 0.02;
+        shake = Math.sign(Math.sin(beat * 0.25)) * 0.22;
+        break;
+      }
       case "walk":
         arm = [step * 0.5, -step * 0.5];
         elbow = [-0.35 - Math.max(0, -step) * 0.4, -0.35 - Math.max(0, step) * 0.4];
@@ -134,7 +159,7 @@ export function Person({ actor, chosen, still, onChoose, onHover }: { actor: Act
         break;
     }
 
-    const ease = still ? 1 : 1 - Math.exp(-delta * (a.pose === "walk" ? 16 : 9));
+    const ease = still ? 1 : 1 - Math.exp(-delta * (marches ? 45 : a.pose === "walk" ? 16 : 9));
     const to = (from: number, goal: number) => from + (goal - from) * ease;
     // Fingers on keys are quicker than the easing would let through.
     const quick = still ? 1 : a.pose === "type" || a.pose === "table tennis" ? 0.4 : ease;

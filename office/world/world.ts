@@ -39,6 +39,10 @@ export interface Actor extends Spot {
   desk: Desk | null;
   /** Until when the manager stays where it is while waiting. */
   restUntil: number;
+  /** Seconds until it comes in, while the office opens. */
+  queues: number;
+  /** Marches in with a tin head on, which comes off once it is there. */
+  clanker: boolean;
 }
 
 interface Goal extends Spot {
@@ -55,6 +59,8 @@ interface Active extends Talk {
 }
 
 const WALK = 1.9;
+/** How much quicker people march in when the office opens. */
+const HURRY = 1.75;
 const same = (a: Spot | null, b: Spot | null) => a !== null && b !== null && a.x === b.x && a.z === b.z;
 
 export class World {
@@ -111,7 +117,7 @@ export class World {
           if (p.state === "done") a.desk = null;
         }
       } else if (placed || p.state !== "done" || !this.away.has(p.name)) {
-        this.actors.set(p.name, { ...DOOR.outside, ...p, pose: "stand", bubble: null, path: [], goal: null, desk: null, restUntil: 0 });
+        this.actors.set(p.name, { ...DOOR.outside, ...p, pose: "stand", bubble: null, path: [], goal: null, desk: null, restUntil: 0, queues: 0, clanker: false });
         this.away.delete(p.name);
         this.version++;
       }
@@ -123,9 +129,15 @@ export class World {
       if (!placed && a.goal) continue;
       a.goal = null;
       const goal = this.#goalOf(a);
-      Object.assign(a, { goal, path: [], x: goal.x, z: goal.z, face: goal.face, pose: goal.pose });
+      Object.assign(a, { goal, path: [], x: goal.x, z: goal.z, face: goal.face, pose: goal.pose, queues: 0, clanker: false });
       if (goal.leaves) this.#leave(a);
     }
+  }
+
+  /** The office opens: everyone comes in through the door, one after the other. */
+  clockIn(): void {
+    [...this.actors.values()].forEach((a, i) => Object.assign(a, { ...DOOR.outside, path: [], goal: null, pose: "stand", queues: 0.35 + i * 0.5, clanker: true }));
+    this.version++;
   }
 
   tick(seconds: number): void {
@@ -133,12 +145,18 @@ export class World {
     this.#now += dt;
     this.#talk(dt);
     for (const a of [...this.actors.values()]) {
+      if (a.queues > 0) {
+        a.queues -= dt;
+        if (a.queues <= 0) this.version++;
+        continue;
+      }
       const talk = this.#active.find((t) => t.from === a.name || t.to === a.name);
       if (talk && this.#inTalk(a, talk, dt)) continue;
       const goal = this.#goalOf(a);
       if (!same(goal, a.goal)) a.path = way(a, goal);
       a.goal = goal;
-      if (!this.#walk(a, dt)) continue;
+      if (!this.#walk(a, dt * (a.clanker ? HURRY : 1))) continue;
+      a.clanker = false;
       if (goal.leaves) this.#leave(a);
       else {
         a.pose = goal.pose;

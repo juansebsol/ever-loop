@@ -200,7 +200,255 @@ h2,
   scrollbar-color: var(--fill-more) transparent;
 }
 
-.opening {
+/* ---- The office opens ---- */
+
+/*
+ * The only loud thing here: a roll-up door in the color of work, with letters as
+ * wide as the page. The slats are drawn over the letters, so these are painted on.
+ */
+.shutter {
+  --paint: #f0a81c;
+  --letters: #1b1712;
+  --slat: clamp(34px, 5.2vh, 52px);
+  --beat: 0.27s;
+  /* It goes on above the page, so that no gap shows when it shakes. */
+  --above: 60px;
+  position: fixed;
+  inset: calc(var(--above) * -1) 0 0;
+  z-index: 20;
+  background: radial-gradient(110% 100% at 50% 0%, #ffd25e, transparent 70%), linear-gradient(var(--paint) 40%, #d98a10);
+  color: var(--letters);
+  user-select: none;
+  cursor: pointer;
+}
+
+/* The slats. */
+.shutter .jolt::before {
+  content: "";
+  position: absolute;
+  inset: calc(var(--above) * -1) 0 0;
+  z-index: 1;
+  background: repeating-linear-gradient(
+    rgb(84 36 0 / 0.62) 0 1.5px,
+    rgb(255 246 214 / 0.42) 1.5px 3.5px,
+    rgb(255 246 214 / 0.1) 5px,
+    rgb(84 36 0 / 0) calc(var(--slat) * 0.5),
+    rgb(84 36 0 / 0.26) calc(var(--slat) - 1px),
+    rgb(84 36 0 / 0.62) var(--slat)
+  );
+  pointer-events: none;
+}
+
+/* The rail at the bottom, which one takes to pull it up. */
+.shutter::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 30px;
+  z-index: 3;
+  background:
+    linear-gradient(rgb(255 255 255 / 0.28), transparent 30%, rgb(0 0 0 / 0.3)),
+    repeating-linear-gradient(-52deg, var(--letters) 0 26px, #ffcb45 26px 52px);
+  box-shadow: 0 -5px 12px -2px rgb(70 28 0 / 0.4), 0 26px 60px 6px rgb(0 0 0 / 0.5);
+}
+
+.shutter .jolt {
+  position: absolute;
+  inset: var(--above) 0 30px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 2vh;
+  padding: 3vh 2.4vw 0;
+}
+
+.shutter h1 {
+  font-size: min(15.4vw, 27vh);
+  font-weight: 900;
+  font-stretch: 125%;
+  line-height: 0.86;
+  letter-spacing: -0.035em;
+  white-space: nowrap;
+}
+
+.shutter h1 > span {
+  display: block;
+}
+
+/* Both lines are as wide as the door. */
+.shutter h1 > span:first-child {
+  display: flex;
+  justify-content: space-between;
+}
+
+.shutter h1 svg {
+  width: 0.84em;
+  height: 0.84em;
+  margin: 0 0.012em 0 0.02em;
+  vertical-align: -0.057em;
+  overflow: visible;
+  fill: #fff3d3;
+  stroke: var(--letters);
+  stroke-linecap: round;
+}
+
+.shutter h1 circle {
+  stroke-width: 20;
+}
+
+.shutter h1 path {
+  stroke-width: 2.4;
+}
+
+.shutter h1 :is(.hours, .minutes) {
+  stroke-width: 6;
+}
+
+.shutter h1 [data-set="true"] .hours {
+  transform: rotate(var(--hours));
+}
+
+.shutter h1 [data-set="true"] .minutes {
+  transform: rotate(var(--minutes));
+}
+
+.shutter .shut {
+  z-index: 2;
+  max-width: 24em;
+  margin-bottom: 8vh;
+  font-size: clamp(20px, 2.1vw, 30px);
+  font-weight: 700;
+  line-height: 1.3;
+  text-wrap: pretty;
+}
+
+.time-cards {
+  z-index: 2;
+  display: flex;
+  justify-content: center;
+  gap: clamp(8px, 1.5vw, 26px);
+  /* The cards stick in the rail. */
+  margin-bottom: -26px;
+}
+
+.time-cards li {
+  container-type: inline-size;
+  position: relative;
+  display: flex;
+  flex: 0 1 216px;
+  flex-direction: column;
+  min-width: 0;
+  height: min(45vh, 372px);
+  padding: 22px 16px 0;
+  color: #26211b;
+  rotate: var(--tilt);
+}
+
+/* A corner is cut off, so that nobody puts it in the wrong way round. */
+.time-cards li::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 5px;
+  clip-path: polygon(0 0, calc(100% - 26px) 0, 100% 26px, 100% 100%, 0 100%);
+  background: linear-gradient(var(--role) 0 10px, transparent 0), linear-gradient(#fdf8ea, #f3ead4);
+}
+
+.time-cards canvas {
+  height: 32%;
+  margin-bottom: 11px;
+  aspect-ratio: 1;
+  align-self: flex-start;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--role) 48%, #fbf5e6);
+}
+
+.time-cards b {
+  font-size: 20px;
+  font-weight: 740;
+  font-stretch: 110%;
+  line-height: 1.2;
+  letter-spacing: -0.018em;
+}
+
+.time-cards q {
+  margin-top: 5px;
+  font-size: 15px;
+  line-height: 1.33;
+  quotes: none;
+  text-wrap: pretty;
+}
+
+.time-cards time {
+  position: absolute;
+  right: 12px;
+  bottom: 44px;
+  padding: 5px 10px 6px;
+  border: 3px solid;
+  border-radius: 6px;
+  color: #3d35b0;
+  font-size: clamp(13px, 14cqi, 26px);
+  font-weight: 830;
+  font-stretch: 78%;
+  line-height: 1;
+  white-space: nowrap;
+  mix-blend-mode: multiply;
+  rotate: calc(-7deg - var(--tilt));
+}
+
+.time-cards time small {
+  color: inherit;
+  font-size: 0.7em;
+}
+
+/* Many people, little room. */
+@container (max-width: 130px) {
+  .time-cards b {
+    font-size: 14px;
+    font-stretch: 100%;
+  }
+
+  .time-cards q {
+    font-size: 12.5px;
+    line-height: 1.25;
+  }
+
+  .time-cards time {
+    right: 6px;
+    bottom: 34px;
+  }
+}
+
+.shutter[data-stamping="false"] .time-cards {
+  visibility: hidden;
+}
+
+/* On a phone the letters are tall instead of wide, and the cards lie on one pile. */
+@media (max-width: 820px) {
+  .shutter {
+    --beat: 0.4s;
+  }
+
+  .shutter h1 {
+    font-size: min(27vw, 25vh);
+    font-stretch: 75%;
+    letter-spacing: -0.02em;
+  }
+
+  .time-cards {
+    display: grid;
+    justify-items: center;
+  }
+
+  .time-cards li {
+    grid-area: 1 / 1;
+    width: min(64vw, 260px);
+    height: 46vh;
+  }
+}
+
+.unseen {
   position: absolute;
   inset: 0;
   display: grid;
@@ -2067,6 +2315,128 @@ fieldset legend {
   .bubble {
     animation: pop 0.26s cubic-bezier(0.2, 1.2, 0.4, 1);
     transform-origin: 50% 100%;
+  }
+
+  .shutter[data-up="true"] {
+    animation: shutter-up 1s forwards;
+    pointer-events: none;
+  }
+
+  .shutter h1 :is(.hours, .minutes) {
+    animation: run 0.7s linear infinite;
+  }
+
+  .shutter h1 .hours {
+    animation-duration: 2.4s;
+  }
+
+  .shutter h1 [data-set="true"] .minutes {
+    --to: var(--minutes);
+    animation: set 1.1s cubic-bezier(0.2, 1.3, 0.35, 1);
+  }
+
+  .shutter h1 [data-set="true"] .hours {
+    --to: var(--hours);
+    animation: set 1.1s cubic-bezier(0.2, 1.3, 0.35, 1);
+  }
+
+  .shutter[data-stamping="true"] .jolt {
+    animation: jolt var(--beat) 0.57s;
+    animation-iteration-count: var(--stamps);
+  }
+
+  .shutter[data-stamping="true"] .time-cards li {
+    animation: deal 0.42s calc(var(--i) * 55ms) cubic-bezier(0.2, 1.25, 0.4, 1) backwards, recoil 0.24s calc(0.55s + var(--i) * var(--beat)) ease-out;
+  }
+
+  .shutter[data-stamping="true"] .time-cards time {
+    animation: stamp 0.13s calc(0.47s + var(--i) * var(--beat)) cubic-bezier(0.6, 0, 1, 0.6) backwards;
+  }
+
+  @media (max-width: 820px) {
+    .shutter[data-stamping="true"] .time-cards li {
+      animation-delay: calc(var(--i) * var(--beat)), calc(0.42s + var(--i) * var(--beat));
+    }
+
+    .shutter[data-stamping="true"] .time-cards time {
+      animation-delay: calc(0.34s + var(--i) * var(--beat));
+    }
+
+    .shutter[data-stamping="true"] .jolt {
+      animation-delay: 0.44s;
+    }
+  }
+
+  /* A knock at the lock, then up it goes, faster and faster. */
+  @keyframes shutter-up {
+    0% {
+      transform: none;
+      animation-timing-function: ease-out;
+    }
+    9% {
+      transform: translateY(12px);
+      animation-timing-function: ease-in-out;
+    }
+    17% {
+      transform: translateY(-3%);
+      animation-timing-function: ease-in-out;
+    }
+    24% {
+      transform: translateY(-1.4%);
+      animation-timing-function: cubic-bezier(0.55, 0, 0.75, 0.6);
+    }
+    100% {
+      transform: translateY(calc(-100% - 90px));
+    }
+  }
+
+  @keyframes run {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @keyframes set {
+    from {
+      transform: rotate(calc(var(--to) - 720deg));
+    }
+  }
+
+  @keyframes jolt {
+    12% {
+      transform: translateY(7px) rotate(0.15deg);
+    }
+    34% {
+      transform: translateY(-3px);
+    }
+    56% {
+      transform: translateY(1px);
+    }
+  }
+
+  @keyframes deal {
+    from {
+      transform: translateY(115%) rotate(9deg);
+    }
+  }
+
+  @keyframes recoil {
+    18% {
+      transform: translateY(15px) scale(0.975);
+    }
+    55% {
+      transform: translateY(-5px);
+    }
+  }
+
+  @keyframes stamp {
+    from {
+      transform: scale(3.4) rotate(-16deg);
+      opacity: 0;
+    }
+    30% {
+      opacity: 0.9;
+    }
   }
 
   @keyframes come {

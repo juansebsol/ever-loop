@@ -42,6 +42,8 @@ export interface SceneProps {
   onMessage(id: string): void;
   /** Something changed that is shown outside the 3D view. */
   onChange(): void;
+  /** The room is drawn, and runs smoothly from here on. */
+  onReady(): void;
 }
 
 const FONT = '"Mona Sans Variable", sans-serif';
@@ -106,7 +108,7 @@ export function Scene(props: SceneProps) {
         ))}
       </Canvas>
       <div className="labels">
-        {[...world.actors.values()].map((a) => (
+        {[...world.actors.values()].filter((a) => a.queues <= 0).map((a) => (
           <div key={a.name} ref={label(a.name)} className="label" data-front={hovered === a.name || a.name === chosen || a.bubble !== null} data-quiet={a.state === "done" && world.actors.size > CROWD}>
             {a.bubble ? (
               <button type="button" className="bubble" data-owner={a.bubble.owner} onClick={() => onMessage(a.bubble!.id)}>
@@ -154,14 +156,17 @@ export function Scene(props: SceneProps) {
 const CROWD = 8;
 
 /** Lets time pass, and keeps names and bubbles above heads. */
-function Loop({ stage, insets, still, labels, onRedraw, onChange }: SceneProps & { labels: RefObject<Map<string, HTMLElement>>; onRedraw(): void }) {
+function Loop({ stage, insets, still, labels, onRedraw, onChange, onReady }: SceneProps & { labels: RefObject<Map<string, HTMLElement>>; onRedraw(): void }) {
   const shown = useRef("");
   const version = useRef(-1);
+  const drawn = useRef(0);
   const at = useMemo(() => new Vector3(), []);
   const lifted = useMemo(() => new WeakMap<HTMLElement, number>(), []);
   const { camera, size } = useThree();
   useFrame((_, delta) => {
     const { world } = stage;
+    // The first pictures take long, because everything is sent to the graphics chip.
+    if (++drawn.current === 6) onReady();
     world.still = still;
     stage.tick(delta);
     const now = [world.version, world.board, ...[...world.actors.values()].map((a) => `${a.name} ${a.bubble?.id} ${a.state} ${a.doing} ${a.desk?.id}`), ...[...stage.pictures.values()].map((p) => p.id)].join("|");
@@ -318,7 +323,7 @@ function Rig({ stage, insets, chosen, still, home, onMoved }: Pick<SceneProps, "
     }
     first.current = false;
     if (opening.current > 0) {
-      opening.current = Math.max(0, opening.current - Math.min(delta, 0.05) / 2.2);
+      if (!stage.shut) opening.current = Math.max(0, opening.current - Math.min(delta, 0.05) / 2.2);
       const far = opening.current ** 3;
       const whole = direction(size.width, size.height);
       const to = fit(whole, size.width - insets.right - insets.left, size.height - insets.top - insets.bottom, size.height, camera.fov);

@@ -84,7 +84,8 @@ Three kinds of work (`mode`): `research`, `explore` (finds new topics) and
   tested). `scene/` draws it with three.js: `Room.tsx` furniture, `figure.ts` and
   `Person.tsx` people, `portrait.ts` their pictures in the list, `Light.tsx` and
   `picture.ts` light and the finished picture, `fuse.ts` makes one mesh of all parts that
-  never move. `server/screens.ts` keeps what was on the team's computers. `ui/` has the panels, `app/globals.css` all colors and sizes. `src/` knows nothing about it, and the CLI must not change for it.
+  never move. `server/screens.ts` keeps what was on the team's computers. `ui/` has the panels
+  and the opening (`Shutter.tsx`, `ClockIn.tsx`), `app/globals.css` all colors and sizes. `src/` knows nothing about it, and the CLI must not change for it.
 - `.everloop/` local state (git-ignored): `active-topic`,
   `topics/<name>/state.json` (resource ids, fingerprints, applied schedule),
   demo memory, mirror, outputs.
@@ -263,7 +264,13 @@ Three kinds of work (`mode`): `research`, `explore` (finds new topics) and
   first deployment of a project always counts as production, so
   `everloop-<build>.vercel.app` is open too. The state is in `.everloop/topics/<name>/preview.json`. Vercel's free
   plan forbids commercial use.
-- Computers in the office (same request): a click shows the pictures, files and commands
+- The office opens with "Clock in, clankers" (December 2026, asked for by the owner: "something
+  funny, very cool, stylistic"): a yellow roll-up door, everyone's time card is stamped, and the
+  team marches in with tin heads that pop off at their places. The door is also the loading
+  screen, waits until the room is drawn, and shows when the server does not answer. Any key or
+  click skips it, and with reduced motion there is none. It is the one loud thing in the office;
+  what they write on their cards is in `ClockIn.tsx`.
+- Computers in the office (same request as the previews): a click shows the pictures, files and commands
   of that person. They come from the steps that the office loads anyway: no model call,
   no live video. Only png, jpeg, gif and webp are served. Watched again, a computer
   shows only what was there at that moment.
