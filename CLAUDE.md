@@ -224,6 +224,8 @@ Three kinds of work (`mode`): `research`, `explore` (finds new topics) and
   `rules/developer.md` and the icon rule in `rules/designer.md` are an adapted copy
   from the owner's private okf-context-library (tech stack, ground rules); its Docs
   folder habits were left out, because the team keeps its plan in memory.
+  The owner chose the other designer rules (from published design guides) and Turso
+  as the database.
 - Budget ceilings, the one-session rule and the one-schedule rule apply across
   all topics.
 - Polling instead of webhooks (no public endpoint).
