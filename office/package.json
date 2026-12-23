@@ -13,7 +13,7 @@
     "check": "npm run typecheck && npm test"
   },
   "dependencies": {
-    "@fontsource-variable/gabarito": "^5.3.1",
+    "@fontsource-variable/mona-sans": "^5.3.1",
     "@react-three/fiber": "^9.8.2",
     "lucide-react": "^1.95.0",
     "next": "^16.5.3",

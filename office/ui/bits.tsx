@@ -1,9 +1,10 @@
 import { BookOpen, ChevronRight, Coffee, Globe, Hourglass, PenLine, Search, SquareTerminal, type LucideIcon } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
 import type { Role } from "../server/types.ts";
-import { lookOf, ROLE_COLORS } from "../world/look.ts";
+import { portraitOf } from "../scene/portrait.ts";
+import { ROLE_COLORS } from "../world/look.ts";
 
 export const usd = (n: number) => `$${n.toFixed(2)}`;
 export const usdShort = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
@@ -14,6 +15,8 @@ export function minutes(ms: number): string {
 }
 
 export const clock = (at: string | number, timeZone: string) => new Date(at).toLocaleTimeString("en-US", { timeZone, hour: "numeric", minute: "2-digit" });
+/** What a topic or build is called in a sentence: "fernando-website" becomes "Fernando website". */
+export const nameOf = (topic: string) => topic.charAt(0).toUpperCase() + topic.slice(1).replaceAll("-", " ");
 export const day = (at: string | number, timeZone: string) => new Date(at).toLocaleDateString("en-US", { timeZone, weekday: "short", month: "short", day: "numeric" });
 
 const STEP_ICONS: Array<[RegExp, LucideIcon]> = [
@@ -28,29 +31,22 @@ const STEP_ICONS: Array<[RegExp, LucideIcon]> = [
 export function StepIcon({ doing, state }: { doing: string; state: string }) {
   if (state !== "working" && state !== "waiting") return null;
   const Icon = state === "waiting" ? Coffee : (STEP_ICONS.find(([is]) => is.test(doing))?.[1] ?? PenLine);
-  return <Icon size={14} strokeWidth={2.4} aria-hidden />;
+  return <Icon size={12} strokeWidth={2.2} aria-hidden />;
 }
 
-const CURLS = [[11, 15], [16, 11.5], [22, 11], [28, 14]] as const;
-const LENS = "a3.1 3.1 0 1 0 6.2 0a3.1 3.1 0 1 0-6.2 0Z";
-
-/** A small portrait that matches the person in the room. */
-export function Portrait({ name, role, size = 40 }: { name: string; role: Role; size?: number }) {
-  const { skin, hair, hairColor, glasses } = lookOf(name, role);
+/** The person in the room, up close. */
+export function Portrait({ name, role, state, size = 36 }: { name: string; role: Role; state?: string; size?: number }) {
+  const show = useCallback(
+    (el: HTMLCanvasElement | null) => {
+      const picture = el && portraitOf(name, role);
+      if (picture) el.getContext("2d")!.drawImage(picture, 0, 0);
+    },
+    [name, role],
+  );
   return (
-    <svg className="portrait" width={size} height={size} viewBox="0 0 40 40" aria-hidden>
-      <circle cx="20" cy="20" r="20" fill={ROLE_COLORS[role]} />
-      {hair === "long" && <rect x="9" y="12" width="22" height="22" rx="9" fill={hairColor} />}
-      {hair === "bob" && <rect x="8.5" y="11" width="23" height="17" rx="8" fill={hairColor} />}
-      {hair === "bun" && <circle cx="20" cy="6.5" r="4" fill={hairColor} />}
-      <circle cx="20" cy="21" r="10.5" fill={skin} />
-      <path d="M9 21a11 11 0 0 1 22 0c-2.5-4.5-6-6-11-6s-8.5 1.5-11 6Z" fill={hairColor} />
-      {hair === "curls" && CURLS.map(([x, y]) => <circle key={x} cx={x} cy={y} r="4" fill={hairColor} />)}
-      <circle cx="16.3" cy="22.5" r="1.3" fill="#1d2524" />
-      <circle cx="23.7" cy="22.5" r="1.3" fill="#1d2524" />
-      {glasses && <path d={`M13.2 22.5${LENS}M20.6 22.5${LENS}`} fill="none" stroke="#23323a" strokeWidth="1" />}
-      <path d="M17.5 27.2q2.5 1.6 5 0" fill="none" stroke="#7d3a33" strokeWidth="1.2" strokeLinecap="round" />
-    </svg>
+    <span className="portrait" data-state={state} style={{ "--role": ROLE_COLORS[role], width: size, height: size } as CSSProperties} aria-hidden>
+      <canvas key={`${role} ${name}`} width={160} height={160} ref={show} />
+    </span>
   );
 }
 
@@ -72,13 +68,13 @@ export function Menu({ entries }: { entries: Array<MenuEntry | false | null | un
         .map(({ label, about, hint, icon: Icon, main, onChoose }) => (
           <li key={label}>
             <button type="button" data-main={main} onClick={onChoose}>
-              {Icon && <Icon size={22} aria-hidden />}
+              {Icon && <Icon size={19} strokeWidth={1.6} aria-hidden />}
               <span>
                 <b>{label}</b>
                 {hint && <i>{hint}</i>}
                 {about && <small>{about}</small>}
               </span>
-              <ChevronRight size={18} aria-hidden />
+              <ChevronRight size={16} strokeWidth={1.8} aria-hidden />
             </button>
           </li>
         ))}

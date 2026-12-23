@@ -1,145 +1,168 @@
 import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
-import { CanvasTexture, Color, Group, InstancedMesh, Matrix4, Mesh, RepeatWrapping, SRGBColorSpace } from "three";
+import { BoxGeometry, BufferGeometry, Color, CylinderGeometry, Euler, Group, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, PlaneGeometry, Quaternion, Vector3 } from "three";
+import type { Role } from "../server/types.ts";
 import { ROLE_COLORS } from "../world/look.ts";
 import { DESKS, DOOR, FACE, FURNITURE as F, LOUNGE, ROOM, type Desk } from "../world/plan.ts";
 import type { World } from "../world/world.ts";
-import { Ball, Box, paint, Rod } from "./kit.tsx";
+import { fuse, LIVE } from "./fuse.ts";
+import { Ball, Box, dice, drawn, Many, once, paint, Rod, Shell, Turned, Wire, type Vec } from "./kit.tsx";
 
 /** Things in the room that open something. */
 export type Thing = "door" | "board" | "shelf" | "ideas" | "safe" | "phone";
 
-const WHITE = "#fbfbf7";
-const INK = "#26383a";
-const WOOD = "#c99a63";
-const PALE_WOOD = "#e3c394";
-const LEAF = "#3f8f5b";
+const PLASTER = "#e9e6df";
+const INK = "#24282f";
+const OAK = "#c6a883";
+const WALNUT = "#7b5a41";
+const STEEL = "#b8bcc2";
+const BRASS = "#c39a57";
+const PAPER = "#f3f0ea";
+const WOOL = "#cfc8bc";
+const PETROL = "#2d4a52";
+const COGNAC = "#96582f";
+const LAMP = "#ffcf98";
 
-function drawn(width: number, height: number, draw: (c: CanvasRenderingContext2D) => void): CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  draw(canvas.getContext("2d")!);
-  const t = new CanvasTexture(canvas);
-  t.colorSpace = SRGBColorSpace;
-  t.anisotropy = 8;
-  return t;
-}
+const tint = (color: string, base: string, much: number) => `#${new Color(base).lerp(new Color(color), much).getHexString()}`;
 
-/** The cutting mat the model of the office stands on. One small square is half a meter. */
-export const Mat = memo(function Mat() {
-  const texture = useMemo(() => {
-    const t = drawn(1024, 1024, (c) => {
-      c.fillStyle = "#23695c";
-      c.fillRect(0, 0, 1024, 1024);
-      for (let i = 0; i <= 10; i++) {
-        const p = i * 102.4;
-        c.strokeStyle = i % 10 ? "rgba(214,240,226,.13)" : "rgba(214,240,226,.42)";
-        c.lineWidth = i % 10 ? 2 : 5;
-        c.beginPath();
-        c.moveTo(p, 0);
-        c.lineTo(p, 1024);
-        c.moveTo(0, p);
-        c.lineTo(1024, p);
-        c.stroke();
+// ---------------------------------------------------------------------------
+// Floor and walls
+
+const planks = () =>
+  once("planks", () => {
+    const random = dice(17);
+    return drawn(3072, 2048, (c) => {
+      const rows = 60;
+      const h = 2048 / rows;
+      for (let row = 0; row < rows; row++) {
+        for (let x = -random() * 460; x < 3072; ) {
+          const w = 330 + random() * 260;
+          const shade = random();
+          c.fillStyle = `rgb(${183 + shade * 17},${163 + shade * 17},${139 + shade * 17})`;
+          c.fillRect(x, row * h, w, h);
+          c.save();
+          c.beginPath();
+          c.rect(x, row * h, w, h);
+          c.clip();
+          for (let i = 0; i < 15; i++) {
+            const y = (row + random()) * h;
+            c.strokeStyle = `rgba(${random() < 0.65 ? "112,86,62" : "240,228,210"},${0.05 + random() * 0.1})`;
+            c.lineWidth = 0.6 + random() * 1.8;
+            c.beginPath();
+            c.moveTo(x, y);
+            c.bezierCurveTo(x + w * 0.3, y + (random() - 0.5) * 9, x + w * 0.7, y + (random() - 0.5) * 9, x + w, y + (random() - 0.5) * 5);
+            c.stroke();
+          }
+          c.restore();
+          c.fillStyle = "rgba(70,54,40,.32)";
+          c.fillRect(x, row * h, 1.6, h);
+          x += w;
+        }
+        c.fillStyle = "rgba(70,54,40,.28)";
+        c.fillRect(0, row * h, 3072, 1.5);
       }
     });
-    t.wrapS = t.wrapT = RepeatWrapping;
-    t.repeat.set(24, 24);
-    return t;
-  }, []);
-  return (
-    <mesh rotation-x={-Math.PI / 2} position={[0, -0.32, 0]} receiveShadow>
-      <planeGeometry args={[120, 120]} />
-      <meshStandardMaterial map={texture} roughness={0.95} />
-    </mesh>
-  );
-});
+  });
 
 function Floor() {
-  const texture = useMemo(
-    () =>
-      drawn(1536, 1024, (c) => {
-        const tones = ["#d9b482", "#d3ac78", "#deba8a", "#d6b07d"];
-        const board = 1024 / 24;
-        for (let row = 0; row < 24; row++) {
-          for (let k = -1; k < 5; k++) {
-            const x = k * 384 + ((row * 173) % 384);
-            c.fillStyle = tones[(row * 5 + k * 3 + 8) % tones.length]!;
-            c.fillRect(x, row * board, 384, board);
-            c.fillStyle = "rgba(110,72,30,.28)";
-            c.fillRect(x, row * board, 2, board);
-          }
-          c.fillStyle = "rgba(110,72,30,.2)";
-          c.fillRect(0, row * board, 1536, 1.6);
-        }
-      }),
-    [],
-  );
   const [w, d] = [ROOM.right - ROOM.left, ROOM.front - ROOM.back];
   return (
     <>
-      <Box at={[-0.1, -0.31, -0.1]} size={[w + 0.2, 0.3, d + 0.2]} color={WHITE} round={0.02} />
+      <Box at={[-0.1, -0.2, -0.1]} size={[w + 0.2, 0.19, d + 0.2]} color={INK} finish="satin" round={0.01} />
       <mesh rotation-x={-Math.PI / 2} receiveShadow>
         <planeGeometry args={[w, d]} />
-        <meshStandardMaterial map={texture} roughness={0.7} />
+        <meshPhysicalMaterial map={planks()} roughness={0.5} clearcoat={0.12} clearcoatRoughness={0.4} />
       </mesh>
     </>
   );
 }
 
-function Rug({ x, z, w, d, color, round = false }: { x: number; z: number; w: number; d: number; color: string; round?: boolean }) {
-  return round ? <Rod at={[x, 0, z]} r={w / 2} h={0.02} color={color} sides={48} castShadow={false} /> : <Box at={[x, 0, z]} size={[w, 0.02, d]} color={color} round={0.01} castShadow={false} />;
+/** Quiet wool, with a trace of the color of whoever works there. */
+function Rug({ x, z, w, d, role }: { x: number; z: number; w: number; d: number; role: Role }) {
+  return <Box at={[x, 0, z]} size={[w, 0.007, d]} color={tint(ROLE_COLORS[role], WOOL, 0.24)} finish="cloth" round={0} castShadow={false} />;
 }
 
-/** Walls are cut like cardboard: white edges, color only inside. */
+/** The walls are cut open like in an architect's drawing: dark where the cut goes through. */
 function Walls() {
   const { left, right, back, front, height } = ROOM;
-  const wall = "#bcd8d2";
-  const sill = 1.0;
-  const top = 2.2;
-  const window1 = { from: -3.3, to: -1.1 };
-  const window2 = { from: 1.6, to: 3.2 };
+  const sill = 0.42;
+  const top = 2.36;
+  const windows = [{ from: -3.5, to: -1.4 }, { from: 1.35, to: 3.6 }] as const;
   const doorway = { from: DOOR.z - 0.55, to: DOOR.z + 0.55 };
-  const piece = (from: number, to: number, y: number, h: number) => <LeftWall key={`${from} ${y}`} from={from} to={to} y={y} h={h} color={wall} />;
+  const glass = useMemo(() => new MeshPhysicalMaterial({ color: "#cfe0ea", transparent: true, opacity: 0.16, roughness: 0.05, depthWrite: false }), []);
+  const piece = (from: number, to: number, y: number, h: number) => <Box key={`${from} ${y}`} at={[left - 0.1, y, (from + to) / 2]} size={[0.2, h, to - from]} color={PLASTER} round={0.002} />;
   return (
     <>
-      <Box at={[(left + right) / 2 - 0.1, 0, back - 0.1]} size={[right - left + 0.2, height, 0.2]} color={WHITE} round={0.01} />
-      <mesh position={[0, height / 2, back + 0.004]} receiveShadow>
-        <planeGeometry args={[right - left, height]} />
-        <meshStandardMaterial color={wall} roughness={0.9} />
-      </mesh>
-      {piece(back, window1.from, 0, height)}
-      {piece(window1.from, window1.to, 0, sill)}
-      {piece(window1.from, window1.to, top, height - top)}
-      {piece(window1.to, window2.from, 0, height)}
-      {piece(window2.from, window2.to, 0, sill)}
-      {piece(window2.from, window2.to, top, height - top)}
-      {piece(window2.to, doorway.from, 0, height)}
-      {piece(doorway.from, doorway.to, top, height - top)}
+      <Box at={[0, 0, back - 0.1]} size={[right - left, height, 0.2]} color={PLASTER} round={0.002} />
+      <Box at={[-0.1, height, back - 0.1]} size={[right - left + 0.2, 0.012, 0.2]} color={INK} round={0.002} />
+      <Box at={[left - 0.1, height, (back + front) / 2]} size={[0.2, 0.012, front - back]} color={INK} round={0.002} />
+      <Box at={[right + 0.006, 0, back - 0.1]} size={[0.012, height, 0.2]} color={INK} round={0.002} />
+      <Box at={[left - 0.1, 0, front + 0.006]} size={[0.2, height, 0.012]} color={INK} round={0.002} />
+      {piece(back - 0.2, windows[0].from, 0, height)}
+      {piece(windows[0].to, windows[1].from, 0, height)}
+      {piece(windows[1].to, doorway.from, 0, height)}
+      {piece(doorway.from, doorway.to, 2.2, height - 2.2)}
       {piece(doorway.to, front, 0, height)}
-      {[window1, window2].map(({ from, to }) => (
-        <group key={from}>
-          <Box at={[left - 0.1, sill, (from + to) / 2]} size={[0.06, 0.05, to - from]} color={WHITE} />
-          <Box at={[left - 0.1, sill, (from + to) / 2]} size={[0.06, top - sill, 0.05]} color={WHITE} />
-          <Box at={[left + 0.05, sill - 0.05, (from + to) / 2]} size={[0.24, 0.05, to - from + 0.2]} color={WHITE} />
-          <mesh position={[left - 0.1, (sill + top) / 2, (from + to) / 2]} rotation-y={Math.PI / 2}>
-            <planeGeometry args={[to - from, top - sill]} />
-            <meshStandardMaterial color="#dff3f5" transparent opacity={0.35} />
-          </mesh>
-        </group>
-      ))}
+      {windows.map(({ from, to }) => {
+        const [middle, wide] = [(from + to) / 2, to - from];
+        return (
+          <group key={from}>
+            {piece(from, to, 0, sill)}
+            {piece(from, to, top, height - top)}
+            <group position={[left - 0.1, sill, middle]}>
+              {[0, top - sill - 0.045].map((y) => (
+                <Box key={y} at={[0, y, 0]} size={[0.07, 0.045, wide]} color={INK} finish="satin" round={0.004} />
+              ))}
+              {[-0.5, -1 / 6, 1 / 6, 0.5].map((k) => (
+                <Box key={k} at={[0, 0, k * (wide - 0.04)]} size={[0.07, top - sill, 0.04]} color={INK} finish="satin" round={0.004} />
+              ))}
+              <mesh position={[0, (top - sill) / 2, 0]} rotation-y={Math.PI / 2} material={glass}>
+                <planeGeometry args={[wide, top - sill]} />
+              </mesh>
+              <Box at={[0.13, -0.03, 0]} size={[0.16, 0.03, wide + 0.06]} color={OAK} finish="wood" round={0.006} />
+            </group>
+          </group>
+        );
+      })}
+      {/* A thin line where walls meet the floor. */}
+      <Box at={[0, 0, back + 0.008]} size={[right - left, 0.07, 0.016]} color={PAPER} finish="satin" round={0.003} />
+      <Slats />
     </>
   );
 }
 
-function LeftWall({ from, to, y, h, color }: { from: number; to: number; y: number; h: number; color: string }) {
+/** Oak slats behind the manager. Painted: real ones this thin make patterns from afar. */
+const slats = () =>
+  once("slats", () => {
+    const random = dice(23);
+    const texture = drawn(2080, 1024, (c) => {
+      c.fillStyle = "#2f241c";
+      c.fillRect(0, 0, 2080, 1024);
+      for (let x = 0; x < 2080; x += 40) {
+        const shade = random() * 16;
+        const [r, g, b] = [186 + shade, 156 + shade, 119 + shade];
+        const round = c.createLinearGradient(x + 6, 0, x + 34, 0);
+        round.addColorStop(0, `rgb(${r * 0.72},${g * 0.7},${b * 0.68})`);
+        round.addColorStop(0.25, `rgb(${r},${g},${b})`);
+        round.addColorStop(0.8, `rgb(${r * 0.94},${g * 0.93},${b * 0.92})`);
+        round.addColorStop(1, `rgb(${r * 0.6},${g * 0.58},${b * 0.56})`);
+        c.fillStyle = round;
+        c.fillRect(x + 6, 0, 28, 1024);
+        for (let i = 0; i < 7; i++) {
+          c.fillStyle = `rgba(104,76,50,${0.05 + random() * 0.09})`;
+          c.fillRect(x + 7 + random() * 25, 0, 0.8 + random() * 1.4, 1024);
+        }
+      }
+    });
+    return new MeshPhysicalMaterial({ map: texture, roughness: 0.6 });
+  });
+
+function Slats() {
   return (
     <>
-      <Box at={[ROOM.left - 0.1, y, (from + to) / 2]} size={[0.2, h, to - from]} color={WHITE} round={0.005} />
-      <mesh position={[ROOM.left + 0.004, y + h / 2, (from + to) / 2]} rotation-y={Math.PI / 2} receiveShadow>
-        <planeGeometry args={[to - from, h]} />
-        <meshStandardMaterial color={color} roughness={0.9} />
+      <Box at={[-6.3, 0.07, ROOM.back]} size={[3.44, 2.42, 0.06]} color="#4a392c" finish="satin" round={0.004} />
+      <mesh position={[-6.3, 1.28, ROOM.back + 0.061]} material={slats()} receiveShadow>
+        <planeGeometry args={[3.42, 2.4]} />
       </mesh>
     </>
   );
@@ -150,18 +173,22 @@ function Door({ world }: { world: World }) {
   useFrame((_, delta) => {
     let near = false;
     for (const a of world.actors.values()) near ||= Math.hypot(a.x - ROOM.left, a.z - DOOR.z) < 1.5;
-    leaf.current.rotation.y += ((near ? 1.75 : 0) - leaf.current.rotation.y) * Math.min(1, delta * 7);
+    leaf.current.rotation.y += ((near ? 1.75 : 0) - leaf.current.rotation.y) * Math.min(1, delta * 5);
   });
   return (
-    <group position={[ROOM.left - 0.06, 0, DOOR.z - 0.52]} ref={leaf}>
-      <Box at={[0, 0, 0.52]} size={[0.07, 2.16, 1.02]} color="#ffc83d" round={0.02} />
-      <Ball at={[0.07, 1.02, 0.92]} r={0.045} color={INK} />
+    <group position={[ROOM.left - 0.06, 0, DOOR.z - 0.54]} ref={leaf} userData={LIVE}>
+      <Box at={[0, 0.01, 0.54]} size={[0.055, 2.17, 1.06]} color={OAK} finish="wood" round={0.006} />
+      <Box at={[0.055, 0.86, 0.96]} size={[0.02, 0.44, 0.022]} color={INK} finish="metal" round={0.008} />
     </group>
   );
 }
 
-function Chair({ desk, world, color }: { desk: Desk; world: World; color: string }) {
+// ---------------------------------------------------------------------------
+// Workplaces
+
+function Chair({ desk, world }: { desk: Desk; world: World }) {
   const seat = useRef<Group>(null!);
+  const color = tint(ROLE_COLORS[desk.role], "#34373e", 0.16);
   useFrame((_, delta) => {
     let face = desk.sit.face;
     for (const a of world.actors.values()) if (a.desk === desk && Math.hypot(a.x - desk.sit.x, a.z - desk.sit.z) < 0.05 && a.pose !== "talk") face = a.face;
@@ -170,94 +197,202 @@ function Chair({ desk, world, color }: { desk: Desk; world: World; color: string
   });
   return (
     <group position={[desk.sit.x, 0, desk.sit.z]}>
-      <Rod r={0.22} top={0.05} h={0.08} color={INK} />
-      <Rod r={0.035} h={0.38} color={INK} />
-      <group ref={seat} rotation-y={desk.sit.face}>
-        <Box at={[0, 0.36, 0]} size={[0.44, 0.08, 0.42]} color={color} round={0.04} />
-        <Box at={[0, 0.5, -0.24]} size={[0.4, 0.42, 0.07]} color={color} round={0.035} />
+      {[0, Math.PI / 2].map((turn) => (
+        <Box key={turn} at={[0, 0.02, 0]} size={[0.56, 0.026, 0.045]} color={STEEL} finish="metal" round={0.012} rotation-y={turn + 0.5} />
+      ))}
+      <Rod r={0.022} h={0.4} color={STEEL} finish="metal" />
+      <group ref={seat} rotation-y={desk.sit.face} userData={LIVE}>
+        <Box at={[0, 0.39, 0.01]} size={[0.46, 0.075, 0.45]} color={color} finish="cloth" round={0.036} />
+        <Shell at={[0, 0.5, 0.05]} r={0.29} thick={0.05} h={0.3} reach={2.2} color={color} finish="cloth" rotation-x={0.1} />
+        <Box at={[0, 0.4, -0.23]} size={[0.05, 0.16, 0.022]} color={INK} finish="satin" round={0.01} />
       </group>
     </group>
   );
 }
 
-/** The back of a screen is dark; its front glows while someone works there. */
-function Screen({ at, w = 0.62, h = 0.38, on, turn = 0 }: { at: [number, number, number]; w?: number; h?: number; on: boolean; turn?: number }) {
+/** What is on a screen, by role. Lines and blocks: nobody can read it from here. */
+const onScreen = (role: Role) =>
+  once(`screen ${role}`, () => {
+    const random = dice(role.length * 7);
+    const color = ROLE_COLORS[role];
+    const texture = drawn(512, 320, (c) => {
+      const dark = role === "developer" || role === "tester";
+      c.fillStyle = dark ? "#171c26" : "#eef1f4";
+      c.fillRect(0, 0, 512, 320);
+      const line = (x: number, y: number, w: number, h: number, fill: string) => ((c.fillStyle = fill), c.beginPath(), c.roundRect(x, y, w, h, h / 2), c.fill());
+      if (role === "developer") {
+        c.fillStyle = "#10141c";
+        c.fillRect(0, 0, 112, 320);
+        for (let i = 0; i < 9; i++) line(16, 24 + i * 24, 40 + random() * 44, 6, "#49566c");
+        for (let i = 0, deep = 0; i < 14; i++) {
+          deep = Math.max(0, Math.min(4, deep + Math.floor(random() * 3) - 1));
+          let x = 136 + deep * 18;
+          for (const tone of ["#e0a45c", "#8fb3e8", "#c4ccd8"].slice(0, 1 + Math.floor(random() * 3))) {
+            const w = 24 + random() * 74;
+            line(x, 22 + i * 20, w, 7, tone);
+            x += w + 10;
+          }
+        }
+      } else if (role === "tester") {
+        for (let i = 0; i < 9; i++) {
+          line(28, 26 + i * 31, 14, 14, i === 5 ? "#e0635a" : "#5fc088");
+          line(58, 29 + i * 31, 120 + random() * 220, 8, "#aab4c4");
+        }
+      } else if (role === "designer") {
+        line(24, 24, 200, 16, "#22262e");
+        for (const [x, y, w, h, fill] of [[24, 60, 288, 232, "#d9cfe6"], [330, 60, 158, 108, color], [330, 184, 158, 108, "#efd9b4"]] as const) ((c.fillStyle = fill), c.beginPath(), c.roundRect(x, y, w, h, 10), c.fill());
+      } else {
+        line(40, 34, 210, 15, "#22262e");
+        for (let i = 0; i < 10; i++) line(40, 76 + i * 22, i % 5 === 4 ? 120 : 260 + random() * 150, 7, "#9aa3af");
+        if (role === "manager") for (let i = 0; i < 6; i++) line(330 + i * 26, 250 - i * 22, 14, 30 + i * 22, color);
+      }
+    });
+    return new MeshBasicMaterial({ map: texture });
+  });
+
+const LOOKS_UP = 0.06;
+
+function Screen({ at, w = 0.62, on, role, turn = 0 }: { at: Vec; w?: number; on: boolean; role: Role; turn?: number }) {
+  const h = w * 0.6;
   return (
     <group position={at} rotation-y={turn}>
-      <Rod r={0.09} h={0.02} color={INK} />
-      <Rod r={0.02} h={0.2} color={INK} />
-      <Box at={[0, 0.13, 0]} size={[w, h, 0.035]} color={INK} round={0.015} />
-      <mesh position={[0, 0.13 + h / 2, -0.02]} rotation-y={Math.PI} material={on ? paint("#dff6f0", 0.55) : paint("#33494b")}>
-        <planeGeometry args={[w - 0.05, h - 0.05]} />
-      </mesh>
-      {on &&
-        [0.42, 0.3, 0.36, 0.22, 0.32].map((len, i) => (
-          <mesh key={i} position={[w / 2 - 0.06 - (len * w) / 2, 0.13 + h - 0.08 - i * 0.055, -0.024]} rotation-y={Math.PI} material={paint(["#2f9e86", "#ee8a1d", "#3c7be0", "#2f9e86", "#a457c4"][i]!)}>
-            <planeGeometry args={[len * w, 0.022]} />
+      <Box at={[0, 0, 0.05]} size={[0.2, 0.01, 0.16]} color={STEEL} finish="metal" round={0.004} />
+      <Box at={[0, 0, 0.06]} size={[0.07, 0.22, 0.012]} color={STEEL} finish="metal" round={0.005} />
+      <group position={[0, 0.12, 0]} rotation-x={LOOKS_UP}>
+        <Box size={[w, h, 0.018]} color={STEEL} finish="metal" round={0.008} />
+        <mesh position={[0, h / 2, -0.0098]} rotation-y={Math.PI} material={paint("#0d0f13", "gloss")}>
+          <planeGeometry args={[w - 0.004, h - 0.004]} />
+        </mesh>
+        {on && (
+          <mesh position={[0, h / 2, -0.0106]} rotation-y={Math.PI} material={onScreen(role)} userData={LIVE}>
+            <planeGeometry args={[w - 0.028, h - 0.028]} />
           </mesh>
-        ))}
+        )}
+      </group>
     </group>
   );
 }
 
+/** A soft pool of light. */
+const pool = () =>
+  once("pool", () => {
+    const map = drawn(256, 256, (c) => {
+      const g = c.createRadialGradient(128, 128, 0, 128, 128, 128);
+      g.addColorStop(0, "rgba(255,206,150,.85)");
+      g.addColorStop(0.45, "rgba(255,190,125,.3)");
+      g.addColorStop(1, "rgba(255,180,110,0)");
+      c.fillStyle = g;
+      c.fillRect(0, 0, 256, 256);
+    });
+    return new MeshBasicMaterial({ map, transparent: true, opacity: 0.3, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  });
+
+/** On while someone works at the desk. */
+function DeskLamp({ at, side, on }: { at: Vec; side: 1 | -1; on: boolean }) {
+  return (
+    <group position={at}>
+      <Rod r={0.075} h={0.014} color={INK} finish="satin" />
+      <Wire through={[[0, 0.01, 0], [0, 0.26, 0.01], [-side * 0.06, 0.4, 0], [-side * 0.24, 0.43, -0.02]]} r={0.006} color={INK} finish="satin" />
+      <group position={[-side * 0.25, 0.375, -0.02]} rotation-z={side * 0.12}>
+        <Turned line={[[0.082, 0], [0.076, 0.03], [0.052, 0.062], [0.02, 0.078], [0.001, 0.08]]} color={INK} finish="satin" />
+        <mesh position-y={0.006} rotation-x={Math.PI / 2} material={on ? paint(LAMP, "matte", 5) : paint(PAPER)} userData={LIVE}>
+          <circleGeometry args={[0.072, 28]} />
+        </mesh>
+      </group>
+      {on && (
+        <mesh position={[-side * 0.27, 0.004, -0.03]} rotation-x={-Math.PI / 2} material={pool()} userData={LIVE}>
+          <planeGeometry args={[0.95, 0.6]} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+const Keyboard = ({ x = 0 }: { x?: number }) => (
+  <>
+    <Box at={[x, 0.75, -0.2]} size={[0.32, 0.012, 0.11]} color={PAPER} finish="satin" round={0.005} />
+    <Ball at={[x + 0.25, 0.758, -0.2]} r={0.024} color={PAPER} finish="gloss" scale={[0.9, 0.5, 1.5]} />
+  </>
+);
+
+const Mug = ({ at, color }: { at: Vec; color: string }) => <Rod at={at} r={0.032} top={0.038} h={0.085} color={color} finish="gloss" />;
+
 function Workplace({ desk, world, on }: { desk: Desk; world: World; on: boolean }) {
   const { role } = desk;
   const color = ROLE_COLORS[role];
-  const top = role === "manager" ? WOOD : WHITE;
+  const boss = role === "manager";
+  const wide = boss ? 1.8 : 1.5;
   return (
     <>
-      <Chair desk={desk} world={world} color={color} />
+      <Chair desk={desk} world={world} />
       {/* Built as seen by whoever sits there: they look towards +z. */}
       <group position={[desk.x, 0, desk.z]} rotation-y={desk.face}>
-        <Box at={[0, 0.68, 0]} size={[role === "manager" ? 1.7 : 1.5, 0.05, 0.74]} color={top} round={0.02} />
-        {role === "manager" ? (
-          <Box at={[0, 0.02, 0.3]} size={[1.6, 0.66, 0.05]} color={WOOD} round={0.01} />
-        ) : (
-          [-0.68, 0.68].flatMap((x) => [-0.3, 0.3].map((z) => <Rod key={`${x} ${z}`} at={[x, 0, z]} r={0.028} h={0.69} color={INK} sides={10} />))
-        )}
-        {role === "manager" && (
+        <Box at={[0, 0.715, 0]} size={[wide, 0.032, 0.74]} color={boss ? WALNUT : role === "designer" ? PAPER : OAK} finish={role === "designer" ? "satin" : "wood"} round={0.01} />
+        {[-1, 1].map((s) => (
+          <group key={s} position={[s * (wide / 2 - 0.12), 0, 0]}>
+            {[-0.3, 0.3].map((z) => (
+              <Box key={z} at={[0, 0, z]} size={[0.026, 0.715, 0.026]} color={INK} finish="satin" round={0.004} />
+            ))}
+            <Box at={[0, 0.689, 0]} size={[0.026, 0.026, 0.62]} color={INK} finish="satin" round={0.004} />
+          </group>
+        ))}
+        {boss && <Box at={[0, 0.36, 0.33]} size={[1.52, 0.355, 0.02]} color={WALNUT} finish="wood" round={0.004} />}
+        <DeskLamp at={[boss ? -0.72 : role === "tester" ? 0.62 : -0.62, 0.747, 0.2]} side={role === "tester" ? 1 : -1} on={on} />
+        {boss && (
           <>
-            <Screen at={[0.42, 0.73, 0.12]} w={0.56} on={on} turn={0.25} />
-            <Box at={[-0.1, 0.73, -0.08]} size={[0.3, 0.03, 0.22]} color="#ffffff" round={0.01} />
-            <Box at={[-0.08, 0.76, -0.06]} size={[0.28, 0.02, 0.2]} color="#f6e3b0" round={0.01} rotation-y={0.2} />
+            <Screen at={[0.26, 0.747, 0.14]} w={0.6} on={on} role={role} turn={0.12} />
+            <Keyboard x={0.16} />
+            <Box at={[-0.34, 0.747, -0.14]} size={[0.21, 0.018, 0.29]} color={INK} finish="leather" round={0.006} rotation-y={0.12} />
+            <Mug at={[0.74, 0.747, -0.05]} color={PAPER} />
           </>
         )}
         {role === "researcher" && (
           <>
-            <Screen at={[-0.32, 0.73, 0.14]} w={0.5} h={0.34} on={on} turn={-0.2} />
-            {["#3c7be0", "#d5405f", "#f0b73f", "#4f9d3a"].map((c, i) => (
-              <Box key={c} at={[0.45, 0.73 + i * 0.05, 0.12]} size={[0.3 - i * 0.02, 0.05, 0.22]} color={c} round={0.01} rotation-y={i * 0.22 - 0.3} />
+            <Screen at={[0.02, 0.747, 0.16]} w={0.52} on={on} role={role} />
+            <Keyboard />
+            {(["#4a5a6a", "#b58a4a", "#e4ddd0", "#8a4a42"] as const).map((c, i) => (
+              <Box key={c} at={[0.54, 0.747 + i * 0.032, 0.14]} size={[0.24 - i * 0.012, 0.032, 0.17]} color={c} finish="cloth" round={0.004} rotation-y={i * 0.16 - 0.22} />
             ))}
-            <Box at={[0.12, 0.73, -0.12]} size={[0.22, 0.012, 0.3]} color="#ffffff" round={0.005} rotation-y={0.15} />
+            <Box at={[-0.36, 0.747, -0.14]} size={[0.21, 0.004, 0.29]} color={PAPER} round={0.001} rotation-y={-0.14} />
+            <Box at={[-0.33, 0.751, -0.12]} size={[0.21, 0.004, 0.29]} color="#ffffff" round={0.001} rotation-y={0.08} />
           </>
         )}
         {role === "developer" && (
           <>
-            <Screen at={[-0.34, 0.73, 0.14]} on={on} turn={-0.16} />
-            <Screen at={[0.34, 0.73, 0.14]} on={on} turn={0.16} />
-            <Box at={[0, 0.73, -0.16]} size={[0.44, 0.025, 0.15]} color={INK} round={0.01} />
-            <Rod at={[0.6, 0.73, -0.14]} r={0.045} h={0.1} color="#ee8a1d" />
+            <Screen at={[-0.18, 0.747, 0.15]} w={0.6} on={on} role={role} turn={-0.1} />
+            <Screen at={[0.42, 0.747, 0.1]} w={0.44} on={on} role={role} turn={0.34} />
+            <Keyboard x={-0.08} />
+            <Mug at={[0.62, 0.747, -0.18]} color="#5b6b74" />
           </>
         )}
         {role === "designer" && (
           <>
-            <Box at={[0, 0.74, 0.02]} size={[0.86, 0.03, 0.54]} color="#f7f1fa" round={0.01} rotation-x={-0.32} />
-            <Box at={[-0.18, 0.82, 0.03]} size={[0.26, 0.012, 0.18]} color="#a457c4" round={0.005} rotation-x={-0.32} />
-            <Box at={[0.18, 0.82, 0.03]} size={[0.26, 0.012, 0.18]} color="#ffc83d" round={0.005} rotation-x={-0.32} />
-            <Rod at={[0.6, 0.73, 0.2]} r={0.05} h={0.12} color={INK} />
-            {["#d5405f", "#3c7be0", "#f0b73f"].map((c, i) => (
-              <Rod key={c} at={[0.58 + i * 0.02, 0.8, 0.19 + i * 0.01]} r={0.009} h={0.16} color={c} rotation-z={0.15 - i * 0.16} sides={8} />
+            <Screen at={[-0.12, 0.747, 0.18]} w={0.66} on={on} role={role} />
+            <Box at={[-0.08, 0.75, -0.17]} size={[0.38, 0.01, 0.26]} color={INK} finish="gloss" round={0.004} />
+            {([["#d9b06a", 0], ["#7f9c8c", 1], ["#b8705a", 2], ["#5f6f92", 3]] as const).map(([c, i]) => (
+              <Box key={c} at={[0.44 + (i % 2) * 0.13, 0.747, -0.05 - Math.floor(i / 2) * 0.16]} size={[0.1, 0.006, 0.13]} color={c} round={0.002} rotation-y={0.05 * i - 0.06} />
+            ))}
+            <Rod at={[0.6, 0.747, 0.2]} r={0.035} h={0.1} color={INK} finish="satin" />
+            {[0.16, -0.1, 0.02].map((lean, i) => (
+              <Rod key={lean} at={[0.6 + lean * 0.12, 0.8, 0.2 + (i - 1) * 0.012]} r={0.005} h={0.15} color={[color, BRASS, PAPER][i]!} finish="satin" rotation-z={-lean} sides={8} />
             ))}
           </>
         )}
         {role === "tester" && (
           <>
-            <Screen at={[-0.4, 0.73, 0.12]} w={0.48} h={0.32} on={on} turn={-0.2} />
-            {[0.02, 0.2].map((x) => (
-              <Box key={x} at={[x, 0.73, -0.02]} size={[0.11, 0.015, 0.21]} color={INK} round={0.007} />
+            <Screen at={[-0.14, 0.747, 0.16]} w={0.54} on={on} role={role} turn={-0.06} />
+            <Keyboard x={-0.12} />
+            {[0.3, 0.41].map((x, i) => (
+              <group key={x} position={[x, 0.747, -0.1]} rotation-y={0.08 - i * 0.1}>
+                <Box size={[0.076, 0.009, 0.155]} color={INK} finish="gloss" round={0.004} />
+                {on && (
+                  <mesh position-y={0.0096} rotation-x={-Math.PI / 2} material={onScreen("designer")}>
+                    <planeGeometry args={[0.068, 0.146]} />
+                  </mesh>
+                )}
+              </group>
             ))}
-            <Box at={[0.5, 0.73, 0.02]} size={[0.24, 0.015, 0.33]} color={INK} round={0.007} />
-            <Box at={[0.5, 0.74, 0.02]} size={[0.2, 0.01, 0.28]} color={on ? "#9fe08a" : "#4a5f60"} round={0.004} />
+            <Box at={[-0.58, 0.747, -0.06]} size={[0.18, 0.009, 0.25]} color={STEEL} finish="metal" round={0.004} />
           </>
         )}
       </group>
@@ -265,118 +400,225 @@ function Workplace({ desk, world, on }: { desk: Desk; world: World; on: boolean 
   );
 }
 
+// ---------------------------------------------------------------------------
+// Plants
+
+/** One leaf, from its stalk at the origin upwards. It bends towards +z. */
+const leaf = (slim: number): BufferGeometry =>
+  once(`leaf ${slim}`, () => {
+    const g = new PlaneGeometry(1, 1, 6, 10);
+    const p = g.getAttribute("position");
+    for (let i = 0; i < p.count; i++) {
+      const t = p.getY(i) + 0.5;
+      const wide = Math.pow(Math.sin(Math.PI * Math.min(0.985, Math.pow(t, 0.82) + 0.012)), 0.78) * slim;
+      const x = p.getX(i) * wide;
+      p.setXYZ(i, x, t * (1 - t * 0.14), t * t * 0.34 + Math.abs(x) * 0.42);
+    }
+    g.computeVertexNormals();
+    return g;
+  });
+
+function leaves(count: number, seed: number, place: (i: number, random: () => number) => { at: Vector3; around: number; down: number; long: number }, greens: readonly string[]): Array<{ m: Matrix4; color: string }> {
+  const random = dice(seed);
+  return Array.from({ length: count }, (_, i) => {
+    const { at, around, down, long } = place(i, random);
+    const turn = new Quaternion().setFromEuler(new Euler(down, around, 0, "YXZ"));
+    return { m: new Matrix4().compose(at, turn, new Vector3(long, long, long)), color: greens[Math.floor(random() * greens.length)]! };
+  });
+}
+
+const GREENS = ["#3f6b4a", "#355c41", "#4c7a54", "#5a8659"];
+const OLIVES = ["#71856a", "#5f7558", "#87977a", "#667d63"];
+
+const Pot = ({ r, h, color }: { r: number; h: number; color: string }) => <Turned line={[[0.001, 0], [r * 0.72, 0.002], [r * 0.82, h * 0.2], [r, h * 0.8], [r, h], [r * 0.9, h], [r * 0.88, h * 0.9], [0.001, h * 0.89]]} color={color} finish="matte" />;
+
+/** Big leaves on a stem. */
+function Fig({ at, tall = 1.7, seed = 3 }: { at: Vec; tall?: number; seed?: number }) {
+  const things = useMemo(
+    () =>
+      leaves(30, seed, (i, random) => {
+        const k = i / 30;
+        const around = i * 2.4 + random() * 0.5;
+        return { at: new Vector3(Math.sin(around) * 0.03, 0.62 + k * (tall - 0.78), Math.cos(around) * 0.03), around, down: 1.25 - k * 0.95 + random() * 0.2, long: 0.4 - k * 0.13 + random() * 0.05 };
+      }, GREENS),
+    [seed, tall],
+  );
+  return (
+    <group position={at}>
+      <Pot r={0.24} h={0.4} color="#d6d0c5" />
+      <Rod at={[0, 0.34, 0]} r={0.018} top={0.01} h={tall - 0.5} color="#6b5442" />
+      <Many geometry={leaf(0.62)} things={things} finish="satin" sides />
+    </group>
+  );
+}
+
+/** A small tree with a light crown. */
+function Olive({ at, seed = 8 }: { at: Vec; seed?: number }) {
+  const things = useMemo(
+    () =>
+      leaves(420, seed, (_, random) => {
+        const around = random() * Math.PI * 2;
+        const up = Math.acos(1 - random() * 1.8);
+        const r = 0.24 + random() * 0.3;
+        return { at: new Vector3(Math.sin(up) * Math.sin(around) * r, 1.48 + Math.cos(up) * r * 1.06, Math.sin(up) * Math.cos(around) * r), around: around + random() - 0.5, down: up * 0.8 + random() * 0.7, long: 0.13 + random() * 0.07 };
+      }, OLIVES),
+    [seed],
+  );
+  return (
+    <group position={at}>
+      <Pot r={0.27} h={0.46} color="#5b5f63" />
+      <Wire through={[[0, 0.36, 0], [0.03, 0.75, 0.02], [-0.02, 1.1, 0], [0.02, 1.55, 0.01]]} r={0.022} color="#7d6a55" />
+      <Wire through={[[-0.01, 1.05, 0], [0.12, 1.3, 0.05], [0.22, 1.55, 0.08]]} r={0.011} color="#7d6a55" />
+      <Wire through={[[-0.01, 1.0, 0], [-0.14, 1.28, -0.04], [-0.2, 1.52, -0.1]]} r={0.011} color="#7d6a55" />
+      <Many geometry={leaf(0.34)} things={things} finish="satin" sides />
+    </group>
+  );
+}
+
+/** For shelves and tables. */
+function Fern({ at, size = 1, seed = 4 }: { at: Vec; size?: number; seed?: number }) {
+  const things = useMemo(() => leaves(34, seed, (i, random) => ({ at: new Vector3(0, 0.15, 0), around: i * 2.4, down: 0.35 + random() * 1.2, long: 0.2 + random() * 0.12 }), GREENS), [seed]);
+  return (
+    <group position={at} scale={size}>
+      <Pot r={0.09} h={0.17} color={PAPER} />
+      <Many geometry={leaf(0.3)} things={things} finish="satin" sides />
+    </group>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// The shelf, the lounge and the rest
+
+const SPINES = ["#e6dfd2", "#c8bda9", "#2f3a44", "#5b6b74", "#a86a45", "#d9c3a0", "#7f8b7c", "#8a4038", "#efe9dd", "#404046", "#b99a5b"];
+const LEVELS = [0.09, 0.55, 1.01, 1.47];
+
 function Books() {
-  const ref = useRef<InstancedMesh>(null!);
-  const books = useMemo(() => {
-    const colors = ["#3c7be0", "#d5405f", "#f0b73f", "#4f9d3a", "#a457c4", "#ee8a1d", "#fbfbf7", "#2f6f8f"];
-    const list: Array<{ x: number; y: number; w: number; h: number; color: string }> = [];
-    let n = 11;
-    const random = () => (n = (n * 1103515245 + 12345) % 2147483648) / 2147483648;
-    for (const y of [0.1, 0.68, 1.26]) {
-      for (let x = -3.3; x < 3.25; ) {
-        const w = 0.045 + random() * 0.05;
-        // Room for something else now and then.
-        if (random() < 0.045) x += 0.25 + random() * 0.3;
-        if (x + w > 3.3) break;
-        if (Math.abs(((x + 3.35) % 1.675) - 0.02) > 0.06) list.push({ x: x + w / 2, y, w: w - 0.008, h: 0.3 + random() * 0.16, color: colors[Math.floor(random() * colors.length)]! });
-        x += w;
+  const things = useMemo(() => {
+    const random = dice(23);
+    const list: Array<{ m: Matrix4; color: string }> = [];
+    for (const [level, y] of LEVELS.entries()) {
+      for (let bay = 0; bay < 4; bay++) {
+        const from = -3.32 + bay * 1.675;
+        // Books in one part of each bay, and air in the rest.
+        const full = 0.55 + random() * 0.75;
+        const start = random() < 0.5 ? from : from + 1.56 - full;
+        for (let x = start; x < start + full; ) {
+          const w = 0.024 + random() * 0.034;
+          const h = 0.23 + random() * 0.12;
+          const d = 0.2 + random() * 0.05;
+          const color = SPINES[Math.floor(random() * random() * 1.3 * SPINES.length) % SPINES.length]!;
+          if (!(level === 1 && bay === 2)) list.push({ m: new Matrix4().makeScale(w - 0.003, h, d).setPosition(x + w / 2, y + h / 2, 0.02), color });
+          x += w;
+        }
       }
     }
     return list;
   }, []);
-  useLayoutEffect(() => {
-    const m = new Matrix4();
-    books.forEach((b, i) => {
-      m.makeScale(b.w, b.h, 0.24).setPosition(b.x, b.y + b.h / 2, 0.03);
-      ref.current.setMatrixAt(i, m);
-      ref.current.setColorAt(i, new Color(b.color));
-    });
-    ref.current.instanceMatrix.needsUpdate = true;
-    if (ref.current.instanceColor) ref.current.instanceColor.needsUpdate = true;
-  }, [books]);
-  return (
-    <instancedMesh ref={ref} args={[undefined, undefined, books.length]} castShadow receiveShadow>
-      <boxGeometry />
-      <meshStandardMaterial roughness={0.85} />
-    </instancedMesh>
-  );
+  return <Many geometry={once("book", () => new BoxGeometry(1, 1, 1))} things={things} finish="matte" />;
 }
 
 function Shelf() {
   return (
     <group position={[F.shelf.x, 0, F.shelf.z]}>
-      <Box at={[0, 0, -0.16]} size={[6.8, 1.9, 0.04]} color={PALE_WOOD} round={0.005} />
-      {[0.04, 0.62, 1.2, 1.84].map((y) => (
-        <Box key={y} at={[0, y, 0]} size={[6.8, 0.06, 0.36]} color={WOOD} round={0.01} />
+      {[0.05, 0.51, 0.97, 1.43, 1.89].map((y) => (
+        <Box key={y} at={[0, y, 0]} size={[6.8, 0.036, 0.36]} color={OAK} finish="wood" round={0.004} />
       ))}
-      {[-3.37, -1.675, 0, 1.675, 3.37].map((x) => (
-        <Box key={x} at={[x, 0, 0]} size={[0.06, 1.88, 0.36]} color={WOOD} round={0.01} />
+      {[-3.38, -1.69, 0, 1.69, 3.38].map((x) => (
+        <Box key={x} at={[x, 0, 0]} size={[0.022, 1.92, 0.34]} color={INK} finish="satin" round={0.003} />
+      ))}
+      {/* Light under the boards. */}
+      {[0.505, 0.965, 1.425, 1.885].map((y) => (
+        <Box key={y} at={[0, y, -0.14]} size={[6.7, 0.005, 0.012]} color={LAMP} glow={2.6} round={0} castShadow={false} />
       ))}
       <Books />
-      <Plant at={[-2.6, 1.9, 0]} size={0.55} />
-      <Rod at={[1.2, 1.9, 0]} r={0.12} h={0.02} color={INK} />
-      <Ball at={[1.2, 2.08, 0]} r={0.15} color="#3c7be0" />
-    </group>
-  );
-}
-
-function Plant({ at, size = 1 }: { at: [number, number, number]; size?: number }) {
-  return (
-    <group position={at} scale={size}>
-      <Rod r={0.17} top={0.23} h={0.36} color={WHITE} />
-      {[[0, 0.95, 0, 0], [0.16, 0.8, 0.1, 0.5], [-0.17, 0.82, 0.06, -0.5], [0.04, 0.78, -0.17, 0.2], [-0.06, 0.72, 0.2, -0.15]].map(([x, y, z, lean], i) => (
-        <Ball key={i} at={[x!, y!, z!]} r={0.2} color={i % 2 ? "#5aa973" : LEAF} scale={[0.62, 1.75, 0.3]} rotation={[z! * 1.4, i * 1.2, lean!]} />
-      ))}
+      <Turned at={[0.55, 0.546, 0]} line={[[0.001, 0], [0.05, 0], [0.09, 0.09], [0.05, 0.2], [0.03, 0.25], [0.042, 0.28]]} color="#a86a45" finish="matte" />
+      <Ball at={[1.05, 0.66, 0]} r={0.11} color={INK} finish="gloss" />
+      <Box at={[-2.55, 1.926, 0.02]} size={[0.34, 0.03, 0.24]} color="#e6dfd2" round={0.003} />
+      <Box at={[-2.54, 1.956, 0.02]} size={[0.3, 0.03, 0.22]} color="#2f3a44" round={0.003} rotation-y={0.1} />
+      <Fern at={[-1.3, 1.926, 0.02]} size={1.25} />
+      <Turned at={[1.9, 1.926, 0]} line={[[0.001, 0], [0.06, 0], [0.1, 0.12], [0.085, 0.26], [0.035, 0.36], [0.04, 0.4]]} color={PETROL} finish="gloss" />
+      <Turned at={[2.2, 1.926, 0.03]} line={[[0.001, 0], [0.05, 0], [0.075, 0.06], [0.06, 0.13], [0.066, 0.15]]} color="#d6d0c5" finish="matte" />
     </group>
   );
 }
 
 function Lounge() {
-  const sofa = "#2f6f8f";
+  const flutes = useMemo(() => Array.from({ length: 44 }, (_, i) => ({ m: new Matrix4().setPosition(0.29, 0.43, -1.08 + i * 0.0502) })), []);
   return (
     <>
-      <Rug x={-4.6} z={2.6} w={4.6} d={4.6} color="#f0b73f" round />
-      <Rug x={-4.6} z={2.6} w={3.9} d={3.9} color="#f6cd73" round />
+      <Rod at={[-4.6, 0, 2.55]} r={2.25} h={0.02} color="#d8d1c4" finish="cloth" sides={96} castShadow={false} />
+      <Rod at={[-4.6, 0.004, 2.55]} r={1.98} h={0.02} color="#c4bbab" finish="cloth" sides={96} castShadow={false} />
       <group position={[F.sofa.x, 0, F.sofa.z]}>
-        <Box at={[0, 0.08, 0.05]} size={[2.9, 0.32, 0.8]} color={sofa} round={0.08} />
-        <Box at={[0, 0.3, -0.3]} size={[2.9, 0.55, 0.22]} color={sofa} round={0.09} />
-        {[-1.38, 1.38].map((x) => (
-          <Box key={x} at={[x, 0.2, 0.05]} size={[0.2, 0.42, 0.8]} color={sofa} round={0.08} />
+        {[-1.25, 1.25].flatMap((x) => [-0.26, 0.32].map((z) => <Rod key={`${x} ${z}`} at={[x, 0, z]} r={0.014} h={0.12} color={INK} finish="satin" sides={12} />))}
+        <Box at={[0, 0.11, 0.03]} size={[2.84, 0.13, 0.8]} color={PETROL} finish="cloth" round={0.04} />
+        {[-0.86, 0, 0.86].map((x) => (
+          <group key={x}>
+            <Box at={[x, 0.22, 0.09]} size={[0.845, 0.2, 0.68]} color={PETROL} finish="cloth" round={0.07} />
+            <Box at={[x, 0.36, -0.27]} size={[0.82, 0.4, 0.2]} color={PETROL} finish="cloth" round={0.085} rotation-x={-0.14} />
+          </group>
         ))}
-        <Box at={[-1.1, 0.42, -0.12]} size={[0.34, 0.32, 0.12]} color="#ffc83d" round={0.06} rotation={[-0.3, 0.3, 0]} />
+        {[-1.37, 1.37].map((x) => (
+          <Box key={x} at={[x, 0.14, 0.03]} size={[0.13, 0.42, 0.8]} color={PETROL} finish="cloth" round={0.055} />
+        ))}
+        <Box at={[1.12, 0.43, -0.1]} size={[0.38, 0.36, 0.12]} color="#c98f52" finish="cloth" round={0.06} rotation={[-0.32, -0.3, 0.04]} />
+        <Box at={[-1.16, 0.43, -0.11]} size={[0.36, 0.34, 0.12]} color="#d8d1c4" finish="cloth" round={0.06} rotation={[-0.3, 0.26, -0.05]} />
       </group>
+      <ArcLamp />
       <group position={[F.coffeeTable.x, 0, F.coffeeTable.z]}>
-        <Box at={[0, 0.3, 0]} size={[1.3, 0.05, 0.7]} color={WOOD} round={0.02} />
-        {[-0.55, 0.55].flatMap((x) => [-0.25, 0.25].map((z) => <Rod key={`${x}${z}`} at={[x, 0, z]} r={0.025} h={0.3} color={INK} sides={8} />))}
-        <Box at={[0.25, 0.35, 0.05]} size={[0.3, 0.02, 0.22]} color="#d5405f" round={0.005} rotation-y={0.4} />
-        <Rod at={[-0.3, 0.35, -0.05]} r={0.13} top={0.17} h={0.07} color={WHITE} />
-        <Ball at={[-0.33, 0.44, -0.05]} r={0.055} color="#d5405f" />
-        <Ball at={[-0.25, 0.44, -0.01]} r={0.055} color="#4f9d3a" />
-      </group>
-      <group position={[F.armchair.x, 0, F.armchair.z]} rotation-y={FACE.right}>
-        <Box at={[0, 0.08, 0.05]} size={[0.86, 0.32, 0.76]} color="#d5405f" round={0.08} />
-        <Box at={[0, 0.3, -0.27]} size={[0.86, 0.58, 0.2]} color="#d5405f" round={0.09} />
-        {[-0.38, 0.38].map((x) => (
-          <Box key={x} at={[x, 0.2, 0.05]} size={[0.16, 0.38, 0.76]} color="#d5405f" round={0.07} />
+        <Rod at={[0, 0.3, 0]} r={0.5} h={0.034} color={WALNUT} finish="wood" sides={64} scale={[1.26, 1, 0.72]} />
+        {[[-0.36, 0], [0.32, 0.18], [0.32, -0.18]].map(([x, z]) => (
+          <Rod key={`${x} ${z}`} at={[x!, 0, z!]} r={0.02} top={0.026} h={0.3} color={WALNUT} finish="wood" sides={16} />
         ))}
+        <Box at={[0.26, 0.334, 0.03]} size={[0.3, 0.026, 0.22]} color="#e6dfd2" round={0.003} rotation-y={0.35} />
+        <Box at={[0.27, 0.36, 0.03]} size={[0.25, 0.022, 0.19]} color="#8a4038" round={0.003} rotation-y={0.2} />
+        <Turned at={[-0.26, 0.334, -0.02]} line={[[0.001, 0.008], [0.05, 0], [0.12, 0.035], [0.155, 0.075], [0.148, 0.078], [0.11, 0.045], [0.001, 0.022]]} color={INK} finish="satin" />
+      </group>
+      {/* The leather chair. */}
+      <group position={[F.armchair.x, 0, F.armchair.z]} rotation-y={FACE.right}>
+        {[-0.28, 0.28].flatMap((x) => [-0.24, 0.26].map((z) => <Rod key={`${x} ${z}`} at={[x, 0, z]} r={0.011} top={0.017} h={0.2} color={WALNUT} finish="wood" sides={12} />))}
+        <Box at={[0, 0.19, 0.03]} size={[0.68, 0.17, 0.66]} color={COGNAC} finish="leather" round={0.07} />
+        <Shell at={[0, 0.2, 0.04]} r={0.44} thick={0.11} h={0.46} reach={3.5} color={COGNAC} finish="leather" />
       </group>
       {LOUNGE.filter((s) => s.kind === "beanbag").map((s, i) => (
-        <group key={s.x} position={[s.x - Math.sin(s.face) * 0.08, 0, s.z - Math.cos(s.face) * 0.08]} rotation-y={s.face}>
-          <Ball at={[0, 0.16, 0]} r={0.45} color={i ? "#4f9d3a" : "#a457c4"} scale={[1, 0.5, 1]} />
-          <Ball at={[0, 0.32, -0.24]} r={0.32} color={i ? "#4f9d3a" : "#a457c4"} scale={[1.05, 0.95, 0.6]} />
+        <group key={s.x} position={[s.x - Math.sin(s.face) * 0.05, 0, s.z - Math.cos(s.face) * 0.05]} rotation-y={s.face}>
+          <Turned line={[[0.001, 0], [0.34, 0.01], [0.44, 0.1], [0.42, 0.22], [0.28, 0.27], [0.001, 0.26]]} color={i ? "#a99c88" : "#7f8b7c"} finish="cloth" />
+          <Shell at={[0, 0.1, 0.03]} r={0.47} thick={0.17} h={0.4} reach={2.3} color={i ? "#a99c88" : "#7f8b7c"} finish="cloth" />
         </group>
       ))}
       <group position={[F.counter.x, 0, F.counter.z]}>
-        <Box size={[0.6, 0.86, 2.2]} color={WHITE} round={0.02} />
-        <Box at={[0, 0.86, 0]} size={[0.66, 0.05, 2.28]} color={WOOD} round={0.02} />
-        <Box at={[-0.08, 0.91, -0.45]} size={[0.32, 0.42, 0.36]} color="#d5405f" round={0.05} />
-        <Box at={[0.1, 0.93, -0.45]} size={[0.14, 0.03, 0.26]} color={INK} round={0.01} />
-        {[0.1, 0.28, 0.46].map((z) => (
-          <Rod key={z} at={[0.02, 0.91, z]} r={0.05} h={0.1} color={z === 0.28 ? "#3c7be0" : "#ffffff"} />
+        <Box at={[0, 0.05, 0]} size={[0.56, 0.8, 2.2]} color="#5b4433" finish="wood" round={0.004} />
+        <Many geometry={once("flute", () => new CylinderGeometry(0.023, 0.023, 0.8, 12))} color={OAK} finish="wood" things={flutes} />
+        <Box at={[0.02, 0.85, 0]} size={[0.68, 0.04, 2.28]} color="#dedbd4" finish="gloss" round={0.006} />
+        {/* The espresso machine. */}
+        <group position={[-0.06, 0.89, -0.5]}>
+          <Box at={[-0.02, 0.06, 0]} size={[0.32, 0.3, 0.46]} color={STEEL} finish="metal" round={0.03} />
+          <Box at={[0.1, 0, 0]} size={[0.36, 0.045, 0.44]} color={INK} finish="satin" round={0.01} />
+          <Rod at={[0.19, 0.17, -0.09]} r={0.03} h={0.05} color={INK} finish="satin" />
+          <Rod at={[0.19, 0.17, 0.09]} r={0.03} h={0.05} color={INK} finish="satin" />
+          {[-0.12, 0, 0.12].map((z) => (
+            <Mug key={z} at={[-0.02, 0.36, z]} color={PAPER} />
+          ))}
+        </group>
+        {[0.14, 0.26, 0.38].map((z, i) => (
+          <Mug key={z} at={[0.05 + (i % 2) * 0.09, 0.89, z]} color={i === 1 ? PETROL : PAPER} />
         ))}
-        <Plant at={[-0.05, 0.91, 0.9]} size={0.4} />
+        <Fern at={[-0.06, 0.89, 0.86]} size={1.1} seed={12} />
       </group>
     </>
+  );
+}
+
+function ArcLamp() {
+  const { x, z } = F.lamp;
+  return (
+    <group position={[x, 0, z]}>
+      <Rod r={0.17} h={0.05} color="#dedbd4" finish="gloss" sides={48} />
+      <Wire through={[[0, 0.03, 0], [0, 1.25, 0], [0.22, 1.95, 0.22], [0.85, 2.24, 0.85], [1.42, 2.04, 1.42]]} r={0.012} color={BRASS} finish="metal" />
+      <group position={[1.46, 1.83, 1.46]}>
+        <Turned line={[[0.21, 0], [0.205, 0.06], [0.16, 0.15], [0.08, 0.2], [0.001, 0.212]]} color={BRASS} finish="metal" />
+        <Ball at={[0, 0.05, 0]} r={0.08} color={LAMP} glow={4} castShadow={false} />
+      </group>
+    </group>
   );
 }
 
@@ -391,13 +633,24 @@ function TableTennis({ world }: { world: World }) {
     const p = t % 1;
     ball.current.position.set((there ? -1 : 1) * (1.15 - 2.3 * p), 0.8 + Math.abs(Math.sin(p * Math.PI * 1.5)) * 0.34, Math.sin(Math.floor(t) * 2.3) * 0.3 * p + Math.sin((Math.floor(t) - 1) * 2.3) * 0.3 * (1 - p));
   });
+  const green = "#2f4c46";
   return (
     <group position={[F.tennis.x, 0, F.tennis.z]}>
-      <Box at={[0, 0.7, 0]} size={[2.1, 0.05, 1.15]} color="#2c62a8" round={0.01} />
-      <Box at={[0, 0.752, 0]} size={[2.06, 0.002, 0.025]} color="#ffffff" round={0} castShadow={false} />
-      <Box at={[0, 0.75, 0]} size={[0.02, 0.14, 1.25]} color="#ffffff" round={0.005} />
-      {[-0.85, 0.85].flatMap((x) => [-0.45, 0.45].map((z) => <Rod key={`${x}${z}`} at={[x, 0, z]} r={0.03} h={0.7} color={INK} sides={8} />))}
-      <Ball ref={ball} r={0.035} color="#ffffff" />
+      <Box at={[0, 0.72, 0]} size={[2.1, 0.03, 1.15]} color={green} finish="satin" round={0.004} />
+      <Box at={[0, 0.7505, 0]} size={[2.1, 0.0015, 0.012]} color={PAPER} round={0} castShadow={false} />
+      {[-0.565, 0.565].map((z) => (
+        <Box key={z} at={[0, 0.7505, z]} size={[2.1, 0.0015, 0.016]} color={PAPER} round={0} castShadow={false} />
+      ))}
+      <Box at={[0, 0.75, 0]} size={[0.006, 0.13, 1.26]} color={PAPER} round={0.002} />
+      {[-0.66, 0.66].map((x) => (
+        <group key={x} position={[x, 0, 0]}>
+          {[-0.4, 0.4].map((z) => (
+            <Box key={z} at={[0, 0, z]} size={[0.05, 0.72, 0.05]} color={OAK} finish="wood" round={0.008} />
+          ))}
+          <Box at={[0, 0.62, 0]} size={[0.04, 0.05, 0.8]} color={OAK} finish="wood" round={0.008} />
+        </group>
+      ))}
+      <Ball ref={ball} r={0.022} color="#ffffff" userData={LIVE} />
     </group>
   );
 }
@@ -405,54 +658,48 @@ function TableTennis({ world }: { world: World }) {
 function WhiteBoard({ text, font }: { text: string; font: string }) {
   const texture = useMemo(
     () =>
-      drawn(1024, 512, (c) => {
-        c.fillStyle = "#ffffff";
-        c.fillRect(0, 0, 1024, 512);
-        c.fillStyle = "#1f3f73";
-        const size = text.length > 90 ? 58 : 72;
+      drawn(1536, 768, (c) => {
+        c.fillStyle = "#f6f6f4";
+        c.fillRect(0, 0, 1536, 768);
+        c.fillStyle = "#23272e";
+        const size = text.length > 90 ? 84 : 104;
         c.font = `600 ${size}px ${font}`;
+        c.letterSpacing = "-2px";
         c.textBaseline = "top";
         const lines: string[] = [];
         for (const word of (text || "Nothing planned yet").split(" ")) {
           const longer = lines.length ? `${lines.at(-1)} ${word}` : word;
-          if (!lines.length || c.measureText(longer).width > 900) lines.push(word);
+          if (!lines.length || c.measureText(longer).width > 1330) lines.push(word);
           else lines[lines.length - 1] = longer;
         }
-        lines.slice(0, 5).forEach((l, i) => c.fillText(l, 62, 52 + i * size * 1.22));
-        c.strokeStyle = "#d5405f";
-        c.lineWidth = 9;
-        c.lineCap = "round";
-        c.beginPath();
-        c.moveTo(62, 460);
-        c.bezierCurveTo(200, 440, 320, 480, 470, 456);
-        c.stroke();
+        lines.slice(0, 6).forEach((l, i) => c.fillText(l, 92, 88 + i * size * 1.16));
       }),
     [text, font],
   );
   useEffect(() => () => texture.dispose(), [texture]);
   return (
-    <group position={[-2.3, 0.78, ROOM.back]}>
-      <Box at={[0, 0, 0.04]} size={[3.0, 1.52, 0.06]} color="#d9e2df" round={0.02} />
-      <mesh position={[0, 0.76, 0.075]}>
-        <planeGeometry args={[2.86, 1.4]} />
-        <meshStandardMaterial map={texture} roughness={0.4} />
+    <group position={[-2.3, 0.82, ROOM.back]}>
+      <Box at={[0, 0, 0.03]} size={[2.96, 1.48, 0.03]} color={STEEL} finish="metal" round={0.008} />
+      <mesh position={[0, 0.74, 0.0465]} receiveShadow>
+        <planeGeometry args={[2.92, 1.44]} />
+        <meshPhysicalMaterial map={texture} roughness={0.25} clearcoat={0.5} clearcoatRoughness={0.1} />
       </mesh>
-      <Box at={[0, -0.02, 0.1]} size={[1.1, 0.04, 0.12]} color="#d9e2df" round={0.01} />
-      {["#d5405f", "#3c7be0", "#4f9d3a"].map((c, i) => (
-        <Rod key={c} at={[-0.3 + i * 0.2, 0.02, 0.1]} r={0.018} h={0.14} color={c} rotation-z={Math.PI / 2} sides={8} />
+      <Box at={[0, -0.05, 0.07]} size={[0.9, 0.018, 0.08]} color={STEEL} finish="metal" round={0.005} />
+      {[INK, "#b8465e", PETROL].map((c, i) => (
+        <Rod key={c} at={[-0.24 + i * 0.17, -0.09, 0.08]} r={0.011} h={0.13} color={c} finish="satin" rotation-z={Math.PI / 2} sides={12} />
       ))}
     </group>
   );
 }
 
 function PinBoard() {
-  const notes = ["#ffc83d", "#9fd8ea", "#f7b3c2", "#bfe3a5", "#ffc83d", "#d9bdea", "#9fd8ea"];
+  const notes: ReadonlyArray<readonly [number, number, number, number, string]> = [[-0.5, 0.5, 0.26, 0.34, PAPER], [-0.18, 0.56, 0.24, 0.24, "#e2bd74"], [0.16, 0.48, 0.3, 0.38, "#dfe5e6"], [0.52, 0.58, 0.22, 0.22, "#c98f7c"], [-0.46, 0.14, 0.3, 0.24, "#9fb1a4"], [-0.06, 0.12, 0.24, 0.3, PAPER], [0.42, 0.14, 0.34, 0.3, "#e6dfd2"]];
   return (
-    <group position={[ROOM.left + 0.04, 0.95, -4.45]} rotation-y={FACE.right}>
-      <Box size={[1.5, 1.05, 0.05]} color={WOOD} round={0.01} />
-      <Box at={[0, 0.05, 0.02]} size={[1.4, 0.95, 0.03]} color="#d8a871" round={0.005} />
-      {notes.map((c, i) => (
-        <Box key={i} at={[-0.5 + (i % 4) * 0.33, i < 4 ? 0.56 : 0.18, 0.045]} size={[0.24, 0.24, 0.012]} color={c} round={0.004} rotation-z={((i * 37) % 11) / 40 - 0.12} />
+    <group position={[ROOM.left, 0.98, -4.55]} rotation-y={FACE.right}>
+      <Box at={[0, 0, 0.018]} size={[1.52, 1.06, 0.036]} color={OAK} finish="wood" round={0.004} />
+      <Box at={[0, 0.03, 0.032]} size={[1.46, 1.0, 0.02]} color="#8f8a80" finish="cloth" round={0.003} />
+      {notes.map(([x, y, w, h, c], i) => (
+        <Box key={i} at={[x, y, 0.046]} size={[w, h, 0.004]} color={c} round={0.001} rotation-z={((i * 37) % 11) / 90 - 0.05} />
       ))}
     </group>
   );
@@ -461,19 +708,23 @@ function PinBoard() {
 function Safe() {
   return (
     <group position={[F.safe.x, 0, F.safe.z]}>
-      <Box size={[0.58, 0.66, 0.52]} color="#3e5a63" round={0.04} />
-      <Box at={[0, 0.06, 0.25]} size={[0.46, 0.54, 0.04]} color="#56757f" round={0.02} />
-      <Rod at={[0, 0.28, 0.29]} r={0.09} h={0.04} color="#ffc83d" rotation-x={Math.PI / 2} />
-      <Plant at={[0, 0.66, 0]} size={0.35} />
+      <Box at={[0, 0.03, 0]} size={[0.54, 0.62, 0.5]} color="#33404a" finish="satin" round={0.02} />
+      <Box at={[0, 0.07, 0.244]} size={[0.46, 0.54, 0.02]} color="#3c4b56" finish="satin" round={0.012} />
+      <Rod at={[0.06, 0.32, 0.262]} r={0.062} h={0.024} color={BRASS} finish="metal" rotation-x={Math.PI / 2} />
+      <Box at={[-0.13, 0.27, 0.262]} size={[0.018, 0.13, 0.022]} color={BRASS} finish="metal" round={0.006} />
+      <Fern at={[0.04, 0.65, 0]} size={1.2} seed={6} />
     </group>
   );
 }
 
+/** For calls with several people. */
 function Phone() {
   return (
-    <group position={[-6.86, 0.73, -3.42]} rotation-y={0.35}>
-      <Box size={[0.24, 0.07, 0.24]} color="#ffc83d" round={0.02} />
-      <Box at={[0, 0.07, -0.07]} size={[0.28, 0.05, 0.07]} color={INK} round={0.02} />
+    <group position={[-6.52, 0.747, -3.62]}>
+      <Turned line={[[0.001, 0], [0.085, 0], [0.092, 0.014], [0.07, 0.034], [0.001, 0.04]]} color={INK} finish="satin" />
+      <mesh position-y={0.036} rotation-x={-Math.PI / 2} material={paint(LAMP, "matte", 3)}>
+        <ringGeometry args={[0.03, 0.036, 36]} />
+      </mesh>
     </group>
   );
 }
@@ -483,16 +734,16 @@ const Fixed = memo(function Fixed({ world }: { world: World }) {
     <>
       <Floor />
       <Walls />
-      <Rug x={-6.2} z={-3.6} w={3.3} d={2.8} color="#dc8a9a" />
-      <Rug x={2.4} z={0.05} w={3.9} d={3.3} color="#f3bd7f" />
-      <Rug x={7.1} z={0.35} w={2.9} d={4.3} color="#cfa6e0" />
-      <Rug x={5.75} z={3.6} w={4.3} d={2.2} color="#a5cf96" />
-      <Rug x={4.55} z={-3.4} w={7.6} d={2.3} color="#9dbfee" />
+      <Rug x={-6.2} z={-3.6} w={3.5} d={2.9} role="manager" />
+      <Rug x={2.4} z={0.05} w={4} d={3.4} role="developer" />
+      <Rug x={7.1} z={0.35} w={2.9} d={4.3} role="designer" />
+      <Rug x={5.75} z={3.6} w={4.4} d={2.3} role="tester" />
+      <Rug x={4.55} z={-3.4} w={7.8} d={2.4} role="researcher" />
       <Lounge />
       <TableTennis world={world} />
-      <Plant at={[F.plantBack.x, 0, F.plantBack.z]} size={1.25} />
-      <Plant at={[F.plantRight.x, 0, F.plantRight.z]} size={1.3} />
-      <Plant at={[F.plantFront.x, 0, F.plantFront.z]} size={1.1} />
+      <Fig at={[F.plantBack.x, 0, F.plantBack.z]} tall={1.95} />
+      <Olive at={[F.plantRight.x, 0, F.plantRight.z]} />
+      <Fig at={[F.plantFront.x, 0, F.plantFront.z]} tall={1.35} seed={7} />
     </>
   );
 });
@@ -511,8 +762,10 @@ export function Room({ world, busy, board, font, onThing, onHover }: { world: Wo
       {children}
     </group>
   );
+  const all = useRef<Group>(null!);
+  useLayoutEffect(() => fuse(all.current), []);
   return (
-    <>
+    <group ref={all}>
       <Fixed world={world} />
       {DESKS.map((d) => (
         <Workplace key={d.id} desk={d} world={world} on={busy.has(d.id)} />
@@ -523,16 +776,16 @@ export function Room({ world, busy, board, font, onThing, onHover }: { world: Wo
       {thing("ideas", <PinBoard />)}
       {thing("safe", <Safe />)}
       {thing("phone", <Phone />)}
-    </>
+    </group>
   );
 }
 
 /** Where the name of a thing is shown. */
-export const THING_AT: Record<Thing, [number, number, number]> = {
-  door: [ROOM.left, 2.3, DOOR.z],
-  board: [-2.3, 2.4, ROOM.back],
-  shelf: [F.shelf.x, 2.3, F.shelf.z],
-  ideas: [ROOM.left, 2.1, -4.45],
-  safe: [F.safe.x, 1.2, F.safe.z],
-  phone: [-6.86, 1.1, -3.42],
+export const THING_AT: Record<Thing, Vec> = {
+  door: [ROOM.left, 2.35, DOOR.z],
+  board: [-2.3, 2.42, ROOM.back],
+  shelf: [F.shelf.x, 2.45, F.shelf.z],
+  ideas: [ROOM.left, 2.15, -4.55],
+  safe: [F.safe.x, 1.25, F.safe.z],
+  phone: [-6.52, 1.1, -3.62],
 };

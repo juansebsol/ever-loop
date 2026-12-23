@@ -2,14 +2,16 @@
 
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { Fog, PCFShadowMap, PerspectiveCamera, Vector3 } from "three";
+import { PCFShadowMap, PerspectiveCamera, Vector3 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { StepIcon } from "../ui/bits.tsx";
+import type { Light } from "../world/light.ts";
 import { ROLE_COLORS } from "../world/look.ts";
 import { ROOM } from "../world/plan.ts";
 import type { Stage } from "../world/stage.ts";
-import { Person, seatOf } from "./Person.tsx";
-import { Mat, Room, THING_AT, type Thing } from "./Room.tsx";
+import { Lighting } from "./Light.tsx";
+import { Person, topOf } from "./Person.tsx";
+import { Room, THING_AT, type Thing } from "./Room.tsx";
 
 /** Room the panels take at the edges, in pixels. The office is centered in what is left. */
 export interface Insets {
@@ -22,10 +24,15 @@ export interface Insets {
 export interface SceneProps {
   stage: Stage;
   insets: Insets;
+  light: Light;
   chosen: string | null;
   /** Fewer movements, for people who asked their computer for that. */
   still: boolean;
   things: Record<Thing, string>;
+  /** Counts up when the whole office should be shown again. */
+  home: number;
+  /** Whether the owner moved the camera, or it is back where it belongs. */
+  onMoved(moved: boolean): void;
   onChoose(name: string): void;
   onThing(thing: Thing): void;
   /** The message in a bubble was clicked. */
@@ -34,7 +41,7 @@ export interface SceneProps {
   onChange(): void;
 }
 
-const FONT = '"Gabarito Variable", sans-serif';
+const FONT = '"Mona Sans Variable", sans-serif';
 
 export function Scene(props: SceneProps) {
   const { stage, chosen, things, onChoose, onMessage } = props;
@@ -42,6 +49,7 @@ export function Scene(props: SceneProps) {
   const [hovered, setHovered] = useState<string | null>(null);
   const [thing, setThing] = useState<Thing | null>(null);
   const [font, setFont] = useState("sans-serif");
+  const [sharpness, setSharpness] = useState(2);
   const labels = useRef(new Map<string, HTMLElement>());
   const { world } = stage;
 
@@ -66,14 +74,11 @@ export function Scene(props: SceneProps) {
 
   return (
     <div className="scene" data-pointing={hovered !== null || thing !== null}>
-      <Canvas shadows={{ type: PCFShadowMap }} flat dpr={[1, 2]} camera={{ fov: 26, near: 1, far: 260, position: [14, 18, 22] }}>
+      <Canvas shadows={{ type: PCFShadowMap }} gl={{ antialias: false, powerPreference: "high-performance" }} dpr={[1, sharpness]} camera={{ fov: 21, near: 4, far: 220, position: [14, 18, 22] }}>
         <Loop {...props} labels={labels} onRedraw={() => redraw((n) => n + 1)} />
-        <Rig stage={stage} insets={props.insets} chosen={chosen} />
-        <color attach="background" args={["#23695c"]} />
-        <fog attach="fog" args={["#23695c", 48, 95]} />
-        <hemisphereLight args={["#f2fbff", "#8a9f86", 1.75]} />
-        <directionalLight position={[9, 17, 11]} intensity={2.1} color="#fff3dc" castShadow shadow-mapSize={[2048, 2048]} shadow-bias={-0.0004} shadow-normalBias={0.03} shadow-camera-left={-14} shadow-camera-right={14} shadow-camera-top={12} shadow-camera-bottom={-12} shadow-camera-far={50} />
-        <Mat />
+        <Rig {...props} />
+        <Pace sharpness={sharpness} onSharpness={setSharpness} />
+        <Lighting goal={props.light} world={world} />
         <Room
           world={world}
           busy={new Set([...world.actors.values()].flatMap((a) => (a.desk && a.state === "working" ? [a.desk.id] : [])))}
@@ -95,11 +100,20 @@ export function Scene(props: SceneProps) {
                 {a.bubble.text}
               </button>
             ) : (
-              <span className="tag" style={{ "--role": ROLE_COLORS[a.role] } as React.CSSProperties}>
+              // Not a stop for the Tab key: the list on the left has the same people.
+              <button
+                type="button"
+                className="tag"
+                tabIndex={-1}
+                style={{ "--role": ROLE_COLORS[a.role] } as React.CSSProperties}
+                onClick={() => onChoose(a.name)}
+                onPointerEnter={() => setHovered(a.name)}
+                onPointerLeave={() => setHovered(null)}
+              >
                 {a.name}
                 <StepIcon doing={a.doing} state={a.state} />
                 {hovered === a.name && a.doing && <em>{a.doing}</em>}
-              </span>
+              </button>
             )}
           </div>
         ))}
@@ -117,8 +131,6 @@ export function Scene(props: SceneProps) {
 
 /** From this many people on, those who rest show their name only when pointed at. */
 const CROWD = 8;
-
-const DROP = { chair: 0, sofa: 0.06, armchair: 0.06, beanbag: 0.2 };
 
 /** Lets time pass, and keeps names and bubbles above heads. */
 function Loop({ stage, insets, still, labels, onRedraw, onChange }: SceneProps & { labels: RefObject<Map<string, HTMLElement>>; onRedraw(): void }) {
@@ -144,8 +156,7 @@ function Loop({ stage, insets, still, labels, onRedraw, onChange }: SceneProps &
     for (const [name, el] of labels.current) {
       const a = world.actors.get(name);
       if (a) {
-        const seat = seatOf(a);
-        at.set(a.x, 1.6 - (seat ? DROP[seat] : 0), a.z);
+        at.set(a.x, topOf(a), a.z);
       } else if (name.startsWith("thing ")) at.set(...THING_AT[name.slice(6) as Thing]);
       else continue;
       at.project(camera);
@@ -174,20 +185,45 @@ function Loop({ stage, insets, still, labels, onRedraw, onChange }: SceneProps &
   return null;
 }
 
+/** On a slow computer the picture gets less sharp, so that it stays smooth. */
+function Pace({ sharpness, onSharpness }: { sharpness: number; onSharpness(sharpness: number): void }) {
+  const seen = useRef({ pictures: 0, seconds: 0, before: 0, done: false });
+  useFrame((_, delta) => {
+    const s = seen.current;
+    // Nothing is drawn while the tab is hidden.
+    if (s.done || delta > 0.25) return;
+    // The first ones after a change are always slow.
+    if (++s.pictures > 30) s.seconds += delta;
+    if (s.pictures < 150) return;
+    const each = s.seconds / (s.pictures - 30);
+    s.pictures = s.seconds = 0;
+    if (s.before && each > s.before * 0.9) {
+      // It did not help, so sharpness was not the reason.
+      s.done = true;
+      onSharpness(sharpness + 0.5);
+    } else if (each > 1 / 45 && sharpness > 1) {
+      s.before = each;
+      onSharpness(sharpness - 0.5);
+    } else s.done = s.before > 0;
+  });
+  return null;
+}
+
 const MIDDLE = new Vector3(0, 0.6, 0);
+const UP = new Vector3(0, 1, 0);
 /** On a tall screen the long side of the room goes up instead of across. */
-const direction = (width: number, height: number) => (width < height * 0.9 ? new Vector3().setFromSphericalCoords(1, 0.72, 1.12) : new Vector3().setFromSphericalCoords(1, 0.93, 0.6));
-const CLEAR_AIR = 12;
+const direction = (width: number, height: number) => (width < height * 0.9 ? new Vector3().setFromSphericalCoords(1, 0.72, 1.12) : new Vector3().setFromSphericalCoords(1, 1.0, 0.62));
 
 /** The camera: shows the whole office, or goes to someone who was chosen. */
-function Rig({ stage, insets, chosen }: { stage: Stage; insets: Insets; chosen: string | null }) {
+function Rig({ stage, insets, chosen, still, home, onMoved }: Pick<SceneProps, "stage" | "insets" | "chosen" | "still" | "home" | "onMoved">) {
   const { gl, size } = useThree();
   const camera = useThree((s) => s.camera) as PerspectiveCamera;
-  const scene = useThree((s) => s.scene);
   const controls = useRef<OrbitControls | null>(null);
   const goal = useRef<{ name: string | null } | null>({ name: null });
   const offset = useRef({ x: (insets.right - insets.left) / 2, y: (insets.bottom - insets.top) / 2 });
   const first = useRef(true);
+  /** Goes from 1 to 0 while the camera comes in. */
+  const opening = useRef(0);
 
   useEffect(() => {
     const c = new OrbitControls(camera, gl.domElement);
@@ -195,20 +231,45 @@ function Rig({ stage, insets, chosen }: { stage: Stage; insets: Insets; chosen: 
     c.target.copy(MIDDLE);
     c.enableDamping = true;
     c.dampingFactor = 0.12;
-    c.minDistance = 7;
-    c.maxDistance = 130;
+    c.minDistance = 8;
+    c.maxDistance = 150;
     c.minPolarAngle = 0.35;
     c.maxPolarAngle = 1.35;
     // The open sides stay in front.
     c.minAzimuthAngle = -0.35;
     c.maxAzimuthAngle = Math.PI / 2 + 0.2;
     camera.position.copy(direction(size.width, size.height)).multiplyScalar(40).add(MIDDLE);
-    const taken = () => (goal.current = null);
-    c.addEventListener("start", taken);
-    return () => c.dispose();
-  }, [camera, gl]);
+    if (!still) opening.current = 1;
+    // The owner looks around. A click alone does not count.
+    const el = gl.domElement;
+    let down: { x: number; y: number } | null = null;
+    const taken = () => {
+      if (!goal.current) return;
+      goal.current = null;
+      onMoved(true);
+    };
+    const press = (e: PointerEvent) => (down = { x: e.clientX, y: e.clientY });
+    const move = (e: PointerEvent) => down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4 && taken();
+    const release = () => (down = null);
+    el.addEventListener("pointerdown", press);
+    el.addEventListener("wheel", taken, { passive: true });
+    addEventListener("pointermove", move);
+    addEventListener("pointerup", release);
+    addEventListener("pointercancel", release);
+    return () => {
+      c.dispose();
+      el.removeEventListener("pointerdown", press);
+      el.removeEventListener("wheel", taken);
+      removeEventListener("pointermove", move);
+      removeEventListener("pointerup", release);
+      removeEventListener("pointercancel", release);
+    };
+  }, [camera, gl, onMoved]);
 
-  useEffect(() => void (goal.current = { name: chosen }), [chosen]);
+  useEffect(() => {
+    goal.current = { name: chosen };
+    onMoved(false);
+  }, [chosen, home, onMoved]);
   // Another size or another panel: show the whole office again, unless the owner looks at something.
   useEffect(() => void (goal.current ??= first.current ? { name: null } : null), [size.width, size.height]);
 
@@ -224,7 +285,7 @@ function Rig({ stage, insets, chosen }: { stage: Stage; insets: Insets; chosen: 
       const a = goal.current.name === null ? undefined : stage.world.actors.get(goal.current.name);
       const target = a ? new Vector3(a.x, 0.8, a.z) : MIDDLE;
       const whole = direction(size.width, size.height);
-      const distance = a ? 15 : fit(whole, size.width - insets.right - insets.left, size.height - insets.top - insets.bottom, size.height, camera.fov);
+      const distance = a ? 14 : fit(whole, size.width - insets.right - insets.left, size.height - insets.top - insets.bottom, size.height, camera.fov);
       const from = camera.position.clone().sub(c.target);
       if (!a) from.normalize().lerp(whole, ease).setLength(camera.position.distanceTo(c.target));
       c.target.lerp(target, ease);
@@ -232,22 +293,24 @@ function Rig({ stage, insets, chosen }: { stage: Stage; insets: Insets; chosen: 
       camera.position.copy(c.target).add(from);
     }
     first.current = false;
-    c.update();
-    // The mat fades out behind the room, however far away the camera is.
-    if (scene.fog instanceof Fog) {
-      scene.fog.near = c.getDistance() + CLEAR_AIR;
-      scene.fog.far = scene.fog.near + 48;
+    if (opening.current > 0) {
+      opening.current = Math.max(0, opening.current - Math.min(delta, 0.05) / 2.2);
+      const far = opening.current ** 3;
+      const whole = direction(size.width, size.height);
+      const to = fit(whole, size.width - insets.right - insets.left, size.height - insets.top - insets.bottom, size.height, camera.fov);
+      camera.position.copy(whole.applyAxisAngle(UP, -0.5 * far)).multiplyScalar(to * (1 + far * 0.35)).add(MIDDLE);
     }
+    c.update();
   });
   return null;
 }
 
 /** How far away the camera has to be for the whole room to fit into the free part of the view. */
 export function fit(from: Vector3, width: number, height: number, full: number, fov: number): number {
-  const eye = new PerspectiveCamera(fov, 1, 1, 200);
+  const eye = new PerspectiveCamera(fov, 1, 1, 220);
   const perPixel = (2 * Math.tan((fov * Math.PI) / 360)) / full;
   const corners = [ROOM.left - 0.3, ROOM.right + 0.3].flatMap((x) => [-0.6, ROOM.height + 0.3].flatMap((y) => [ROOM.back - 0.3, ROOM.front + 0.3].map((z) => new Vector3(x, y, z))));
-  for (let d = 16; d < 120; d += 0.5) {
+  for (let d = 18; d < 150; d += 0.5) {
     eye.position.copy(from).multiplyScalar(d).add(MIDDLE);
     eye.lookAt(MIDDLE);
     eye.updateMatrixWorld();
@@ -257,5 +320,5 @@ export function fit(from: Vector3, width: number, height: number, full: number, 
     });
     if (fits) return d;
   }
-  return 120;
+  return 150;
 }

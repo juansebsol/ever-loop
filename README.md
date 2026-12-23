@@ -193,8 +193,10 @@ outputs, which `npm run everloop -- sync` downloads.
 ## The office
 
 On trial: the team as little people in a 3D office, in your browser. You see
-who works on what, they walk over to each other to talk, and a click on a person or a
-bubble shows everything they said. All menus of the live screen are there too.
+who works on what (the lamp on their desk is lit), they walk over to each other to talk,
+and a click on a person or a bubble shows everything they said. Write to the team in the
+bar at the bottom. All menus of the live screen are there too. Drag to turn the room,
+scroll to get closer.
 
 ```bash
 npm --prefix office install   # once

@@ -1,0 +1,71 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { BoxGeometry, Group, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from "three";
+import { fuse, LIVE } from "../scene/fuse.ts";
+import { DAY_ROUND, hourIn, isDark, lightAt, mix } from "../world/light.ts";
+
+test("the light goes around the day without jumps", () => {
+  assert.equal(isDark(lightAt(2)), true);
+  assert.equal(isDark(lightAt(12)), false);
+  assert.equal(isDark(lightAt(22.5)), true);
+  assert.deepEqual(lightAt(0), lightAt(24));
+  for (const [hour, light] of DAY_ROUND) assert.deepEqual(lightAt(hour), light);
+  for (let h = 0; h < 24; h += 0.05) {
+    const [a, b] = [lightAt(h), lightAt(h + 0.05)];
+    assert.ok(Math.abs(a.night - b.night) < 0.05 && Math.abs(a.keyStrength - b.keyStrength) < 0.12, `a jump at ${h.toFixed(2)}`);
+    assert.match(a.near, /^#[0-9a-f]{6}$/);
+  }
+  assert.deepEqual(mix(lightAt(0), lightAt(12), 1), lightAt(12));
+});
+
+test("the light follows the clock of the owner's timezone", () => {
+  const at = Date.parse("2026-12-22T18:30:00Z");
+  assert.equal(hourIn("UTC", at), 18.5);
+  assert.equal(hourIn("America/Los_Angeles", at), 10.5);
+  assert.equal(hourIn("Europe/Madrid", at), 19.5);
+});
+
+test("parts that never move are drawn as one, and clicks still find them", () => {
+  const wood = new MeshBasicMaterial();
+  const box = new BoxGeometry(1, 1, 1);
+  const part = (parent: Group, x: number, material = wood) => {
+    const m = new Mesh(box, material);
+    m.position.x = x;
+    parent.add(m);
+    return m;
+  };
+  const drawnIn = (root: Group) => {
+    let n = 0;
+    root.traverseVisible((o) => void (n += Number(o instanceof Mesh)));
+    return n;
+  };
+  const room = new Group();
+  const table = new Group();
+  table.position.x = 10;
+  room.add(table);
+  const parts = [part(room, 0), part(room, 2), part(table, 1)];
+  part(room, 4, new MeshBasicMaterial());
+  const door = new Group();
+  door.userData = LIVE;
+  room.add(door);
+  part(door, 20);
+  part(door, 21);
+  const lamp = part(room, 30);
+  lamp.userData = LIVE;
+
+  const undo = fuse(room);
+  // The wood, the one other material, the door and the lamp.
+  assert.equal(drawnIn(room), 4);
+  const whole = room.children.at(-1) as Mesh;
+  whole.geometry.computeBoundingBox();
+  assert.deepEqual([whole.geometry.boundingBox!.min.x, whole.geometry.boundingBox!.max.x], [-0.5, 11.5]);
+
+  // The door still moves as a whole, and only its own parts were fused.
+  assert.equal(drawnIn(door), 1);
+
+  const hits = new Raycaster(new Vector3(11, 0, 5), new Vector3(0, 0, -1)).intersectObject(room, true);
+  assert.deepEqual([...new Set(hits.map((h) => h.object))], [parts[2]]);
+
+  undo();
+  assert.equal(drawnIn(room), 7);
+});

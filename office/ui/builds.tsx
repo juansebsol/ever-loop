@@ -3,7 +3,7 @@ import { useState, type ReactNode } from "react";
 import { PLACES } from "../../src/cli/live/menu.ts";
 import type { Ready } from "../server/types.ts";
 import { readList } from "./api.ts";
-import { Loaded, Menu, Prose, Sections, usd, useLoaded } from "./bits.tsx";
+import { Loaded, Menu, nameOf, Prose, Sections, usd, useLoaded } from "./bits.tsx";
 import { useOffice } from "./context.ts";
 import { Choices, Spend, TextField } from "./forms.tsx";
 import { asName, SendButton } from "./Panel.tsx";
@@ -153,7 +153,7 @@ export function StartOn({ topic }: { topic: string }) {
     <WhenReady topic={topic}>
       {(ready) =>
         exploring || research ? (
-          <Spend label="How much may this session spend at most?" question={(n) => `Start a session on ${topic} that may spend up to ${usd(n)}?`} yes="Yes, start it" button="Start the session" warning={without(ready)} onSpend={start(ready.publishing !== null)}>
+          <Spend label="How much may this session spend at most?" question={(n) => `Start a session on ${nameOf(topic)} that may spend up to ${usd(n)}?`} yes="Yes, start it" button="Start the session" warning={without(ready)} onSpend={start(ready.publishing !== null)}>
             <TextField label={exploring ? "An area you are curious about?" : "Anything it should focus on?"} hint={exploring ? "Leave empty to let the team look anywhere." : "Leave empty to follow the backlog and your direction."} long={3} value={note} onChange={setNote} />
           </Spend>
         ) : (

@@ -6,7 +6,7 @@ import { useState } from "react";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
 import type { FeedItem, Role } from "../server/types.ts";
 import { readList, readPage } from "./api.ts";
-import { clock, day, Loaded, Menu, minutes, Portrait, Prose, Sections, usd, useLoaded } from "./bits.tsx";
+import { clock, day, Loaded, Menu, minutes, nameOf, Portrait, Prose, Sections, usd, useLoaded } from "./bits.tsx";
 import { useOffice, type OfficeTools, type View } from "./context.ts";
 import { Choices, Confirm, Spend, TextField } from "./forms.tsx";
 import { Answer, BuildView, Builds, NewBuild, StartOn } from "./builds.tsx";
@@ -17,7 +17,6 @@ const WRAP_UP_USD = 2;
 /** The same names as in the menus of the CLI, because messages refer to them. */
 const TITLES: Partial<Record<View["at"], string>> = {
   message: "Message",
-  tell: PLACES.tell.label,
   start: MENUS.start,
   "new-build": PLACES["build new"].label,
   continue: PLACES.continue.label,
@@ -57,7 +56,7 @@ export function titleOf(view: View, { state }: OfficeTools): string {
     case "answer":
       return view.name;
     case "start-on":
-      return view.topic === state.topic?.name ? PLACES.run.label : view.topic === "exploration" ? PLACES.explore.label : view.topic;
+      return view.topic === state.topic?.name ? PLACES.run.label : view.topic === "exploration" ? PLACES.explore.label : nameOf(view.topic);
     case "rules-of":
       return `Rules for the ${view.role}`;
     default:
@@ -75,8 +74,6 @@ export function Panel({ view }: { view: View }) {
       return <PersonView name={view.name} />;
     case "message":
       return <Message item={stage.history.find((f) => f.id === view.id) ?? stage.feed.find((f) => f.id === view.id)} />;
-    case "tell":
-      return <Tell />;
     case "page":
       return <PageView query={view.query} />;
 
@@ -86,7 +83,7 @@ export function Panel({ view }: { view: View }) {
         <Menu
           entries={[
             { label: "Build something", icon: Hammer, about: "A website, an app, a tool. You describe it, the team does the rest.", onChoose: () => go({ at: "new-build" }) },
-            topic !== undefined && { label: PLACES.run.label, hint: topic, icon: FlaskConical, about: "The team goes on where it left off. It runs with your computer off.", onChoose: () => go({ at: "start-on", topic }) },
+            topic !== undefined && { label: PLACES.run.label, hint: nameOf(topic), icon: FlaskConical, about: "The team goes on where it left off. It runs with your computer off.", onChoose: () => go({ at: "start-on", topic }) },
             { label: PLACES.explore.label, icon: Compass, about: "A session that looks for cool things to build or research.", onChoose: () => go({ at: "start-on", topic: "exploration" }) },
           ]}
         />
@@ -160,7 +157,7 @@ export function Panel({ view }: { view: View }) {
             topic !== undefined && { label: PLACES.report.label, icon: FileText, about: "State, decisions and experiments in one page.", onChoose: page("Report", { name: "report", topic }) },
             topic !== undefined && { label: PLACES.memory.label, icon: NotebookText, about: "What the team wrote down for its next sessions.", onChoose: () => go({ at: "notes", topic }) },
             topic !== undefined && { label: PLACES.steer.label, icon: Signpost, about: "Read what the next sessions focus on, and change it.", onChoose: () => go({ at: "direction", topic }) },
-            { label: PLACES.topic.label, hint: topic && `Now ${topic}`, icon: MapPin, about: "Each topic keeps what its team learned.", onChoose: () => go({ at: "topics" }) },
+            { label: PLACES.topic.label, hint: topic && `Now ${nameOf(topic)}`, icon: MapPin, about: "Each topic keeps what its team learned.", onChoose: () => go({ at: "topics" }) },
             { label: PLACES["topic new"].label, icon: Plus, about: "You give it a name and a goal.", onChoose: () => go({ at: "new-topic" }) },
           ]}
         />
@@ -249,7 +246,7 @@ const ROLE_JOBS: Record<Role, string> = {
 };
 
 function PersonView({ name }: { name: string }) {
-  const { stage, state, session, go } = useOffice();
+  const { stage, state, session, go, compose } = useOffice();
   const p = stage.people.find((x) => x.name === name);
   if (!p) return <p>{name} is not here at this moment.</p>;
   const mine = stage.history.filter((f) => f.who === name || f.to === name);
@@ -258,7 +255,7 @@ function PersonView({ name }: { name: string }) {
   return (
     <>
       <div className="person">
-        <Portrait name={p.name} role={p.role} size={72} />
+        <Portrait name={p.name} role={p.role} state={p.state} size={84} />
         <p>{ROLE_JOBS[p.role]}</p>
       </div>
       <p className="now" data-state={p.state}>
@@ -271,8 +268,8 @@ function PersonView({ name }: { name: string }) {
         </p>
       )}
       {session?.running && !stage.replay && (
-        <button type="button" className="primary wide" onClick={() => go({ at: "tell" })}>
-          Message the team
+        <button type="button" className="wide" onClick={compose}>
+          {PLACES.tell.label}
         </button>
       )}
       {messages.length > 0 && (
@@ -368,34 +365,6 @@ function Log() {
   );
 }
 
-function Tell() {
-  const { session, act } = useOffice();
-  const [text, setText] = useState("");
-  const [when, setWhen] = useState<"next" | "now">("next");
-  if (!session?.running) return <p>No session is running, so nobody would read it. To change what the next one does, use "{PLACES.steer.label}" under "{MENUS.research}".</p>;
-  return (
-    <form
-      className="form"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (text.trim()) void act({ action: "tell", session: session.id, text, now: when === "now" });
-      }}
-    >
-      <TextField label="Your message to the manager" hint="Correct the team, or ask for something. The manager passes it on." long={6} value={text} onChange={setText} />
-      <Choices
-        label="When should it be read?"
-        value={when}
-        onChange={setWhen}
-        options={[
-          { value: "next", label: "At the manager's next step", about: "The team keeps working" },
-          { value: "now", label: "Now", about: "Interrupts the whole team first" },
-        ]}
-      />
-      <SendButton label="Send the message" missing={text.trim() ? null : "Write a message first"} />
-    </form>
-  );
-}
-
 export function SendButton({ label, missing }: { label: string; missing: string | null }) {
   const { busy } = useOffice();
   return (
@@ -468,7 +437,7 @@ function SessionList({ continuable }: { continuable?: boolean }) {
           <ul className="rows">
             {list.map((s) => (
               <li key={s.id}>
-                <h3>{s.topic}</h3>
+                <h3>{nameOf(s.topic)}</h3>
                 <p>
                   {day(s.createdAt, state.timeZone)}, {clock(s.createdAt, state.timeZone)}, {s.costUsd === null ? "cost not known yet" : usd(s.costUsd)}
                   {s.running && ", running now"}
@@ -513,9 +482,9 @@ function Continue({ id }: { id: string }) {
     <Loaded from={found}>
       {({ s, ready, beside }) => {
         if (ready.running) return <p>A session is running, and only one can run at a time.</p>;
-        const which = `the session of ${day(s.createdAt, state.timeZone)} on ${s.topic}`;
+        const which = `the session of ${day(s.createdAt, state.timeZone)} on ${nameOf(s.topic)}`;
         const switches = !beside && s.topic !== state.topic?.name;
-        const extra = [switches && `This also switches your topic to ${s.topic}.`, ready.scheduledUsd !== null && `Its automatic sessions start again too, up to ${usd(ready.scheduledUsd)} each.`].filter(Boolean).join(" ") || null;
+        const extra = [switches && `This also switches your topic to ${nameOf(s.topic)}.`, ready.scheduledUsd !== null && `Its automatic sessions start again too, up to ${usd(ready.scheduledUsd)} each.`].filter(Boolean).join(" ") || null;
         const over = WRAP_UP_USD > (state.money?.leftTodayUsd ?? 0);
         const go = (usdMore: number, overDaily: boolean) => void act({ action: "continue", session: id, wrapUp: what === "finish", note: what === "go on" ? note || undefined : undefined, usd: usdMore, overDaily }).then((ok) => ok || back());
         if (asking) {
@@ -802,7 +771,7 @@ function Costs() {
               {list.map((s) => (
                 <tr key={s.id}>
                   <th scope="row">
-                    {s.topic}
+                    {nameOf(s.topic)}
                     <small>
                       {day(s.createdAt, state.timeZone)}, {clock(s.createdAt, state.timeZone)}
                       {s.running && ", running now"}

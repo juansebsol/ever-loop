@@ -7,7 +7,7 @@ import type { Stage } from "../world/stage.ts";
 export type View =
   | { at: "person"; name: string }
   | { at: "message"; id: string }
-  | { at: "tell" | "start" | "new-build" | "continue" | "read" | "updates" | "log" | "sessions" | "session" | "raise" | "wrap-up" | "stop" }
+  | { at: "start" | "new-build" | "continue" | "read" | "updates" | "log" | "sessions" | "session" | "raise" | "wrap-up" | "stop" }
   | { at: "builds" | "research" | "ideas" | "topics" | "new-topic" | "team" | "costs" | "rules" | "automatic" | "tools" | "instructions" }
   | { at: "start-on"; topic: string }
   | { at: "continue-one"; session: string }
@@ -28,6 +28,8 @@ export interface OfficeTools {
   act(action: Action, after?: "close" | "stay" | "back"): Promise<boolean>;
   busy: boolean;
   watch(session: string): Promise<void>;
+  /** Puts the cursor where messages to the team are written. */
+  compose(): void;
 }
 
 const Context = createContext<OfficeTools | null>(null);

@@ -79,8 +79,11 @@ Three kinds of work (`mode`): `research`, `explore` (finds new topics) and
 - `office/` the team in 3D in a browser (branch `dev/office`, on trial, December 2026), with
   its own `package.json`. `server.ts` is a Node server on 127.0.0.1 only: `server/`
   answers `/api/*` by importing `../src` directly, Next.js draws the page. `world/` is who
-  walks where and says what (no graphics, tested), `scene/` draws it with three.js,
-  `ui/` has the panels. `src/` knows nothing about it, and the CLI must not change for it.
+  walks where and says what, the floor plan and the light of each hour (no graphics,
+  tested). `scene/` draws it with three.js: `Room.tsx` furniture, `figure.ts` and
+  `Person.tsx` people, `portrait.ts` their pictures in the list, `Light.tsx` and
+  `picture.ts` light and the finished picture, `fuse.ts` makes one mesh of all parts that
+  never move. `ui/` has the panels, `app/globals.css` all colors and sizes. `src/` knows nothing about it, and the CLI must not change for it.
 - `.everloop/` local state (git-ignored): `active-topic`,
   `topics/<name>/state.json` (resource ids, fingerprints, applied schedule),
   demo memory, mirror, outputs.
@@ -114,6 +117,8 @@ Three kinds of work (`mode`): `research`, `explore` (finds new topics) and
   CLI, so all limits hold there; the page asks for a yes that names the amount. It
   takes its menu names from `PLACES`, and a test fails if a command has no place in it.
   Try actions with `tests/fake-client.ts` and a copied workspace, never on the real account.
+  In `Room.tsx`, anything that moves or changes its look needs `userData={LIVE}`, or it
+  stays as it was when the page opened.
 - Tests: `npm run check` (tsc, node:test, pytest). The TS suite also runs
   the Python harness and validates its records against the zod schema.
   `tests/fake-client.ts` stands in for the API; it does not validate requests.
@@ -200,6 +205,12 @@ Three kinds of work (`mode`): `research`, `explore` (finds new topics) and
   live; finished sessions can be watched again with a time slider, without cost. No
   model call, and nothing that has to stay on: it reads what the live screen reads,
   only while a browser tab is in view.
+- How the office looks (December 2026, after the owner called the first version "wack"
+  and asked for "high end app"): a photographed architect's model with real materials.
+  The light follows the owner's clock (a button switches it, a session watched again has
+  the light of its time), and a desk lamp is lit wherever someone works. Colors belong
+  to roles; amber means at work or needs attention; everything else is neutral. One
+  sidebar, one bar at the bottom to write to the team, one panel on the right.
 - Lists whose entries need reading show the one under the cursor in full above the
   list (`detail` of a menu level, `renderDetail`), so that nothing has to be opened
   first. The owner asked for this for the ideas.

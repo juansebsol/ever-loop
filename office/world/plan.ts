@@ -27,7 +27,7 @@ export interface Desk extends Spot {
 }
 
 function desk(id: string, role: Role, x: number, z: number, face: number, visit: Spot[]): Desk {
-  return { id, role, x, z, face, sit: { x: x - Math.sin(face) * 0.7, z: z - Math.cos(face) * 0.7, face }, visit };
+  return { id, role, x, z, face, sit: { x: x - Math.sin(face) * 0.62, z: z - Math.cos(face) * 0.62, face }, visit };
 }
 
 const inFront = (x: number, z: number): Spot[] => [0, -0.75, 0.75].map((dx) => ({ x: x + dx, z: z + 0.95, face: FACE.back }));
@@ -90,6 +90,7 @@ export const FURNITURE = {
   sofa: { x: -4.5, z: 0.85, w: 2.9, d: 0.8 },
   coffeeTable: { x: -4.6, z: 2.45, w: 1.3, d: 0.7 },
   armchair: { x: -6.85, z: 2.5, w: 0.85, d: 0.9 },
+  lamp: { x: -6.25, z: 0.75, w: 0.3, d: 0.3 },
   tennis: { x: 0.6, z: 4.0, w: 2.1, d: 1.15 },
   safe: { x: -4.35, z: -5.6, w: 0.6, d: 0.55 },
   plantBack: { x: -8.45, z: -5.45, w: 0.6, d: 0.6 },
@@ -132,9 +133,11 @@ export function isFree({ x, z }: Point): boolean {
   return column >= 0 && column < COLUMNS && row >= 0 && row < ROWS && !blocked[row * COLUMNS + column];
 }
 
+/** Also a little to both sides, so that nobody brushes against a corner. */
 function clearLine(a: Point, b: Point): boolean {
-  const steps = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.03);
-  for (let i = 1; i < steps; i++) if (!isFree({ x: a.x + ((b.x - a.x) * i) / steps, z: a.z + ((b.z - a.z) * i) / steps })) return false;
+  const long = Math.hypot(b.x - a.x, b.z - a.z);
+  const [dx, dz] = [(b.x - a.x) / long, (b.z - a.z) / long];
+  for (let at = 0.02; at < long; at += 0.02) for (const side of [-0.02, 0.02]) if (!isFree({ x: a.x + dx * at - dz * side, z: a.z + dz * at + dx * side })) return false;
   return true;
 }
 
