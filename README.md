@@ -146,7 +146,7 @@ one, removes one or opens the file. As a command:
 
 ```bash
 npm run everloop -- rules developer
-npm run everloop -- rules developer --add "Use PostgreSQL for anything that stores data"
+npm run everloop -- rules developer --add "No cookies without asking the visitor first"
 ```
 
 - They hold for every topic and build. The manager also gets the rules of its

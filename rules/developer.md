@@ -5,7 +5,8 @@ Every developer gets this file as part of their instructions, and the manager
 reads it to plan with. Edit it here, or in the live screen under "Rules for the
 team". It was taken from okf-context-library (Default Tech Stack and Development
 Ground Rules) in December 2026. Left out: what the team already does another way,
-such as keeping plan.md and tasks.md in a Docs folder.
+such as keeping plan.md and tasks.md in a Docs folder. The database is not from
+there; the owner chose it in December 2026.
 -->
 
 ## What to build with
@@ -15,6 +16,7 @@ These are the defaults. The plan may choose something else only when the job nee
 - Websites and web apps: Next.js.
 - Phone apps: Expo, so that they run in Expo Go.
 - Tooling: npm.
+- Database, when one is needed: Turso. If it does not fit the job, another managed database that is easy to set up. With Turso, build and test against a local database file, and take the address and token of the real one from environment variables.
 - Running it on a server: PM2 for Node processes, Caddy for HTTPS and routing.
 - Icons in the interface: Lucide (`lucide-react` on the web, `lucide-react-native` on phones). Never use emoji as icons.
 
