@@ -15,9 +15,9 @@ flowchart LR
   end
   subgraph Anthropic["Anthropic: Claude Managed Agents (runs while the Mac is off)"]
     AGENT["Agents (versioned): manager, researcher, developer"]
-    ENV["Environment: cloud sandbox template, limited networking"]
+    ENV["Environment: cloud sandbox template, limited networking (open for builds)"]
     MEM[("Memory store: research memory")]
-    FILES[("Files API: harness.tar.gz")]
+    FILES[("Files API: harness, or files for a build")]
     DEP["Deployment: cron schedule (optional, off by default)"]
     SES["Session: the team in one fresh container, one hard budget cap"]
   end
@@ -45,7 +45,7 @@ flowchart LR
 |---|---|---|
 | **Your Mac** | `everloop` CLI: validates config, provisions resources, starts and watches sessions, enforces budget preflight, downloads outputs, mirrors memory, renders reports. The offline demo and all tests. | Node 24+, Python 3.10+ for the demo. Nothing runs in the background. |
 | **Anthropic** | The agents (Opus 5.6 and Sonnet 5.6), the sandbox container where their tools run (bash, files, web), the memory store, uploaded files, the session event log, scheduled deployments, budget enforcement. | An API credential; Managed Agents beta access. |
-| **External** | Web research (allowlisted hosts only). Optional: one GitHub repository for results (fine-grained token, that repository only). Later: GPU providers and the home RTX 3070 worker, each behind its own spend cap. | Nothing until you enable it. |
+| **External** | The web (allowlisted hosts only for research, any for builds). Optional: one GitHub repository for results (fine-grained token, that repository only). Later: GPU providers and the home RTX 3070 worker, each behind its own spend cap. | Nothing until you enable it. |
 
 There is no EverLoop server, no daemon, no local cron, no webhook endpoint
 and no database. State lives in three places: your config files (git), the
@@ -68,7 +68,7 @@ git-ignored `.everloop/` directory holding resource ids and downloads.
 - **Environment**: the template for each session's container (Ubuntu 24.04,
   x86_64, up to 8 GB RAM, 10 GB disk, no GPU). EverLoop uses `limited`
   networking with an explicit host allowlist, package managers allowed, MCP
-  egress off.
+  egress off. Builds use `unrestricted`.
 - **Session**: one work shift. A fresh container every time: **nothing on
   disk survives a session**. It has a native budget (`max_list_cost`): when
   the cap is reached the platform stops the whole team (`budget_reached`).
@@ -77,7 +77,8 @@ git-ignored `.everloop/` directory holding resource ids and downloads.
   `/mnt/memory/<store>/`, with every write versioned. This is the research
   memory: the only thing a later session knows about earlier ones.
 - **Files**: the trusted experiment harness is uploaded once (and again only
-  when its content changes) and mounted read-only into every session.
+  when its content changes) and mounted read-only into every session. A build
+  gets the files the owner attached instead.
   Outputs the agent writes to `/mnt/session/outputs/` are downloadable.
 - **Deployment**: a stored session template plus an optional cron schedule.
   Anthropic starts the sessions; nothing on your side has to be running.
@@ -111,6 +112,26 @@ files, researchers write only literature notes, and developers write records
 only through the harness. Memory versions are kept for 30 days by Anthropic, so
 `npm run everloop -- sync` mirrors the store locally where you can commit it.
 
+The memory of a build is smaller: `objective.md`, `direction.md`, `approval.md`
+(the owner's yes and the checklist as approved, EverLoop-owned), `plan.md`,
+`state/`, `decisions.md`, `notes/` and `journal/`.
+
+## Three kinds of work
+
+`mode` in the settings decides which instructions, memory layout and network a
+team gets. Team, budget, live screen, briefs and publishing are shared.
+
+| Mode | Settings in | Starts from | Ends with |
+|---|---|---|---|
+| `research` | `topics/<name>/` | the topic's backlog and your direction | experiments kept, explored or dropped |
+| `explore` | `topics/exploration/` | recent papers and your marks | a shortlist of ideas |
+| `build` | `builds/<name>/` (git-ignored) | your description and files | a plan; after your yes, working code |
+
+The yes between planning and building is a money gate, not only an instruction:
+the planning session has its own small cap, and only your approval raises it or
+starts another session. That the team does not build before the yes, within
+the planning cap, is an instruction.
+
 ## Budget enforcement
 
 Layered, from hardest to softest (details in
@@ -132,7 +153,10 @@ Layered, from hardest to softest (details in
   platform's git proxy, works only for that repository and never enters the
   container. Configuration refuses a read-only subject as results repository.
 - External content (papers, repositories, web pages) is untrusted input; the
-  prompt says so and the sandbox has nothing worth exfiltrating.
+  prompt says so. For research the network is an allowlist.
+- Builds can reach any website, so a malicious page could try to make the team
+  leak what it can read: the attached files, that build's memory and the clone of
+  the repository it publishes to. A repository of its own keeps other work out.
 - The experiment harness under `research/` is trusted, reviewed code.
   Agent-written strategies go in its `experimental/` package and are never
   promoted or run on your PC without review.
@@ -148,11 +172,12 @@ src/
   cli/                           commands, argument parsing, terminal output
   cli/live/                      the live screen (npm start)
   topics.ts                      active topic, direction, ideas, new topics
+  builds.ts                      new builds, their files, the owner's approval
   github.ts                      read-only check of the results repository
   config/                        lab.yaml + everloop.yaml schema, loading, cron math
   budget/                        budget policy, preflight, spend ledger
   anthropic/                     client, provisioning, sessions, deployments,
-                                 prompts, harness upload, pricing
+                                 prompts, upload of the harness or files, pricing
   memory/                        memory backends (remote store, local dir), layout
   experiments/                   experiment record schema and ledger audit
   providers/                     GPU provider interface, catalog, local simulation,
@@ -163,6 +188,7 @@ lab.yaml                         settings shared by all topics
 topics/<name>/everloop.yaml      one topic
 topics/<name>/memory-seed/       initial memory (backlog, literature, state)
 topics/exploration/              the topic that looks for new topics
+builds/<name>/                   one build: settings, files, approval (git-ignored)
 research/video-upscaling/        trusted experiment harness (Python, numpy only)
 research/exploration/            script that collects recent papers for exploration
 configs/                         trusted benchmark registry
@@ -185,8 +211,9 @@ docs/                            methodology, infrastructure, budget, lifecycle
 | A fixed team with a manager, not dynamic workflows | Roles limit what each agent can do (researchers have no shell), and the number of agents stays what you approved. |
 | Researchers on Sonnet, manager and developers on Opus | Reading is the bulk of the tokens and the easier part; judgment and code are not. Configurable per role. |
 | Exploration as a separate topic | It has its own memory and protocol, and cannot mix proposals with research in progress. |
+| Builds beside the topics, not as topics | They need a plan and a yes instead of hypotheses, may be work for a client, and never run on a schedule. |
 | Direction as a file outside the prompt | You can change it at any time without creating new agent versions, and scheduled runs pick it up. |
 | One results repository for all topics, optional | One place to read and one narrow token. Without it, memory and downloaded outputs still hold everything. |
 | Polling (`watch`, `sync`) instead of webhooks | Webhooks need a public HTTPS endpoint, which means infrastructure. |
 | GPU jobs asynchronous, proposed by the agent, approved by you | A session waiting for a GPU job would bill running time; paid GPU is disabled anyway. |
-| `always_allow` tool permissions by default | Unattended runs must not stall on approvals; the sandbox has no secrets and limited egress. `auto` or `always_ask` per tool can be configured. |
+| `always_allow` tool permissions by default | Unattended runs must not stall on approvals; the sandbox has no secrets. `auto` or `always_ask` per tool can be configured. |

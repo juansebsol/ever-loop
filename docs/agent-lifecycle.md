@@ -175,6 +175,23 @@ say "More like this" or "Not for me", with a reason if you like, or make it a
 topic. The next exploration session reads your marks before anything else
 (`ideas/feedback.json` in its memory).
 
+A build (`npm run everloop -- build`, `prompts/protocol-build.md`) has two halves
+with your yes between them:
+
+1. **Plan**: researchers answer up to three questions that would change the plan, a
+   developer makes two style sketches when looks matter, and the manager writes
+   `plan.md` with a checklist of what "done" means. Then the session ends.
+2. **Your answer**: "Approve the plan, and build it" copies the checklist to
+   `approval.md`, so that a later change to it would show. "Ask for changes" sends
+   the team back to the plan. Both ask for an amount.
+3. **Build**: part by part, most important first. The manager starts each part,
+   uses it (websites in a browser at phone and computer width), ticks what it saw
+   working, publishes and updates the brief before the next part.
+
+Your answer goes to the same session while it can be continued (7 days, and no new
+files attached); that team still knows what it did. Otherwise a new session
+starts from memory and the repository.
+
 Print the exact instructions with
 `npm run everloop -- prompt [topic] [manager|researcher|developer]`.
 
@@ -185,7 +202,9 @@ What is enforced and what is an instruction:
 | Session cap for the whole team | Platform |
 | Only the configured agents can be started; no ad-hoc agents, no dynamic workflows | Platform (agent settings) |
 | Researchers cannot run code or push | Platform (tools not available) |
-| Network allowlist; the token reaches one repository | Platform |
+| Network allowlist (research and exploring; builds are open); the token reaches one repository | Platform |
+| A build costs no more than the planning cap before your yes | Platform |
+| Nothing but style sketches is built before your yes | Instruction |
 | At most 2 researchers and 2 developers at once | Instruction (the platform allows up to 25 agents per session) |
 | Only the manager commits and pushes | Instruction for developers |
 | Criteria do not change after pre-registration | Harness check and `npm run everloop -- experiments --audit` |

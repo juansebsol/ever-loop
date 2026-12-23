@@ -10,10 +10,10 @@ environment. The whole team shares it. Facts from the Managed Agents documentati
 | OS and CPU | Ubuntu 24.04, x86_64. Core count is not documented; the harness records it per run. |
 | Memory and disk | Up to 8 GB RAM, 10 GB disk. |
 | GPU | None. |
-| Preinstalled | Python 3.10-3.13 with numpy, Node 20-22, Rust and cargo, Go, ffmpeg, git, Playwright. |
+| Preinstalled | Python 3.10-3.13 with numpy, Node 22 and 24, Rust and cargo, Go, Java 21, Ruby, PHP, PostgreSQL, Redis, ffmpeg, git, Playwright with Chromium. |
 | Persistence | None on disk. Memory stores (`/mnt/memory/`) and outputs (`/mnt/session/outputs/`) persist. |
 | Tool limits | One bash call runs about 5 minutes at most. Background processes can be stopped if the sandbox receives no tool calls for a few minutes, so the agent polls long jobs. Tool output over 100k characters is moved to a file. |
-| Networking | `limited`: only `allowed_hosts` plus, with `allow_package_managers`, the package registries and github.com. The same allowlist restricts `web_search` and `web_fetch`. Blocked requests get a 403 naming the host. |
+| Networking | `limited`: only `allowed_hosts` plus, with `allow_package_managers`, the package registries and github.com. The same allowlist restricts `web_search` and `web_fetch`. Blocked requests get a 403 naming the host. Builds use `unrestricted`: any website. |
 | Anthropic API from inside | Rejected from limited sandboxes, so the agent cannot create sessions, agents or deployments. |
 
 The allowlist in `lab.yaml` covers arXiv, GitHub (including
@@ -21,6 +21,11 @@ raw and codeload), Hugging Face, CVF Open Access, OpenReview, Papers with
 Code, Semantic Scholar, docs.rs, crates.io, PyTorch and media.xiph.org (test
 video clips), Wikipedia and Hacker News. Add a host in `lab.yaml` and run `npm run everloop -- provision` to
 update the environment.
+
+A build needs documentation, examples and packages from anywhere, so its
+environment is `unrestricted`; `builds/<name>/everloop.yaml` says so, and you can
+set it back to `limited` there. It has its own environment, so this never opens
+the network of research.
 
 CPU timings from the sandbox are evidence about the sandbox's CPU only. The
 experiment harness records platform, CPU model and core count with every

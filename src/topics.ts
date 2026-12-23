@@ -2,9 +2,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stringify } from "yaml";
 import { z } from "zod";
-import { CONFIG_FILE, listProjects, loadProject, parseProjectConfig, readLab } from "./config/load.ts";
+import { listProjects, listTopics, loadProject, parseProjectConfig, readLab } from "./config/load.ts";
 import type { Finding } from "./budget/policy.ts";
-import { projectDir, type Paths } from "./paths.ts";
+import { CONFIG_FILE, projectDir, type Paths } from "./paths.ts";
 import type { MemoryBackend } from "./memory/backend.ts";
 import { NO_DIRECTION } from "./memory/layout.ts";
 
@@ -27,7 +27,7 @@ function activeFile(p: Paths): string {
 
 /** The topic commands use when none is named: the one last switched to, or the only research topic. */
 export function activeTopic(p: Paths): string | null {
-  const known = listProjects(p);
+  const known = listTopics(p);
   if (existsSync(activeFile(p))) {
     const name = readFileSync(activeFile(p), "utf8").trim();
     if (known.includes(name)) return name;
@@ -100,7 +100,11 @@ const line = (max: number) => z.string().trim().min(1).max(max);
 
 export const ideaSchema = z.object({
   id: z.string().regex(/^IDEA-\d{3,}$/),
-  slug: z.string().regex(/^[a-z][a-z0-9-]{1,47}$/),
+  // Repaired instead of refused: a short name with a mistake must not hide the idea.
+  slug: z.string().transform((s) => {
+    const name = s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-/, "");
+    return (/^[a-z]/.test(name) ? name : `idea-${name}`).slice(0, 48).replace(/-$/, "");
+  }),
   title: line(200),
   /** The paper it starts from and what it showed. Ideas from before exploring started from papers lack it. */
   builds_on: line(2000).optional(),
@@ -246,9 +250,9 @@ subjects: []
   return { file, findings };
 }
 
-/** Titles of the other topics, so exploration does not propose them again. */
+/** Titles of the other topics, so exploration does not propose them again. Builds can be client work, so they are not mentioned. */
 export function otherTopics(p: Paths, except: string): string[] {
-  return listProjects(p)
+  return listTopics(p)
     .filter((name) => name !== except)
     .map((name) => {
       try {

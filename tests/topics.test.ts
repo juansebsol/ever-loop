@@ -59,9 +59,11 @@ test("a new direction goes on top and the earlier ones stay as history", () => {
 });
 
 test("ideas are validated one by one and sorted by score", () => {
-  const { ideas, problems } = parseIdeas(JSON.stringify({ ideas: [{ ...idea, id: "IDEA-001", score: 3 }, idea, { ...idea, slug: "../evil" }] }));
+  const { ideas, problems } = parseIdeas(JSON.stringify({ ideas: [{ ...idea, id: "IDEA-001", score: 3 }, idea, { ...idea, title: 3 }] }));
   assert.deepEqual(ideas.map((i) => i.id), ["IDEA-002", "IDEA-001"]);
-  assert.match(problems[0]!, /entry 3: slug/);
+  assert.match(problems[0]!, /entry 3: title/);
+  const names = ["../evil", "3d-prints: Which one?", "x".repeat(60)].map((slug, i) => ({ ...idea, id: `IDEA-01${i}`, slug }));
+  assert.deepEqual(parseIdeas(JSON.stringify({ ideas: names })).ideas.map((i) => i.slug), ["evil", "idea-3d-prints-which-one", "x".repeat(48)], "a short name with a mistake is repaired, and never a path");
   assert.equal(parseIdeas("{").problems.length, 1);
   assert.equal(parseIdeas("null").problems.length, 1);
   assert.deepEqual(parseIdeas('{ "ideas": [] }'), { ideas: [], problems: [] });

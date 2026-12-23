@@ -17,8 +17,10 @@ type MemoryStoreCreate = Anthropic.Beta.MemoryStores.MemoryStoreCreateParams;
 type SessionCreate = Anthropic.Beta.Sessions.SessionCreateParams;
 type DeploymentCreate = Anthropic.Beta.Deployments.DeploymentCreateParams;
 
-export const HARNESS_MOUNT = "/harness.tar.gz";
-export const HARNESS_MOUNT_ABSOLUTE = "/mnt/session/uploads/harness.tar.gz";
+/** Where the harness, or the files of a build, are mounted, below `/mnt/session/uploads`. */
+export function attachmentMount(c: ProjectConfig): string {
+  return c.mode === "build" ? "/files.tar.gz" : "/harness.tar.gz";
+}
 export const RESULTS_MOUNT = "/workspace/results";
 
 export const METADATA_KEYS = { topic: "everloop_topic", role: "everloop_role", managedBy: "managed_by" } as const;
@@ -95,9 +97,11 @@ export function buildMemoryStoreParams(c: ProjectConfig): MemoryStoreCreate {
   return {
     name: resourceName(c),
     description:
-      `Long-term research memory for EverLoop topic "${c.name}": objective, direction, state, hypothesis backlog, ` +
-      "experiment records and index, failures, discoveries, literature notes, decisions and session journal. " +
-      "Start with README.md.",
+      c.mode === "build"
+        ? `Long-term memory of the EverLoop build "${c.name}": what the owner wants, the plan and whether it is approved, state, notes, decisions and session journal. Start with README.md.`
+        : `Long-term research memory for EverLoop topic "${c.name}": objective, direction, state, hypothesis backlog, ` +
+          "experiment records and index, failures, discoveries, literature notes, decisions and session journal. " +
+          "Start with README.md.",
     metadata: { [METADATA_KEYS.topic]: c.name, [METADATA_KEYS.managedBy]: "everloop" },
   };
 }
@@ -118,6 +122,16 @@ export function buildToolset(c: ProjectConfig, role: Role): Anthropic.Beta.Agent
   } as Anthropic.Beta.Agents.BetaManagedAgentsAgentToolset20260401Params;
 }
 
+const BUILD_DESCRIPTIONS: typeof DESCRIPTIONS = {
+  manager: (c) => `Leads the team that builds: ${c.title}. Plans, delegates, checks results by using them and publishes.`,
+  researcher: () =>
+    "Finds out what a decision needs: comparable products, documentation, tools, facts. Cannot run code. " +
+    "Give it one self-contained question, what to read or avoid, a limit on the number of sources, and the file to write.",
+  developer: () =>
+    "Designs and builds one part of the product, tests it and reports what works. " +
+    "Give it the folder, what the part must do, the files it may change, the design to follow, and how to check it.",
+};
+
 const DESCRIPTIONS: Record<Role, (c: ProjectConfig) => string> = {
   manager: (c) => `Research manager for: ${c.title}. Plans, delegates, checks results and publishes.`,
   researcher: () =>
@@ -131,7 +145,7 @@ const DESCRIPTIONS: Record<Role, (c: ProjectConfig) => string> = {
 export function buildAgentParams(c: ProjectConfig, role: Role, systemPrompt: string, team: ProjectState["team"] = {}): AgentCreate {
   return {
     name: agentName(c, role),
-    description: DESCRIPTIONS[role](c).slice(0, 2048),
+    description: (c.mode === "build" ? BUILD_DESCRIPTIONS : DESCRIPTIONS)[role](c).slice(0, 2048),
     model: modelFor(c, role),
     system: systemPrompt,
     tools: [buildToolset(c, role)],
@@ -165,7 +179,8 @@ export interface SessionInputs {
   agentVersion?: number;
   environmentId: string;
   memoryStoreId: string;
-  harnessFileId?: string;
+  /** The uploaded harness, or the files of a build. */
+  attachmentId?: string;
   resultsToken?: string;
   /** Overrides budget.session_usd for one session. */
   capUsd?: number;
@@ -174,19 +189,19 @@ export interface SessionInputs {
   trigger: "manual" | "scheduled";
 }
 
-export function buildResources(c: ProjectConfig, s: Pick<SessionInputs, "memoryStoreId" | "harnessFileId" | "resultsToken">): NonNullable<SessionCreate["resources"]> {
+export function buildResources(c: ProjectConfig, s: Pick<SessionInputs, "memoryStoreId" | "attachmentId" | "resultsToken">): NonNullable<SessionCreate["resources"]> {
   const resources: NonNullable<SessionCreate["resources"]> = [
     {
       type: "memory_store",
       memory_store_id: s.memoryStoreId,
       access: "read_write",
       instructions:
-        "The topic's research memory. Read README.md first: it lists what to read before anything else and who " +
+        `The ${c.mode === "build" ? "memory of this build" : "topic's research memory"}. Read README.md first: it lists what to read before anything else and who ` +
         "writes which file. Update it as you work.",
     },
   ];
-  if (s.harnessFileId) {
-    resources.push({ type: "file", file_id: s.harnessFileId, mount_path: HARNESS_MOUNT });
+  if (s.attachmentId) {
+    resources.push({ type: "file", file_id: s.attachmentId, mount_path: attachmentMount(c) });
   }
   if (c.results_repository && s.resultsToken) {
     resources.push({

@@ -24,6 +24,16 @@ No special direction. Follow \`/state/backlog.md\` and the previous session's
 recommendation.
 `;
 
+/** Whether the owner approved a build's plan, with the checklist as approved. */
+export const APPROVAL_PATH = "/approval.md";
+
+export const PLAN_PATH = "/plan.md";
+
+export const NOT_APPROVED = `# The owner's answer to the plan
+
+**Not approved yet.** Plan, then stop. Build nothing except style sketches.
+`;
+
 export type Owner = "cli" | "agent" | "seed";
 
 export interface LayoutEntry {
@@ -62,7 +72,23 @@ export const EXPLORE_LAYOUT: readonly LayoutEntry[] = [
   { path: "/papers/seen.txt", owner: "agent", purpose: "Papers earlier sessions looked at. Written by the paper tool; do not read it" },
 ];
 
+/** Everything there is for a topic in `build` mode. It has no experiments. */
+export const BUILD_LAYOUT: readonly LayoutEntry[] = [
+  { path: "/README.md", owner: "cli", purpose: "How this memory is organized and the rules for updating it" },
+  { path: "/objective.md", owner: "cli", purpose: "What the owner wants built, in their words" },
+  { path: DIRECTION_PATH, owner: "cli", purpose: "What the owner asked for later. The first entry is in force and outranks the plan" },
+  { path: APPROVAL_PATH, owner: "cli", purpose: "Whether the owner approved the plan, and the checklist as approved" },
+  { path: "/state/session-context.md", owner: "cli", purpose: "Budget and limits for the next session (rewritten before each session)" },
+  { path: "/state/current.md", owner: "seed", purpose: "Where the build stands: what works, what is half done, the next step" },
+  { path: PLAN_PATH, owner: "agent", purpose: "The plan the owner reads and approves, with the checklist of what done means" },
+  { path: "/decisions.md", owner: "seed", purpose: "Decisions with their reason, including every change to the approved plan" },
+  { path: "/state/problems.md", owner: "seed", purpose: "Unresolved problems, and what is needed from the owner" },
+  { path: "/notes/<slug>.md", owner: "agent", purpose: "What a researcher found out, with sources" },
+  { path: "/journal/YYYY-MM-DD-<session>.md", owner: "agent", purpose: "Session brief for the owner, kept current while the session runs. One file per session; earlier ones are never changed" },
+];
+
 export function layoutFor(c: ProjectConfig): readonly LayoutEntry[] {
+  if (c.mode === "build") return BUILD_LAYOUT;
   return c.mode === "explore" ? [...LAYOUT, ...EXPLORE_LAYOUT] : LAYOUT;
 }
 
@@ -78,6 +104,7 @@ export const ORIENTATION_FILES = [
 ] as const;
 
 function orientationFor(c: ProjectConfig): readonly string[] {
+  if (c.mode === "build") return BUILD_LAYOUT.slice(0, BUILD_LAYOUT.findIndex((e) => e.path === PLAN_PATH) + 1).map((e) => e.path);
   if (c.mode !== "explore") return ORIENTATION_FILES;
   const shared = ORIENTATION_FILES.filter((f) => f !== "/experiments/index.md" && f !== "/failures.md");
   return [...shared, ...EXPLORE_LAYOUT.map((e) => e.path).filter((path) => path.startsWith("/ideas/"))];
@@ -89,6 +116,7 @@ function bullet(items: readonly string[], empty = "_(none)_"): string {
 
 export function renderReadme(c: ProjectConfig): string {
   const rows = layoutFor(c).map((e) => `| \`${e.path}\` | ${e.owner} | ${e.purpose} |`).join("\n");
+  if (c.mode === "build") return renderBuildReadme(c, rows);
   return `# Research memory
 
 This store is the long-term memory of one EverLoop topic. It survives
@@ -134,7 +162,54 @@ overwriting each other.
 `;
 }
 
+function renderBuildReadme(c: ProjectConfig, rows: string): string {
+  return `# Memory of a build
+
+This store is the long-term memory of one thing EverLoop builds for its
+owner. It survives between sessions; the sandbox does not. The code is in the
+repository, not here.
+
+## Read first, every session
+
+${orientationFor(c).map((f) => `1. \`${f}\``).join("\n")}
+
+\`/plan.md\` does not exist before the first plan is written.
+
+## Layout
+
+| Path | Owner | Purpose |
+|---|---|---|
+${rows}
+
+Owners: **cli** files are written by EverLoop on the owner's behalf; do not
+edit them. **seed** files were created once and are yours to maintain.
+**agent** files are created by you.
+
+The manager maintains the shared files (plan, state, decisions, journal).
+Researchers write only \`/notes/<slug>.md\`. Developers write nothing here.
+
+## Rules
+
+1. Journal entries are one new file per session. Never rewrite earlier ones.
+2. Keep the files that are read first short (under ~8 KB each).
+3. One file per memory, at most 100 KB. No code, except a few lines.
+4. Never write credentials, tokens or personal data here.
+`;
+}
+
+function renderJob(c: ProjectConfig): string {
+  const { must_have, style } = c.build!;
+  const section = (title: string, text: string | undefined) => (text ? `## ${title}\n\n${text.trim()}\n\n` : "");
+  return `# What to build: ${c.title}
+
+Name: \`${c.name}\`
+
+${section("What the owner wants", c.objective)}${section("It must have, or must never do", must_have)}${section("Sites, apps or styles the owner likes", style)}${section("Constraints", c.constraints.notes.map((n) => `- ${n}`).join("\n"))}_This file is generated from the owner's settings. Later wishes are in \`/direction.md\`._
+`;
+}
+
 export function renderObjective(c: ProjectConfig): string {
+  if (c.mode === "build") return renderJob(c);
   const cons = c.constraints;
   const lines = [
     `# Objective: ${c.title}`,
@@ -147,7 +222,7 @@ export function renderObjective(c: ProjectConfig): string {
     "",
     "## Research question",
     "",
-    c.research_question.trim(),
+    c.research_question!.trim(),
     "",
     "## Constraints",
     "",
@@ -173,7 +248,8 @@ export interface SessionContext {
   sessionBudgetUsd: number;
   remainingTodayUsd: number | null;
   remainingMonthUsd: number | null;
-  maxExperiments: number;
+  /** Null for a build. */
+  maxExperiments: number | null;
   maxMinutes: number;
   gpuEnabled: boolean;
   gpuProviders: string[];
@@ -192,8 +268,7 @@ Generated ${ctx.generatedAt} for a ${ctx.trigger} session.
 | Hard spend cap for this session, shared by the whole team (platform-enforced) | $${ctx.sessionBudgetUsd.toFixed(2)} |
 | Budget remaining today, before this session | ${money(ctx.remainingTodayUsd)} |
 | Budget remaining this month, before this session | ${money(ctx.remainingMonthUsd)} |
-| Maximum experiments this session | ${ctx.maxExperiments} |
-| Time box | ${ctx.maxMinutes} minutes |
+${ctx.maxExperiments === null ? "" : `| Maximum experiments this session | ${ctx.maxExperiments} |\n`}| Time box | ${ctx.maxMinutes} minutes |
 | GPU execution | ${ctx.gpuEnabled ? `enabled (${ctx.gpuProviders.join(", ")})` : "disabled: CPU only"} |
 
 When the session cap is reached the platform pauses every agent mid-step. Save
@@ -205,7 +280,24 @@ rewrite it), treat the money rows as unknown and use the limits above.
 `;
 }
 
+const BUILD_SEEDS: Record<string, string> = {
+  "/state/current.md": `# Current state
+
+_No sessions have run yet._ There is no plan and no code.
+`,
+  "/state/problems.md": `# Unresolved problems, and what is needed from the owner
+
+_(none yet)_
+`,
+  "/decisions.md": `# Decisions
+
+| Date | Decision | Reason |
+|---|---|---|
+`,
+};
+
 export function seedFiles(c: ProjectConfig): Record<string, string> {
+  if (c.mode === "build") return BUILD_SEEDS;
   return {
     "/state/current.md": `# Current state
 
@@ -289,15 +381,18 @@ _(none yet)_
 export async function syncLayout(
   backend: MemoryBackend,
   c: ProjectConfig,
-  extra: { backlog?: string; sessionContext?: SessionContext; direction?: string } = {},
+  extra: { backlog?: string; sessionContext?: SessionContext; direction?: string; approval?: string } = {},
 ): Promise<Record<string, WriteResult>> {
   const results: Record<string, WriteResult> = {};
   results["/README.md"] = await backend.write("/README.md", renderReadme(c));
   results["/objective.md"] = await backend.write("/objective.md", renderObjective(c));
-  results["/experiments/experiment.schema.json"] = await backend.write(
-    "/experiments/experiment.schema.json",
-    JSON.stringify(experimentJsonSchema(), null, 1) + "\n",
-  );
+  if (c.mode === "build") results[APPROVAL_PATH] = await backend.write(APPROVAL_PATH, extra.approval ?? NOT_APPROVED);
+  else {
+    results["/experiments/experiment.schema.json"] = await backend.write(
+      "/experiments/experiment.schema.json",
+      JSON.stringify(experimentJsonSchema(), null, 1) + "\n",
+    );
+  }
   results[DIRECTION_PATH] = await backend.write(DIRECTION_PATH, extra.direction ?? NO_DIRECTION);
   if (extra.sessionContext) {
     results["/state/session-context.md"] = await backend.write("/state/session-context.md", renderSessionContext(extra.sessionContext));

@@ -1,8 +1,8 @@
 # EverLoop
 
-An open-source autonomous research lab built on Claude Managed Agents. You
-choose a topic; a small team of agents researches it in Anthropic's cloud,
-with your computer off. Finished work goes to a results repository, and
+An open-source autonomous lab built on Claude Managed Agents. You choose a
+topic to research or describe something to build; a small team of agents works
+on it in Anthropic's cloud, with your computer off. Finished work goes to a results repository, and
 everything the team learns is kept for the next session. Every session has a
 hard spending cap.
 
@@ -98,9 +98,40 @@ Exploration is a separate topic with its own team. It starts from recent papers,
 only proposes and never starts research by itself. Set it up once with
 `npm run everloop -- provision exploration`.
 
+## Build something
+
+For work that is not research: a website, an app, a tool. In the live screen,
+choose "Build something":
+
+1. **You describe it**: what it is and who it is for, what it must have, what you
+   like, and optionally a folder with a logo, texts or photos.
+2. **The team plans, then stops.** You get a plan in plain words, a checklist of
+   what "done" means, and style sketches when looks matter.
+3. **You approve it or ask for changes.** Only after your yes does the team build,
+   for the amount you choose then.
+4. **The team builds in parts.** The manager uses each part itself, in a real
+   browser for websites, before it counts as done and is published.
+5. **You get** the code with instructions to start it, pictures and a brief. Say
+   what should change, and the team goes on.
+
+The code goes to `builds/<date>-<name>/` in the results repository, or to a
+repository of its own, which is better for work you hand over.
+
+Good to know:
+
+- Nothing is ever put online by the team. You publish the result yourself.
+- Unlike research, a build may open **any website**. Whatever the team can read
+  could in theory leak through a malicious page: your attached files and the
+  repository it publishes to. Attach nothing confidential, and give work for a
+  client its own repository.
+- iPhone and Mac apps can be written but not run there; test them on your Mac.
+- Settings and files stay in `builds/`, which Git ignores.
+
+The same as commands: `npm run everloop -- build --help`.
+
 ## Results repository
 
-One private repository for all topics, for example `ever-loop-results`:
+One private repository for all topics and builds, for example `ever-loop-results`:
 
 ```
 README.md                          one row per topic
@@ -109,6 +140,7 @@ topics/<topic>/experiments/<id>/   code, data and write-up of work worth keeping
 topics/<topic>/dropped.md          what did not work, and why
 topics/<topic>/reports/            one brief per session
 ideas/                             shortlists from exploration
+builds/<date>-<name>/              something the team built, with a README
 ```
 
 To connect it:
@@ -137,6 +169,7 @@ outputs, which `npm run everloop -- sync` downloads.
 | `continue` | Finish up a stopped session, or give it more money |
 | `watch`, `tell`, `stop` | Follow a running session, send it a message, or stop it |
 | `topic`, `steer`, `ideas` | Choose what is researched |
+| `build` | Have something built: `new`, `plan`, `approve`, `change` |
 | `brief` | What one session did |
 | `report`, `status` | The whole topic; team, budget and recent sessions |
 | `experiments`, `results`, `memory` | Look at records and notes |
@@ -154,8 +187,8 @@ shows the details.
   instructions. EverLoop also checks your daily and monthly ceilings before
   every manual start. What cannot be guaranteed is written down in
   [docs/budget-management.md](docs/budget-management.md).
-- The team works only in Anthropic's sandbox, with an allowlisted network and
-  no route to your computer. The GitHub token never enters the sandbox and
+- The team works only in Anthropic's sandbox, with no route to your computer. For
+  research the network is an allowlist; for builds it is open. The GitHub token never enters the sandbox and
   reaches only the results repository.
 - Research subjects such as RePixel are read-only; changes are proposed as
   patches.

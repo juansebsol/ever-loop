@@ -13,3 +13,4 @@ research/*/data/
 !.env.example
 .DS_Store
 *.egg-info/
+/builds/

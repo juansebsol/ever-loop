@@ -4,9 +4,7 @@ import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { projectConfigSchema, type ProjectConfig } from "./schema.ts";
 import { checkBudgetConfig, type Finding } from "../budget/policy.ts";
-import { projectDir, type Paths } from "../paths.ts";
-
-export const CONFIG_FILE = "everloop.yaml";
+import { CONFIG_FILE, projectDir, type Paths } from "../paths.ts";
 
 export class ConfigError extends Error {
   readonly issues: string[];
@@ -23,12 +21,25 @@ export interface LoadedProject {
   findings: Finding[];
 }
 
-export function listProjects(p: Paths): string[] {
-  if (!existsSync(p.topics)) return [];
-  return readdirSync(p.topics, { withFileTypes: true })
-    .filter((d) => d.isDirectory() && existsSync(join(p.topics, d.name, CONFIG_FILE)))
+function configured(folder: string): string[] {
+  if (!existsSync(folder)) return [];
+  return readdirSync(folder, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && existsSync(join(folder, d.name, CONFIG_FILE)))
     .map((d) => d.name)
     .sort();
+}
+
+export function listTopics(p: Paths): string[] {
+  return configured(p.topics);
+}
+
+export function listBuilds(p: Paths): string[] {
+  return configured(p.builds);
+}
+
+/** Everything a session can work on. */
+export function listProjects(p: Paths): string[] {
+  return [...listTopics(p), ...listBuilds(p)];
 }
 
 function parseYamlFile(text: string, source: string): unknown {
@@ -96,7 +107,10 @@ export function checkCapabilities(config: ProjectConfig): Finding[] {
     f.push({
       severity: "warning",
       code: "env.unrestricted",
-      message: "unrestricted networking gives the sandbox full egress; prefer limited with an allowed_hosts list",
+      message:
+        config.mode === "build"
+          ? "this team can open any website, so attach nothing confidential"
+          : "unrestricted networking gives the sandbox full egress; prefer limited with an allowed_hosts list",
     });
   }
   const hasPackages = Object.values(env.packages).some((list) => list.length > 0);

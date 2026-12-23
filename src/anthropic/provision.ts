@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { LoadedProject } from "../config/load.ts";
@@ -6,16 +6,17 @@ import type { Paths } from "../paths.ts";
 import { readState, writeState, type ProjectState } from "../state.ts";
 import { RemoteMemoryBackend, type MemoryBackend } from "../memory/backend.ts";
 import { syncLayout } from "../memory/layout.ts";
+import { readApproval } from "../builds.ts";
 import { readDirection } from "../topics.ts";
 import { renderRolePrompt } from "./prompt.ts";
-import { contentHash, packHarness, uploadHarness } from "./harness.ts";
+import { attachmentOf, contentHash, pack, upload } from "./attachment.ts";
 import {
   agentName,
   buildAgentParams,
   buildEnvironmentParams,
   buildMemoryStoreParams,
   fingerprint,
-  HARNESS_MOUNT_ABSOLUTE,
+  attachmentMount,
   RESULTS_MOUNT,
   ROLES,
   TEAM_ROLES,
@@ -52,7 +53,7 @@ export interface ProvisionOptions {
 export function renderAgentPrompt(paths: Paths, project: LoadedProject, role: Role): string {
   const c = project.config;
   return renderRolePrompt(paths.prompts, c, role, {
-    harnessMountPath: c.harness ? HARNESS_MOUNT_ABSOLUTE : null,
+    attachmentPath: attachmentOf(paths, project) ? `/mnt/session/uploads${attachmentMount(c)}` : null,
     resultsMountPath: c.results_repository ? RESULTS_MOUNT : null,
     agentNames: { researcher: agentName(c, "researcher"), developer: agentName(c, "developer") },
   });
@@ -84,12 +85,12 @@ export async function seedMemory(backend: MemoryBackend, project: LoadedProject)
   for (const [path, content] of Object.entries(readMemorySeed(project.dir))) {
     results[path] = await backend.write(path, content, { ifAbsent: true });
   }
-  Object.assign(results, await syncLayout(backend, project.config, { direction: readDirection(project.dir) }));
+  Object.assign(results, await syncLayout(backend, project.config, { direction: readDirection(project.dir), approval: readApproval(project.dir) }));
   return results;
 }
 
 /**
- * What no longer matches the configuration, prompts or harness since the last
+ * What no longer matches the configuration, prompts or attached files since the last
  * provision. A session would run with the old version, for example with a
  * manager that has not been told about a newly connected results repository.
  */
@@ -98,7 +99,8 @@ export function staleResources(paths: Paths, project: LoadedProject): string[] {
   const state = readState(paths, c.name);
   const stale: string[] = [];
   if (state.pushed.environment !== fingerprint(buildEnvironmentParams(c))) stale.push("environment");
-  if (c.harness && state.harness?.sha256 !== contentHash(join(paths.root, c.harness.path))) stale.push("harness");
+  const attached = attachmentOf(paths, project);
+  if (attached && state.harness?.sha256 !== contentHash(attached)) stale.push(attached.kind);
   for (const role of ROLES) {
     if (state.pushed[role] !== fingerprint(buildAgentParams(c, role, renderAgentPrompt(paths, project, role), state.team))) stale.push(role);
   }
@@ -159,20 +161,21 @@ export async function provision(opts: ProvisionOptions): Promise<{ state: Projec
     step({ resource: "memory layout", action: changed ? "update" : "unchanged", detail: `${changed} file(s) written` });
   } else if (opts.dryRun) step({ resource: "memory layout", action: "update", detail: "seed after the store exists" });
 
-  // 4. Harness upload (only when its content changed)
-  if (c.harness) {
-    const dir = join(paths.root, c.harness.path);
-    if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new Error(`harness directory not found: ${c.harness.path}`);
-    const sha = contentHash(dir);
-    if (state.harness?.sha256 === sha) step({ resource: "harness", action: "unchanged", id: state.harness.file_id });
-    else if (opts.dryRun) step({ resource: "harness", action: "upload", detail: `content ${sha.slice(0, 12)}` });
+  // 4. Harness, or the files the owner attached to a build (uploaded only when their content changed)
+  const attached = attachmentOf(paths, project);
+  if (attached) {
+    if (!existsSync(attached.dir)) throw new Error(`${attached.kind} directory not found: ${attached.dir}`);
+    const resource = attached.kind;
+    const sha = contentHash(attached);
+    if (state.harness?.sha256 === sha) step({ resource, action: "unchanged", id: state.harness.file_id });
+    else if (opts.dryRun) step({ resource, action: "upload", detail: `content ${sha.slice(0, 12)}` });
     else {
-      const packed = packHarness(dir);
+      const packed = pack(attached);
       try {
-        const fileId = await uploadHarness(client, packed);
+        const fileId = await upload(client, attached, packed);
         state.harness = { file_id: fileId, sha256: sha, bytes: packed.bytes, uploaded_at: new Date().toISOString() };
         save();
-        step({ resource: "harness", action: "upload", id: fileId, detail: `${(packed.bytes / 1024).toFixed(0)} KB` });
+        step({ resource, action: "upload", id: fileId, detail: `${(packed.bytes / 1024).toFixed(0)} KB` });
       } finally {
         packed.cleanup();
       }

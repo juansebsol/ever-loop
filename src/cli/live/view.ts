@@ -241,20 +241,24 @@ export interface Detail {
   title: string;
   /** A few facts in one line. */
   facts: string;
-  sections: ReadonlyArray<readonly [label: string, text: string]>;
+  sections?: ReadonlyArray<readonly [label: string, text: string]>;
+  /** Markdown below the sections. */
+  body?: string;
 }
 
 function detailLines(d: Detail, columns: number, spaced: boolean): string[] {
-  const label = Math.max(...d.sections.map(([name]) => width(name))) + 2;
+  const sections = d.sections ?? [];
+  const label = Math.max(0, ...sections.map(([name]) => width(name))) + 2;
   const room = Math.min(columns - label - 2, 110);
-  const body = d.sections.flatMap(([name, text]) => [
+  const text = d.body ? markdown(d.body, Math.min(columns - 2, 100)).filter((l) => spaced || l) : [];
+  const body = sections.flatMap(([name, text]) => [
     ...(spaced ? [""] : []),
     ...clean(text)
       .split("\n")
       .flatMap((l) => wrap(l, room))
       .map((l, i) => ` ${c.dim(pad(i ? "" : name, label))}${l}`),
   ]);
-  return [...wrap(clean(d.title), columns - 2).map((l) => ` ${c.bold(l)}`), c.dim(clip(` ${clean(d.facts)}`, columns)), ...body];
+  return [...wrap(clean(d.title), columns - 2).map((l) => ` ${c.bold(l)}`), c.dim(clip(` ${clean(d.facts)}`, columns)), ...body, ...(text.length && spaced ? [""] : []), ...text.map((l) => ` ${l}`)];
 }
 
 /**
@@ -268,7 +272,9 @@ export function renderDetail(d: Detail, offset: number, panel: PanelView, notice
   const least = panelIn(rows).length - (panel.kind === "list" ? Math.max(0, panel.items.length - 5) : 0);
   const most = Math.max(1, rows - least);
   const spaced = detailLines(d, columns, true);
-  const lines = spaced.length <= most ? spaced : detailLines(d, columns, false);
+  const dense = detailLines(d, columns, false);
+  // A long text that has to be scrolled anyway keeps its blank lines.
+  const lines = spaced.length <= most || (d.body && dense.length > most) ? spaced : dense;
   if (lines.length <= most) return { frame: fill(lines, panelIn(rows - lines.length), size), next: 0 };
 
   const room = Math.max(1, most - 1);

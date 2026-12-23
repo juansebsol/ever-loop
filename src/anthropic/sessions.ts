@@ -2,16 +2,18 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, parse } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import Anthropic from "@anthropic-ai/sdk";
-import type { LoadedProject } from "../config/load.ts";
+import { loadProject, type LoadedProject } from "../config/load.ts";
 import { projectStateDir, type Paths } from "../paths.ts";
 import { readAllStates, readState } from "../state.ts";
 import { preflight, usdToCents, type PreflightResult } from "../budget/policy.ts";
 import { remainingFires } from "../config/cron.ts";
 import { CONTINUE_WITHIN_DAYS, CONTINUED_KEY, formatContinued, listLabSessions, readExternalSpend, summarizeSpend, type SessionSpend } from "../budget/ledger.ts";
 import { RemoteMemoryBackend } from "../memory/backend.ts";
-import { DIRECTION_PATH, renderSessionContext } from "../memory/layout.ts";
+import { APPROVAL_PATH, DIRECTION_PATH, renderSessionContext } from "../memory/layout.ts";
+import { approvePlan, isApproved, readApproval } from "../builds.ts";
 import { otherTopics, readDirection } from "../topics.ts";
-import { renderKickoff, renderWrapUp } from "./prompt.ts";
+import { attachmentOf } from "./attachment.ts";
+import { renderBuildAnswer, renderKickoff, renderWrapUp } from "./prompt.ts";
 import { staleResources } from "./provision.ts";
 import { buildSessionParams, redact } from "./resources.ts";
 
@@ -108,13 +110,14 @@ export async function startSession(opts: StartOptions): Promise<StartResult> {
       ? "The results repository is not connected for this session. Prepare what you would publish under /workspace/results/ and pack it into /mnt/session/outputs/results-<session-label>.tar.gz."
       : undefined,
   ].filter(Boolean);
-  const kickoff = renderKickoff(paths.prompts, c, { trigger: "manual", extra: notes.join("\n\n") || undefined, capUsd, otherTopics: otherTopics(paths, c.name) });
+  const kickoff = renderKickoff(paths.prompts, c, { trigger: "manual", extra: notes.join("\n\n") || undefined, capUsd, otherTopics: otherTopics(paths, c.name), approved: isApproved(project.dir) });
+  const attached = attachmentOf(paths, project);
   const request = buildSessionParams(c, {
     agentId: state.agent_id ?? "<agent id, after provision>",
     agentVersion: state.agent_version,
     environmentId: state.environment_id ?? "<environment id, after provision>",
     memoryStoreId: state.memory_store_id ?? "<memory store id, after provision>",
-    harnessFileId: state.harness?.file_id ?? (c.harness ? "<harness file id, after provision>" : undefined),
+    attachmentId: attached ? (state.harness?.file_id ?? `<${attached.kind} file id, after provision>`) : undefined,
     resultsToken: opts.resultsToken,
     capUsd,
     kickoff,
@@ -129,13 +132,14 @@ export async function startSession(opts: StartOptions): Promise<StartResult> {
   // Tell the team the owner's direction and this session's money and limits through memory.
   const memory = new RemoteMemoryBackend(client, state.memory_store_id!);
   await memory.write(DIRECTION_PATH, readDirection(project.dir));
+  if (c.mode === "build") await memory.write(APPROVAL_PATH, readApproval(project.dir));
   await memory.write(
     "/state/session-context.md",
     renderSessionContext({
       sessionBudgetUsd: capUsd,
       remainingTodayUsd: pf.remainingTodayUsd,
       remainingMonthUsd: pf.remainingMonthUsd,
-      maxExperiments: c.limits.max_experiments_per_session,
+      maxExperiments: c.mode === "build" ? null : c.limits.max_experiments_per_session,
       maxMinutes: c.limits.max_session_minutes,
       gpuEnabled: c.compute.gpu_enabled,
       gpuProviders: c.compute.providers,
@@ -162,6 +166,8 @@ export interface ContinueOptions {
   /** Only review, brief, record and publish what is there. */
   wrapUp?: boolean;
   note?: string;
+  /** The whole message to the manager, instead of the usual one with the note. */
+  message?: string;
   ignoreDaily?: boolean;
 }
 
@@ -202,10 +208,43 @@ export async function continueSession(opts: ContinueOptions): Promise<{ sessionI
     metadata: { [CONTINUED_KEY]: formatContinued([...s.continued, { at: new Date().toISOString(), spentUsd: s.listCostUsd }]) },
   });
   const text = opts.wrapUp
-    ? renderWrapUp(paths.prompts, { leftUsd: addUsd, note: opts.note })
-    : `The session may spend up to $${addUsd.toFixed(2)} more. Continue where you stopped.${opts.note ? ` ${opts.note}` : ""}`;
+    ? renderWrapUp(paths.prompts, c.mode, { leftUsd: addUsd, note: opts.note })
+    : opts.message ?? `The session may spend up to $${addUsd.toFixed(2)} more. Continue where you stopped.${opts.note ? ` ${opts.note}` : ""}`;
   await messageSession(client, s.id, text);
   return { sessionId: s.id, spentUsd: s.listCostUsd, capUsd, earlierEvents };
+}
+
+export type BuildAnswer = "approve" | "change" | "more";
+
+/**
+ * Record the owner's answer to a build and let the team go on. That happens in its last session
+ * while it can be continued, because that team still knows everything it did.
+ * Otherwise a new session starts from memory and the repository.
+ */
+export async function answerBuild(opts: { client: Anthropic; paths: Paths; project: LoadedProject; kind: BuildAnswer; note?: string; usd: number; resultsToken?: string; ignoreDaily?: boolean }): Promise<{ sessionId: string; continued: boolean; earlierEvents?: Set<string> }> {
+  const { client, paths, project, kind, note, usd, ignoreDaily } = opts;
+  const { name } = project.config;
+  const store = readState(paths, name).memory_store_id;
+  if (kind === "approve" && !store) throw new StartError("there is no plan to approve yet");
+  if (staleResources(paths, project).includes("files")) throw new StartError(`the files for the team changed (run: everloop provision ${name}, it is free)`);
+  const last = (await listLabSessions(client, paths)).find((s) => s.topic === name);
+  if (last && isActive(last)) throw new StartError("the team is still working on it. Wait until it stops, or send it a message");
+  if (kind === "approve") await approvePlan(project.dir, new RemoteMemoryBackend(client, store!), note);
+  // Files are attached when a session is created, so newer ones need a new session.
+  const uploaded = attachmentOf(paths, project) ? readState(paths, name).harness?.uploaded_at : undefined;
+  if (last && canContinue(last) && !(uploaded && uploaded > last.createdAt)) {
+    const message = renderBuildAnswer(kind, { usd, approved: isApproved(project.dir), note });
+    const r = await continueSession({ client, paths, project, sessionId: last.id, addUsd: usd, message, ignoreDaily });
+    return { sessionId: r.sessionId, continued: true, earlierEvents: r.earlierEvents };
+  }
+  const said = note && kind === "change" ? `I want changes: ${note}` : note;
+  const r = await startSession({ client, paths, project, note: said, capUsd: usd, resultsToken: opts.resultsToken, ignoreDaily });
+  return { sessionId: r.sessionId!, continued: false };
+}
+
+/** Whether a session has stopped in a way that lets it go on. */
+export function canContinue(s: SessionSpend): boolean {
+  return !isActive(s) && s.status !== "terminated" && Date.now() - Date.parse(s.createdAt) < CONTINUE_WITHIN_DAYS * 86_400_000;
 }
 
 /** The running session with this id, read fresh, or an error meant for the owner. */
@@ -249,7 +288,8 @@ export async function wrapUpRunning(opts: { client: Anthropic; paths: Paths; ses
   if (capUsd < s.budgetUsd) {
     await client.beta.sessions.update(s.id, { budget: { type: "limit", max_list_cost: { amount: usdToCents(capUsd), currency: "USD" } } });
   }
-  await messageSession(client, s.id, renderWrapUp(paths.prompts, { leftUsd: Math.max(0, capUsd - s.listCostUsd), running: true, note: opts.note }));
+  const mode = s.topic ? loadProject(paths, s.topic).config.mode : "research";
+  await messageSession(client, s.id, renderWrapUp(paths.prompts, mode, { leftUsd: Math.max(0, capUsd - s.listCostUsd), running: true, note: opts.note }));
   return { capUsd };
 }
 

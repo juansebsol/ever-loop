@@ -16,11 +16,15 @@ export function findRoot(start: string = process.cwd()): string {
   }
 }
 
+export const CONFIG_FILE = "everloop.yaml";
+
 export interface Paths {
   root: string;
   /** Shared settings merged under every topic. */
   lab: string;
   topics: string;
+  /** What the owner wants built. Git-ignored, because client work does not belong in this repository. */
+  builds: string;
   prompts: string;
   /** Local, git-ignored state: resource IDs, ledgers, local memory mirrors. */
   state: string;
@@ -31,13 +35,19 @@ export function paths(root: string = findRoot()): Paths {
     root,
     lab: join(root, "lab.yaml"),
     topics: join(root, "topics"),
+    builds: join(root, "builds"),
     prompts: join(root, "prompts"),
     state: join(root, ".everloop"),
   };
 }
 
+/** A build has its settings in `builds/<name>/`, a topic in `topics/<name>/`. Names are unique across both. */
+export function isBuild(p: Paths, name: string): boolean {
+  return existsSync(join(p.builds, name, CONFIG_FILE));
+}
+
 export function projectDir(p: Paths, name: string): string {
-  return join(p.topics, name);
+  return join(isBuild(p, name) ? p.builds : p.topics, name);
 }
 
 export function projectStateDir(p: Paths, name: string): string {

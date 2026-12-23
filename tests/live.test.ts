@@ -1,9 +1,10 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { setTimeout as sleep } from "node:timers/promises";
+import { createBuild, isApproved } from "../src/builds.ts";
 import { loadProject } from "../src/config/load.ts";
 import { paths, type Paths } from "../src/paths.ts";
 import { provision } from "../src/anthropic/provision.ts";
@@ -109,7 +110,8 @@ async function screen(t: TestContext, status: "running" | "idle", prepare: (p: P
     out(text);
     return code;
   };
-  const app = new LiveScreen({ client: f.client, paths: p, terminal, command });
+  const opened: string[] = [];
+  const app = new LiveScreen({ client: f.client, paths: p, terminal, command, openFolder: (path) => opened.push(path) });
   const over = app.run();
   t.after(async () => {
     app.close();
@@ -118,7 +120,7 @@ async function screen(t: TestContext, status: "running" | "idle", prepare: (p: P
   });
   await terminal.sees(/Developer/);
   await terminal.sees(status === "running" ? /Message the team/ : /Start a session/);
-  return { f, p, session, terminal, commands, answers, effects, over };
+  return { f, p, session, terminal, commands, answers, effects, opened, over };
 }
 
 test("every command is in the menus", async (t) => {
@@ -411,6 +413,114 @@ test("the owner marks ideas, and the next exploration reads it", async (t) => {
   assert.deepEqual(saved(), [["IDEA-002", "more", undefined]]);
 });
 
+const PLAN = `# Plan
+
+## In short
+
+One page that shows what the bakery sells.
+
+## Done means
+
+- [ ] A visitor can send the form
+`;
+
+/** A build whose team planned and then stopped. */
+async function plannedBuild(p: Paths, f: ReturnType<typeof fakeClient>): Promise<void> {
+  createBuild(p, { name: "bakery-site", goal: "A website for a small bakery, with a form to order cakes." });
+  await provision({ client: f.client, paths: p, project: loadProject(p, "bakery-site") });
+  f.memories.set("/plan.md", { id: "mem_plan", path: "/plan.md", content: PLAN });
+  f.sessions.push(fakeSession({ id: "sesn_build", metadata: { managed_by: "everloop", everloop_topic: "bakery-site" }, created_at: ago(5), budget: { max_list_cost: { amount: "300" } }, usage: { list_cost: { amount: "150" } } }));
+}
+
+test("a build is described in the live screen, and planned after a yes", async (t) => {
+  const { f, p, terminal, commands } = await screen(t, "idle");
+  await terminal.choose("Build something");
+  await terminal.sees(/3 Your yes/);
+  await terminal.choose("Start a new build");
+  await terminal.sees(/A short name/);
+  terminal.type("Bakery Site");
+  terminal.press("return");
+  await terminal.sees(/Use lowercase letters/);
+  for (let i = 0; i < 11; i++) terminal.press("backspace");
+  terminal.type("bakery-site");
+  terminal.press("return");
+  await terminal.sees(/What should the team build/);
+  terminal.type("A site");
+  terminal.press("return");
+  await terminal.sees(/Please say a little more/);
+  terminal.type(" for a small bakery in Porto");
+  terminal.press("return");
+  await terminal.sees(/What must it have/);
+  terminal.press("return");
+  await terminal.sees(/styles you like/);
+  terminal.press("return");
+  await terminal.sees(/Files for the team[\s\S]*Nothing confidential/);
+  terminal.type("/no/such/folder");
+  terminal.press("return");
+  await terminal.sees(/There is nothing at \/no\/such\/folder/);
+  for (let i = 0; i < 15; i++) terminal.press("backspace");
+  terminal.press("return");
+  await terminal.sees(/Where should the code go/);
+  terminal.press("return");
+  await terminal.sees(/bakery-site is saved\. Should the team plan it now/);
+  assert.equal(loadProject(p, "bakery-site").config.objective.trim(), "A site for a small bakery in Porto");
+  assert.ok(!f.ops().includes("sessions.create"), "saving is free");
+  terminal.press("escape");
+  await terminal.sees(/You can start planning at any time/);
+  assert.match(terminal.text, /bakery-site +not started/);
+  assert.deepEqual(commands, []);
+});
+
+test("a plan is read in full, and building starts only after a yes and an amount", async (t) => {
+  const { f, p, terminal } = await screen(t, "idle", plannedBuild);
+  await terminal.sees(/The plan for bakery-site is waiting for your answer/);
+  assert.match(terminal.text, /EverLoop · video-upscaling/, "a build does not change the topic");
+  await terminal.choose("Build something");
+  await terminal.sees(/bakery-site +waiting for your answer/);
+  await terminal.choose("bakery-site");
+  await terminal.sees(/One page that shows what the bakery sells/);
+  assert.match(terminal.text, /A visitor can send the form/);
+  await terminal.choose("Approve the plan, and build it");
+  await terminal.sees(/Anything to add/);
+  terminal.type("Call it Pão Quente");
+  terminal.press("return");
+  await terminal.sees(/How much may building it cost/);
+  terminal.press("return");
+  await terminal.sees(/let the team build bakery-site for up to/);
+  assert.match(terminal.selected, /^No/, "spending starts on No");
+  assert.equal(isApproved(join(p.builds, "bakery-site")), false);
+  assert.ok(!f.ops().some((op) => op.startsWith("sessions.update")));
+  terminal.press("down");
+  terminal.press("return");
+  await terminal.sees(/The team is building/);
+  assert.ok(isApproved(join(p.builds, "bakery-site")));
+  assert.match(JSON.stringify(f.calls.find((c) => c.op === "events.send sesn_build")!.params), /I approve the plan[\s\S]*Pão Quente/);
+  assert.ok(!f.ops().includes("sessions.create"));
+});
+
+test("changes to a plan go back to the team, which plans again", async (t) => {
+  const { f, p, terminal, opened } = await screen(t, "idle", plannedBuild);
+  await terminal.choose("Build something");
+  await terminal.choose("bakery-site");
+  await terminal.sees(/One page that shows/);
+  await terminal.choose("Add files for the team");
+  await terminal.sees(/Nothing confidential/);
+  assert.deepEqual(opened, [join(p.builds, "bakery-site", "files")]);
+  assert.ok(existsSync(opened[0]!));
+  await terminal.choose("Ask for changes to the plan");
+  await terminal.sees(/What should change in the plan/);
+  terminal.type("No form, only a phone number");
+  terminal.press("return");
+  await terminal.sees(/How much may that cost at most/);
+  terminal.press("return");
+  await terminal.sees(/Let the team change the plan for up to \$2\.00/);
+  terminal.press("down");
+  terminal.press("return");
+  await terminal.sees(/The team is planning, for up to \$2\.00/);
+  assert.match(JSON.stringify(f.calls.find((c) => c.op === "events.send sesn_build")!.params), /Build nothing yet: No form, only a phone number/);
+  assert.equal(isApproved(join(p.builds, "bakery-site")), false);
+});
+
 test("commands open as pages, and their hints name the menus", async (t) => {
   const { terminal, commands, answers } = await screen(t, "idle");
   answers.costs = ["\x1b[1mSpending\x1b[22m so far\x1b[2J, next: everloop provision video-upscaling", 0];
@@ -573,6 +683,7 @@ test("command output fits the page and names the menus", async () => {
   const topics = ["battery-life", "video-upscaling"];
   assert.equal(inMenu("(run: everloop provision battery-life)", topics), '(choose "Setup and checks › Set up or update the team")');
   assert.equal(inMenu("`npm run everloop -- continue video-upscaling --add 10`", topics), '"Continue a session"');
+  assert.equal(inMenu("Approve it: `everloop build approve bakery-site --cap 15`", [...topics, "bakery-site"]), 'Approve it: "Build something"');
   assert.equal(inMenu('then run "everloop explore" (billed)', topics), 'then choose "Topics and direction › Explore new ideas" (billed)');
   assert.equal(inMenu("  2. \x1b[1meverloop doctor\x1b[22m", topics), '  2. \x1b[1m"Setup and checks › Check that everything works"\x1b[22m');
   assert.equal(inMenu("EverLoop doctor, everloop-video-upscaling-manager", topics), "EverLoop doctor, everloop-video-upscaling-manager");

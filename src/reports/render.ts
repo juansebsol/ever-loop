@@ -1,6 +1,6 @@
 import type { ProjectConfig } from "../config/schema.ts";
 import type { MemoryBackend } from "../memory/backend.ts";
-import { DIRECTION_PATH, NO_DIRECTION } from "../memory/layout.ts";
+import { DIRECTION_PATH, NO_DIRECTION, PLAN_PATH } from "../memory/layout.ts";
 import { auditLedger, loadLedger, renderIndexTable } from "../experiments/ledger.ts";
 import type { SessionSpend } from "../budget/ledger.ts";
 
@@ -52,13 +52,12 @@ export async function buildProjectReport(
   if (direction && direction !== NO_DIRECTION) lines.push("## Your direction", "", latestDirection(direction), "");
   lines.push("## Current state", "", stripHeading(current).trim(), "");
   if (latestJournal) lines.push(`## Latest session (${latestJournalPath})`, "", demoteHeadings(latestJournal).trim(), "");
-  lines.push("## Experiments", "");
-  lines.push(
-    ledger.records.length
-      ? `${ledger.records.length} recorded (${Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(", ")}).`
-      : "No experiment records yet.",
-    "",
-  );
+  const plan = config.mode === "build" ? await memory.read(PLAN_PATH) : null;
+  if (plan) lines.push("## The plan", "", demoteHeadings(plan).trim(), "");
+  if (config.mode !== "build") {
+    const recorded = Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(", ");
+    lines.push("## Experiments", "", ledger.records.length ? `${ledger.records.length} recorded (${recorded}).` : "No experiment records yet.", "");
+  }
   if (ledger.records.length) lines.push(renderIndexTable(ledger.records), "");
   if (audit.length) {
     lines.push("## Integrity checks", "");

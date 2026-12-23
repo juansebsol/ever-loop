@@ -2,17 +2,18 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
-import { listProjects, loadProject, type LoadedProject } from "../config/load.ts";
+import { listBuilds, listProjects, listTopics, loadProject, type LoadedProject } from "../config/load.ts";
 import { maxRuns } from "../config/cron.ts";
-import { paths as resolvePaths, projectStateDir, type Paths } from "../paths.ts";
+import { isBuild, paths as resolvePaths, projectStateDir, type Paths } from "../paths.ts";
 import { readState, statePath } from "../state.ts";
 import { createClient, credentialHint, describeApiError, sessionUrl } from "../anthropic/client.ts";
 import { provision, renderAgentPrompt, seedMemory, staleResources } from "../anthropic/provision.ts";
-import { continueSession, downloadOutputs, isActive, messageSession, scheduleReservation, StartError, startSession, stopSession, watchSession, WRAP_UP_USD } from "../anthropic/sessions.ts";
+import { answerBuild, continueSession, downloadOutputs, isActive, messageSession, scheduleReservation, StartError, startSession, stopSession, watchSession, WRAP_UP_USD } from "../anthropic/sessions.ts";
 import { applySchedule, planSchedule, setPaused } from "../anthropic/deployments.ts";
 import { redact, ROLES, type Role } from "../anthropic/resources.ts";
+import { codePlace, createBuild, isApproved, pathFromInput } from "../builds.ts";
 import { checkResultsRepository } from "../github.ts";
-import { DIRECTION_PATH } from "../memory/layout.ts";
+import { DIRECTION_PATH, PLAN_PATH } from "../memory/layout.ts";
 import {
   activeTopic,
   addDirection,
@@ -110,7 +111,8 @@ export async function cmdInit(ctx: Ctx): Promise<void> {
   heading("EverLoop workspace");
   kv([
     ["root", ctx.paths.root],
-    ["topics", listProjects(ctx.paths).join(", ") || c.dim("none")],
+    ["topics", listTopics(ctx.paths).join(", ") || c.dim("none")],
+    ["builds", listBuilds(ctx.paths).join(", ") || c.dim("none")],
     ["active topic", activeTopic(ctx.paths) ?? c.dim("none")],
     ["local state", ctx.paths.state],
     ["credentials", credentialHint()],
@@ -175,7 +177,7 @@ export async function cmdDoctor(ctx: Ctx): Promise<void> {
   const checkedRepos = new Map<string, Awaited<ReturnType<typeof checkResultsRepository>>>();
   for (const name of names) {
     out();
-    heading(`Topic ${name}`);
+    heading(`${isBuild(ctx.paths, name) ? "Build" : "Topic"} ${name}`);
     try {
       const p = loadProject(ctx.paths, name);
       if (!p.findings.length) out(`  ${mark.ok()} configuration valid`);
@@ -206,15 +208,15 @@ export async function cmdDoctor(ctx: Ctx): Promise<void> {
 
 export async function cmdTopic(ctx: Ctx): Promise<void> {
   const [sub, ...args] = ctx.args;
-  if (sub === undefined || sub === "list") return listTopics(ctx);
+  if (sub === undefined || sub === "list") return printTopics(ctx);
   if (sub === "new") return newTopic(ctx, args);
   if (sub === "switch") return switchTopic(ctx, args);
   throw new UserError(`unknown: topic ${sub} (use: topic list, topic new, topic switch)`);
 }
 
-function listTopics(ctx: Ctx): void {
+function printTopics(ctx: Ctx): void {
   const active = activeTopic(ctx.paths);
-  const rows = listProjects(ctx.paths).map((name) => {
+  const rows = listTopics(ctx.paths).map((name) => {
     try {
       const p = loadProject(ctx.paths, name);
       const st = readState(ctx.paths, name);
@@ -262,6 +264,7 @@ async function switchTopic(ctx: Ctx, args: string[]): Promise<void> {
   const [name] = args;
   if (!name || args.length > 1) throw new UserError("usage: everloop topic switch <name>");
   requireTopic(name, ctx.paths);
+  if (isBuild(ctx.paths, name)) throw new UserError(`${name} is a build. It runs beside your topic, so there is nothing to switch (see: everloop build)`);
   const previous = activeTopic(ctx.paths);
   const next = readState(ctx.paths, name);
 
@@ -393,6 +396,79 @@ export async function cmdExplore(ctx: Ctx): Promise<void> {
   await runSession(ctx, requireTopic(EXPLORATION_TOPIC, ctx.paths), about ? `Look in this area: ${about}` : undefined);
 }
 
+// ---------------------------------------------------------------------------
+// Builds
+
+const BUILD_USAGE = `usage:
+  everloop build                                      your builds
+  everloop build new <name> --goal "what to build and for whom" [--title T] [--must "TEXT"] [--style "TEXT"] [--files FOLDER] [--repo URL]
+  everloop build plan <name>                          read the plan
+  everloop build approve <name> --cap 15 [--note "TEXT"]
+  everloop build change <name> "what should change" --cap 5`;
+
+export async function cmdBuild(ctx: Ctx): Promise<void> {
+  const [sub, name, ...rest] = ctx.args;
+  if ((sub === undefined || sub === "list") && !name) return printBuilds(ctx);
+  if (sub === "new" && name && !rest.length) return newBuild(ctx, name);
+  if (!name || !["plan", "approve", "change"].includes(sub!) || rest.length !== (sub === "change" ? 1 : 0)) throw new UserError(BUILD_USAGE);
+  if (!isBuild(ctx.paths, name)) throw new UserError(`no build named "${name}" (builds: ${listBuilds(ctx.paths).join(", ") || "none"})`);
+  const project = requireTopic(name, ctx.paths);
+  if (sub === "plan") {
+    const plan = readState(ctx.paths, name).memory_store_id ? await memoryFor(ctx, project).read(PLAN_PATH) : null;
+    if (plan === null) throw new UserError(`there is no plan yet (start planning with: everloop run ${name})`);
+    return out(plan.trimEnd());
+  }
+  // The amount is never assumed: this is where building starts to cost money.
+  const usd = usdFlag(ctx, "cap");
+  if (usd === undefined) throw new UserError(`say what it may spend at most, such as: everloop build ${sub} ${name}${sub === "change" ? ' "..."' : ""} --cap ${sub === "change" ? 5 : 15}`);
+  const token = sessionToken(ctx, project, false);
+  let r;
+  try {
+    r = await answerBuild({ client: client(), paths: ctx.paths, project, kind: sub as "approve" | "change", note: rest[0] ?? textFlag(ctx, "note"), usd, resultsToken: token, ignoreDaily: Boolean(ctx.flags["ignore-daily"]) });
+  } catch (e) {
+    if (e instanceof StartError) throw new UserError(e.message);
+    throw e;
+  }
+  out(`${mark.ok()} ${sub === "approve" ? "plan approved" : "sent"}; the team is working in ${c.bold(r.sessionId)}, for up to ${money(usd)}`);
+  out(`  ${c.dim(sessionUrl(r.sessionId))}`);
+  if (ctx.flags["no-watch"]) return;
+  out();
+  await followSession(ctx, project, r.sessionId, r.earlierEvents);
+}
+
+function printBuilds(ctx: Ctx): void {
+  const rows = listBuilds(ctx.paths).map((name) => {
+    try {
+      const p = loadProject(ctx.paths, name);
+      return [name, p.config.title, isApproved(p.dir) ? "approved" : "not approved", codePlace(p.config).replace("https://github.com/", "")];
+    } catch (e) {
+      return [name, c.red((e as Error).message), "", ""];
+    }
+  });
+  if (!rows.length) return out('No builds yet. Start one with: everloop build new <name> --goal "what to build and for whom"');
+  table(["BUILD", "TITLE", "PLAN", "CODE"], rows, { maxWidth: [30, 60, 12, 80] });
+}
+
+async function newBuild(ctx: Ctx, name: string): Promise<void> {
+  const goal = textFlag(ctx, "goal");
+  if (!goal) throw new UserError(BUILD_USAGE);
+  const files = textFlag(ctx, "files");
+  const { dir, findings } = createBuild(ctx.paths, {
+    name,
+    goal,
+    title: textFlag(ctx, "title"),
+    mustHave: textFlag(ctx, "must"),
+    style: textFlag(ctx, "style"),
+    files: files && pathFromInput(files),
+    repository: textFlag(ctx, "repo"),
+  });
+  out(`${mark.ok()} created ${dir}`);
+  for (const f of findings) out(`  ${f.severity === "error" ? mark.fail() : mark.warn()} ${f.message}`);
+  out("Next:");
+  out(`  everloop provision ${name}${c.dim("     creates its team and memory (free)")}`);
+  out(`  everloop run ${name} --cap 5${c.dim("   the team plans, then waits for your yes (billed)")}`);
+}
+
 export async function cmdAgents(_ctx: Ctx): Promise<void> {
   const rows: string[][] = [];
   for await (const a of client().beta.agents.list()) {
@@ -448,7 +524,7 @@ export async function cmdContinue(ctx: Ctx): Promise<void> {
   const addUsd = usdFlag(ctx, "add") ?? (wrapUp ? WRAP_UP_USD : undefined);
   if (addUsd === undefined) {
     throw new UserError(
-      `say what the money is for:\n  everloop continue ${name} --wrap-up   review, write up and publish what is there (up to ${money(WRAP_UP_USD)})\n  everloop continue ${name} --add 10     go on with the research (up to $10 more)`,
+      `say what the money is for:\n  everloop continue ${name} --wrap-up   review, write up and publish what is there (up to ${money(WRAP_UP_USD)})\n  everloop continue ${name} --add 10     go on with the work (up to $10 more)`,
     );
   }
   let r;
@@ -470,16 +546,23 @@ function sessionArg(sid: string | undefined): string | undefined {
   return sid;
 }
 
+/** The token for publishing. Without one, a session starts only if the owner said so. */
+function sessionToken(ctx: Ctx, project: LoadedProject, dryRun: boolean): string | undefined {
+  const repo = project.config.results_repository;
+  const token = ctx.flags["no-repo"] ? undefined : resultsToken(project);
+  if (repo && !token && !ctx.flags["no-repo"]) {
+    const problem = `${repo.token_env} is not set, so the team could not publish to ${repo.url}`;
+    if (!dryRun) throw new UserError(`${problem}\n  Put the token in .env, or pass --no-repo to run without publishing.`);
+    out(`${mark.warn()} ${problem}`);
+  }
+  return token;
+}
+
 async function runSession(ctx: Ctx, project: LoadedProject, note: string | undefined): Promise<void> {
   const cfg = project.config;
   const name = cfg.name;
   const dryRun = Boolean(ctx.flags["dry-run"]);
-  const token = ctx.flags["no-repo"] ? undefined : resultsToken(project);
-  if (cfg.results_repository && !token && !ctx.flags["no-repo"]) {
-    const problem = `${cfg.results_repository.token_env} is not set, so the team could not publish to ${cfg.results_repository.url}`;
-    if (!dryRun) throw new UserError(`${problem}\n  Put the token in .env, or pass --no-repo to run without publishing.`);
-    out(`${mark.warn()} ${problem}`);
-  }
+  const token = sessionToken(ctx, project, dryRun);
   let result;
   try {
     const provisioned = Boolean(readState(ctx.paths, name).agent_id);
@@ -591,6 +674,7 @@ export async function writeBrief(api: Anthropic, paths: Paths, project: LoadedPr
   const markdown = typed(
     await buildSessionBrief({
       topic: { name, title },
+      planWaiting: project.config.mode === "build" && !isApproved(project.dir),
       session,
       story: await readStory(api, session.id),
       memory: new RemoteMemoryBackend(api, store),
@@ -633,7 +717,7 @@ export async function cmdStatus(ctx: Ctx): Promise<void> {
     ["results", cfg.results_repository?.url ?? "memory and session outputs only"],
     ["environment", st.environment_id],
     ["memory store", st.memory_store_id],
-    ["harness", st.harness ? `${st.harness.file_id} (${st.harness.sha256.slice(0, 12)})` : null],
+    [cfg.mode === "build" ? "files" : "harness", st.harness ? `${st.harness.file_id} (${st.harness.sha256.slice(0, 12)})` : null],
     ["schedule", st.deployment_id ? `${st.deployment_id} ${st.schedule ? `"${st.schedule.cron}" ${st.schedule.timezone}` : "(manual only)"}` : cfg.schedule.enabled ? "configured, not applied" : "disabled"],
     ["paused", st.paused ? c.yellow("yes") : "no"],
   ]);
@@ -938,7 +1022,7 @@ export function findPython(p: Paths): string | null {
 export async function cmdDemo(ctx: Ctx): Promise<void> {
   const name = ctx.args[0] ?? "video-upscaling";
   const project = loadProject(ctx.paths, name);
-  if (!project.config.harness || project.config.mode === "explore") throw new UserError(`topic ${name} has no experiment harness`);
+  if (!project.config.harness || project.config.mode !== "research") throw new UserError(`topic ${name} has no experiment harness`);
   const py = findPython(ctx.paths);
   if (!py) throw new UserError("Python 3.10+ with numpy is required for the demo (run: npm run setup:python)");
   // A shortened run has other settings, and the harness refuses to record those under the same experiment.

@@ -8,12 +8,12 @@ import { createClient } from "../anthropic/client.ts";
 import * as cmd from "./commands.ts";
 import { LiveScreen } from "./live/app.ts";
 import { RealTerminal } from "./live/terminal.ts";
-import { c, err, out, UserError } from "./ui.ts";
+import { c, err, openFolder, out, UserError } from "./ui.ts";
 import Anthropic from "@anthropic-ai/sdk";
 
 const VERSION = "0.1.0";
 
-const GROUPS = ["Research", "Topics", "Inspect", "Money and schedule", "Setup"] as const;
+const GROUPS = ["Work", "Topics", "Inspect", "Money and schedule", "Setup"] as const;
 
 interface CommandSpec {
   run: (ctx: cmd.Ctx) => Promise<void>;
@@ -23,13 +23,14 @@ interface CommandSpec {
 }
 
 export const COMMANDS: Record<string, CommandSpec> = {
-  run: { run: cmd.cmdRun, usage: 'run [topic] [--note "TEXT"] [--cap USD] [--ignore-daily] [--dry-run] [--no-watch] [--no-repo]', summary: "Start a research session in Anthropic's cloud", group: "Research" },
-  explore: { run: cmd.cmdExplore, usage: 'explore [--about "AREA"] [--cap USD] [--ignore-daily] [--dry-run] [--no-watch] [--no-repo]', summary: "Start a session that looks for new topics", group: "Research" },
-  continue: { run: cmd.cmdContinue, usage: 'continue [topic] [session] --wrap-up | --add USD  [--note "TEXT"] [--ignore-daily] [--no-watch]', summary: "Continue a stopped session: finish it up, or give it more money", group: "Research" },
-  watch: { run: cmd.cmdWatch, usage: "watch [topic] [session]", summary: "Follow a session live (Ctrl-C detaches)", group: "Research" },
-  tell: { run: cmd.cmdTell, usage: 'tell [topic] "TEXT" [--now]', summary: "Send a message to the session that is running", group: "Research" },
-  stop: { run: cmd.cmdStop, usage: "stop [topic]", summary: "Stop the running session; it can be continued", group: "Research" },
-  demo: { run: cmd.cmdDemo, usage: "demo [topic] [--quick] [--frames N]", summary: "Run the experiment harness offline with local memory", group: "Research" },
+  run: { run: cmd.cmdRun, usage: 'run [topic] [--note "TEXT"] [--cap USD] [--ignore-daily] [--dry-run] [--no-watch] [--no-repo]', summary: "Start a session in Anthropic's cloud", group: "Work" },
+  explore: { run: cmd.cmdExplore, usage: 'explore [--about "AREA"] [--cap USD] [--ignore-daily] [--dry-run] [--no-watch] [--no-repo]', summary: "Start a session that looks for new topics", group: "Work" },
+  build: { run: cmd.cmdBuild, usage: 'build [list] | build new <name> --goal "TEXT" [--title T] [--must "TEXT"] [--style "TEXT"] [--files FOLDER] [--repo URL] | build plan <name> | build approve <name> --cap USD [--note "TEXT"] | build change <name> "TEXT" --cap USD', summary: "Have the team plan something, and build it after your yes", group: "Work" },
+  continue: { run: cmd.cmdContinue, usage: 'continue [topic] [session] --wrap-up | --add USD  [--note "TEXT"] [--ignore-daily] [--no-watch]', summary: "Continue a stopped session: finish it up, or give it more money", group: "Work" },
+  watch: { run: cmd.cmdWatch, usage: "watch [topic] [session]", summary: "Follow a session live (Ctrl-C detaches)", group: "Work" },
+  tell: { run: cmd.cmdTell, usage: 'tell [topic] "TEXT" [--now]', summary: "Send a message to the session that is running", group: "Work" },
+  stop: { run: cmd.cmdStop, usage: "stop [topic]", summary: "Stop the running session; it can be continued", group: "Work" },
+  demo: { run: cmd.cmdDemo, usage: "demo [topic] [--quick] [--frames N]", summary: "Run the experiment harness offline with local memory", group: "Work" },
 
   topic: { run: cmd.cmdTopic, usage: 'topic [list] | topic new <name> --goal "TEXT" [--title T] [--question Q] | topic new [name] --from IDEA-ID | topic switch <name> [--yes]', summary: "List, create or switch research topics", group: "Topics" },
   steer: { run: cmd.cmdSteer, usage: 'steer [topic] ["TEXT"]', summary: "Set the direction for the next sessions, or show it", group: "Topics" },
@@ -59,7 +60,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
 };
 
 function help(): void {
-  out(`${c.bold("everloop")} ${VERSION}: autonomous research on Claude Managed Agents`);
+  out(`${c.bold("everloop")} ${VERSION}: a team of agents that researches and builds, on Claude Managed Agents`);
   out();
   out("Usage: everloop <command> [arguments] [flags], or npm start for the live screen");
   for (const group of GROUPS) {
@@ -79,7 +80,7 @@ function help(): void {
 export function parseArgv(argv: string[]): { args: string[]; flags: cmd.Flags } {
   const args: string[] = [];
   const flags: cmd.Flags = {};
-  const valueFlags = new Set(["note", "title", "out", "frames", "goal", "question", "from", "about", "cap", "add"]);
+  const valueFlags = new Set(["note", "title", "out", "frames", "goal", "question", "from", "about", "cap", "add", "must", "style", "files", "repo"]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === "--") {
@@ -118,7 +119,7 @@ export function loadEnvFile(root: string): void {
 async function live(): Promise<number> {
   const paths = cmd.resolveCtxPaths();
   loadEnvFile(paths.root);
-  await new LiveScreen({ client: createClient(), paths, terminal: new RealTerminal(), command: main }).run();
+  await new LiveScreen({ client: createClient(), paths, terminal: new RealTerminal(), command: main, openFolder }).run();
   return 0;
 }
 

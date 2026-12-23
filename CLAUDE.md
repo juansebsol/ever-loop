@@ -17,6 +17,9 @@ to Managed Agents: explain platform decisions in plain words. Say "topic"
 and "session" (one work shift), not "project" or "run"; internal type names
 still say project (`ProjectConfig`, `LoadedProject`).
 
+Three kinds of work (`mode`): `research`, `explore` (finds new topics) and
+`build` (makes something the owner describes, such as a client's website).
+
 ## Owner's rules (do not relax without asking)
 
 - Do not modify the production RePixel repository without approval. Never
@@ -49,18 +52,24 @@ still say project (`ProjectConfig`, `LoadedProject`).
   `live/` the live screen: `app.ts` state, menus and actions, `menu.ts` where
   each command is in the menus, `view.ts` pure drawing, `activity.ts` events to
   clock, log and steps, `terminal.ts`).
-  `topics.ts` (active topic, direction, ideas), `github.ts` (repo check).
+  `topics.ts` (active topic, direction, ideas), `builds.ts` (new builds, their
+  files, the owner's approval), `github.ts` (repo check).
   Modules: `config` (schema, YAML loading, cron math), `budget` (policy,
   preflight, spend ledger), `anthropic` (client, provision, sessions,
-  deployments, prompt rendering, harness upload, pricing), `memory` (remote
+  deployments, prompt rendering, upload of the harness or of a build's files
+  (`attachment.ts`), pricing), `memory` (remote
   and local backends, layout), `experiments` (record schema, ledger audit),
   `providers` (GPU interface, catalog, local simulation, trusted registry),
   `reports`.
 - `prompts/`: `manager.md`, `researcher.md`, `developer.md` (system prompts),
   `protocol-{research,explore}.md` (rendered into the manager's), and
-  `kickoff-{research,explore}.md` (first message of a session).
+  `kickoff-{research,explore}.md` (first message of a session). Builds have
+  their own set (`*-build.md`). `shared-{cost,money,safety}.md` are part of both
+  managers' instructions.
 - `lab.yaml` (shared settings), merged under `topics/<name>/everloop.yaml`
   (+ `memory-seed/`, `direction.md`). `topics/exploration` has `mode: explore`.
+- `builds/<name>/` (git-ignored, may be client work): `everloop.yaml`, `files/` from
+  the owner, `approval.md`. Created by `createBuild()`, never by hand in the repo.
 - `research/video-upscaling/` Python harness `vreuse` (numpy only). Its
   `experiments/EXP-0001.json` is the first pre-registered experiment.
 - `research/exploration/papers.py` collects recent papers for exploration sessions
@@ -193,6 +202,17 @@ still say project (`ProjectConfig`, `LoadedProject`).
   "Continue a session" offers every stopped session of the last 7 days; one of
   another topic switches to that topic first. The owner wants exploration to
   look for cool things to build as well as to research, not only video.
+- Builds (December 2026, the owner chose "option A"): the team plans and stops, the
+  owner approves or asks for changes, then it builds. The yes is a money gate:
+  planning has its own small cap, and `answerBuild()` raises it (same session, if it
+  can be continued and has the current files) or starts a new session. The approved
+  checklist is copied to `approval.md`, so later changes to it show. Builds run
+  beside the active topic like exploration, are never the active topic, never on a
+  schedule, and exploration is not told about them. Results go to
+  `builds/<date>-<name>/` in the results repository or to a repository of their own.
+- The owner approved the open web for builds only; research keeps its allowlist.
+  The team never puts anything online. Option B (three versions, an independent
+  tester, a taste profile, a nightly job list) was offered and not chosen.
 - Budget ceilings, the one-session rule and the one-schedule rule apply across
   all topics.
 - Polling instead of webhooks (no public endpoint).
@@ -212,7 +232,7 @@ still say project (`ProjectConfig`, `LoadedProject`).
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 83 TypeScript and 45
+repository) and the live screen. `npm run check` runs 99 TypeScript and 45
 Python tests.
 
 The video-upscaling team was provisioned on 2026-12-21 and read back to verify
@@ -229,6 +249,11 @@ yet, because a continued session keeps its old ones; compare the next one with
 those numbers. Not yet done (needs the owner's approval in that conversation):
 any schedule.
 
+Builds are finished and tested with a fake client; no build session has run yet, so
+its cost is unknown. Not known either: whether the `read` tool shows pictures in the
+sandbox (the docs do not say), and whether files of an idle session survive for days
+(the instructions cope with an empty disk).
+
 The owner ran two exploration sessions on 2026-12-22 (UTC): $5.24 in 12 minutes
 and $6.11 in 15 minutes, each with a $20 cap, nine ideas together. Both ended by
 themselves: the instructions ask for few ideas and few rounds, and the manager
@@ -237,8 +262,9 @@ thinks of ideas first and then searches whether they exist: 250 searches, but
 only 15 different arXiv papers opened, and 50 of 122 page loads failed, mostly
 `too_many_requests`. The owner finds the result random and wants ideas that
 start from strong papers worth implementing. Exploring was rebuilt for that
-(paper tool, rounds, marks); no session has run that way yet, so compare the next
-one with these numbers. Message headlines work live.
+(paper tool, rounds, marks). The first session that way, on the same day: $20.03 in
+30 minutes, cut off at its $20 cap, 600 papers seen, 28 read properly, eleven new
+ideas. Message headlines work live.
 `tell`, `stop`, `continue --add`,
 `schedule --apply` and the live screen's actions on a running session are tested
 with a fake client only; the live screen has read the finished real session.

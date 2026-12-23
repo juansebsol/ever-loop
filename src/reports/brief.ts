@@ -70,6 +70,8 @@ const quote = (text: string) => text.split("\n").map((l) => `> ${l}`.trimEnd()).
 
 export async function buildSessionBrief(opts: {
   topic: { name: string; title: string };
+  /** The owner has not approved the plan of this build yet. */
+  planWaiting?: boolean;
   session: SessionSpend;
   story: SessionStory;
   memory: MemoryBackend;
@@ -126,6 +128,16 @@ export async function buildSessionBrief(opts: {
       `- Let it review, write up and publish what it has: \`everloop continue ${topic.name} --wrap-up\``,
       `- Give it more money to go on: \`everloop continue ${topic.name} --add 10\``,
       `- Leave it. The next \`everloop run ${topic.name}\` starts from what is in memory.`,
+      "",
+    );
+  }
+  if (opts.planWaiting && story.stopReason === "end_turn") {
+    lines.push(
+      "## The plan is waiting for you",
+      "",
+      `- Read it: \`everloop build plan ${topic.name}\``,
+      `- Approve it and let the team build: \`everloop build approve ${topic.name} --cap 15\``,
+      `- Ask for changes: \`everloop build change ${topic.name} "what should change" --cap 5\``,
       "",
     );
   }

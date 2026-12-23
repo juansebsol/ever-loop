@@ -17,11 +17,11 @@ import { renderReadme } from "../src/memory/layout.ts";
 import { ROOT, projectConfig } from "./helpers.ts";
 
 const PROMPTS = join(ROOT, "prompts");
-const inputs = { agentId: "agent_x", agentVersion: 3, environmentId: "env_x", memoryStoreId: "memstore_x", harnessFileId: "file_x", kickoff: "go", title: "t", trigger: "manual" as const };
+const inputs = { agentId: "agent_x", agentVersion: 3, environmentId: "env_x", memoryStoreId: "memstore_x", attachmentId: "file_x", kickoff: "go", title: "t", trigger: "manual" as const };
 
 function prompt(c: ReturnType<typeof projectConfig>, role: Role, repo = false): string {
   return renderRolePrompt(PROMPTS, c, role, {
-    harnessMountPath: c.harness ? "/mnt/session/uploads/harness.tar.gz" : null,
+    attachmentPath: c.harness ? "/mnt/session/uploads/harness.tar.gz" : null,
     resultsMountPath: repo ? "/workspace/results" : null,
     agentNames: { researcher: agentName(c, "researcher"), developer: agentName(c, "developer") },
   });

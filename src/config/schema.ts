@@ -48,10 +48,27 @@ export const projectConfigSchema = z
     name: slug,
     title: z.string().min(1).max(200),
     objective: z.string().min(20).max(4000),
-    research_question: z.string().min(10).max(2000),
+    /** Required, except for a build. */
+    research_question: z.string().min(10).max(2000).optional(),
 
-    /** `research` runs experiments on the topic; `explore` looks for new topics to propose. */
-    mode: z.enum(["research", "explore"]).default("research"),
+    /**
+     * `research` runs experiments on the topic; `explore` looks for new topics to
+     * propose; `build` plans something, and makes it once the owner approved the plan.
+     */
+    mode: z.enum(["research", "explore", "build"]).default("research"),
+
+    /** Only for `mode: build`; `objective` says what to build. */
+    build: z
+      .object({
+        /** Its folder in the results repository; "." when the repository is only for this build. */
+        folder: z.string().regex(/^(\.|[a-z0-9][a-z0-9-]*(\/[a-z0-9][a-z0-9-]*)*)$/, "use lowercase letters, digits, dashes and slashes, or a single dot"),
+        /** What it must have or never do. */
+        must_have: z.string().max(4000).optional(),
+        /** Sites, apps or styles the owner likes. */
+        style: z.string().max(4000).optional(),
+      })
+      .strict()
+      .optional(),
 
     team: z
       .object({
@@ -194,7 +211,11 @@ export const projectConfigSchema = z
       )
       .default([]),
   })
-  .strict();
+  .strict()
+  .superRefine((c, ctx) => {
+    if (c.mode !== "build" && !c.research_question) ctx.addIssue({ code: "custom", path: ["research_question"], message: "required" });
+    if ((c.mode === "build") !== Boolean(c.build)) ctx.addIssue({ code: "custom", path: ["build"], message: "belongs to mode: build, and is required there" });
+  });
 
 export type ProjectConfig = z.infer<typeof projectConfigSchema>;
 export type ProjectConfigInput = z.input<typeof projectConfigSchema>;

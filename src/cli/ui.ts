@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { styleText } from "node:util";
 import { basename } from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -137,3 +138,9 @@ export async function confirm(question: string): Promise<boolean> {
 }
 
 export class UserError extends Error {}
+
+/** Show a folder in the file manager. Its place is always printed too, so a failure needs no message. */
+export function openFolder(path: string): void {
+  const command = process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer" : "xdg-open";
+  spawn(command, [path], { stdio: "ignore", detached: true }).on("error", () => {}).unref();
+}
