@@ -76,7 +76,11 @@ Three kinds of work (`mode`): `research`, `explore` (finds new topics) and
   `experiments/EXP-0001.json` is the first pre-registered experiment.
 - `research/exploration/papers.py` collects recent papers for exploration sessions
   (standard library only); it reaches the sandbox as that topic's `harness`.
-- `configs/trusted-benchmarks.json`.
+- `office/` the team in 3D in a browser (branch `dev/office`, on trial, December 2026), with
+  its own `package.json`. `server.ts` is a Node server on 127.0.0.1 only: `server/`
+  answers `/api/*` by importing `../src` directly, Next.js draws the page. `world/` is who
+  walks where and says what (no graphics, tested), `scene/` draws it with three.js,
+  `ui/` has the panels. `src/` knows nothing about it, and the CLI must not change for it.
 - `.everloop/` local state (git-ignored): `active-topic`,
   `topics/<name>/state.json` (resource ids, fingerprints, applied schedule),
   demo memory, mirror, outputs.
@@ -105,6 +109,11 @@ Three kinds of work (`mode`): `research`, `explore` (finds new topics) and
   "run: everloop ..." hints into menu names. A command that asks with
   `confirm()` needs a flag that skips the question (`--yes`); the menu asks
   itself.
+- The office: `npm --prefix office start` (builds first), `run dev` while changing it, `run check`
+  for its types and tests. Actions go through `server/actions.ts`, which calls the same functions as the
+  CLI, so all limits hold there; the page asks for a yes that names the amount. It
+  takes its menu names from `PLACES`, and a test fails if a command has no place in it.
+  Try actions with `tests/fake-client.ts` and a copied workspace, never on the real account.
 - Tests: `npm run check` (tsc, node:test, pytest). The TS suite also runs
   the Python harness and validates its records against the zod schema.
   `tests/fake-client.ts` stands in for the API; it does not validate requests.
@@ -185,6 +194,12 @@ Three kinds of work (`mode`): `research`, `explore` (finds new topics) and
   headline and one or two plain sentences; `digest()` in `activity.ts` reads
   them, and falls back to the first telling sentences of older messages. No
   model call summarizes anything.
+- The office (December 2026, asked for by the owner as a test: "a Sims kind of UI" beside
+  the CLI, on its own branch): messages between agents are acted out as walks and
+  speech bubbles with their headline. Only messages of the last 90 seconds are acted out
+  live; finished sessions can be watched again with a time slider, without cost. No
+  model call, and nothing that has to stay on: it reads what the live screen reads,
+  only while a browser tab is in view.
 - Lists whose entries need reading show the one under the cursor in full above the
   list (`detail` of a menu level, `renderDetail`), so that nothing has to be opened
   first. The owner asked for this for the ideas.

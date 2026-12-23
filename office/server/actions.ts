@@ -1,0 +1,231 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { z } from "zod";
+import { answerBuild, continueSession, downloadOutputs, messageSession, raiseCap, startSession, stopSession, wrapUpRunning, WRAP_UP_USD } from "../../src/anthropic/sessions.ts";
+import { createBuild, filesDir, nameProblem } from "../../src/builds.ts";
+import { requireTopic, resultsToken } from "../../src/cli/commands.ts";
+import type { LoadedProject } from "../../src/config/load.ts";
+import { checkResultsRepository } from "../../src/github.ts";
+import { DIRECTION_PATH } from "../../src/memory/layout.ts";
+import { projectStateDir } from "../../src/paths.ts";
+import { addRule, ensureRules, listRules, removeRule } from "../../src/rules.ts";
+import { ROLES } from "../../src/anthropic/resources.ts";
+import { readState } from "../../src/state.ts";
+import { activeTopic, addDirection, EXPLORATION_TOPIC, IDEAS_PATH, markIdea, parseIdeas } from "../../src/topics.ts";
+import type { Office } from "./office.ts";
+
+/**
+ * Everything the owner can do from the office. The browser asks for a yes
+ * before it sends an action that may spend money, and names the amount. The
+ * limits themselves are checked here, by the same functions the CLI uses.
+ */
+
+const text = (max: number) => z.string().trim().max(max);
+const name = z.string().regex(/^[a-z][a-z0-9-]{1,47}$/, "use lowercase letters, digits and dashes, starting with a letter");
+const note = text(20_000).optional();
+const spend = {
+  usd: z.number().min(0.5).max(1000),
+  /** The owner saw that it goes over today's limit, and said yes. */
+  overDaily: z.boolean().default(false),
+  withoutPublishing: z.boolean().default(false),
+};
+
+export const actionSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("tell"), session: z.string(), text: text(20_000).min(1), now: z.boolean() }),
+  z.object({ action: z.literal("raise"), session: z.string(), usd: spend.usd, overDaily: spend.overDaily, note }),
+  z.object({ action: z.literal("wrap-up"), session: z.string() }),
+  z.object({ action: z.literal("stop"), session: z.string() }),
+  z.object({ action: z.literal("start"), topic: name, note, ...spend }),
+  z.object({ action: z.literal("continue"), session: z.string(), wrapUp: z.boolean(), note, usd: spend.usd, overDaily: spend.overDaily }),
+  z.object({ action: z.literal("answer"), build: name, kind: z.enum(["approve", "change", "more"]), note, ...spend }),
+  z.object({ action: z.literal("new-build"), name, goal: text(20_000).min(20, "please say a little more, in a sentence or two"), repository: z.string().optional(), askFirst: z.boolean() }),
+  z.object({ action: z.literal("update-team"), topic: name }),
+  z.object({ action: z.literal("mark-idea"), id: z.string(), verdict: z.enum(["more", "no"]).nullable(), note }),
+  z.object({ action: z.literal("idea-to-topic"), id: z.string() }),
+  z.object({ action: z.literal("new-topic"), name, goal: text(4000).min(20, "please say a little more, in a sentence or two") }),
+  z.object({ action: z.literal("switch-topic"), topic: name }),
+  z.object({ action: z.literal("steer"), topic: name, text: text(20_000).min(1) }),
+  z.object({ action: z.literal("add-rule"), role: z.enum(ROLES), text: text(2000).min(1) }),
+  z.object({ action: z.literal("remove-rule"), role: z.enum(ROLES), index: z.number().int().min(0), rule: z.string() }),
+  z.object({ action: z.literal("open-rules"), role: z.enum(ROLES) }),
+  z.object({ action: z.literal("open-build-files"), build: name }),
+  z.object({ action: z.literal("open-results"), topic: name }),
+  z.object({ action: z.literal("schedule-on"), topic: name }),
+  z.object({ action: z.literal("pause"), topic: name, paused: z.boolean() }),
+  z.object({ action: z.literal("sync") }),
+  z.object({ action: z.literal("schema") }),
+]);
+
+export type Action = z.input<typeof actionSchema>;
+
+const usd = (n: number) => `$${n.toFixed(2)}`;
+
+/** Do it, and say in a sentence what happened. */
+export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<string> {
+  const { client, paths } = o;
+  switch (a.action) {
+    case "tell":
+      await messageSession(client, running(o, a.session).id, a.text, { now: a.now });
+      return a.now ? "Sent. The team was interrupted to read it." : "Sent. The manager reads it at its next step.";
+
+    case "raise": {
+      const s = running(o, a.session);
+      const r = await raiseCap({ client, paths, project: requireTopic(s.topic!, paths), sessionId: s.id, addUsd: a.usd, note: a.note || undefined, ignoreDaily: a.overDaily });
+      return `The session may now spend up to ${usd(r.capUsd)}.`;
+    }
+
+    case "wrap-up": {
+      const r = await wrapUpRunning({ client, paths, sessionId: running(o, a.session).id });
+      return `The team was asked to finish. The session's cap is now ${usd(r.capUsd)}.`;
+    }
+
+    case "stop":
+      await stopSession(client, running(o, a.session).id);
+      return "The team was told to stop. That can take a moment.";
+
+    case "start": {
+      const project = await getReady(o, a.topic, a.withoutPublishing);
+      await startSession({ client, paths, project, note: a.note || undefined, resultsToken: resultsToken(project), capUsd: a.usd, ignoreDaily: a.overDaily });
+      return "Started. It runs in Anthropic's cloud, so you can close this page at any time.";
+    }
+
+    case "continue": {
+      const s = o.sessions.find((x) => x.id === a.session);
+      if (!s?.topic) throw new Error("that session is not one of EverLoop's recent sessions");
+      if (!o.isBeside(s.topic) && s.topic !== activeTopic(paths)) await o.run(["topic", "switch", s.topic, "--yes"]);
+      else await wake(o, s.topic);
+      const addUsd = a.wrapUp ? WRAP_UP_USD : a.usd;
+      await continueSession({ client, paths, project: requireTopic(s.topic, paths), sessionId: s.id, addUsd, wrapUp: a.wrapUp, note: a.note || undefined, ignoreDaily: a.overDaily });
+      return `The session is running again, with up to ${usd(addUsd)} more.`;
+    }
+
+    case "answer": {
+      const project = await getReady(o, a.build, a.withoutPublishing);
+      if (a.kind === "change" && !a.note) throw new Error("say what should change");
+      await answerBuild({ client, paths, project, kind: a.kind, note: a.note || undefined, usd: a.usd, resultsToken: resultsToken(project), ignoreDaily: a.overDaily });
+      return `The team is at work, for up to ${usd(a.usd)}. You can close this page at any time.`;
+    }
+
+    case "new-build": {
+      const problem = nameProblem(paths, a.name) ?? (a.repository ? await repositoryProblem(a.repository) : null);
+      if (problem) throw new Error(problem);
+      createBuild(paths, { name: a.name, goal: a.goal, repository: a.repository || undefined, askFirst: a.askFirst });
+      return `${a.name} is saved. Nothing has started yet.`;
+    }
+
+    case "update-team":
+      await o.run(["provision", a.topic]);
+      if (o.teamNeeds(requireTopic(a.topic, paths))) throw new Error("the team is still not up to date");
+      return "The team is up to date.";
+
+    case "mark-idea": {
+      const mark = await markIdea(o.memory(EXPLORATION_TOPIC), await idea(o, a.id), a.verdict, a.note);
+      return mark ? "Saved. The next exploring session reads it first." : "Your mark is removed.";
+    }
+
+    case "idea-to-topic": {
+      const { slug } = await idea(o, a.id);
+      await o.run(["topic", "new", "--from", a.id]);
+      return `The topic ${slug} is created. Switch to it when you want the team to work on it.`;
+    }
+
+    case "new-topic":
+      await o.run(["topic", "new", a.name, "--goal", a.goal]);
+      return `The topic ${a.name} is created. Switch to it when you want the team to work on it.`;
+
+    case "switch-topic": {
+      const before = activeTopic(paths);
+      await o.run(["topic", "switch", a.topic, "--yes"]);
+      return `The topic is now ${a.topic}.${before && before !== a.topic ? ` ${before} is paused and keeps everything it learned.` : ""}`;
+    }
+
+    case "steer": {
+      const direction = addDirection(requireTopic(a.topic, paths).dir, a.text);
+      if (readState(paths, a.topic).memory_store_id) await o.memory(a.topic).write(DIRECTION_PATH, direction);
+      return "Saved. It applies from the next session on, until you change it.";
+    }
+
+    case "add-rule":
+      addRule(paths, a.role, a.text);
+      return "Added. Every team gets it before its next session.";
+
+    case "remove-rule":
+      // The file may have been edited since the list was shown.
+      if (listRules(paths, a.role)[a.index] !== a.rule) throw new Error("the rules changed meanwhile, so nothing was removed. Look at the list again");
+      return `Removed: ${removeRule(paths, a.role, a.index)}`;
+
+    case "open-rules": {
+      const file = ensureRules(paths, a.role);
+      o.open(file);
+      return `Opened ${file}`;
+    }
+
+    case "open-build-files": {
+      const folder = filesDir(requireTopic(a.build, paths).dir);
+      mkdirSync(folder, { recursive: true });
+      o.open(folder);
+      return `Put them into ${folder}. The team gets them in a new session.`;
+    }
+
+    case "open-results":
+      for (const s of o.sessions.filter((x) => x.topic === a.topic)) {
+        if (!(await downloadOutputs(client, paths, a.topic, s.id)).length) continue;
+        const folder = join(projectStateDir(paths, a.topic), "sessions", s.id, "outputs");
+        o.open(folder);
+        return `Opened ${folder}`;
+      }
+      return "The team has not made any pictures or files yet.";
+
+    case "schedule-on":
+      if (!requireTopic(a.topic, paths).config.schedule.enabled) {
+        throw new Error(`automatic sessions are switched off in topics/${a.topic}/everloop.yaml. To allow them, set enabled to true under schedule in that file`);
+      }
+      return o.run(["schedule", a.topic, "--apply", "--yes"]);
+
+    case "pause":
+      await o.run([a.paused ? "pause" : "resume", a.topic]);
+      return a.paused ? `${a.topic} is paused: no new sessions until you resume it. A session that is running goes on.` : `${a.topic} can start sessions again.`;
+
+    case "sync":
+      if (!o.project) throw new Error("there is no topic yet; create one first");
+      return o.run(["sync", o.project.config.name]);
+
+    case "schema":
+      return o.run(["schema"]);
+  }
+}
+
+/** The page may show a session that has ended meanwhile, or another one. */
+function running(o: Office, id: string) {
+  const s = o.running();
+  if (!s || s.id !== id) throw new Error("that session is not running any more");
+  return s;
+}
+
+async function getReady(o: Office, topic: string, withoutPublishing: boolean): Promise<LoadedProject> {
+  if (o.running()) throw new Error("a session is running, and only one can run at a time. Wrap it up or stop it first; you can continue it later");
+  const project = requireTopic(topic, o.paths);
+  const { publishing } = o.ready(topic);
+  if (publishing && !withoutPublishing) throw new Error(publishing);
+  await wake(o, topic);
+  return project;
+}
+
+/** Switching to a topic ends its pause. What runs beside the topic needs no switch, so it has to be allowed again. */
+async function wake(o: Office, topic: string): Promise<void> {
+  const st = readState(o.paths, topic);
+  if (o.isBeside(topic) && st.paused && !st.deployment_id) await o.run(["resume", topic]);
+}
+
+async function idea(o: Office, id: string) {
+  const text = await o.memory(EXPLORATION_TOPIC).read(IDEAS_PATH);
+  const found = text === null ? undefined : parseIdeas(text).ideas.find((i) => i.id === id);
+  if (!found) throw new Error(`${id} is not on the list any more`);
+  return found;
+}
+
+async function repositoryProblem(url: string): Promise<string | null> {
+  if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(url)) return "the address should look like https://github.com/you/bakery-site";
+  const problem = (await checkResultsRepository(url, "main", process.env.EVERLOOP_GITHUB_TOKEN, "EVERLOOP_GITHUB_TOKEN")).find((f) => f.ok === false);
+  return problem ? problem.message.replace(/^results repository: /, "") : null;
+}

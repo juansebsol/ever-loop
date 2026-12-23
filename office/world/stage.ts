@@ -1,0 +1,200 @@
+import type { FeedItem, OfficeState, Person, SessionInfo, Story } from "../server/types.ts";
+import { World, type Wanted } from "./world.ts";
+
+/**
+ * Turns what happens in a session into what happens in the office: live, or
+ * from the beginning when a session is watched again.
+ */
+
+/** A message older than this is read in the updates; nobody walks over to say it again. */
+const FRESH_MS = 90_000;
+/** Seconds of the session per second of watching, while nobody talks. */
+const REPLAY_SPEED = 30;
+/** A manager who did nothing for this long is waiting for the others. */
+const BUSY_MS = 25_000;
+
+export interface Replay {
+  session: SessionInfo;
+  feed: FeedItem[];
+  from: number;
+  to: number;
+  /** The moment of the session that is shown. */
+  at: number;
+  playing: boolean;
+  speed: number;
+}
+
+/** Someone as shown now, live or at a moment of a session watched again. */
+export interface Seen extends Wanted {
+  seconds: number | null;
+  costUsd: number | null;
+  stopped: boolean;
+}
+
+export class Stage {
+  readonly world: World;
+  state: OfficeState | null = null;
+  /** Everything of the session shown live, in the order it happened. */
+  feed: FeedItem[] = [];
+  seq = 0;
+  people: Seen[] = [];
+  replay: Replay | null = null;
+  /** Goes up when something changed that is shown outside the 3D view. */
+  version = 0;
+  #told = new Set<string>();
+  #next = 0;
+
+  constructor(world = new World()) {
+    this.world = world;
+  }
+
+  /** The session shown, live or watched again. */
+  get session(): SessionInfo | null {
+    return this.replay?.session ?? this.state?.session ?? null;
+  }
+
+  /** What was said and done up to the moment shown. */
+  get history(): FeedItem[] {
+    return this.replay ? this.replay.feed.slice(0, this.#next) : this.feed;
+  }
+
+  receive(state: OfficeState, now = Date.now()): void {
+    const before = this.state;
+    const other = before === null || state.session?.id !== before.session?.id;
+    this.state = state;
+    if (other) {
+      this.feed = [];
+      this.seq = 0;
+      this.#told.clear();
+    }
+    this.seq = Math.max(this.seq, ...state.feed.map((f) => f.seq));
+    if (state.feed.length) this.feed = [...this.feed, ...state.feed].sort((a, b) => a.at.localeCompare(b.at));
+    this.version++;
+    if (this.replay) return;
+    this.#showLive(other, now);
+    for (const item of state.feed.toSorted((a, b) => a.at.localeCompare(b.at))) this.#tell(item, now - Date.parse(item.at) < FRESH_MS);
+  }
+
+  #showLive(placed: boolean, now = Date.now()): void {
+    const s = this.state!;
+    const doing = new Map(this.feed.filter((f) => f.step).map((f) => [f.who, f.text]));
+    this.people = s.session
+      ? s.session.people.map((p) => ({ ...who(p), state: p.state === "stopped" ? "done" : p.state, doing: p.state === "working" ? (doing.get(p.name) ?? "") : "", seconds: p.seconds, costUsd: p.costUsd, stopped: p.state === "stopped" }))
+      : s.team.map((p) => ({ ...p, state: "done", doing: "", seconds: null, costUsd: null, stopped: false }));
+    this.#want(placed, now);
+  }
+
+  /** The manager first, then whoever came last: they get a place in the lounge before the others. */
+  #want(placed: boolean, now: number): void {
+    const joined = new Map(this.session?.people.map((p) => [p.name, Math.min(now, Date.parse(p.joinedAt))]));
+    this.world.want(this.people.toSorted((a, b) => Number(b.role === "manager") - Number(a.role === "manager") || (joined.get(b.name) ?? 0) - (joined.get(a.name) ?? 0)), placed);
+    if (placed) this.world.board = this.history.findLast((f) => f.headline && f.who === "Manager" && !f.to)?.headline ?? "";
+  }
+
+  #tell(item: FeedItem, aloud: boolean): void {
+    if (!item.headline || this.#told.has(item.id)) return;
+    this.#told.add(item.id);
+    const owner = item.who === "You";
+    if (!owner && !this.people.some((p) => p.name === item.who)) return;
+    if (aloud) this.world.say({ id: item.id, from: owner ? null : item.who, to: item.to ?? (owner ? "Manager" : null), text: item.headline });
+    else if (item.who === "Manager" && !item.to) this.world.board = item.headline;
+  }
+
+  // -------------------------------------------------------------------------
+  // Watching a session again
+
+  watch({ session, feed }: Story): void {
+    const sorted = feed.toSorted((a, b) => a.at.localeCompare(b.at));
+    const from = Date.parse(session.people[0]?.joinedAt ?? session.createdAt);
+    const to = Math.max(from, ...sorted.slice(-1).map((f) => Date.parse(f.at)));
+    this.replay = { session: { ...session, running: false }, feed: sorted, from, to, at: from, playing: true, speed: 1 };
+    this.seek(from);
+  }
+
+  seek(at: number): void {
+    const r = this.replay;
+    if (!r) return;
+    r.at = Math.min(r.to, Math.max(r.from, at));
+    this.#next = r.feed.findIndex((f) => Date.parse(f.at) > r.at);
+    if (this.#next < 0) this.#next = r.feed.length;
+    this.#showThen(true);
+  }
+
+  play(playing: boolean): void {
+    const r = this.replay!;
+    if (playing && r.at >= r.to) this.seek(r.from);
+    r.playing = playing;
+    this.version++;
+  }
+
+  speed(speed: number): void {
+    this.replay!.speed = speed;
+    this.version++;
+  }
+
+  backToNow(): void {
+    this.replay = null;
+    this.world.pace = 1;
+    this.#showLive(true);
+    this.version++;
+  }
+
+  #showThen(placed: boolean): void {
+    const r = this.replay!;
+    this.people = peopleAt(r.session, r.feed.slice(0, this.#next), r.at, r.at >= r.to);
+    this.#want(placed, r.at);
+    this.version++;
+  }
+
+  tick(seconds: number): void {
+    const r = this.replay;
+    if (r) {
+      this.world.pace = r.playing ? r.speed : 0;
+      // While people talk, time nearly stands still, or they would fall behind.
+      const talks = this.world.talks;
+      if (r.playing && r.at < r.to && talks < 3) {
+        r.at = Math.min(r.to, r.at + Math.min(seconds, 0.1) * 1000 * REPLAY_SPEED * r.speed * (talks ? 0.1 : 1));
+        const before = this.#next;
+        const told: FeedItem[] = [];
+        while (this.#next < r.feed.length && Date.parse(r.feed[this.#next]!.at) <= r.at) {
+          const item = r.feed[this.#next++]!;
+          told.push(item);
+          if (item.headline) break; // one message at a time
+        }
+        if (this.#next !== before || r.at >= r.to) {
+          this.#showThen(false);
+          for (const { id, headline, who, to } of told) if (headline) this.world.say({ id, from: who === "You" ? null : who, to: to ?? (who === "You" ? "Manager" : null), text: headline });
+        }
+        if (r.at >= r.to) r.playing = this.world.talks > 0;
+      } else if (r.playing && r.at >= r.to && !talks) {
+        r.playing = false;
+        this.version++;
+      }
+    }
+    this.world.tick(seconds);
+  }
+}
+
+const who = ({ name, role }: Person) => ({ name, role });
+
+/** Who was there at a moment of a session, and what they were doing. */
+export function peopleAt(session: SessionInfo, feed: readonly FeedItem[], at: number, over: boolean): Seen[] {
+  const step = new Map<string, string>();
+  const task = new Map<string, number>();
+  const report = new Map<string, number>();
+  let manager = 0;
+  for (const f of feed) {
+    const time = Date.parse(f.at);
+    if (f.step) step.set(f.who, f.text);
+    if (f.who === "Manager") manager = time;
+    if (f.who === "Manager" && f.to) task.set(f.to, time);
+    if (f.to === "Manager" && f.who !== "You") report.set(f.who, time);
+  }
+  const present = session.people.filter((p) => Date.parse(p.joinedAt) <= at);
+  const working = (p: Person) => !over && (task.get(p.name) ?? Date.parse(p.joinedAt)) >= (report.get(p.name) ?? 0);
+  const others = present.some((p) => p.role !== "manager" && working(p));
+  return present.map((p) => {
+    const state = p.role !== "manager" ? (working(p) ? "working" : "done") : over ? "done" : others && at - manager > BUSY_MS ? "waiting" : "working";
+    return { ...who(p), state, doing: state === "working" ? (step.get(p.name) ?? "") : "", seconds: null, costUsd: null, stopped: false };
+  });
+}

@@ -190,6 +190,21 @@ The team commits there as "EverLoop", not under your name.
 Without it, everything still works: results stay in memory and in the session
 outputs, which `npm run everloop -- sync` downloads.
 
+## The office
+
+On trial: the team as little people in a 3D office, in your browser. You see
+who works on what, they walk over to each other to talk, and a click on a person or a
+bubble shows everything they said. All menus of the live screen are there too.
+
+```bash
+npm --prefix office install   # once
+npm --prefix office start     # then open http://localhost:4310
+```
+
+Looking is free. Under "Read", "All sessions", you can watch any session of the last weeks
+again. The office only answers your own computer, uses the same limits as the
+CLI, and asks before it spends anything. Closing it does not stop a session.
+
 ## Commands
 
 | | |
