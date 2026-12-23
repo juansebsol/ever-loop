@@ -225,7 +225,8 @@ Three kinds of work (`mode`): `research`, `explore` (finds new topics) and
   from the owner's private okf-context-library (tech stack, ground rules); its Docs
   folder habits were left out, because the team keeps its plan in memory.
   The owner chose the other designer rules (from published design guides) and Turso
-  as the database.
+  as the database, and had the manager and researcher rules added from published
+  guides for agent teams. Rules only say what `prompts/` does not say already.
 - Budget ceilings, the one-session rule and the one-schedule rule apply across
   all topics.
 - Polling instead of webhooks (no public endpoint).
