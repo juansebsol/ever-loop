@@ -356,7 +356,6 @@ export class Office {
       atWork: atWork.map((s) => ({ id: s.id, title: this.#titleOf(s.topic!), costUsd: s.listCostUsd, capUsd: s.budgetUsd })),
       ...spend,
       sessionUsd: floor.budget.session_usd ?? null,
-      monthlyUsd: floor.budget.monthly_usd ?? null,
       waiting: projects.filter((name) => isBuild(this.paths, name) && this.planWaits(name)),
       used: projects.length > 0,
     };
@@ -397,9 +396,7 @@ export class Office {
   #money({ floor }: FloorStatus, project: LoadedProject | null, except: string | undefined): Money {
     if (project) return this.moneyFor(project, except);
     const { status } = this.#status();
-    const own = status.floors.find((f) => f.floor.id === floor.id)!.spend;
-    const ofFloor = floor.budget.monthly_usd === undefined ? Infinity : floor.budget.monthly_usd - own.monthUsd - own.runningUsd;
-    return { todayUsd: status.todayUsd, dailyUsd: status.limits.dailyUsd, runningUsd: status.runningUsd, leftTodayUsd: status.leftTodayUsd, leftMonthUsd: Math.max(0, Math.min(status.leftMonthUsd, ofFloor)), sessionUsd: floor.budget.session_usd ?? status.limits.sessionUsd };
+    return { todayUsd: status.todayUsd, dailyUsd: status.limits.dailyUsd, runningUsd: status.runningUsd, leftTodayUsd: status.leftTodayUsd, leftMonthUsd: status.leftMonthUsd, sessionUsd: floor.budget.session_usd ?? status.limits.sessionUsd };
   }
 
   #attention({ floor }: FloorStatus, project: LoadedProject | null, running: boolean): string | null {

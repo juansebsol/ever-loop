@@ -7,14 +7,15 @@ import { Scene } from "../scene/Scene.tsx";
 import type { Thing } from "../scene/Room.tsx";
 import type { Action } from "../server/actions.ts";
 import type { BuildingInfo, FeedItem, FloorInfo, OfficeState, SessionInfo } from "../server/types.ts";
-import { hourIn, isDark, lightAt, MIDNIGHT, NOON } from "../world/light.ts";
+import { designOf, type DesignId } from "../world/designs.ts";
+import { DAY_OUTSIDE, hourIn, isDark, lightAt, MIDNIGHT, NOON } from "../world/light.ts";
 import { Stage, teamOf, type Replay, type Seen } from "../world/stage.ts";
 import { readState, readStory, send } from "./api.ts";
 import { clock, day, Item, minutes, Portrait, usd, usdShort } from "./bits.tsx";
 import { jobOn } from "./builds.tsx";
 import { ClockIn } from "./ClockIn.tsx";
 import { OfficeProvider, useOffice, type OfficeTools, type View } from "./context.ts";
-import { BuildingSide, Elevator, Sign, Storey } from "./floors.tsx";
+import { BuildingSide, Elevator, reached, Sign, Storey } from "./floors.tsx";
 import { Panel, titleOf } from "./Panel.tsx";
 
 const ASK_EVERY_MS = 3_000;
@@ -49,7 +50,7 @@ function heightOf(el: HTMLElement | null, tell: (height: number) => void) {
 function useLight(at: number, timeZone: string) {
   const [chosen, setChosen] = useState(() => localStorage.getItem("office light"));
   const hour = chosen === "day" ? NOON : chosen === "night" ? MIDNIGHT : Math.floor(hourIn(timeZone, at) * 20) / 20;
-  const light = useMemo(() => lightAt(hour), [hour]);
+  const [light, daylight] = useMemo(() => [lightAt(hour), lightAt(hour, DAY_OUTSIDE)], [hour]);
   const dark = isDark(light);
   useEffect(() => {
     document.documentElement.dataset.light = dark ? "night" : "day";
@@ -62,7 +63,17 @@ function useLight(at: number, timeZone: string) {
     else localStorage.setItem("office light", next);
     setChosen(same ? null : next);
   };
-  return { light, dark, turn };
+  return { light, daylight, dark, turn };
+}
+
+/** How the building looks is kept in this browser, like the light. */
+function useDesign(): [DesignId, (design: DesignId) => void] {
+  const [design, setDesign] = useState(() => designOf(localStorage.getItem("office building")));
+  const choose = useCallback((to: DesignId) => {
+    localStorage.setItem("office building", to);
+    setDesign(to);
+  }, []);
+  return [design, choose];
 }
 
 export function Office() {
@@ -127,16 +138,16 @@ export function Office() {
   }, [notice]);
 
   const { state } = stage;
-  const visit = useCallback(
+  const goTo = useCallback(
     (to: string | null) => {
       if (to !== stage.going) pick.current = null;
       stage.go(to);
-      setViews([]);
       redraw();
       void ask.current();
     },
     [stage, redraw],
   );
+  const visit = useCallback((to: string | null) => (goTo(to), setViews([])), [goTo]);
   const show = (id: string) => {
     pick.current = id;
     void ask.current();
@@ -192,7 +203,14 @@ export function Office() {
   const [dock, setDock] = useState(130);
   const [top, setTop] = useState(180);
   const composer = useRef<HTMLTextAreaElement>(null);
-  const { light, dark, turn } = useLight(stage.replay?.at ?? Date.now(), state?.timeZone ?? "UTC");
+  const [design, setDesign] = useDesign();
+  /** From inside nothing of it can be seen, so the owner steps out. The choice stays open beside it, where there is room for both. */
+  const redesign = (to: DesignId) => {
+    setDesign(to);
+    if (stage.going !== null) goTo(null);
+    if (small) setViews([]);
+  };
+  const { light, daylight, dark, turn } = useLight(stage.replay?.at ?? Date.now(), state?.timeZone ?? "UTC");
   const measure = useCallback((el: HTMLElement | null) => heightOf(el, setDock), []);
   const measureTop = useCallback((el: HTMLElement | null) => heightOf(el, setTop), []);
   /** The whole building is shown. */
@@ -226,7 +244,7 @@ export function Office() {
     setViews([]);
     composer.current?.focus();
   };
-  const tools: OfficeTools = { stage, state, floor, visit, session, go: (v) => setViews((all) => [...all, v]), open, back, act, busy, watch, compose };
+  const tools: OfficeTools = { stage, state, floor, visit, session, go: (v) => setViews((all) => [...all, v]), open, back, act, busy, watch, compose, design, redesign };
 
   const things: Record<Thing, string> = {
     door: running ? MENUS.session : begin.label,
@@ -264,6 +282,8 @@ export function Office() {
               stage={stage}
               insets={insets}
               light={light}
+              daylight={daylight}
+              design={design}
               chosen={visited}
               still={still}
               things={things}
@@ -312,7 +332,7 @@ export function Office() {
                     ))}
                   </ul>
                 )}
-                <Attention waiting={floor?.waiting ?? []} attention={here ? state.attention : null} replay={stage.replay} onAnswer={(name) => open({ at: "build", name })} />
+                <Attention waiting={floor?.waiting ?? []} attention={here ? state.attention : null} dailyUsd={state.building && reached(state.building.todayUsd, state.building.dailyUsd) ? state.building.dailyUsd : null} replay={stage.replay} onAnswer={(name) => open({ at: "build", name })} onLimit={() => open({ at: "limits" })} />
                 <Team people={here ? stage.people : resting(floor)} chosen={chosen} onChoose={(name) => open({ at: "person", name })} />
                 <nav aria-label="Menu">
                   <Item icon={BookOpen} label={MENUS.read} on={views[0]?.at === "read"} onClick={() => open({ at: "read" })} />
@@ -403,10 +423,15 @@ function Status({ stage: { session: s, replay }, state: { timeZone } }: { stage:
   );
 }
 
-function Attention({ waiting, attention, replay, onAnswer }: { waiting: string[]; attention: string | null; replay: Replay | null; onAnswer(name: string): void }) {
-  if (replay || (!waiting.length && !attention)) return null;
+function Attention({ waiting, attention, dailyUsd, replay, onAnswer, onLimit }: { waiting: string[]; attention: string | null; /** Today's limit, if it is reached. */ dailyUsd: number | null; replay: Replay | null; onAnswer(name: string): void; onLimit(): void }) {
+  if (replay || (!waiting.length && !attention && dailyUsd === null)) return null;
   return (
     <div className="attention">
+      {dailyUsd !== null && (
+        <button type="button" onClick={onLimit}>
+          Your daily limit of {usdShort(dailyUsd)} is reached. Nothing new starts until midnight, unless you raise it.
+        </button>
+      )}
       {waiting.map((name) => (
         <button type="button" key={name} onClick={() => onAnswer(name)}>
           The plan for {name} is waiting for your answer
@@ -485,7 +510,6 @@ function Composer({ field, onSession }: { field: React.RefObject<HTMLTextAreaEle
 /** What this floor costs. The money of the whole building is shown when stepping back. */
 function Money({ building, floor, session, watched, onOpen }: { building: BuildingInfo | null; floor: FloorInfo; session: SessionInfo | null; watched: SessionInfo | null; onOpen(): void }) {
   const cost = !watched && session?.running && session.costUsd !== null && session.capUsd ? { spent: session.costUsd, cap: session.capUsd } : null;
-  const limit = floor.monthlyUsd;
   return (
     <button type="button" className="money" onClick={onOpen} aria-label={PLACES.costs.label}>
       {watched && watched.costUsd !== null && (
@@ -508,17 +532,17 @@ function Money({ building, floor, session, watched, onOpen }: { building: Buildi
         <span>This floor today</span>
         <b>{usd(floor.todayUsd)}</b>
       </span>
-      <span className="limit" data-over={limit !== null && floor.monthUsd > limit}>
+      <span className="limit">
         <span>This month</span>
         <span>
           <b>{usd(floor.monthUsd)}</b>
-          {limit !== null ? ` of ${usdShort(limit)}` : building && ` of ${usdShort(building.monthlyUsd)} shared`}
+          {building && ` of ${usdShort(building.monthlyUsd)} shared`}
         </span>
       </span>
       {building && (
         <span className="limit">
           <span>Left for new work today</span>
-          <b>{usd(Math.max(0, Math.min(building.leftTodayUsd, building.leftMonthUsd, limit === null ? Infinity : limit - floor.monthUsd - floor.runningUsd)))}</b>
+          <b>{usd(Math.min(building.leftTodayUsd, building.leftMonthUsd))}</b>
         </span>
       )}
     </button>

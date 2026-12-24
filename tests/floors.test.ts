@@ -123,10 +123,10 @@ test("a closed floor starts nothing on its own", async () => {
   assert.match(planSchedule(p, loadProject(p, "video-upscaling")).errors.join(), /Research is closed/);
 });
 
-test("the building adds up what floors spend, and a floor can have less than the rest", () => {
+test("the building adds up what floors spend, and a floor only limits one session", () => {
   const p = workspace();
   const floor = addFloor(p, "Marketing", "marketing");
-  changeFloor(p, floor.id, { monthlyUsd: 8 });
+  changeFloor(p, floor.id, { sessionUsd: 8 });
   const project = job(p, "spring-posts", floor.id);
   const at = new Date().toISOString();
   const session = (id: string, topic: string | null, status: string, cost: number, cap: number) =>
@@ -137,7 +137,7 @@ test("the building adds up what floors spend, and a floor can have less than the
   assert.deepEqual([of(floor.id).atWork.length, of(floor.id).spend.monthUsd, of(floor.id).spend.runningUsd], [1, 1, 3]);
   assert.deepEqual([of("research").atWork.length, of("research").spend.monthUsd], [0, 2]);
   assert.deepEqual([b.monthUsd, b.runningUsd, b.leftTodayUsd, b.leftMonthUsd], [3.5, 3, 3.5, 243.5]);
-  assert.deepEqual([project.config.budget.floor_monthly_usd, moneyLeft(p, project, sessions).month, moneyLeft(p, project, sessions, "a").month], [8, 4, 7]);
+  assert.deepEqual([project.config.budget.session_usd, moneyLeft(p, project, sessions).month, moneyLeft(p, project, sessions, "a").month], [8, 243.5, 246.5]);
   assert.equal(moneyLeft(p, loadProject(p, "video-upscaling"), sessions).month, 243.5);
 });
 

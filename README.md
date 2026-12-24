@@ -62,7 +62,10 @@ marketing. In the live screen: "Team and settings", then "Floors". In
   spent its whole cap, so together they stay within your limits for the day and the month.
 - **Clocked in or clocked out:** a floor that is clocked in can spend money right now.
   One that is clocked out costs nothing.
-- **A floor can have limits of its own**, for one session and for a month.
+- **Limits:** you set how much all floors together may spend in a day and in a month
+  ("Spending limits", or "Change the limits" in the office's building view), and you choose
+  an amount each time you start something. When the daily limit is reached, nothing new
+  starts until midnight, unless you allow it for that one session.
 - **Closing a floor** keeps what it made, and you can open it again.
 
 ```bash
@@ -252,6 +255,10 @@ who works on what (the lamp on their desk is lit), they walk over to each other 
 and a click on a person or a bubble shows everything they said. Write to the team in the
 bar at the bottom. All menus of the live screen are there too. Drag to turn the room,
 scroll to get closer.
+
+The building comes in four designs: Brick works, Timber house, Bronze tower and Stone
+hall. Choose one under "Team and settings", "Building design"; floors and teams stay as
+they are. The people on the plaza and the roof are only decoration.
 
 Click a computer to see what is on it: the pictures someone looked at, the files they
 wrote and the commands they ran. It changes while they work, and costs nothing.

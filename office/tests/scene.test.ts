@@ -1,21 +1,35 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { BoxGeometry, Group, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from "three";
 import { fuse, LIVE } from "../scene/fuse.ts";
-import { DAY_ROUND, hourIn, isDark, lightAt, mix } from "../world/light.ts";
+import { designOf, DESIGNS } from "../world/designs.ts";
+import { DAY_OUTSIDE, DAY_ROUND, hourIn, isDark, lightAt, mix } from "../world/light.ts";
 
 test("the light goes around the day without jumps", () => {
   assert.equal(isDark(lightAt(2)), true);
   assert.equal(isDark(lightAt(12)), false);
   assert.equal(isDark(lightAt(22.5)), true);
   assert.deepEqual(lightAt(0), lightAt(24));
-  for (const [hour, light] of DAY_ROUND) assert.deepEqual(lightAt(hour), light);
-  for (let h = 0; h < 24; h += 0.05) {
-    const [a, b] = [lightAt(h), lightAt(h + 0.05)];
-    assert.ok(Math.abs(a.night - b.night) < 0.05 && Math.abs(a.keyStrength - b.keyStrength) < 0.12, `a jump at ${h.toFixed(2)}`);
-    assert.match(a.near, /^#[0-9a-f]{6}$/);
+  for (const day of [DAY_ROUND, DAY_OUTSIDE]) {
+    for (const [hour, light] of day) assert.deepEqual(lightAt(hour, day), light);
+    for (let h = 0; h < 24; h += 0.05) {
+      const [a, b] = [lightAt(h, day), lightAt(h + 0.05, day)];
+      assert.ok(Math.abs(a.night - b.night) < 0.05 && Math.abs(a.keyStrength - b.keyStrength) < 0.12, `a jump at ${h.toFixed(2)}`);
+      assert.match(a.near, /^#[0-9a-f]{6}$/);
+      // The menus follow the light on the floor, also while the whole building is shown.
+      assert.ok(Math.abs(a.night - lightAt(h).night) < 0.05, `another time of day outside at ${h.toFixed(2)}`);
+    }
   }
   assert.deepEqual(mix(lightAt(0), lightAt(12), 1), lightAt(12));
+});
+
+test("the building is Brick works until the owner chooses, and each design has its picture", () => {
+  assert.equal(designOf(null), "brick");
+  assert.equal(designOf("bronze"), "bronze");
+  for (const gone of ["a design from before", "toString", ""]) assert.equal(designOf(gone), "brick");
+  for (const id of Object.keys(DESIGNS)) assert.ok(existsSync(join(import.meta.dirname, `../public/buildings/${id}.jpg`)), id);
 });
 
 test("the light follows the clock of the owner's timezone", () => {

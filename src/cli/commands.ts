@@ -581,10 +581,10 @@ export async function cmdFloors(ctx: Ctx): Promise<void> {
   ]);
   out();
   table(
-    ["FLOOR", "NAME", "NOW", "TODAY", "THIS MONTH", "LIMIT", "TEAM"],
+    ["FLOOR", "NAME", "NOW", "TODAY", "THIS MONTH", "TEAM"],
     b.floors.map((f) => {
       const people = 1 + Object.values(f.floor.agents).reduce((sum, a) => sum + a.count, 0);
-      return [f.floor.id, f.floor.name, clockedIn(f), money(f.spend.todayUsd), money(f.spend.monthUsd), f.floor.budget.monthly_usd ? dollars(f.floor.budget.monthly_usd) : null, `${people} ${people === 1 ? "agent" : "agents"}`];
+      return [f.floor.id, f.floor.name, clockedIn(f), money(f.spend.todayUsd), money(f.spend.monthUsd), `${people} ${people === 1 ? "agent" : "agents"}`];
     }),
   );
   out();
@@ -594,7 +594,7 @@ export async function cmdFloors(ctx: Ctx): Promise<void> {
 export const FLOOR_USAGE = [
   "everloop floor <id>",
   `everloop floor new "NAME" [--team ${Object.keys(TEAMS).join("|")}]`,
-  'everloop floor set <id> [--name "NAME"] [--cap USD|none] [--monthly USD|none] [--about "WHAT EVERYBODY THERE MUST KNOW"]',
+  'everloop floor set <id> [--name "NAME"] [--cap USD|none] [--about "WHAT EVERYBODY THERE MUST KNOW"]',
   "everloop floor close <id>",
   "everloop floor open <id>",
   `everloop floor hire <id> "NAME" --job "WHAT IT DOES" [--can ${ABILITIES.join(",")}] | --role ${READY_MADE.join("|")}  [--model MODEL] [--effort LEVEL] [--count N]`,
@@ -623,17 +623,11 @@ function agentFlags(ctx: Ctx): AgentChanges {
   return Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined));
 }
 
-/** An amount, or null for "none", which removes the limit. */
-function limitFlag(ctx: Ctx, name: "cap" | "monthly"): number | null | undefined {
-  return textFlag(ctx, name) === "none" ? null : usdFlag(ctx, name);
-}
-
 function printFloor(f: Floor): void {
   heading(`${f.name}${f.closed ? c.yellow(" (closed)") : ""}`);
   kv([
     ["works on", WORK_TEXT[f.work]],
     ["one session", f.budget.session_usd ? `up to ${dollars(f.budget.session_usd)}` : "the limit of the building"],
-    ["a month", f.budget.monthly_usd ? `up to ${dollars(f.budget.monthly_usd)}` : "the limit of the building"],
     ...(f.house_rules ? ([["everybody knows", f.house_rules.replace(/\s+/g, " ")]] as Array<[string, string]>) : []),
   ]);
   out();
@@ -674,7 +668,7 @@ export async function cmdFloor(ctx: Ctx): Promise<void> {
     }
     case "set": {
       wants(1);
-      changeFloor(p, id!, { name: textFlag(ctx, "name"), sessionUsd: limitFlag(ctx, "cap"), monthlyUsd: limitFlag(ctx, "monthly"), houseRules: textFlag(ctx, "about") });
+      changeFloor(p, id!, { name: textFlag(ctx, "name"), sessionUsd: textFlag(ctx, "cap") === "none" ? null : usdFlag(ctx, "cap"), houseRules: textFlag(ctx, "about") });
       out(`${mark.ok()} saved`);
       return printFloor(readFloor(p, id!));
     }
@@ -731,11 +725,11 @@ export async function cmdLimits(ctx: Ctx): Promise<void> {
   const higher = (["sessionUsd", "dailyUsd", "monthlyUsd"] as const).filter((k) => (amounts[k] ?? 0) > before[k]);
   if (higher.length && !ctx.flags.yes && !(await confirm(`Allow all floors together up to ${dollars(amounts.dailyUsd ?? before.dailyUsd)} a day and ${dollars(amounts.monthlyUsd ?? before.monthlyUsd)} a month?`))) throw new UserError("cancelled; nothing changed");
   const l = Object.values(amounts).some((v) => v !== undefined) ? changeLimits(ctx.paths, amounts) : before;
-  heading("Limits of the building");
+  heading("Spending limits, for all floors together");
   kv([
-    ["one session", dollars(l.sessionUsd)],
-    ["a day", `${dollars(l.dailyUsd)} for all floors together`],
-    ["a month", `${dollars(l.monthlyUsd)} for all floors together`],
+    ["a day", dollars(l.dailyUsd)],
+    ["a month", dollars(l.monthlyUsd)],
+    ["one session", `${dollars(l.sessionUsd)} at most. You choose the amount when you start one`],
   ]);
   out(c.dim("  The limit you set in the Claude Console is separate, and stops everything when it is reached."));
 }

@@ -152,8 +152,6 @@ export const projectConfigSchema = z
         daily_usd: usd,
         /** Monthly ceiling for Anthropic spend by all topics together. */
         monthly_usd: usd,
-        /** Monthly ceiling for the floor alone, within the one above. */
-        floor_monthly_usd: usd.optional(),
         /** Monthly ceiling for external GPU spend by this project. */
         gpu_monthly_usd: usd.default(0),
         /** Monthly Anthropic credits available to the whole organization (informational). */

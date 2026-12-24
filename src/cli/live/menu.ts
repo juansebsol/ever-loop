@@ -53,7 +53,7 @@ export const PLACES = {
   floors: { menu: MENUS.team, label: MENUS.floors },
   floor: { menu: FLOORS, label: "Add a floor" },
   models: { menu: FLOORS, label: "Models and prices" },
-  limits: { menu: FLOORS, label: "Limits of the building" },
+  limits: { menu: MENUS.team, label: "Spending limits" },
   rules: { menu: MENUS.team, label: "Rules for the team" },
   provision: { menu: MENUS.team, label: "Set up or update the team" },
   costs: { menu: MENUS.team, label: "Spending per session" },

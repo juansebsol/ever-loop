@@ -95,7 +95,6 @@ export function buildingStatus(p: Paths, sessions: SessionSpend[], now = new Dat
 
 export interface MoneyLeft {
   today: number;
-  /** Of the building, or of the floor if that has less. */
   month: number;
   spent: number;
   daily: number;
@@ -112,8 +111,7 @@ export function moneyLeft(p: Paths, project: LoadedProject, sessions: SessionSpe
   const reserved = scheduleReservation(p, now);
   const running = runningReserve(others);
   const month = c.budget.monthly_usd - spend.monthUsd - reserved.monthUsd - running;
-  const ofFloor = c.budget.floor_monthly_usd === undefined ? Infinity : c.budget.floor_monthly_usd - floorSpend(p, sessions, project.floor.id, zone, now).monthUsd - floorSpend(p, others, project.floor.id, zone, now).runningUsd;
-  return { today: c.budget.daily_usd - spend.todayUsd - reserved.todayUsd - running, month: Math.min(month, ofFloor), spent: spend.todayUsd, daily: c.budget.daily_usd, running };
+  return { today: c.budget.daily_usd - spend.todayUsd - reserved.todayUsd - running, month, spent: spend.todayUsd, daily: c.budget.daily_usd, running };
 }
 
 /** Close a floor, unless something on it can still spend money. */

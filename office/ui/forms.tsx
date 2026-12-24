@@ -76,6 +76,48 @@ export function SendButton({ label, missing }: { label: string; missing: string 
   );
 }
 
+/** The least a session can have. With less than this left, nothing new can start. */
+export const LEAST = 0.5;
+
+/** An amount in dollars as typed, or null. */
+export function dollars(text: string, max: number): number | null {
+  const n = Number(text.trim().replace(/^\$/, "").replace(",", "."));
+  return text.trim() && n >= LEAST && n <= max ? Math.round(n * 100) / 100 : null;
+}
+
+/** One of a few amounts, or another one that is typed. */
+export function useAmount(start: number, max: number) {
+  const [chosen, choose] = useState<number | "other">(start);
+  const [typed, type] = useState("");
+  return { chosen, choose, typed, type, amount: chosen === "other" ? dollars(typed, max) : chosen };
+}
+
+export function Amounts({ label, about, amounts, of: { chosen, choose, typed, type }, children }: { label: string; about: ReactNode; amounts: number[]; of: ReturnType<typeof useAmount>; children?: ReactNode }) {
+  const name = useId();
+  return (
+    <fieldset className="amounts">
+      <legend>{label}</legend>
+      <p>{about}</p>
+      <div>
+        {[...new Set(amounts)]
+          .sort((a, b) => a - b)
+          .map((a) => (
+            <label key={a} data-checked={chosen === a}>
+              <input type="radio" name={name} checked={chosen === a} onChange={() => choose(a)} />
+              {usdShort(a)}
+            </label>
+          ))}
+        <label data-checked={chosen === "other"}>
+          <input type="radio" name={name} checked={chosen === "other"} onChange={() => choose("other")} />
+          Other
+        </label>
+        {chosen === "other" && <input aria-label="How many dollars" inputMode="decimal" autoFocus value={typed} placeholder="7.50" onChange={(e) => type(e.target.value)} />}
+      </div>
+      {children}
+    </fieldset>
+  );
+}
+
 const AMOUNTS = [2, 5, 10, 15, 20];
 
 export interface SpendProps {
@@ -101,16 +143,13 @@ export interface SpendProps {
 
 /** Choose an amount, then answer a question that names it. Nothing is spent before that yes. */
 export function Spend({ label, money, suggested, already = 0, about, question, yes, button, missing, warning, children, onSpend }: SpendProps) {
+  const { go } = useOffice();
   const max = money.sessionUsd;
   const fits = Math.floor(Math.min(max, money.leftTodayUsd, money.leftMonthUsd) * 100) / 100;
-  const start = Math.min(suggested ?? max, fits >= 0.5 ? fits : Math.min(5, max));
-  const amounts = [...new Set([...AMOUNTS, start])].filter((a) => a <= max).sort((a, b) => a - b);
-  const [chosen, setChosen] = useState<number | "other">(start);
-  const [typed, setTyped] = useState("");
+  const start = Math.min(suggested ?? max, fits >= LEAST ? fits : Math.min(5, max));
+  const of = useAmount(start, max);
+  const { amount } = of;
   const [asking, setAsking] = useState(false);
-  const other = useId();
-  const own = Number(typed.trim().replace(/^\$/, "").replace(",", "."));
-  const amount = chosen === "other" ? (typed.trim() && own >= 0.5 && own <= max ? Math.round(own * 100) / 100 : null) : chosen;
   const over = amount !== null && amount + already > money.leftTodayUsd + 1e-9;
   const wrong = missing ?? (amount === null ? `Enter an amount between $0.50 and ${usdShort(max)}` : null);
 
@@ -127,28 +166,28 @@ export function Spend({ label, money, suggested, already = 0, about, question, y
       }}
     >
       {children}
-      <fieldset className="amounts">
-        <legend>{label}</legend>
-        <p>
-          Left today: {usd(money.leftTodayUsd)}.{money.runningUsd > 0 && ` Sessions at work may still spend ${usd(money.runningUsd)}, which is taken off already.`}
-          {money.leftMonthUsd < money.leftTodayUsd && ` Left this month: ${usd(money.leftMonthUsd)}.`}
-        </p>
-        <div>
-          {amounts.map((a) => (
-            <label key={a} data-checked={chosen === a}>
-              <input type="radio" name={other} checked={chosen === a} onChange={() => setChosen(a)} />
-              {usdShort(a)}
-            </label>
-          ))}
-          <label data-checked={chosen === "other"}>
-            <input type="radio" name={other} checked={chosen === "other"} onChange={() => setChosen("other")} />
-            Other
-          </label>
-          {chosen === "other" && <input aria-label="How many dollars" inputMode="decimal" autoFocus value={typed} placeholder="7.50" onChange={(e) => setTyped(e.target.value)} />}
-        </div>
+      <Amounts
+        label={label}
+        about={
+          <>
+            Left today: {usd(money.leftTodayUsd)} of your {usdShort(money.dailyUsd)}.{money.runningUsd > 0 && ` Sessions at work may still spend ${usd(money.runningUsd)}, which is taken off already.`}
+            {money.leftMonthUsd < money.leftTodayUsd && ` Left this month: ${usd(money.leftMonthUsd)}.`}
+          </>
+        }
+        amounts={[...AMOUNTS, start].filter((a) => a <= max)}
+        of={of}
+      >
         {amount !== null && about && <p>{about(amount)}</p>}
-        {over && <p className="note">That goes over today's limit of {usdShort(money.dailyUsd)}.</p>}
-      </fieldset>
+        {over && (
+          <p className="note">
+            That goes over your daily limit of {usdShort(money.dailyUsd)}. You can allow it once in the next step, or{" "}
+            <button type="button" className="link" onClick={() => go({ at: "limits" })}>
+              change the daily limit
+            </button>
+            .
+          </p>
+        )}
+      </Amounts>
       {/* Not disabled: a button that says why it does not go on is easier to understand. */}
       <button type="submit" className="primary wide" aria-disabled={wrong !== null}>
         {wrong ?? button}

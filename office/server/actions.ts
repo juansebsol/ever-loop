@@ -48,7 +48,7 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("continue"), session: z.string(), wrapUp: z.boolean(), note, usd: spend.usd, overDaily: spend.overDaily }),
   z.object({ action: z.literal("answer"), build: name, kind: z.enum(["approve", "change", "more"]), note, ...spend }),
   z.object({ action: z.literal("add-floor"), name: text(40).min(2, "give it a name first"), kind: z.enum(Object.keys(TEAMS) as [TeamKind, ...TeamKind[]]) }),
-  z.object({ action: z.literal("change-floor"), floor: name, name: text(40).optional(), houseRules: text(8000).optional(), sessionUsd: limit, monthlyUsd: limit }),
+  z.object({ action: z.literal("change-floor"), floor: name, name: text(40).optional(), houseRules: text(8000).optional(), sessionUsd: limit }),
   z.object({ action: z.literal("close-floor"), floor: name }),
   z.object({ action: z.literal("open-floor"), floor: name }),
   z.object({ action: z.literal("hire"), floor: name, like: z.enum(READY_MADE).optional(), ...describes, ...thinks }),
@@ -140,7 +140,7 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
     }
 
     case "change-floor": {
-      const f = changeFloor(paths, a.floor, { name: a.name, houseRules: a.houseRules, sessionUsd: a.sessionUsd, monthlyUsd: a.monthlyUsd });
+      const f = changeFloor(paths, a.floor, { name: a.name, houseRules: a.houseRules, sessionUsd: a.sessionUsd });
       return a.houseRules !== undefined ? `Saved. ${LATER}` : a.name !== undefined ? `It is called ${f.name} now.` : "Saved. It counts from the next start on.";
     }
 
@@ -169,7 +169,7 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
 
     case "limits":
       changeLimits(paths, { sessionUsd: a.sessionUsd, dailyUsd: a.dailyUsd, monthlyUsd: a.monthlyUsd });
-      return "The limits of the building are saved.";
+      return "Your spending limits are saved. They count from the next start on.";
 
     case "update-team":
       await o.run(["provision", a.topic]);

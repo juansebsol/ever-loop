@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { setTimeout as sleep } from "node:timers/promises";
 import { approvalOf, createBuild } from "../src/builds.ts";
+import { readLimits } from "../src/building.ts";
 import { loadProject } from "../src/config/load.ts";
 import { paths, projectStateDir, type Paths } from "../src/paths.ts";
 import { provision } from "../src/anthropic/provision.ts";
@@ -675,6 +676,32 @@ test("floors: add one, hire somebody with a model and its price, and see who is 
   await terminal.sees(/Social media is removed/);
   assert.ok(terminal.isOpen);
   assert.ok(!f.ops().some((op) => /create|update|send/.test(op)), "nothing of this reaches the account");
+});
+
+test("the daily limit is set in one place, asks before it goes up, and is named when it is reached", async (t) => {
+  const { p, terminal } = await screen(t, "idle");
+  const now = () => [readLimits(p).dailyUsd, readLimits(p).sessionUsd];
+  assert.doesNotMatch(terminal.text, /daily limit reached/);
+  await terminal.choose("Team and settings");
+  assert.match(terminal.text, /Spending limits +\$10 a day/);
+  await terminal.choose("Spending limits");
+  await terminal.choose("For a day");
+  await terminal.choose("$60");
+  await terminal.sees(/Allow up to \$60 for a day, instead of \$10\?/);
+  assert.match(terminal.selected, /^No/);
+  assert.deepEqual(now(), [10, 10], "nothing changes before the yes");
+  await terminal.choose("Yes, allow it");
+  await terminal.sees(/Saved: \$60 for a day/);
+  assert.deepEqual(now(), [60, 10]);
+  // Less than one session may have: that follows. $3 were spent today.
+  await terminal.choose("Spending limits");
+  await terminal.choose("For a day");
+  await terminal.choose("Another amount");
+  terminal.type("3");
+  terminal.press("return");
+  await terminal.sees(/Saved: \$3 for a day, and at most as much for one session/);
+  assert.deepEqual(now(), [3, 3]);
+  await terminal.sees(/\$3\.00 of \$3\.00 +daily limit reached/);
 });
 
 test("while a build runs, the research menu stays with the topic, and the session's menu closes when it ends", async (t) => {

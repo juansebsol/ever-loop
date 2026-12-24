@@ -19,9 +19,15 @@ roughly three a week. The ceilings are shared by all floors. With these values o
 session at its full cap fills a day, so for several at once, raise `daily_usd` or give
 each a smaller cap: `npm run everloop -- limits --daily 60`.
 
-A floor can have limits of its own in `floors/<floor>.yaml`: `session_usd` replaces the
-one of the building, and `monthly_usd` is what the floor may spend of the building's
-month. Both are checked by EverLoop before a start, like the ceilings.
+In the office and the live screen, all three are under "Team and settings", then
+"Spending limits". Days and months are only limited for the whole building. A floor can
+say how much one of its sessions may have (`session_usd` in `floors/<floor>.yaml`).
+
+`session_usd` is the most you can choose; the amount itself you choose each time you
+start something. When the daily limit is reached, the office and the live screen say so,
+and nothing new starts until midnight (in the time zone of `lab.yaml`), unless you allow
+it for that one session. Lowering a limit does not change sessions that are at work: they
+keep the cap they started with, until you stop them.
 
 ## Enforcement layers
 
@@ -75,7 +81,7 @@ one topic can have an active schedule.
 `npm run everloop -- run` reads actual spend from the platform for the sessions of
 **all floors**, including scheduled and archived ones. It starts a session
 only if today's spend plus the new session's full cap fits the daily ceiling,
-and the same for the month and for a floor's own month. An active schedule's
+and the same for the month. An active schedule's
 remaining runs are reserved first.
 
 Any number of sessions can run at the same time. Each counts as if it had already

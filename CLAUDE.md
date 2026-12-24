@@ -73,7 +73,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   are part of both managers' instructions.
 - `rules/<role>.md`: the owner's rules, added to that role's instructions everywhere.
   They are the owner's text: add or change them only when asked.
-- `floors/<id>.yaml`: a floor with its team, models, house rules and own limits, tracked in
+- `floors/<id>.yaml`: a floor with its team, models, house rules and the most for one session, tracked in
   git. The office and the CLI rewrite these files. Without the folder there are the two
   starter floors (`STARTERS` in `floors.ts`), `websites` and `research`.
 - `lab.yaml` (shared settings), then the floor, then `topics/<name>/everloop.yaml`
@@ -88,7 +88,8 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   its own `package.json`. `server.ts` is a Node server on 127.0.0.1 only: `server/`
   answers `/api/*` by importing `../src` directly, Next.js draws the page. `world/` is who
   walks where and says what, the floor plan and the light of each hour (no graphics,
-  tested). `scene/` draws it with three.js: `Building.tsx` the closed floors, `Room.tsx` furniture, `figure.ts` and
+  tested). `scene/` draws it with three.js: `Building.tsx` the building
+  from outside, `building/` its designs (one file each, listed in `building/index.ts`), `Room.tsx` furniture, `figure.ts` and
   `Person.tsx` people, `portrait.ts` their pictures in the list, `Light.tsx` and
   `picture.ts` light and the finished picture, `fuse.ts` makes one mesh of all parts that
   never move. `server/screens.ts` keeps what was on the team's computers. `ui/` has the panels
@@ -196,7 +197,10 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   its whole cap (`runningReserve`). One without a cap blocks new ones. On the same topic or
   build only one runs, because two would write the same memory.
 - Money is shown in two places on purpose: a floor shows its own, "The building" shows all
-  (the owner found both on one screen confusing).
+  (the owner found both on one screen confusing). Limits for a day and a month belong to the
+  building only (the owner, December 2026); a floor has at most a limit for one session. They are
+  on one page, "Spending limits", with the daily one first. When it is reached, the office and
+  the live screen say so. The owner sets the amounts in the app; do not change them in `lab.yaml`.
 - Cost rules in the prompts (December 2026, after measuring the first session):
   the manager is woken only by finished work (developers keep `progress.md`
   and send one report under 250 words), does not read source code, and every
@@ -232,6 +236,15 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   live; finished sessions can be watched again with a time slider, without cost. No
   model call, and nothing that has to stay on: it reads what the live screen reads,
   only while a browser tab is in view.
+- The building has four designs (December 2026: the owner called the first building
+  "depressive", found the first proposals "a bit too colorfull", like a child's building blocks,
+  and kept all four of the second round): Brick works is the default, the others are chosen
+  under "Team and settings", "Building design". The choice is about looks only, so it stays in
+  the browser (localStorage), and `src/` does not know it. Names and texts are in
+  `world/designs.ts`, the pictures of the cards in `public/buildings/`; make a new picture when
+  a design changes. The owner wants to see people move around outside: `Passer.tsx` walks them
+  over the plaza and the roof. They belong to no team, so they all wear the same grey blue and
+  have no names. Windows are lit only on floors that are clocked in.
 - How the office looks (December 2026, after the owner called the first version "wack"
   and asked for "high end app"): a photographed architect's model with real materials.
   The light follows the owner's clock (a button switches it, a session watched again has
@@ -326,8 +339,8 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 126 TypeScript and 45
-Python tests, `npm --prefix office run check` 35 more.
+repository) and the live screen. `npm run check` runs 127 TypeScript and 45
+Python tests, `npm --prefix office run check` 36 more.
 
 Floors, agents of your own, several sessions at once and the building in the office
 (December 2026) are tested with a pretend account only. The instructions of the

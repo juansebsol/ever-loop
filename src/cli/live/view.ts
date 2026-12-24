@@ -244,7 +244,8 @@ export function renderHome(v: HomeView, panel: PanelView, notice: Notice | null,
   }
   if (v.budget) {
     const b = v.budget;
-    top.push(fact("Today", `${usd(b.todayUsd)} of ${usd(b.dailyUsd)}`, `${c.dim("This month")}  ${usd(b.monthUsd)} of ${usd(b.monthlyUsd)}`));
+    const reached = b.dailyUsd - b.todayUsd < 0.5; // no session fits any more
+    top.push(fact("Today", `${usd(b.todayUsd)} of ${usd(b.dailyUsd)}`, `${reached ? `${c.yellow("daily limit reached")}  ` : ""}${c.dim("This month")}  ${usd(b.monthUsd)} of ${usd(b.monthlyUsd)}`));
   }
   if (v.others?.length) top.push("", ...wrap(`Also at work: ${v.others.join(", ")}`, columns - 2).map((l) => c.yellow(` ${l}`)));
   if (v.attention) top.push("", ...wrap(v.attention, columns - 2).map((l) => c.yellow(` ${l}`)));

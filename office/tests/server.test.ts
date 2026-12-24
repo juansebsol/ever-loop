@@ -8,6 +8,7 @@ import { PLACES } from "../../src/cli/live/menu.ts";
 import { loadProject } from "../../src/config/load.ts";
 import { provision } from "../../src/anthropic/provision.ts";
 import { paths } from "../../src/paths.ts";
+import { readFloor } from "../../src/floors.ts";
 import { addRule, listRules } from "../../src/rules.ts";
 import { setActiveTopic } from "../../src/topics.ts";
 import { fakeClient, fakeSession } from "../../tests/fake-client.ts";
@@ -213,7 +214,7 @@ test("each floor shows its own session, team and money", async (t) => {
 });
 
 test("floors, agents and limits can be changed, and that sends nothing to Anthropic", async (t) => {
-  const { act, state, f } = await office(t);
+  const { act, state, f, p } = await office(t);
   f.calls.length = 0;
   const ok = async (action: Action) => {
     const { status, body } = await act(action);
@@ -232,11 +233,13 @@ test("floors, agents and limits can be changed, and that sends nothing to Anthro
   assert.deepEqual([agent.name, agent.role, agent.count, agent.model, agent.effort, agent.can], ["Trend spotter", null, 2, "claude-sonnet-5-6", "medium", ["web"]]);
   assert.equal((await act({ action: "hire", floor: "social-media", name: "Spy", job: "Something.", can: [], model: "gpt" as never, effort: "low" })).status, 400);
 
-  await ok({ action: "change-floor", floor: "social-media", sessionUsd: 5, monthlyUsd: 20, houseRules: "Write in Spanish." });
+  await ok({ action: "change-floor", floor: "social-media", sessionUsd: 5, houseRules: "Write in Spanish." });
   const changed = (await floor("social-media"))!;
-  assert.deepEqual([changed.sessionUsd, changed.monthlyUsd, changed.houseRules], [5, 20, "Write in Spanish."]);
+  assert.deepEqual([changed.sessionUsd, changed.houseRules], [5, "Write in Spanish."]);
   await refused({ action: "limits", sessionUsd: 10, dailyUsd: 4, monthlyUsd: 250 }, /at least/);
   await ok({ action: "limits", sessionUsd: 8, dailyUsd: 40, monthlyUsd: 200 });
+  await act({ action: "change-floor", floor: "social-media", monthlyUsd: 20 } as never);
+  assert.deepEqual(readFloor(p, "social-media").budget, { session_usd: 5 }, "days and months belong to the building");
   const { building } = await state();
   assert.deepEqual([building!.sessionUsd, building!.dailyUsd, building!.monthlyUsd], [8, 40, 200]);
 

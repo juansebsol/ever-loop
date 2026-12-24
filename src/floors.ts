@@ -28,7 +28,6 @@ const floorSchema = z
         /** The most one session on this floor may cost, instead of the shared limit. */
         session_usd: money.max(100).optional(),
         /** The most this floor may spend in a month, within the limit of the building. */
-        monthly_usd: money.optional(),
       })
       .strict()
       .default({}),
@@ -181,7 +180,7 @@ export function floorAsConfig(f: Floor): Record<string, unknown> {
     work: f.work,
     ...(f.house_rules ? { house_rules: f.house_rules } : {}),
     team: { manager: f.manager, agents: f.agents },
-    budget: { ...(f.budget.session_usd ? { session_usd: f.budget.session_usd } : {}), ...(f.budget.monthly_usd ? { floor_monthly_usd: f.budget.monthly_usd } : {}) },
+    budget: f.budget.session_usd ? { session_usd: f.budget.session_usd } : {},
   };
 }
 
@@ -241,7 +240,6 @@ export interface FloorChanges {
   houseRules?: string;
   /** Null: no limit of its own. */
   sessionUsd?: number | null;
-  monthlyUsd?: number | null;
 }
 
 export function changeFloor(p: Paths, id: string, c: FloorChanges): Floor {
@@ -252,7 +250,6 @@ export function changeFloor(p: Paths, id: string, c: FloorChanges): Floor {
   }
   if (c.houseRules !== undefined) f.house_rules = c.houseRules.trim() || undefined;
   if (c.sessionUsd !== undefined) f.budget.session_usd = c.sessionUsd ?? undefined;
-  if (c.monthlyUsd !== undefined) f.budget.monthly_usd = c.monthlyUsd ?? undefined;
   return write(p, f);
 }
 

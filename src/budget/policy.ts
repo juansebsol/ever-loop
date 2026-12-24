@@ -48,13 +48,6 @@ export function checkBudgetConfig(config: ProjectConfig): Finding[] {
       message: `session cap $${b.session_usd} exceeds daily ceiling $${b.daily_usd}`,
     });
   }
-  if (b.floor_monthly_usd !== undefined && b.session_usd > b.floor_monthly_usd) {
-    f.push({
-      severity: "error",
-      code: "budget.session_gt_floor",
-      message: `session cap $${b.session_usd} exceeds the monthly limit of this floor, $${b.floor_monthly_usd}`,
-    });
-  }
   if (b.daily_usd > b.monthly_usd) {
     f.push({
       severity: "error",
@@ -151,8 +144,6 @@ export function preflight(
     reserved?: { todayUsd: number; monthUsd: number };
     /** What sessions at work may still spend under their caps. */
     runningUsd?: number;
-    /** The same for the floor alone, with what it spent this month. */
-    floor?: { name: string; monthUsd: number; runningUsd: number };
     /** Cap for this session when it differs from budget.session_usd. */
     capUsd?: number;
     /** The owner chose to go over today's ceiling for this start. The monthly ceiling still applies. */
@@ -175,10 +166,6 @@ export function preflight(
   }
   if (spend.monthUsd + running + rMonth + cap > b.monthly_usd + 1e-9) {
     reasons.push(`this month's spend $${spend.monthUsd.toFixed(2)}${setAside(running, rMonth)} + session cap $${cap} would exceed monthly ceiling $${b.monthly_usd}`);
-  }
-  const { floor } = opts;
-  if (floor && b.floor_monthly_usd !== undefined && floor.monthUsd + floor.runningUsd + cap > b.floor_monthly_usd + 1e-9) {
-    reasons.push(`the floor ${floor.name} spent $${floor.monthUsd.toFixed(2)} this month${setAside(floor.runningUsd)}, and the session cap $${cap} would exceed its limit of $${b.floor_monthly_usd}`);
   }
   return { allowed: reasons.length === 0, reasons, remainingTodayUsd, remainingMonthUsd };
 }

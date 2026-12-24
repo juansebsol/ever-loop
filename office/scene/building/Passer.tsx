@@ -1,0 +1,65 @@
+import { useFrame } from "@react-three/fiber";
+import { useEffect, useMemo } from "react";
+import { lookOf } from "../../world/look.ts";
+import { buildFigure } from "../figure.ts";
+import { LIVE } from "../fuse.ts";
+import { mood } from "./materials.ts";
+
+type Spot = readonly [x: number, z: number];
+
+export interface PasserProps {
+  /** Decides what they look like. */
+  name: string;
+  /** They walk around and around here. With one place only they stand there and talk. */
+  path: readonly Spot[];
+  /** How far along the way they begin, from 0 to 1. */
+  start?: number;
+  /** The height of the ground. */
+  y?: number;
+  /** Where someone who stands looks. */
+  turn?: number;
+}
+
+const METERS_A_SECOND = 1.15;
+
+/** Someone outside the building. They are not on the team, so they wear no color of a role. */
+export function Passer({ name, path, start = 0, y = 0, turn = 0 }: PasserProps) {
+  const f = useMemo(() => buildFigure(lookOf(name, null), { role: null, color: "slate" }), [name]);
+  useEffect(() => f.letGo, [f]);
+  const ways = useMemo(() => {
+    let long = 0;
+    return path.map((a, i) => {
+      const b = path[(i + 1) % path.length]!;
+      const from = long;
+      return { a, b, from, to: (long += Math.hypot(b[0] - a[0], b[1] - a[1])), turn: Math.atan2(b[0] - a[0], b[1] - a[1]) };
+    });
+  }, [path]);
+  useFrame((_, delta) => {
+    const time = mood.time.value;
+    if (path.length === 1) {
+      f.root.position.set(path[0]![0], y, path[0]![1]);
+      f.root.rotation.y = turn;
+      f.head.rotation.y = Math.sin(time * 0.5 + start * 5) * 0.25;
+      f.arms[1].rotation.x = -0.35 + Math.sin(time * 1.6 + start * 9) * 0.05;
+      f.elbows[1].rotation.x = -1.1 + Math.sin(time * 1.6 + start * 9) * 0.12;
+      return;
+    }
+    const whole = ways.at(-1)!.to;
+    const at = (time * METERS_A_SECOND + start * whole) % whole;
+    const way = ways.find((w) => at < w.to)!;
+    const k = (at - way.from) / (way.to - way.from);
+    f.root.position.set(way.a[0] + (way.b[0] - way.a[0]) * k, y, way.a[1] + (way.b[1] - way.a[1]) * k);
+    const by = way.turn - f.root.rotation.y;
+    f.root.rotation.y += Math.atan2(Math.sin(by), Math.cos(by)) * Math.min(1, delta * 6);
+    const step = Math.sin(at * 4.4);
+    const bend = Math.cos(at * 4.4);
+    f.legs[0].rotation.x = -step * 0.46;
+    f.legs[1].rotation.x = step * 0.46;
+    f.knees[0].rotation.x = 0.08 + Math.max(0, bend) * 0.75;
+    f.knees[1].rotation.x = 0.08 + Math.max(0, -bend) * 0.75;
+    f.arms[0].rotation.x = step * 0.4;
+    f.arms[1].rotation.x = -step * 0.4;
+    f.elbows[0].rotation.x = f.elbows[1].rotation.x = -0.35;
+  });
+  return <primitive object={f.root} userData={LIVE} />;
+}

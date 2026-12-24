@@ -1,15 +1,16 @@
 import {
-  Activity, BookMarked, Bot, Building2, CalendarClock, CalendarCheck, CirclePause, CirclePlay, ClipboardCheck, Compass, Cpu, DollarSign, DoorClosed, Download, Eye, FileText, FlaskConical, FolderOpen, Gauge, HeartPulse, History, KeyRound, Lightbulb, ListChecks,
-  MapPin, MessageCircle, NotebookText, Monitor, MonitorPlay, OctagonX, PackageCheck, Plus, RefreshCw, RotateCw, ScrollText, Search, Signpost, SquarePen, TrendingUp, Users, Wrench,
+  Activity, BookMarked, Bot, Building2, CalendarClock, CalendarCheck, CircleDollarSign, CirclePause, CirclePlay, ClipboardCheck, Compass, Cpu, DollarSign, DoorClosed, Download, Eye, FileText, FlaskConical, FolderOpen, Gauge, HeartPulse, History, KeyRound, Lightbulb, ListChecks,
+  MapPin, MessageCircle, NotebookText, Monitor, MonitorPlay, OctagonX, PackageCheck, Palette, Plus, RefreshCw, RotateCw, ScrollText, Search, Signpost, SquarePen, TrendingUp, Users, Wrench,
 } from "lucide-react";
 import { useState } from "react";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
 import type { FeedItem, Role } from "../server/types.ts";
+import { DESIGNS } from "../world/designs.ts";
 import { pictureAt, readList, readPage } from "./api.ts";
-import { clock, day, Loaded, Menu, minutes, nameOf, Portrait, Prose, Sections, usd, useLoaded } from "./bits.tsx";
+import { clock, day, Loaded, Menu, minutes, nameOf, Portrait, Prose, Sections, usd, usdShort, useLoaded } from "./bits.tsx";
 import { useOffice, type OfficeTools, type View } from "./context.ts";
 import { Answer, BuildView, Builds, jobOn, NewBuild, StartOn } from "./builds.tsx";
-import { AddFloor, AgentSettings, CloseFloor, FloorLimits, Floors, FloorTeam, HireAgent, HouseRules, Limits, Models, priceOf, ROLE_JOBS, thinks } from "./floors.tsx";
+import { AddFloor, AgentSettings, BuildingDesign, CloseFloor, FloorLimit, Floors, FloorTeam, HireAgent, HouseRules, Limits, Models, priceOf, ROLE_JOBS, thinks } from "./floors.tsx";
 import { Choices, Confirm, SendButton, Spend, TextField } from "./forms.tsx";
 import { doingOf } from "./Office.tsx";
 import { Preview } from "./Preview.tsx";
@@ -53,8 +54,9 @@ const TITLES: Partial<Record<View["at"], string>> = {
   crew: "Agents and their models",
   hire: "Add an agent",
   "house-rules": "Name and house rules",
-  "floor-limits": "Limits of this floor",
+  "floor-limit": "Most for one session",
   "close-floor": "Close this floor",
+  design: "Building design",
 };
 
 export function titleOf(view: View, { state, floor }: OfficeTools): string {
@@ -84,7 +86,7 @@ export function titleOf(view: View, { state, floor }: OfficeTools): string {
 }
 
 export function Panel({ view }: { view: View }) {
-  const { stage, state, floor, session, go, act } = useOffice();
+  const { stage, state, floor, session, go, act, design } = useOffice();
   const topic = state.topic?.name;
   /** Whose team and notes the menus are about. */
   const about = session?.topic ?? (!floor || floor.work === "research" ? topic : undefined);
@@ -213,7 +215,7 @@ export function Panel({ view }: { view: View }) {
                 entries={[
                   { label: "Agents and their models", hint: `${floor.agents.reduce((n, a) => n + a.count, 0)}`, icon: Users, about: "Who works here, what each may do, and what their models cost. Add or remove somebody.", onChoose: () => go({ at: "crew" }) },
                   { label: "Name and house rules", icon: BookMarked, about: "What everybody on this floor has to know.", onChoose: () => go({ at: "house-rules" }) },
-                  { label: "Limits of this floor", hint: floor.monthlyUsd === null ? undefined : `${usd(floor.monthlyUsd)} a month`, icon: Gauge, about: "What it may spend for one session and in a month.", onChoose: () => go({ at: "floor-limits" }) },
+                  { label: "Most for one session", hint: state.building ? usdShort(floor.sessionUsd ?? state.building.sessionUsd) : undefined, icon: CircleDollarSign, about: "Up to this you choose the amount each time you start something here.", onChoose: () => go({ at: "floor-limit" }) },
                   about !== undefined && { label: PLACES.provision.label, icon: RefreshCw, about: "Free. If something changed, it is also offered before a session starts.", onChoose: () => void act({ action: "update-team", topic: about }, "stay") },
                   floor.work !== "research" && { label: "Close this floor", icon: DoorClosed, about: floor.used ? "Nothing starts there any more. Its work is kept." : "It never had any work, so it is removed.", onChoose: () => go({ at: "close-floor" }) },
                 ]}
@@ -223,8 +225,10 @@ export function Panel({ view }: { view: View }) {
           )}
           <Menu
             entries={[
-              { label: PLACES.floors.label, icon: Building2, about: "Go to one, add one, compare models, set the limits of the building.", onChoose: () => go({ at: "floors" }) },
+              { label: PLACES.floors.label, icon: Building2, about: "Go to one, add one, compare models.", onChoose: () => go({ at: "floors" }) },
+              { label: "Building design", hint: DESIGNS[design].name, icon: Palette, about: "How the building looks from outside.", onChoose: () => go({ at: "design" }) },
               { label: PLACES.rules.label, icon: ListChecks, about: "What each role must always do on every floor, such as which frameworks to use.", onChoose: () => go({ at: "rules" }) },
+              { label: PLACES.limits.label, hint: state.building ? `${usdShort(state.building.dailyUsd)} a day` : undefined, icon: Gauge, about: "What all floors together may spend in a day and in a month, and the most for one session.", onChoose: () => go({ at: "limits" }) },
               { label: PLACES.costs.label, icon: DollarSign, about: "Against your daily and monthly limits.", onChoose: () => go({ at: "costs" }) },
               topic !== undefined && { label: MENUS.automatic, icon: CalendarClock, about: "Research that starts without you. Off unless you turn it on.", onChoose: () => go({ at: "automatic" }) },
               { label: PLACES.doctor.label, icon: HeartPulse, about: "Tools, sign-in, settings, results repository.", onChoose: page(PLACES.doctor.label, { name: "doctor" }) },
@@ -237,6 +241,8 @@ export function Panel({ view }: { view: View }) {
       return <Floors />;
     case "add-floor":
       return <AddFloor />;
+    case "design":
+      return <BuildingDesign />;
     case "models":
       return <Models />;
     case "limits":
@@ -249,8 +255,8 @@ export function Panel({ view }: { view: View }) {
       return floor ? <HireAgent floor={floor} /> : nowhere;
     case "house-rules":
       return floor ? <HouseRules floor={floor} /> : nowhere;
-    case "floor-limits":
-      return floor && state.building ? <FloorLimits floor={floor} /> : nowhere;
+    case "floor-limit":
+      return floor && state.building ? <FloorLimit floor={floor} /> : nowhere;
     case "close-floor":
       return floor ? <CloseFloor floor={floor} /> : nowhere;
     case "costs":
@@ -812,7 +818,7 @@ function Costs() {
   const { building: b } = state;
   const rows = useLoaded(() => readList("sessions", floor ? { floor: floor.id } : {}), `costs ${floor?.id}`);
   const lines: Array<[string, number, number | null]> = [
-    ...(floor ? ([[`${floor.name} today`, floor.todayUsd, null], [`${floor.name} this month`, floor.monthUsd, floor.monthlyUsd]] as Array<[string, number, number | null]>) : []),
+    ...(floor ? ([[`${floor.name} today`, floor.todayUsd, null], [`${floor.name} this month`, floor.monthUsd, null]] as Array<[string, number, number | null]>) : []),
     ...(b ? ([["The building today", b.todayUsd, b.dailyUsd], ["The building this month", b.monthUsd, b.monthlyUsd]] as Array<[string, number, number]>) : []),
   ];
   return (

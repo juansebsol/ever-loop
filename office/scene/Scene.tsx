@@ -7,11 +7,13 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { pictureAt } from "../ui/api.ts";
 import { StepIcon } from "../ui/bits.tsx";
 import type { FloorInfo } from "../server/types.ts";
-import type { Light } from "../world/light.ts";
+import type { DesignId } from "../world/designs.ts";
+import { isDark, type Light } from "../world/light.ts";
 import { colorOf } from "../world/look.ts";
 import { LEVEL, ROOM } from "../world/plan.ts";
 import type { Stage } from "../world/stage.ts";
 import { ADD, beside, Building, groundOf, heightOf } from "./Building.tsx";
+import { LAND, X, Z } from "./building/shapes.tsx";
 import { Lighting } from "./Light.tsx";
 import { Person, topOf } from "./Person.tsx";
 import { Room, THING_AT, type Thing } from "./Room.tsx";
@@ -27,7 +29,10 @@ export interface Insets {
 export interface SceneProps {
   stage: Stage;
   insets: Insets;
+  /** The light on a floor, and around the whole building. */
   light: Light;
+  daylight: Light;
+  design: DesignId;
   chosen: string | null;
   /** Fewer movements, for people who asked their computer for that. */
   still: boolean;
@@ -54,7 +59,7 @@ export interface SceneProps {
 }
 
 /** On a narrow screen the whole building is only seen from far away. */
-const FURTHEST = 320;
+const FURTHEST = 420;
 const FAR = FURTHEST + 70;
 
 const FONT = '"Mona Sans Variable", sans-serif';
@@ -108,8 +113,8 @@ export function Scene(props: SceneProps) {
         <Loop {...props} labels={labels} onRedraw={() => redraw((n) => n + 1)} />
         <Rig {...props} />
         <Pace sharpness={sharpness} onSharpness={setSharpness} />
-        <Lighting goal={props.light} stage={stage} />
-        <Building stage={stage} light={props.light} hovered={storey} onHover={setStorey} onFloor={props.onFloor} onAdd={props.onAddFloor} />
+        <Lighting inside={props.light} outside={props.daylight} stage={stage} design={props.design} still={props.still} />
+        <Building stage={stage} design={props.design} dark={isDark(props.light)} hovered={storey} onHover={setStorey} onFloor={props.onFloor} onAdd={props.onAddFloor} />
         <Inside stage={stage}>
           <Room
             world={world}
@@ -303,19 +308,23 @@ interface Whole {
   /** From where. */
   from: Vector3;
   corners: Vector3[];
+  /** Whether the camera may look beside the middle, so that there is as much room on one side as on the other. */
+  even: boolean;
 }
 
-const cornersOf = (low: number, high: number) => [ROOM.left - 0.3, ROOM.right + 0.3].flatMap((x) => [low, high].flatMap((y) => [ROOM.back - 0.3, ROOM.front + 0.3].map((z) => new Vector3(x, y, z))));
-const OPEN_FLOOR = cornersOf(-0.6, ROOM.height + 0.3);
+const cornersOf = (xs: number[], ys: number[], zs: number[]) => xs.flatMap((x) => ys.flatMap((y) => zs.map((z) => new Vector3(x, y, z))));
+const OPEN_FLOOR = cornersOf([ROOM.left - 0.3, ROOM.right + 0.3], [-0.6, ROOM.height + 0.3], [ROOM.back - 0.3, ROOM.front + 0.3]);
 
-function wholeOf(stage: Stage, width: number, height: number): Whole {
-  if (stage.going !== null) return { middle: MIDDLE, from: direction(width, height), corners: OPEN_FLOOR };
-  const [low, high] = [groundOf(stage), heightOf(stage)];
-  return { middle: new Vector3(0, low + high / 2, 0), from: new Vector3().setFromSphericalCoords(1, 1.2, 0.66), corners: cornersOf(low - 0.4, low + high + 0.2) };
+function wholeOf(stage: Stage, design: DesignId, width: number, height: number): Whole {
+  if (stage.going !== null) return { middle: MIDDLE, from: direction(width, height), corners: OPEN_FLOOR, even: false };
+  const [low, high] = [groundOf(stage), heightOf(stage, design)];
+  const land = cornersOf([LAND.x - LAND.w, LAND.x + LAND.w], [low - 0.5], [LAND.z - LAND.d, LAND.z + LAND.d]);
+  return { middle: new Vector3(0, low + high / 2, 0), from: OUTSIDE, corners: [...land, ...cornersOf([-X - 1.2, X + 1.2], [low + high], [-Z - 1.2, Z + 1.2])], even: true };
 }
+const OUTSIDE = new Vector3().setFromSphericalCoords(1, 1.2, 0.66);
 
 /** The camera: shows the whole office or building, or goes to someone who was chosen. */
-function Rig({ stage, insets, chosen, still, home, onMoved }: Pick<SceneProps, "stage" | "insets" | "chosen" | "still" | "home" | "onMoved">) {
+function Rig({ stage, design, insets, chosen, still, home, onMoved }: Pick<SceneProps, "stage" | "design" | "insets" | "chosen" | "still" | "home" | "onMoved">) {
   const { gl, size } = useThree();
   const camera = useThree((s) => s.camera) as PerspectiveCamera;
   const controls = useRef<OrbitControls | null>(null);
@@ -392,9 +401,10 @@ function Rig({ stage, insets, chosen, still, home, onMoved }: Pick<SceneProps, "
     camera.setViewOffset(size.width, size.height, o.x, o.y, size.width, size.height);
     if (goal.current) {
       const a = goal.current.name === null ? undefined : stage.world.actors.get(goal.current.name);
-      const whole = wholeOf(stage, size.width, size.height);
-      const target = a ? new Vector3(a.x, 0.8, a.z) : whole.middle;
-      const distance = a ? 14 : fit(whole, size.width - insets.right - insets.left, size.height - insets.top - insets.bottom, size.height, camera.fov);
+      const whole = wholeOf(stage, design, size.width, size.height);
+      const all = fit(whole, size.width - insets.right - insets.left, size.height - insets.top - insets.bottom, size.height, camera.fov);
+      const target = a ? new Vector3(a.x, 0.8, a.z) : all.middle;
+      const distance = a ? 14 : all.distance;
       const from = camera.position.clone().sub(c.target);
       if (!a) from.normalize().lerp(whole.from, ease).setLength(camera.position.distanceTo(c.target));
       c.target.lerp(target, ease);
@@ -405,28 +415,28 @@ function Rig({ stage, insets, chosen, still, home, onMoved }: Pick<SceneProps, "
     if (opening.current > 0) {
       if (!stage.shut) opening.current = Math.max(0, opening.current - Math.min(delta, 0.05) / 2.2);
       const far = opening.current ** 3;
-      const whole = wholeOf(stage, size.width, size.height);
+      const whole = wholeOf(stage, design, size.width, size.height);
       const to = fit(whole, size.width - insets.right - insets.left, size.height - insets.top - insets.bottom, size.height, camera.fov);
-      camera.position.copy(whole.from.applyAxisAngle(UP, -0.5 * far)).multiplyScalar(to * (1 + far * 0.35)).add(whole.middle);
+      camera.position.copy(whole.from).applyAxisAngle(UP, -0.5 * far).multiplyScalar(to.distance * (1 + far * 0.35)).add(to.middle);
     }
     c.update();
   });
   return null;
 }
 
-/** How far away the camera has to be for all of it to fit into the free part of the view. */
-function fit({ from, middle, corners }: Whole, width: number, height: number, full: number, fov: number): number {
-  const eye = new PerspectiveCamera(fov, 1, 1, FAR);
+/** From how near all of it fits into the free part of the view, and what the camera looks at. */
+function fit({ from, middle, corners, even }: Whole, width: number, height: number, full: number, fov: number): { middle: Vector3; distance: number } {
   const perPixel = (2 * Math.tan((fov * Math.PI) / 360)) / full;
-  for (let d = 18; d < FURTHEST; d += 0.5) {
-    eye.position.copy(from).multiplyScalar(d).add(middle);
-    eye.lookAt(middle);
-    eye.updateMatrixWorld();
-    const fits = corners.every((corner) => {
-      const v = corner.clone().applyMatrix4(eye.matrixWorldInverse);
-      return Math.abs(v.x / -v.z) < (width / 2) * perPixel && Math.abs(v.y / -v.z) < (height / 2) * perPixel;
-    });
-    if (fits) return d;
+  const right = new Vector3().crossVectors(UP, from).normalize();
+  const up = new Vector3().crossVectors(from, right);
+  const at = middle.clone();
+  let distance = 18;
+  for (const [axis, half] of [[right, (width / 2) * perPixel], [up, (height / 2) * perPixel]] as const) {
+    // A corner is at the edge of the view when it is `half` as far to the side as it is in front of the camera.
+    const reach = (side: number) => Math.max(...corners.map((c) => c.clone().sub(middle)).map((c) => (side * c.dot(axis)) / half + c.dot(from)));
+    const [a, b] = [reach(1), reach(-1)];
+    distance = Math.max(distance, even ? (a + b) / 2 : Math.max(a, b));
+    if (even) at.addScaledVector(axis, (half * (a - b)) / 2);
   }
-  return FURTHEST;
+  return { middle: at, distance: Math.min(distance, FURTHEST) };
 }

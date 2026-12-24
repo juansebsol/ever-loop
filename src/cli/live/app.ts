@@ -8,7 +8,7 @@ import { staleResources } from "../../anthropic/provision.ts";
 import { agentIds, displayName, namesFor, ROLES, type Role } from "../../anthropic/resources.ts";
 import { answerBuild, canContinue, continueSession, downloadOutputs, isActive, messageSession, raiseCap, startSession, stopSession, wrapUpRunning, WRAP_UP_USD } from "../../anthropic/sessions.ts";
 import { CONTINUE_WITHIN_DAYS, listLabSessions, readExternalSpend, summarizeSpend, type SessionSpend } from "../../budget/ledger.ts";
-import { moneyLeft, type MoneyLeft } from "../../building.ts";
+import { moneyLeft, readLimits, type MoneyLeft } from "../../building.ts";
 import { approvalOf, codePlace, createBuild, filesDir, filesProblem, nameProblem, pathFromInput } from "../../builds.ts";
 import { listBuilds, listProjects, listTopics, loadProject, readLab, type LoadedProject } from "../../config/load.ts";
 import { listFloors, type Floor } from "../../floors.ts";
@@ -24,7 +24,7 @@ import { activeTopic, addDirection, EXPLORATION_TOPIC, FEEDBACK_PATH, IDEAS_PATH
 import { capture, err, out } from "../ui.ts";
 import { previewOptions, requireTopic, resultsToken, writeBrief } from "../commands.ts";
 import { Activity, SESSION_EVENTS, THREAD_EVENTS } from "./activity.ts";
-import { floorsMenu } from "./floors.ts";
+import { floorsMenu, limitsMenu, type Asking } from "./floors.ts";
 import { inMenu, MENUS, PLACES, type Command } from "./menu.ts";
 import type { Key, Terminal } from "./terminal.ts";
 import { clean, firstLine, fold, markdown, wrap } from "./text.ts";
@@ -572,8 +572,8 @@ export class LiveScreen {
   }
 
   /** Choose an amount from a few that fit, or type another one. Null if cancelled. */
-  async #askUsd(title: string, opts: { suggested: number; max: number; about?: (usd: number) => string }): Promise<number | null> {
-    const amounts = [...new Set([2, 5, 10, 15, 20, opts.suggested])].filter((a) => a <= opts.max).sort((a, b) => a - b);
+  async #askUsd(title: string, opts: { suggested: number; max: number; amounts?: number[]; about?: (usd: number) => string }): Promise<number | null> {
+    const amounts = [...new Set([...(opts.amounts ?? [2, 5, 10, 15, 20]), opts.suggested])].filter((a) => a <= opts.max).sort((a, b) => a - b);
     const items = [...amounts.map((a) => ({ label: usdText(a), hint: opts.about?.(a) })), { label: "Another amount" }];
     const choice = await this.#choose(title, items, amounts.indexOf(opts.suggested));
     if (choice === null) return null;
@@ -829,7 +829,8 @@ export class LiveScreen {
       this.#floorsEntry(),
       entry("rules", "What each role must always do, such as which frameworks to use.", () => this.#rules()),
       ...(this.#project ? [entry("provision", "Free. If something changed, it is also offered before a session starts.", () => this.#provision())] : []),
-      ...(this.#project ? [{ ...entry("costs", "Against your daily and monthly limits.", () => this.#output("Spending", ["costs", this.#name()])), gap: true }] : []),
+      { ...entry("limits", "What all floors together may spend in a day and in a month, and the most for one session.", () => limitsMenu(this.#asking())), hint: `${usdText(readLimits(this.#o.paths).dailyUsd)} a day`, gap: true },
+      ...(this.#project ? [entry("costs", "Against your daily and monthly limits.", () => this.#output("Spending", ["costs", this.#name()]))] : []),
       ...(this.#topic ? [this.#submenu("automatic", "Sessions that start without you. Off unless you turn them on.", () => this.#automaticMenu(), this.#topic.config.name)] : []),
       { ...entry("doctor", "Tools, sign-in, settings, results repository.", () => this.#output("Health check", ["doctor", ...(this.#project ? [this.#name()] : [])])), gap: true },
       this.#submenu("tools", "Rarely needed: details about the team, your account and this computer.", () => this.#toolsMenu()),
@@ -837,24 +838,26 @@ export class LiveScreen {
   }
 
   #floorsEntry(): Entry {
-    const about = "Every floor has a team of its own. Add floors and agents, choose their models, and see who is at work.";
-    return entry("floors", about, () =>
-      floorsMenu({
-        paths: this.#o.paths,
-        sessions: () => this.#sessions,
-        enter: (title, entries, more) => this.#enter(title, entries, more),
-        back: () => void this.#levels.pop(),
-        ask: (title, opts) => this.#ask(title, opts),
-        askUsd: (title, opts) => this.#askUsd(title, opts),
-        choose: (title, items, cursor) => this.#choose(title, items, cursor),
-        confirm: (question, yes, opts) => this.#confirm(question, yes, opts),
-        done: (text) => {
-          this.#notice = { kind: "ok", text };
-          this.#budgetAt = 0; // the team and the limits are read again
-        },
-        show: (id) => void this.#showSession(id),
-      }),
-    );
+    return entry("floors", "Every floor has a team of its own. Add floors and agents, choose their models, and see who is at work.", () => floorsMenu(this.#asking()));
+  }
+
+  /** What the menus of the building need from this screen. */
+  #asking(): Asking {
+    return {
+      paths: this.#o.paths,
+      sessions: () => this.#sessions,
+      enter: (title, entries, more) => this.#enter(title, entries, more),
+      back: () => void this.#levels.pop(),
+      ask: (title, opts) => this.#ask(title, opts),
+      askUsd: (title, opts) => this.#askUsd(title, opts),
+      choose: (title, items, cursor) => this.#choose(title, items, cursor),
+      confirm: (question, yes, opts) => this.#confirm(question, yes, opts),
+      done: (text) => {
+        this.#notice = { kind: "ok", text };
+        this.#budgetAt = 0; // the team and the limits are read again
+      },
+      show: (id) => void this.#showSession(id),
+    };
   }
 
   #automaticMenu(): Entry[] {

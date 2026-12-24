@@ -212,7 +212,7 @@ src/
   providers/                     GPU provider interface, catalog, local simulation,
                                  trusted benchmark registry
   reports/                       topic report and session brief
-floors/<floor>.yaml              one floor: its team, models and limits
+floors/<floor>.yaml              one floor: its team, models and session limit
 office/                          the building in 3D in a browser, on trial
 prompts/                         instructions per role, session protocols, kickoff messages
 rules/<role>.md                  the owner's own rules, added to the instructions

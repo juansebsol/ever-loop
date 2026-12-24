@@ -952,8 +952,30 @@ button.tag {
   font-size: 13px;
 }
 
-.meter[data-over="true"] :is(small, p b) {
-  color: var(--bad);
+.meter[data-reached="true"] small {
+  color: var(--ink);
+  font-weight: 560;
+}
+
+.meter[data-reached="true"] .bar i {
+  background: var(--lamp);
+}
+
+.link {
+  color: var(--ink);
+  font-weight: 560;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--ink) 35%, transparent);
+  text-underline-offset: 3px;
+}
+
+:is(button.link, .meters):hover .link,
+button.link:hover {
+  text-decoration-color: currentColor;
+}
+
+.meters .link {
+  grid-column: 1 / -1;
 }
 
 .bar {
@@ -1892,6 +1914,11 @@ input[type="radio"]:checked::before {
   color: var(--ink);
 }
 
+.form > .note {
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
 .sections {
   display: grid;
   gap: 14px;
@@ -2368,6 +2395,61 @@ fieldset legend {
 .choices b {
   display: block;
   font-weight: 560;
+}
+
+/* How the building looks from outside. */
+.designs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 22px 14px;
+}
+
+.designs legend {
+  margin-bottom: 16px;
+  color: var(--soft);
+  font-weight: inherit;
+}
+
+.designs label {
+  position: relative;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.designs input {
+  position: absolute;
+  opacity: 0;
+}
+
+.designs img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: 10px;
+  border-radius: 13px;
+}
+
+.designs label:hover img {
+  box-shadow: 0 0 0 2px var(--soft);
+}
+
+.designs label[data-checked="true"] img {
+  box-shadow: 0 0 0 3px var(--ink);
+}
+
+.designs label:has(:focus-visible) img {
+  outline: 2px solid var(--ink);
+  outline-offset: 5px;
+}
+
+.designs b {
+  display: block;
+  font-weight: 560;
+}
+
+.designs small {
+  display: block;
+  margin-top: 2px;
 }
 
 .amounts > div {

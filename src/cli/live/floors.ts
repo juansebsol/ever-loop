@@ -16,7 +16,7 @@ export interface Asking {
   /** Leave the menu on screen. */
   back(): void;
   ask(title: string, opts?: { value?: string; hint?: string; long?: boolean }): Promise<string | null>;
-  askUsd(title: string, opts: { suggested: number; max: number }): Promise<number | null>;
+  askUsd(title: string, opts: { suggested: number; max: number; amounts?: number[] }): Promise<number | null>;
   choose(title: string, items: ListItem[], cursor?: number): Promise<number | null>;
   confirm(question: string, yes: string, opts?: { harmless?: boolean }): Promise<boolean>;
   done(text: string): void;
@@ -38,7 +38,7 @@ function price(model: string): string {
 const thinks = (a: { model: string; effort: string }) => `${modelTitle(a.model)}, ${EFFORT_NOTES[a.effort]!.title.toLowerCase()} thinking (${price(a.model)})`;
 
 function state({ atWork, floor, spend }: FloorStatus): string {
-  const month = `$${spend.monthUsd.toFixed(2)}${floor.budget.monthly_usd ? ` of ${usd(floor.budget.monthly_usd)}` : ""} this month`;
+  const month = `$${spend.monthUsd.toFixed(2)} this month`;
   return `${floor.closed ? "closed" : atWork.length ? `clocked in: ${atWork.map((s) => s.topic).join(", ")}` : "clocked out"} · ${month}`;
 }
 
@@ -51,7 +51,6 @@ export function floorsMenu(s: Asking): void {
       ...status().floors.map((f) => ({ id: f.floor.id, label: f.floor.name, hint: state(f), run: () => floorMenu(s, f.floor.id) })),
       { id: "new:floor", label: PLACES.floor.label, about: "Another team with its own agents, for another kind of work. Costs nothing until it works.", gap: true, run: () => newFloor(s) },
       { id: "new:models", label: PLACES.models.label, about: "What each model costs, and what it is good for.", run: () => modelsMenu(s) },
-      { id: "new:limits", label: PLACES.limits.label, about: "What all floors together may spend.", run: () => limits(s) },
     ],
     { detail: (id) => (id.startsWith("new:") ? buildingDetail(s) : floorDetail(of(id))) },
   );
@@ -83,7 +82,7 @@ function floorDetail(f: FloorStatus): Detail {
       ["Manager", thinks(floor.manager)],
       ...Object.values(floor.agents).map((a) => [`${a.name}${a.count > 1 ? ` × ${a.count}` : ""}`, thinks(a)] as const),
       ...(floor.house_rules ? [["Everybody knows", line(floor.house_rules)] as const] : []),
-      ["Limits", `${floor.budget.session_usd ? usd(floor.budget.session_usd) : "the building's limit"} for one session, ${floor.budget.monthly_usd ? usd(floor.budget.monthly_usd) : "the building's limit"} for a month`],
+      ["Most for one session", floor.budget.session_usd ? usd(floor.budget.session_usd) : "As in the whole building"],
     ],
   };
 }
@@ -104,7 +103,7 @@ function floorMenu(s: Asking, id: string): void {
         { id: "team", label: "Its team", about: "Change models, thinking and jobs, or let somebody go.", gap: f.atWork.length > 0, run: () => teamMenu(s, id) },
         { id: "hire", label: "Add an agent", about: "One of the ready-made ones, or one you describe.", run: () => hire(s, id) },
         { id: "rules", label: "What everybody there must know", about: "Such as who your customers are, or how you want to sound.", run: () => houseRules(s, floor) },
-        { id: "limits", label: "Its limits", about: "For one session, and for a month.", gap: true, run: () => floorLimits(s, floor) },
+        { id: "limits", label: "Most for one session", about: `Limits for a day and a month are for the whole building, under "${PLACES.limits.menu} › ${PLACES.limits.label}".`, gap: true, run: () => floorLimit(s, floor) },
         { id: "rename", label: "Rename it", about: "Its work and notes stay as they are.", run: async () => {
           const name = await s.ask("What should it be called?", { value: floor.name });
           if (name) s.done(`It is called ${changeFloor(s.paths, id, { name }).name} now.`);
@@ -139,40 +138,41 @@ async function houseRules(s: Asking, floor: Floor): Promise<void> {
   s.done(`Saved. ${LATER}`);
 }
 
-async function floorLimits(s: Asking, floor: Floor): Promise<void> {
+async function floorLimit(s: Asking, floor: Floor): Promise<void> {
   const l = readLimits(s.paths);
-  const which = await s.choose(`Which limit of ${floor.name}?`, [
-    { label: "For one session", hint: `Now ${floor.budget.session_usd ? usd(floor.budget.session_usd) : `the building's: ${usd(l.sessionUsd)}`}` },
-    { label: "For a month", hint: `Now ${floor.budget.monthly_usd ? usd(floor.budget.monthly_usd) : `the building's: ${usd(l.monthlyUsd)}`}` },
-    { label: "None of its own", hint: "Only the limits of the building count" },
-  ]);
-  if (which === null) return;
-  if (which === 2) changeFloor(s.paths, floor.id, { sessionUsd: null, monthlyUsd: null });
-  else {
-    const amount = which === 0
-      ? await s.askUsd("How much may one session there cost at most?", { suggested: floor.budget.session_usd ?? l.sessionUsd, max: Math.min(100, l.dailyUsd) })
-      : await s.askUsd("How much may this floor spend in a month?", { suggested: floor.budget.monthly_usd ?? l.monthlyUsd, max: l.monthlyUsd });
-    if (amount === null) return;
-    changeFloor(s.paths, floor.id, which === 0 ? { sessionUsd: amount } : { monthlyUsd: amount });
+  const own = floor.budget.session_usd;
+  if (own) {
+    const which = await s.choose(`One session on ${floor.name} may have up to ${usd(own)}.`, [{ label: "Change it" }, { label: "No limit of its own", hint: `Then it is ${usd(l.sessionUsd)}, as in the whole building` }]);
+    if (which === null) return;
+    if (which === 1) {
+      changeFloor(s.paths, floor.id, { sessionUsd: null });
+      return s.done("Saved. It counts from the next start on.");
+    }
   }
+  const amount = await s.askUsd("How much may one session there have at most?", { suggested: own ?? l.sessionUsd, max: Math.min(100, l.dailyUsd) });
+  if (amount === null) return;
+  changeFloor(s.paths, floor.id, { sessionUsd: amount });
   s.done("Saved. It counts from the next start on.");
 }
 
-async function limits(s: Asking): Promise<void> {
+/** Of all floors together. */
+export async function limitsMenu(s: Asking): Promise<void> {
   const l = readLimits(s.paths);
   const which = await s.choose("Which limit, for all floors together? The one in your Claude Console is separate.", [
-    { label: "For one session", hint: `Now ${usd(l.sessionUsd)}, unless its floor has its own` },
-    { label: "For a day", hint: `Now ${usd(l.dailyUsd)}` },
+    { label: "For a day", hint: `Now ${usd(l.dailyUsd)}. When it is reached, nothing new starts until midnight` },
     { label: "For a month", hint: `Now ${usd(l.monthlyUsd)}` },
+    { label: "Most for one session", hint: `Now ${usd(l.sessionUsd)}. You choose the amount each time you start something` },
   ]);
   if (which === null) return;
-  const key = (["sessionUsd", "dailyUsd", "monthlyUsd"] as const)[which]!;
-  const amount = await s.askUsd("How much at most?", { suggested: l[key], max: which === 0 ? 100 : 10_000 });
+  const key = (["dailyUsd", "monthlyUsd", "sessionUsd"] as const)[which]!;
+  const amount = await s.askUsd("How much at most?", { suggested: l[key], max: key === "sessionUsd" ? 100 : 10_000, amounts: [[20, 40, 60, 100], [100, 250, 400, 500], undefined][which] });
   if (amount === null) return;
-  const what = ["one session", "a day", "a month"][which];
+  const what = ["a day", "a month", "one session"][which];
   if (amount > l[key] && !(await s.confirm(`Allow up to ${usd(amount)} for ${what}, instead of ${usd(l[key])}?`, "Yes, allow it"))) return;
-  changeLimits(s.paths, { [key]: amount });
-  s.done(`Saved: ${usd(amount)} for ${what}.`);
+  // One session cannot have more than a day. It follows when the day gets smaller.
+  const follows = key === "dailyUsd" && amount < l.sessionUsd;
+  changeLimits(s.paths, { [key]: amount, ...(follows ? { sessionUsd: amount } : {}) });
+  s.done(`Saved: ${usd(amount)} for ${what}${follows ? ", and at most as much for one session" : ""}.`);
 }
 
 function modelsMenu(s: Asking): void {

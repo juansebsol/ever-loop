@@ -129,7 +129,6 @@ export interface FloorInfo {
   runningUsd: number;
   /** Limits of its own; null: only those of the building count. */
   sessionUsd: number | null;
-  monthlyUsd: number | null;
   /** Builds whose plan waits for an answer. */
   waiting: string[];
   /** Whether anything was ever given to it. An empty floor is removed when it is closed. */

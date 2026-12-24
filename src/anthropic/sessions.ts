@@ -7,7 +7,7 @@ import { projectStateDir, type Paths } from "../paths.ts";
 import { readAllStates, readState } from "../state.ts";
 import { preflight, usdToCents, type PreflightResult } from "../budget/policy.ts";
 import { remainingFires } from "../config/cron.ts";
-import { CONTINUE_WITHIN_DAYS, CONTINUED_KEY, floorSpend, formatContinued, isActive, listLabSessions, readExternalSpend, runningReserve, summarizeSpend, type SessionSpend } from "../budget/ledger.ts";
+import { CONTINUE_WITHIN_DAYS, CONTINUED_KEY, formatContinued, isActive, listLabSessions, readExternalSpend, runningReserve, summarizeSpend, type SessionSpend } from "../budget/ledger.ts";
 import { RemoteMemoryBackend } from "../memory/backend.ts";
 import { APPROVAL_PATH, DIRECTION_PATH, renderSessionContext } from "../memory/layout.ts";
 import { approvalOf, approvePlan, readApproval } from "../builds.ts";
@@ -60,14 +60,13 @@ export { isActive };
  * its memory and its folder.
  */
 export function checkMoney(paths: Paths, project: LoadedProject, sessions: SessionSpend[], opts: { capUsd: number; ignoreDaily?: boolean; paused?: boolean; /** Left out: the session whose cap changes. */ except?: string }): PreflightResult {
-  const { config: c, floor } = project;
+  const c = project.config;
   const others = sessions.filter((s) => s.id !== opts.except);
   const tz = c.schedule.timezone;
   const pf = preflight(c, summarizeSpend(sessions, readExternalSpend(paths, c.name), tz), {
     paused: opts.paused,
     reserved: scheduleReservation(paths),
     runningUsd: runningReserve(others),
-    floor: { name: floor.name, monthUsd: floorSpend(paths, sessions, floor.id, tz).monthUsd, runningUsd: floorSpend(paths, others, floor.id, tz).runningUsd },
     capUsd: opts.capUsd,
     ignoreDaily: opts.ignoreDaily,
   });

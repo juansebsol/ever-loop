@@ -1,13 +1,14 @@
-import { Building2, DollarSign, Gauge, Plus, SlidersHorizontal, Tags } from "lucide-react";
+import { Building2, DollarSign, Plus, SlidersHorizontal, Tags } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 import { EFFORT_NOTES, MODEL_NOTES, MODEL_PRICES, modelTitle } from "../../src/anthropic/pricing.ts";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
 import type { Action } from "../server/actions.ts";
 import type { Ability, AgentInfo, BuildingInfo, FloorInfo, Role, Work } from "../server/types.ts";
+import { DESIGNS, type DesignId } from "../world/designs.ts";
 import { readList } from "./api.ts";
 import { Item, Loaded, Menu, Portrait, usd, usdShort, useLoaded } from "./bits.tsx";
 import { useOffice } from "./context.ts";
-import { Choices, Confirm, Field, SendButton, TextField } from "./forms.tsx";
+import { Amounts, Choices, Confirm, dollars, Field, LEAST, SendButton, TextField, useAmount } from "./forms.tsx";
 
 /** The building: its floors, who works there, what they cost, and all their settings. */
 
@@ -87,23 +88,27 @@ export function Elevator({ floors, at, onFloor }: { floors: FloorInfo[]; at: str
 // ---------------------------------------------------------------------------
 // The whole building
 
+/** Whether so little is left of a limit that no session fits any more. */
+export const reached = (spent: number, limit: number) => limit - spent < LEAST;
+
 /** What was spent of a limit, and what is set aside because it may still be spent. */
-function Meter({ when, spent, aside, limit }: { when: string; spent: number; aside: number; limit: number }) {
+function Meter({ when, until, spent, aside, limit }: { when: string; until: string; spent: number; aside: number; limit: number }) {
   const part = (n: number) => `${Math.min(100, (n / Math.max(limit, 0.01)) * 100)}%`;
-  const over = spent > limit;
+  const left = Math.max(0, limit - spent - aside);
+  const says = reached(spent, limit) ? `Limit reached. Nothing new starts until ${until}.` : left < LEAST ? "The rest is set aside, so nothing new starts" : `${usd(left)} left for new work`;
   return (
-    <div className="meter" data-over={over}>
+    <div className="meter" data-reached={reached(spent, limit)}>
       <p>
         <span>{when}</span>
         <span>
           <b>{usd(spent)}</b> of {usdShort(limit)}
         </span>
       </p>
-      <span className="bar" title={`${usd(spent)} spent, ${usd(aside)} set aside, ${usd(Math.max(0, limit - spent - aside))} left`}>
+      <span className="bar" title={`${usd(spent)} spent, ${usd(aside)} set aside, ${usd(left)} left`}>
         <i style={{ width: part(spent) }} />
         {aside > 0 && <i data-aside style={{ width: part(Math.min(aside, Math.max(0, limit - spent))) }} />}
       </span>
-      <small>{over ? "Over your limit" : `${usd(Math.max(0, limit - spent - aside))} left for new work`}</small>
+      <small>{says}</small>
     </div>
   );
 }
@@ -126,14 +131,15 @@ export function BuildingSide({ building: b, header, on }: { building: BuildingIn
       </header>
       <div className="scrolls">
         <button type="button" className="meters" aria-label={`${PLACES.limits.label}: today ${usd(b.todayUsd)} of ${usd(b.dailyUsd)}, this month ${usd(b.monthUsd)} of ${usd(b.monthlyUsd)}`} onClick={() => show({ at: "limits" })}>
-          <Meter when="Today" spent={b.todayUsd} aside={b.runningUsd + b.scheduledTodayUsd} limit={b.dailyUsd} />
-          <Meter when="This month" spent={b.monthUsd} aside={b.runningUsd + b.scheduledMonthUsd} limit={b.monthlyUsd} />
+          <Meter when="Today" until="midnight" spent={b.todayUsd} aside={b.runningUsd + b.scheduledTodayUsd} limit={b.dailyUsd} />
+          <Meter when="This month" until="next month" spent={b.monthUsd} aside={b.runningUsd + b.scheduledMonthUsd} limit={b.monthlyUsd} />
           {aside.length > 0 && (
             <p className="aside">
               <i data-aside />
               Set aside: {aside.join(", ")}
             </p>
           )}
+          <span className="link">Change the limits</span>
         </button>
         <ul className="floors" aria-label="Floors, and what they cost this month">
           {open
@@ -177,6 +183,25 @@ export function BuildingSide({ building: b, header, on }: { building: BuildingIn
   );
 }
 
+/** How the building looks from outside. A click changes it at once, and it is seen beside the choice. */
+export function BuildingDesign() {
+  const { design, redesign } = useOffice();
+  const name = useId();
+  return (
+    <fieldset className="designs">
+      <legend>All floors and teams stay as they are.</legend>
+      {(Object.keys(DESIGNS) as DesignId[]).map((id) => (
+        <label key={id} data-checked={id === design}>
+          <input type="radio" name={name} checked={id === design} onChange={() => redesign(id)} />
+          <img src={`/buildings/${id}.jpg`} alt="" width={464} height={408} />
+          <b>{DESIGNS[id].name}</b>
+          <small>{DESIGNS[id].about}</small>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
 /** The floors as a list, for the menus. */
 export function Floors() {
   const { state, visit, go } = useOffice();
@@ -186,7 +211,6 @@ export function Floors() {
         ...(state.building?.floors.filter((f) => !f.closed) ?? []).map((f) => ({ label: f.name, hint: f.atWork.length ? "Clocked in" : "Clocked out", about: WORK_TEXT[f.work], icon: Building2, onChoose: () => visit(f.id) })),
         { label: PLACES.floor.label, icon: Plus, about: "Another team, for another kind of work. Costs nothing until it works.", onChoose: () => go({ at: "add-floor" }) },
         { label: PLACES.models.label, icon: Tags, about: "What each model costs, and what it is good for.", onChoose: () => go({ at: "models" }) },
-        { label: PLACES.limits.label, icon: Gauge, about: "What all floors together may spend.", onChoose: () => go({ at: "limits" }) },
       ]}
     />
   );
@@ -226,10 +250,7 @@ export function AddFloor() {
 // ---------------------------------------------------------------------------
 // Money
 
-const amount = (text: string): number | null => {
-  const n = Number(text.trim().replace(/^\$/, "").replace(",", "."));
-  return text.trim() && Number.isFinite(n) && n >= 0.5 ? Math.round(n * 100) / 100 : null;
-};
+const amount = (text: string) => dollars(text, 100_000);
 
 function Dollars({ label, hint, value, placeholder, onChange }: { label: string; hint?: string; value: string; placeholder?: string; onChange(value: string): void }) {
   return (
@@ -243,23 +264,35 @@ function Dollars({ label, hint, value, placeholder, onChange }: { label: string;
   );
 }
 
-/** Of all floors together. */
+const DAILY = [20, 40, 60, 100];
+
+/** Of all floors together. The daily limit comes first, because it is changed most. */
 export function Limits() {
   const { state, act } = useOffice();
   const b = state.building!;
   const now = { session: b.sessionUsd, day: b.dailyUsd, month: b.monthlyUsd };
-  const [typed, setTyped] = useState({ session: String(b.sessionUsd), day: String(b.dailyUsd), month: String(b.monthlyUsd) });
+  const ofDay = useAmount(b.dailyUsd, 10_000);
+  const [typed, setTyped] = useState({ session: String(b.sessionUsd), month: String(b.monthlyUsd) });
   const [asking, setAsking] = useState(false);
-  const next = { session: amount(typed.session), day: amount(typed.day), month: amount(typed.month) };
-  const { session, day, month } = next;
+  const day = ofDay.amount;
+  const wanted = amount(typed.session);
+  const month = amount(typed.month);
+  // One session cannot have more than a day. It follows when the day gets smaller.
+  const session = wanted !== null && day !== null ? Math.min(wanted, day) : wanted;
+  const tooBig = b.floors.find((f) => day !== null && (f.sessionUsd ?? 0) > day);
   const missing =
-    session === null || day === null || month === null ? "Enter an amount of at least $0.50"
-    : session > 100 ? "One session can have up to $100"
+    day === null || session === null || month === null ? `Enter an amount of at least ${usd(LEAST)}`
+    : wanted! > 100 ? "One session can have up to $100"
+    : month < day ? "A month cannot have less than a day"
+    : tooBig ? `One session on ${tooBig.name} may have ${usdShort(tooBig.sessionUsd!)}. Lower that first`
     : session === now.session && day === now.day && month === now.month ? "Nothing changed yet"
     : null;
-  const save = () => void act({ action: "limits", sessionUsd: session!, dailyUsd: day!, monthlyUsd: month! }, "stay").then(() => setAsking(false));
+  const save = () => void act({ action: "limits", sessionUsd: session!, dailyUsd: day!, monthlyUsd: month! }, "stay").then((ok) => {
+    setAsking(false);
+    if (ok) setTyped({ ...typed, session: String(session) });
+  });
   if (asking) {
-    const more = ([["one session", now.session, session!], ["a day", now.day, day!], ["a month", now.month, month!]] as const).filter(([, before, after]) => after > before);
+    const more = ([["a day", now.day, day!], ["one session", now.session, session!], ["a month", now.month, month!]] as const).filter(([, before, after]) => after > before);
     return <Confirm question={`Allow ${more.map(([what, before, after]) => `up to ${usdShort(after)} for ${what} instead of ${usdShort(before)}`).join(", and ")}?`} yes="Yes, allow it" onNo={() => setAsking(false)} onYes={save} />;
   }
   return (
@@ -268,43 +301,51 @@ export function Limits() {
       onSubmit={(e) => {
         e.preventDefault();
         if (missing) return;
-        if (session! > now.session || day! > now.day || month! > now.month) setAsking(true);
+        if (day! > now.day || session! > now.session || month! > now.month) setAsking(true);
         else save();
       }}
     >
-      <p>For all floors together. A session at work counts as if it had spent its whole cap already, so that several at once stay within these.</p>
-      <Dollars label="One session" hint="Unless its floor has a limit of its own." value={typed.session} onChange={(v) => setTyped({ ...typed, session: v })} />
-      <Dollars label="A day" value={typed.day} onChange={(v) => setTyped({ ...typed, day: v })} />
-      <Dollars label="A month" hint="The limit in your Claude Console is separate, and holds whatever happens here." value={typed.month} onChange={(v) => setTyped({ ...typed, month: v })} />
+      <Amounts label="Daily limit" about="For all floors together. When it is reached, nothing new starts until midnight." amounts={[...DAILY, b.dailyUsd]} of={ofDay}>
+        {day !== null && b.runningUsd > 0 && day < b.todayUsd + b.runningUsd && (
+          <p className="note">Sessions at work keep the limit they started with, and may still spend {usd(b.runningUsd)} today. To spend less, stop them.</p>
+        )}
+      </Amounts>
+      <Dollars label="Monthly limit" hint="The limit in your Claude Console is separate, and holds whatever happens here." value={typed.month} onChange={(v) => setTyped({ ...typed, month: v })} />
+      <Dollars label="Most for one session" hint="You choose the amount each time you start something, up to this." value={typed.session} onChange={(v) => setTyped({ ...typed, session: v })} />
+      {session !== null && wanted !== null && session < wanted && <p className="note">One session can then have at most {usdShort(session)}, as much as the whole day.</p>}
       <SendButton label="Save the limits" missing={missing} />
     </form>
   );
 }
 
-export function FloorLimits({ floor }: { floor: FloorInfo }) {
-  const { state, act } = useOffice();
+/** Days and months belong to the building. A floor only says how much one of its sessions may have. */
+export function FloorLimit({ floor }: { floor: FloorInfo }) {
+  const { state, act, go } = useOffice();
   const b = state.building!;
-  const [typed, setTyped] = useState({ session: String(floor.sessionUsd ?? ""), month: String(floor.monthlyUsd ?? "") });
-  const session = typed.session.trim() ? amount(typed.session) : null;
-  const month = typed.month.trim() ? amount(typed.month) : null;
+  const [typed, setTyped] = useState(String(floor.sessionUsd ?? ""));
+  const session = typed.trim() ? amount(typed) : null;
   const missing =
-    (typed.session.trim() && session === null) || (typed.month.trim() && month === null) ? "Enter an amount of at least $0.50"
+    typed.trim() && session === null ? `Enter an amount of at least ${usd(LEAST)}`
     : (session ?? 0) > 100 ? "One session can have up to $100"
-    : (month ?? 0) > b.monthlyUsd ? `The whole building has ${usdShort(b.monthlyUsd)} a month`
-    : session === floor.sessionUsd && month === floor.monthlyUsd ? "Nothing changed yet"
+    : (session ?? 0) > b.dailyUsd ? `The whole building has ${usdShort(b.dailyUsd)} a day`
+    : session === floor.sessionUsd ? "Nothing changed yet"
     : null;
   return (
     <form
       className="form"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!missing) void act({ action: "change-floor", floor: floor.id, sessionUsd: session, monthlyUsd: month }, "back");
+        if (!missing) void act({ action: "change-floor", floor: floor.id, sessionUsd: session }, "back");
       }}
     >
-      <p>For {floor.name} alone. The limits of the building still count.</p>
-      <Dollars label="One session" hint={`Leave it empty to use the building's limit of ${usdShort(b.sessionUsd)}.`} placeholder={String(b.sessionUsd)} value={typed.session} onChange={(v) => setTyped({ ...typed, session: v })} />
-      <Dollars label="A month" hint={`Leave it empty to share the building's ${usdShort(b.monthlyUsd)} with the other floors.`} placeholder={String(b.monthlyUsd)} value={typed.month} onChange={(v) => setTyped({ ...typed, month: v })} />
-      <SendButton label="Save the limits" missing={missing} />
+      <Dollars label={`The most one session on ${floor.name} may have`} hint={`You choose the amount each time you start something, up to this. Empty means ${usdShort(b.sessionUsd)}, as in the whole building.`} placeholder={String(b.sessionUsd)} value={typed} onChange={setTyped} />
+      <SendButton label="Save" missing={missing} />
+      <p>
+        The daily limit of {usdShort(b.dailyUsd)} and the monthly limit of {usdShort(b.monthlyUsd)} are for the whole building.{" "}
+        <button type="button" className="link" onClick={() => go({ at: "limits" })}>
+          Change them
+        </button>
+      </p>
     </form>
   );
 }
