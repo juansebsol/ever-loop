@@ -472,7 +472,7 @@ h2,
   backdrop-filter: blur(28px) saturate(1.7);
 }
 
-/* The top right of what the panel leaves free. */
+/* At the top right, where the panel opens. */
 .corner {
   position: absolute;
   top: var(--gap);
@@ -490,7 +490,7 @@ h2,
 }
 
 .office[data-panel="true"] .corner {
-  right: 458px;
+  display: none;
 }
 
 /* Only there while the camera is somewhere else. */
@@ -2957,10 +2957,6 @@ div.models .price-head {
     right: 8px;
   }
 
-  .office[data-panel="true"] .corner.corner {
-    display: none;
-  }
-
   .office .notice.notice {
     left: 50%;
     bottom: calc(var(--dock) + 90px);
@@ -2989,11 +2985,7 @@ div.models .price-head {
     animation: come 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 
-  .corner {
-    transition: right 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
-  }
-
-  .whole {
+  .corner > * {
     animation: appear 0.2s;
   }
 

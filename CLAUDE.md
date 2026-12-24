@@ -263,7 +263,8 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   noon too white. A desk lamp is lit wherever someone works. Colors belong
   to roles; amber means at work or needs attention; everything else is neutral. One
   sidebar, one bar at the bottom to write to the team, one panel on the right. The menu of the
-  floors is at the top right (the owner's choice) and moves aside for the panel.
+  floors is at the top right (the owner's choice) and hidden while the panel is open:
+  when it moved aside, the owner found that it looks weird.
 - Lists whose entries need reading show the one under the cursor in full above the
   list (`detail` of a menu level, `renderDetail`), so that nothing has to be opened
   first. The owner asked for this for the ideas.
