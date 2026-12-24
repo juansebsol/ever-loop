@@ -5,6 +5,7 @@ import type { Kind } from "../server/types.ts";
 import { colorOf } from "../world/look.ts";
 import { DOOR, FACE, FURNITURE as F, LOUNGE, ROOM, TABLE, type Desk, type Plan, type Rug as Under } from "../world/plan.ts";
 import type { World } from "../world/world.ts";
+import { background, drawDesktop, painted, partsIn } from "./desktop.ts";
 import { fuse, LIVE } from "./fuse.ts";
 import { Ball, Box, dice, drawn, Many, once, paint, Rod, Shell, Turned, Wire, type Vec } from "./kit.tsx";
 
@@ -236,12 +237,12 @@ function Chair({ desk, world }: { desk: Desk; world: World }) {
   );
 }
 
-/** What is on a screen, by job. Lines and blocks: nobody can read it from here. */
-const onScreen = ({ role, color: own }: Pick<Kind, "role" | "color">) =>
-  once(`screen ${role ?? own}`, () => {
+/** The program someone works with, by job. Lines and blocks: nobody can read it from here. */
+const program = ({ role, color: own }: Pick<Kind, "role" | "color">) =>
+  once(`program ${role ?? own}`, () => {
     const random = dice((role ?? own ?? "").length * 7);
     const color = colorOf({ role, color: own });
-    const texture = drawn(512, 320, (c) => {
+    return painted(512, 320, (c) => {
       const dark = role === "developer" || role === "tester";
       c.fillStyle = dark ? "#171c26" : "#eef1f4";
       c.fillRect(0, 0, 512, 320);
@@ -279,7 +280,22 @@ const onScreen = ({ role, color: own }: Pick<Kind, "role" | "color">) =>
         if (role === "manager") for (let i = 0; i < 6; i++) line(330 + i * 26, 250 - i * 22, 14, 30 + i * 22, color);
       }
     });
-    return new MeshBasicMaterial({ map: texture });
+  });
+
+/** How many dots a monitor has from left to right. */
+const DOTS = 800;
+
+/** Their desktop with the program on it. */
+const onScreen = (of: Pick<Kind, "role" | "color">) =>
+  once(`screen ${of.role ?? of.color}`, () => {
+    const image = program(of);
+    const show = (photo: HTMLImageElement | null) => (c: CanvasRenderingContext2D) => drawDesktop(c, photo, { image, parts: [{ x: 0, y: 0, w: image.width, h: image.height }] });
+    const material = new MeshBasicMaterial({ map: drawn(DOTS, DOTS * 0.6, show(null)) });
+    void background().then((photo) => {
+      show(photo)((material.map!.image as HTMLCanvasElement).getContext("2d")!);
+      material.map!.needsUpdate = true;
+    });
+    return material;
   });
 
 const LOOKS_UP = 0.06;
@@ -293,7 +309,7 @@ export interface Computer {
 /** For the screens of one desk. */
 const OnDesk = createContext<{ picture: string | null; click?(): void; point?(at: boolean): void }>({ picture: null });
 
-/** A picture of any shape as it looks on a monitor: its upper part, as in a browser. */
+/** What they looked at, in windows on their desktop. */
 function usePicture(src: string | null, shape: number): MeshBasicMaterial | null {
   const [shown, setShown] = useState<MeshBasicMaterial | null>(null);
   useEffect(() => {
@@ -301,14 +317,9 @@ function usePicture(src: string | null, shape: number): MeshBasicMaterial | null
     let current = true;
     const image = new Image();
     image.src = src;
-    image.decode().then(
-      () => {
-        if (!current) return;
-        const wide = 640;
-        const high = Math.round(wide / shape);
-        const { naturalWidth: w, naturalHeight: h } = image;
-        const size = Math.max(wide / w, high / h);
-        setShown(new MeshBasicMaterial({ map: drawn(wide, high, (c) => c.drawImage(image, (wide - w * size) / 2, 0, w * size, h * size)) }));
+    Promise.all([background(), image.decode()]).then(
+      ([photo]) => {
+        if (current) setShown(new MeshBasicMaterial({ map: drawn(DOTS, Math.round(DOTS / shape), (c) => drawDesktop(c, photo, { image, parts: partsIn(image) })) }));
       },
       () => {}, // the last one stays
     );

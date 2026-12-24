@@ -2045,19 +2045,57 @@ li::marker {
   margin-left: auto;
 }
 
-/* A dark bed, because most websites are light. Long pages scroll inside. */
-.picture {
-  max-height: 62vh;
+/* What they look at is in windows on their desktop. */
+.desk,
+.desktop {
+  display: block;
   border-radius: 12px;
-  background: #12161e;
+  background: #4b4766 url("/desktop.jpg") center / cover;
   box-shadow: 0 0 0 1px var(--line);
+}
+
+.desktop {
+  width: 100%;
+}
+
+.desk {
+  display: grid;
+  place-items: center;
+  min-height: 300px;
+  padding: 24px 28px 32px;
+}
+
+.window {
+  display: grid;
+  max-width: 100%;
+  border-radius: 10px;
+  background: #eceef1;
+  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.35), 0 16px 40px rgb(8 5 20 / 0.5);
+  overflow: hidden;
+}
+
+.window::before {
+  height: 26px;
+  background: radial-gradient(circle at 15px 13px, #f2635a 4.5px, transparent 5.2px), radial-gradient(circle at 31px 13px, #f3bc45 4.5px, transparent 5.2px), radial-gradient(circle at 47px 13px, #57c454 4.5px, transparent 5.2px);
+  content: "";
+}
+
+/* Long pages scroll inside. */
+.window > div {
+  min-width: 64px;
+  max-height: 56vh;
   overflow: auto;
 }
 
-.picture img {
+.window img {
   display: block;
   max-width: 100%;
   margin: 0 auto;
+}
+
+/* Not before it is known whether it is a sheet of many. */
+img[data-known="false"] {
+  opacity: 0;
 }
 
 .office .screen pre {
@@ -2143,11 +2181,15 @@ li::marker {
   object-position: top;
 }
 
-.thumbs button:hover img {
+.thumbs .desktop {
+  border-radius: 9px;
+}
+
+.thumbs button:hover :is(img, .desktop) {
   box-shadow: 0 0 0 2px var(--soft);
 }
 
-.thumbs button[aria-pressed="true"] img {
+.thumbs button[aria-pressed="true"] :is(img, .desktop) {
   box-shadow: 0 0 0 2.5px var(--ink);
 }
 
@@ -2214,6 +2256,10 @@ li::marker {
   background: #12161e;
   object-fit: cover;
   object-position: top;
+}
+
+.peek .desktop {
+  border-radius: 0;
 }
 
 .peek span {

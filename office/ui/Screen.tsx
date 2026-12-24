@@ -3,6 +3,7 @@ import type { ScreenItem, ScreenText } from "../server/types.ts";
 import { pictureAt, readList } from "./api.ts";
 import { clock, Loaded, useLoaded } from "./bits.tsx";
 import { useOffice } from "./context.ts";
+import { Picture } from "./Picture.tsx";
 
 /** What is on someone's computer: the pictures they look at, the files they write, the commands they run. */
 
@@ -78,7 +79,7 @@ function Kind({ items, picked, all, onPick, onAll }: { items: ScreenItem[]; pick
                 <Web item={i} />
               ) : (
                 <button type="button" aria-pressed={i === shown} title={i.title} onClick={() => pick(i)}>
-                  {kind === "picture" ? <img src={pictureAt(stage.session!.id, i.id)} alt={fileName(i.title)} loading="lazy" decoding="async" /> : (
+                  {kind === "picture" ? <Picture key={i.id} as="thumb" src={pictureAt(stage.session!.id, i.id)} alt={fileName(i.title)} /> : (
                     <span>
                       {kind === "file" ? (
                         <>
@@ -131,9 +132,7 @@ function Shown({ item }: { item: ScreenItem }) {
             Full size
           </a>
         </figcaption>
-        <div className="picture">
-          <img src={src} alt={`${fileName(item.title)}, as ${item.who} saw it`} />
-        </div>
+        <Picture key={src} as="page" src={src} alt={`${fileName(item.title)}, as ${item.who} saw it`} />
       </figure>
     );
   }

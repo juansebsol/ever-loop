@@ -323,6 +323,12 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   of that person. They come from the steps that the office loads anyway: no model call,
   no live video. Only png, jpeg, gif and webp are served. Watched again, a computer
   shows only what was there at that moment.
+  They look like a real desktop (the owner: "like a realistic computer background"): a photo,
+  a menu bar, programs, and what they look at in windows. `scene/desktop.ts` draws it, in the room
+  and in the panel. The team often puts many screenshots on one pure red or magenta sheet to
+  compare them (134 of 234 pictures in the first build session); `world/sheet.ts` cuts those
+  apart, one window each, and "Full size" still opens the sheet. `public/desktop.jpg` was made
+  with own code: do not replace it with a wallpaper of Apple or others, the repository is open source.
 - The owner approved the open web for builds only; research keeps its allowlist.
   The team never puts anything online. Option B (three versions, a taste profile, a
   nightly job list) was offered and not chosen.
@@ -354,7 +360,7 @@ Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
 repository) and the live screen. `npm run check` runs 127 TypeScript and 45
-Python tests, `npm --prefix office run check` 38 more.
+Python tests, `npm --prefix office run check` 42 more.
 
 Floors, agents of your own, several sessions at once and the building in the office
 (December 2026) are tested with a pretend account only. The instructions of the

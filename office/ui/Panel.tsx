@@ -13,6 +13,7 @@ import { Answer, BuildView, Builds, jobOn, NewBuild, StartOn } from "./builds.ts
 import { AddFloor, AgentSettings, BuildingDesign, CloseFloor, FloorLimit, Floors, FloorTeam, HireAgent, HouseRules, Limits, Models, priceOf, ROLE_JOBS, TeamStyle, thinks } from "./floors.tsx";
 import { Choices, Confirm, SendButton, Spend, TextField } from "./forms.tsx";
 import { doingOf } from "./Office.tsx";
+import { Picture } from "./Picture.tsx";
 import { Preview } from "./Preview.tsx";
 import { ScreenView } from "./Screen.tsx";
 
@@ -337,7 +338,7 @@ function PersonView({ name }: { name: string }) {
       )}
       {stage.screenOf(name).length > 0 && (
         <button type="button" className="peek" onClick={() => go({ at: "screen", name })}>
-          {picture && <img src={pictureAt(stage.session!.id, picture.id)} alt="" />}
+          {picture && <Picture key={picture.id} as="desktop" src={pictureAt(stage.session!.id, picture.id)} alt="" />}
           <span>
             <Monitor size={18} strokeWidth={1.7} aria-hidden />
             See what is on the screen
