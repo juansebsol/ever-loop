@@ -1,12 +1,25 @@
 /** What the server tells the browser. The browser only imports the types of this file. */
 
-export type Role = "manager" | "researcher" | "designer" | "developer" | "tester";
-export type Mode = "research" | "explore" | "build";
+import type { Ability, AgentSettings, Work } from "../../src/config/schema.ts";
+import type { Role } from "../../src/anthropic/resources.ts";
 
-export interface Person {
+export type { Ability, Role, Work };
+export type Mode = "research" | "explore" | "build";
+export type AgentColor = NonNullable<AgentSettings["color"]>;
+
+/** What decides how somebody looks, and which desk is theirs. */
+export interface Kind {
+  /** The id of the agent on its floor, such as "developer" or "fact-checker". */
+  agent: string;
+  /** Null for an agent the owner described. */
+  role: Role | null;
+  /** Only without a role. */
+  color: AgentColor | null;
+}
+
+export interface Person extends Kind {
   /** "Manager", "Developer", "Developer 2": the name used in the feed. */
   name: string;
-  role: Role;
   joinedAt: string;
   state: "working" | "waiting" | "done" | "stopped";
   seconds: number | null;
@@ -66,35 +79,98 @@ export interface SessionInfo {
   people: Person[];
 }
 
+/** What new work on the floor shown may still use. */
 export interface Money {
+  /** Spent today in the whole building. */
+  todayUsd: number;
+  dailyUsd: number;
+  /** What other sessions at work may still spend. It counts as spent already. */
+  runningUsd: number;
+  leftTodayUsd: number;
+  /** Of the building, or of the floor if that has less. */
+  leftMonthUsd: number;
+  /** The most one session on this floor may be allowed. */
+  sessionUsd: number;
+}
+
+/** An agent as the owner set it up. */
+export interface AgentInfo extends Kind {
+  name: string;
+  /** In the owner's words. */
+  job: string | null;
+  can: Ability[];
+  count: number;
+  model: string;
+  effort: string;
+}
+
+/** A session that can spend money right now. */
+export interface AtWork {
+  id: string;
+  title: string;
+  costUsd: number | null;
+  capUsd: number | null;
+}
+
+export interface FloorInfo {
+  id: string;
+  name: string;
+  work: Work;
+  /** Since when it is closed. */
+  closed: string | null;
+  /** Its team, the manager first. */
+  agents: AgentInfo[];
+  houseRules: string;
+  /** Empty when the floor is clocked out. */
+  atWork: AtWork[];
+  todayUsd: number;
+  monthUsd: number;
+  /** What its sessions at work may still spend. */
+  runningUsd: number;
+  /** Limits of its own; null: only those of the building count. */
+  sessionUsd: number | null;
+  monthlyUsd: number | null;
+  /** Builds whose plan waits for an answer. */
+  waiting: string[];
+  /** Whether anything was ever given to it. An empty floor is removed when it is closed. */
+  used: boolean;
+}
+
+export interface BuildingInfo {
+  /** From the ground up, the closed ones last. */
+  floors: FloorInfo[];
+  sessionUsd: number;
   todayUsd: number;
   dailyUsd: number;
   monthUsd: number;
   monthlyUsd: number;
-  /** What new sessions may still use, with room for automatic ones. */
+  runningUsd: number;
+  /** For sessions that will start on their own. */
+  scheduledTodayUsd: number;
+  scheduledMonthUsd: number;
   leftTodayUsd: number;
   leftMonthUsd: number;
-  /** The most one session may be allowed. */
-  sessionUsd: number;
 }
 
 export interface OfficeState {
   timeZone: string;
-  /** The research topic. It stays the same while a build or exploring runs beside it. */
+  /** Null when the settings of the building cannot be read; `problem` says why. */
+  building: BuildingInfo | null;
+  /** The id of the floor shown. */
+  floor: string;
+  /** The research topic. It stays the same while exploring runs beside it. */
   topic: { name: string; title: string; paused: boolean } | null;
-  /** Null until there is a first session. */
+  /** The one shown on this floor. Null until there is a first session, and while it loads. */
   session: SessionInfo | null;
+  /** The session is still being read. */
+  loading: boolean;
   /** New since the last request, or everything when the session is another one. */
   feed: FeedItem[];
   /** The same for what was on their computers. */
   screens: ScreenItem[];
-  /** The team as it would be, for an office without a session. */
-  team: Array<{ role: Role; name: string }>;
   money: Money | null;
   /** Something the owner should know or do. */
   attention: string | null;
-  /** Builds whose plan waits for an answer. */
-  waiting: string[];
   canContinue: boolean;
   /** Whether a results repository is connected. */
   publishes: boolean;
@@ -112,6 +188,7 @@ export interface Story {
 export interface SessionRow {
   id: string;
   topic: string;
+  floor: string | null;
   createdAt: string;
   running: boolean;
   costUsd: number | null;
@@ -177,7 +254,9 @@ export interface PreviewInfo {
 /** What has to be true before a session can start. */
 export interface Ready {
   team: "setup" | "update" | null;
+  /** A session works on the same topic or build. */
   running: boolean;
+  money: Money;
   /** Why results cannot be published, or null. */
   publishing: string | null;
   /** Automatic sessions start again with this topic: up to this much each. */

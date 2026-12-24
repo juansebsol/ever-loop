@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { LocalMemoryBackend, mirror, normalizeMemoryPath } from "../src/memory/backend.ts";
 import { syncLayout, ORIENTATION_FILES } from "../src/memory/layout.ts";
 import { seedMemory } from "../src/anthropic/provision.ts";
-import { ROOT, projectConfig, tempDir } from "./helpers.ts";
+import { ROOT, projectConfig, starter, tempDir } from "./helpers.ts";
 
 test("local backend: write, ifAbsent, unchanged, list", async () => {
   const m = new LocalMemoryBackend(tempDir());
@@ -32,7 +32,7 @@ test("layout: CLI files are rewritten, seed files only created once", async () =
 
 test("project memory seed takes precedence over generic defaults", async () => {
   const m = new LocalMemoryBackend(tempDir());
-  await seedMemory(m, { config: projectConfig(), dir: join(ROOT, "topics", "video-upscaling"), file: "", findings: [] });
+  await seedMemory(m, { config: projectConfig(), floor: starter("research"), dir: join(ROOT, "topics", "video-upscaling"), file: "", findings: [] });
   assert.match((await m.read("/state/backlog.md")) ?? "", /Anchored tile reuse/);
   assert.match((await m.read("/literature/repixel.md")) ?? "", /receptive radius 34/i);
 });

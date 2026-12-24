@@ -1,13 +1,16 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { answerBuild, continueSession, downloadOutputs, messageSession, raiseCap, startSession, stopSession, wrapUpRunning, WRAP_UP_USD } from "../../src/anthropic/sessions.ts";
+import { answerBuild, continueSession, downloadOutputs, isActive, messageSession, raiseCap, startSession, stopSession, wrapUpRunning, WRAP_UP_USD } from "../../src/anthropic/sessions.ts";
 import { createBuild, filesDir, nameProblem } from "../../src/builds.ts";
 import { requireTopic, resultsToken } from "../../src/cli/commands.ts";
 import type { LoadedProject } from "../../src/config/load.ts";
 import { checkResultsRepository } from "../../src/github.ts";
 import { DIRECTION_PATH } from "../../src/memory/layout.ts";
 import { projectStateDir } from "../../src/paths.ts";
+import { changeLimits, closeFloorSafely } from "../../src/building.ts";
+import { ABILITIES, EFFORT_LEVELS, MODEL_IDS, READY_MADE } from "../../src/config/schema.ts";
+import { addAgent, addFloor, changeAgent, changeFloor, openFloor, readFloor, removeAgent, TEAMS, type TeamKind } from "../../src/floors.ts";
 import { addRule, ensureRules, listRules, removeRule } from "../../src/rules.ts";
 import { ROLES } from "../../src/anthropic/resources.ts";
 import { readState } from "../../src/state.ts";
@@ -30,6 +33,12 @@ const spend = {
   withoutPublishing: z.boolean().default(false),
 };
 
+/** A limit of a floor. Null: only those of the building count. */
+const limit = z.number().min(0.5).max(100_000).nullable().optional();
+const agent = z.string().max(60);
+const thinks = { model: z.enum(MODEL_IDS), effort: z.enum(EFFORT_LEVELS) };
+const describes = { name: text(40), job: text(8000).optional(), can: z.array(z.enum(ABILITIES)).optional(), count: z.number().int().min(1).max(5).optional() };
+
 export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("tell"), session: z.string(), text: text(20_000).min(1), now: z.boolean() }),
   z.object({ action: z.literal("raise"), session: z.string(), usd: spend.usd, overDaily: spend.overDaily, note }),
@@ -38,7 +47,15 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("start"), topic: name, note, ...spend }),
   z.object({ action: z.literal("continue"), session: z.string(), wrapUp: z.boolean(), note, usd: spend.usd, overDaily: spend.overDaily }),
   z.object({ action: z.literal("answer"), build: name, kind: z.enum(["approve", "change", "more"]), note, ...spend }),
-  z.object({ action: z.literal("new-build"), name, goal: text(20_000).min(20, "please say a little more, in a sentence or two"), repository: z.string().optional(), askFirst: z.boolean() }),
+  z.object({ action: z.literal("add-floor"), name: text(40).min(2, "give it a name first"), kind: z.enum(Object.keys(TEAMS) as [TeamKind, ...TeamKind[]]) }),
+  z.object({ action: z.literal("change-floor"), floor: name, name: text(40).optional(), houseRules: text(8000).optional(), sessionUsd: limit, monthlyUsd: limit }),
+  z.object({ action: z.literal("close-floor"), floor: name }),
+  z.object({ action: z.literal("open-floor"), floor: name }),
+  z.object({ action: z.literal("hire"), floor: name, like: z.enum(READY_MADE).optional(), ...describes, ...thinks }),
+  z.object({ action: z.literal("change-agent"), floor: name, agent, ...describes, name: describes.name.optional(), model: thinks.model.optional(), effort: thinks.effort.optional() }),
+  z.object({ action: z.literal("dismiss"), floor: name, agent }),
+  z.object({ action: z.literal("limits"), sessionUsd: z.number(), dailyUsd: z.number(), monthlyUsd: z.number() }),
+  z.object({ action: z.literal("new-build"), floor: name.optional(), name, goal: text(20_000).min(20, "please say a little more, in a sentence or two"), repository: z.string().optional(), askFirst: z.boolean() }),
   z.object({ action: z.literal("update-team"), topic: name }),
   z.object({ action: z.literal("mark-idea"), id: z.string(), verdict: z.enum(["more", "no"]).nullable(), note }),
   z.object({ action: z.literal("idea-to-topic"), id: z.string() }),
@@ -54,13 +71,15 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("open-results"), topic: name }),
   z.object({ action: z.literal("schedule-on"), topic: name }),
   z.object({ action: z.literal("pause"), topic: name, paused: z.boolean() }),
-  z.object({ action: z.literal("sync") }),
+  z.object({ action: z.literal("sync"), topic: name }),
   z.object({ action: z.literal("schema") }),
 ]);
 
 export type Action = z.input<typeof actionSchema>;
 
 const usd = (n: number) => `$${n.toFixed(2)}`;
+
+const LATER = "The team gets it in a free update, offered before its next session.";
 
 /** Do it, and say in a sentence what happened. */
 export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<string> {
@@ -111,9 +130,46 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
     case "new-build": {
       const problem = nameProblem(paths, a.name) ?? (a.repository ? await repositoryProblem(a.repository) : null);
       if (problem) throw new Error(problem);
-      createBuild(paths, { name: a.name, goal: a.goal, repository: a.repository || undefined, askFirst: a.askFirst });
+      createBuild(paths, { name: a.name, floor: a.floor, goal: a.goal, repository: a.repository || undefined, askFirst: a.askFirst });
       return `${a.name} is saved. Nothing has started yet.`;
     }
+
+    case "add-floor": {
+      const f = addFloor(paths, a.name, a.kind);
+      return `${f.name} is there. It costs nothing until its team works.`;
+    }
+
+    case "change-floor": {
+      const f = changeFloor(paths, a.floor, { name: a.name, houseRules: a.houseRules, sessionUsd: a.sessionUsd, monthlyUsd: a.monthlyUsd });
+      return a.houseRules !== undefined ? `Saved. ${LATER}` : a.name !== undefined ? `It is called ${f.name} now.` : "Saved. It counts from the next start on.";
+    }
+
+    case "close-floor": {
+      const f = readFloor(paths, a.floor);
+      return closeFloorSafely(paths, a.floor, o.sessions) === "removed" ? `${f.name} is removed.` : `${f.name} is closed. Everything it made is kept, and you can open it again.`;
+    }
+
+    case "open-floor":
+      return `${openFloor(paths, a.floor).name} is open again.`;
+
+    case "hire": {
+      const { floor, id } = addAgent(paths, a.floor, { name: a.name, like: a.like, job: a.job, can: a.can, count: a.count, model: a.model, effort: a.effort });
+      return `${floor.agents[id]!.name} works on ${floor.name} now. ${LATER}`;
+    }
+
+    case "change-agent":
+      changeAgent(paths, a.floor, a.agent, { name: a.name, job: a.job, can: a.can, count: a.count, model: a.model, effort: a.effort });
+      return `Saved. ${LATER}`;
+
+    case "dismiss": {
+      const who = readFloor(paths, a.floor).agents[a.agent]?.name ?? a.agent;
+      removeAgent(paths, a.floor, a.agent);
+      return `${who} left. What it did is kept.`;
+    }
+
+    case "limits":
+      changeLimits(paths, { sessionUsd: a.sessionUsd, dailyUsd: a.dailyUsd, monthlyUsd: a.monthlyUsd });
+      return "The limits of the building are saved.";
 
     case "update-team":
       await o.run(["provision", a.topic]);
@@ -197,8 +253,7 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       return a.paused ? `${a.topic} is paused: no new sessions until you resume it. A session that is running goes on.` : `${a.topic} can start sessions again.`;
 
     case "sync":
-      if (!o.project) throw new Error("there is no topic yet; create one first");
-      return o.run(["sync", o.project.config.name]);
+      return o.run(["sync", a.topic]);
 
     case "schema":
       return o.run(["schema"]);
@@ -207,13 +262,13 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
 
 /** The page may show a session that has ended meanwhile, or another one. */
 function running(o: Office, id: string) {
-  const s = o.running();
-  if (!s || s.id !== id) throw new Error("that session is not running any more");
+  const s = o.sessions.find((x) => x.id === id && isActive(x));
+  if (!s) throw new Error("that session is not running any more");
   return s;
 }
 
 async function getReady(o: Office, topic: string, withoutPublishing: boolean): Promise<LoadedProject> {
-  if (o.running()) throw new Error("a session is running, and only one can run at a time. Wrap it up or stop it first; you can continue it later");
+  if (o.runningOn(topic)) throw new Error("the team is working on that already. Two sessions at once would write the same notes");
   const project = requireTopic(topic, o.paths);
   const { publishing } = o.ready(topic);
   if (publishing && !withoutPublishing) throw new Error(publishing);

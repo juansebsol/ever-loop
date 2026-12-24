@@ -2,8 +2,10 @@ import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "yaml";
-import { mergeConfig } from "../src/config/load.ts";
+import { mergeAll } from "../src/config/load.ts";
 import { projectConfigSchema, type ProjectConfig } from "../src/config/schema.ts";
+import { readFloor, starterFloor } from "../src/floors.ts";
+import { paths } from "../src/paths.ts";
 
 export const ROOT = join(import.meta.dirname, "..");
 
@@ -14,7 +16,10 @@ export function tempDir(prefix = "everloop-test-"): string {
 /** The limits tests assume, whatever the owner has set in lab.yaml. */
 const TEST_BUDGET = { session_usd: 10, daily_usd: 10, monthly_usd: 250 };
 
-/** A copy of the workspace that does not depend on the owner's limits or results repository. */
+/** The starter floors: a folder without `floors/` has them, whatever the owner made of their own. */
+export const starter = (id: string) => readFloor(paths(tempDir()), id);
+
+/** A copy of the workspace that does not depend on the owner's limits, floors or results repository. */
 export function copyWorkspace(opts: { harness?: boolean } = {}): string {
   const root = tempDir();
   for (const item of ["lab.yaml", "topics", "prompts", "package.json", "research/exploration"]) cpSync(join(ROOT, item), join(root, item), { recursive: true });
@@ -29,10 +34,11 @@ export function copyWorkspace(opts: { harness?: boolean } = {}): string {
   return root;
 }
 
-/** A real topic merged with lab.yaml, optionally modified. */
+/** A real topic merged with its starter floor and lab.yaml, optionally modified. */
 export function projectConfig(patch: (raw: Record<string, any>) => void = () => {}, topic = "video-upscaling"): ProjectConfig {
   const read = (file: string) => parse(readFileSync(join(ROOT, file), "utf8"));
-  const raw = structuredClone(mergeConfig(read("lab.yaml"), read(`topics/${topic}/everloop.yaml`))) as Record<string, any>;
+  const own = read(`topics/${topic}/everloop.yaml`);
+  const raw = structuredClone(mergeAll(read("lab.yaml"), starter(starterFloor(own.mode)), own)) as Record<string, any>;
   delete raw.results_repository; // tests that need one set their own
   Object.assign(raw.budget, TEST_BUDGET);
   patch(raw);

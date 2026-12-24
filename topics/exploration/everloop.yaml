@@ -2,7 +2,8 @@
 # shortlist. Start it with `everloop explore`, read the result with
 # `everloop ideas`, and turn an idea into a topic with
 # `everloop topic new --from IDEA-001`.
-# The team, budget and results repository come from lab.yaml.
+# The team comes from its floor, floors/research.yaml. Budget and results
+# repository come from lab.yaml.
 
 name: exploration
 mode: explore
@@ -27,11 +28,12 @@ research_question: >
 harness:
   path: research/exploration
 
-team:
-  researchers:
-    count: 3                # reading papers is most of the work
-  developers:
-    count: 1                # only for quick feasibility checks
+team:                       # other numbers than on the rest of the floor
+  agents:
+    researcher:
+      count: 3              # reading papers is most of the work
+    developer:
+      count: 1              # only for quick feasibility checks
 
 limits:
   max_session_minutes: 90

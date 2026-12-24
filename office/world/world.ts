@@ -1,5 +1,5 @@
-import type { Role } from "../server/types.ts";
-import { BOARD, DESKS, DOOR, isFree, LOUNGE, STROLL, way, type Desk, type Point, type Rest, type Spot } from "./plan.ts";
+import type { Kind } from "../server/types.ts";
+import { BOARD, DOOR, LOUNGE, planFor, STROLL, type Desk, type Plan, type Point, type Rest, type Spot } from "./plan.ts";
 
 /**
  * The people in the office and what they are doing there. It knows nothing
@@ -7,9 +7,8 @@ import { BOARD, DESKS, DOOR, isFree, LOUNGE, STROLL, way, type Desk, type Point,
  */
 
 /** What someone should be doing, as far as the session says. */
-export interface Wanted {
+export interface Wanted extends Kind {
   name: string;
-  role: Role;
   state: "working" | "waiting" | "done";
   /** The latest step, in words. */
   doing: string;
@@ -26,9 +25,8 @@ export interface Talk {
 
 export type Pose = "walk" | "type" | "read" | "think" | "talk" | "listen" | "stand" | Rest;
 
-export interface Actor extends Spot {
+export interface Actor extends Spot, Kind {
   name: string;
-  role: Role;
   pose: Pose;
   state: Wanted["state"];
   doing: string;
@@ -65,6 +63,8 @@ const same = (a: Spot | null, b: Spot | null) => a !== null && b !== null && a.x
 
 export class World {
   readonly actors = new Map<string, Actor>();
+  /** How the desks stand. */
+  plan: Plan;
   /** Those who went home, because the lounge is full. */
   readonly away = new Set<string>();
   /** Goes up when someone comes or goes. */
@@ -81,8 +81,16 @@ export class World {
   #now = 0;
   readonly #random: () => number;
 
-  constructor(random: () => number = Math.random) {
+  constructor(random: () => number = Math.random, plan = planFor([])) {
     this.#random = random;
+    this.plan = plan;
+  }
+
+  /** Other desks. Nobody has one after that, so say next who is there, and have them placed. */
+  arrange(plan: Plan): void {
+    this.plan = plan;
+    for (const a of this.actors.values()) a.desk = null;
+    this.version++;
   }
 
   /** Conversations under way or still to come. */
@@ -110,6 +118,7 @@ export class World {
     for (const p of people) {
       const a = this.actors.get(p.name);
       if (a) {
+        Object.assign(a, { agent: p.agent, role: p.role, color: p.color });
         a.doing = p.doing;
         if (a.state !== p.state) {
           a.state = p.state;
@@ -153,7 +162,7 @@ export class World {
       const talk = this.#active.find((t) => t.from === a.name || t.to === a.name);
       if (talk && this.#inTalk(a, talk, dt)) continue;
       const goal = this.#goalOf(a);
-      if (!same(goal, a.goal)) a.path = way(a, goal);
+      if (!same(goal, a.goal)) a.path = this.plan.way(a, goal);
       a.goal = goal;
       if (!this.#walk(a, dt * (a.clanker ? HURRY : 1))) continue;
       a.clanker = false;
@@ -182,12 +191,12 @@ export class World {
 
   #goalOf(a: Actor): Goal {
     if (a.state === "working") {
-      a.desk ??= this.#freeDesk(a.role);
+      a.desk ??= this.#freeDesk(a.agent);
       if (a.desk) return { ...a.desk.sit, pose: poseFor(a.doing) };
       return { ...BOARD, pose: "read" };
     }
     if (a.state === "waiting") {
-      a.desk ??= this.#freeDesk(a.role); // the desk stays theirs meanwhile
+      a.desk ??= this.#freeDesk(a.agent); // the desk stays theirs meanwhile
       if (a.goal && (a.path.length || this.#now < a.restUntil)) return a.goal;
       const others = STROLL.filter((s) => !same(s, a.goal) && !this.#taken(s, a));
       const { kind, ...spot } = others[Math.floor(this.#random() * others.length)] ?? STROLL.at(-1)!;
@@ -206,10 +215,10 @@ export class World {
     return false;
   }
 
-  #freeDesk(role: Role): Desk | null {
+  #freeDesk(agent: string): Desk | null {
     const taken = new Set([...this.actors.values()].map((a) => a.desk?.id));
-    const free = DESKS.filter((d) => !taken.has(d.id));
-    return free.find((d) => d.role === role) ?? free.find((d) => d.role !== "manager") ?? null;
+    const free = this.plan.desks.filter((d) => !taken.has(d.id));
+    return free.find((d) => d.agent === agent) ?? free.find((d) => d.role !== "manager") ?? null;
   }
 
   // -------------------------------------------------------------------------
@@ -296,10 +305,10 @@ export class World {
 
   /** Someone who waits goes back to the desk to hear a report. */
   #sitDown(a: Actor): void {
-    a.desk ??= this.#freeDesk(a.role);
+    a.desk ??= this.#freeDesk(a.agent);
     if (!a.desk) return;
     a.goal = { ...a.desk.sit, pose: "desk" };
-    a.path = way(a, a.goal);
+    a.path = this.plan.way(a, a.goal);
     a.restUntil = this.#now + 20;
   }
 
@@ -314,7 +323,7 @@ export class World {
       }
       if (!t.at) {
         t.at = this.#meetingPlace(a, t.to);
-        a.path = way(a, t.at);
+        a.path = this.plan.way(a, t.at);
         a.goal = null;
       }
       if (this.#walk(a, dt)) a.pose = "stand";
@@ -338,7 +347,7 @@ export class World {
     const angle = Math.atan2(from.x - goal.x, from.z - goal.z);
     for (const turn of [0, 0.7, -0.7, 1.4, -1.4, 2.1, -2.1, Math.PI]) {
       const spot = { x: goal.x + Math.sin(angle + turn) * 1.05, z: goal.z + Math.cos(angle + turn) * 1.05, face: angle + turn + Math.PI };
-      if (isFree(spot)) return spot;
+      if (this.plan.isFree(spot)) return spot;
     }
     return { ...DOOR.inside };
   }

@@ -2,9 +2,9 @@ import { BookOpen, ChevronRight, Coffee, Globe, Hourglass, PenLine, Search, Squa
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
-import type { Role } from "../server/types.ts";
+import type { Kind } from "../server/types.ts";
 import { portraitOf } from "../scene/portrait.ts";
-import { ROLE_COLORS } from "../world/look.ts";
+import { colorOf } from "../world/look.ts";
 
 export const usd = (n: number) => `$${n.toFixed(2)}`;
 export const usdShort = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
@@ -35,18 +35,29 @@ export function StepIcon({ doing, state }: { doing: string; state: string }) {
 }
 
 /** The person in the room, up close. */
-export function Portrait({ name, role, state, size = 36 }: { name: string; role: Role; state?: string; size?: number }) {
+export function Portrait({ name, kind: { role, color }, state, size = 36 }: { name: string; kind: Pick<Kind, "role" | "color">; state?: string; size?: number }) {
   const show = useCallback(
     (el: HTMLCanvasElement | null) => {
-      const picture = el && portraitOf(name, role);
+      const picture = el && portraitOf(name, { role, color });
       if (picture) el.getContext("2d")!.drawImage(picture, 0, 0);
     },
-    [name, role],
+    [name, role, color],
   );
   return (
-    <span className="portrait" data-state={state} style={{ "--role": ROLE_COLORS[role], width: size, height: size } as CSSProperties} aria-hidden>
-      <canvas key={`${role} ${name}`} width={160} height={160} ref={show} />
+    <span className="portrait" data-state={state} style={{ "--role": colorOf({ role, color }), width: size, height: size } as CSSProperties} aria-hidden>
+      <canvas key={`${role ?? color} ${name}`} width={160} height={160} ref={show} />
     </span>
+  );
+}
+
+/** One line of the menu on the left. */
+export function Item({ icon: Icon, label, on, badge, onClick }: { icon: LucideIcon; label: string; on: boolean; badge?: number; onClick(): void }) {
+  return (
+    <button type="button" aria-pressed={on} onClick={onClick}>
+      <Icon size={18} strokeWidth={1.7} aria-hidden />
+      <span>{label}</span>
+      {badge ? <b aria-label={`${badge} waiting for your answer`}>{badge}</b> : null}
+    </button>
   );
 }
 

@@ -9,9 +9,13 @@ import { isBuild, paths as resolvePaths, projectStateDir, type Paths } from "../
 import { readState, statePath } from "../state.ts";
 import { createClient, credentialHint, describeApiError, sessionUrl } from "../anthropic/client.ts";
 import { provision, renderAgentPrompt, seedMemory, staleResources } from "../anthropic/provision.ts";
-import { answerBuild, continueSession, downloadOutputs, isActive, messageSession, scheduleReservation, StartError, startSession, stopSession, watchSession, WRAP_UP_USD } from "../anthropic/sessions.ts";
+import { answerBuild, checkMoney, continueSession, downloadOutputs, isActive, messageSession, StartError, startSession, stopSession, watchSession, WRAP_UP_USD } from "../anthropic/sessions.ts";
 import { applySchedule, planSchedule, setPaused } from "../anthropic/deployments.ts";
-import { memberSettings, redact, ROLES, rolesOf, teamRoles, type Role } from "../anthropic/resources.ts";
+import { agentIds, displayName, member, modelOf, namesFor, redact, ROLES, teamIds, type Role } from "../anthropic/resources.ts";
+import { findModel, MODEL_NOTES, MODEL_PRICES, modelTitle } from "../anthropic/pricing.ts";
+import { buildingStatus, changeLimits, closeFloorSafely, readLimits, type FloorStatus } from "../building.ts";
+import { ABILITIES, EFFORT_LEVELS, READY_MADE, type Ability, type AgentSettings } from "../config/schema.ts";
+import { addAgent, addFloor, changeAgent, changeFloor, openFloor, readFloor, removeAgent, TEAMS, WORK_TEXT, type AgentChanges, type Floor, type TeamKind } from "../floors.ts";
 import { approvalOf, codePlace, createBuild, pathFromInput } from "../builds.ts";
 import { checkResultsRepository } from "../github.ts";
 import { checkVercel, makePreview, openToAnyone, PreviewError, readPreview, vercelSettings, waitForPreview, type PreviewOptions } from "../previews.ts";
@@ -40,7 +44,7 @@ import { LocalMemoryBackend, mirror, RemoteMemoryBackend, type MemoryBackend } f
 import { auditLedger, loadLedger } from "../experiments/ledger.ts";
 import { experimentJsonSchema } from "../experiments/schema.ts";
 import { listLabSessions, readExternalSpend, summarizeSpend, type SessionSpend } from "../budget/ledger.ts";
-import { preflight, scheduleExposure } from "../budget/policy.ts";
+import { scheduleExposure } from "../budget/policy.ts";
 import { buildSessionBrief, readStory } from "../reports/brief.ts";
 import { buildProjectReport } from "../reports/render.ts";
 import { createLocalSim, describeProviders, selectHardware } from "../providers/registry.ts";
@@ -426,7 +430,7 @@ export async function cmdExplore(ctx: Ctx): Promise<void> {
 
 const BUILD_USAGE = `usage:
   everloop build                                      your builds
-  everloop build new <name> --goal "what to build and for whom" [--title T] [--must "TEXT"] [--style "TEXT"] [--files FOLDER] [--repo URL] [--ask-first]
+  everloop build new <name> --goal "what to build and for whom" [--floor ID] [--title T] [--must "TEXT"] [--style "TEXT"] [--files FOLDER] [--repo URL] [--ask-first]
   everloop build plan <name>                          read the plan
   everloop build change <name> "what should change" --cap 5
   everloop build continue <name> --cap 10 [--note "TEXT"]
@@ -495,13 +499,13 @@ function printBuilds(ctx: Ctx): void {
   const rows = listBuilds(ctx.paths).map((name) => {
     try {
       const p = loadProject(ctx.paths, name);
-      return [name, p.config.title, { left: "left to the team", needed: "needs your yes", given: "approved" }[approvalOf(p)], codePlace(p.config).replace("https://github.com/", "")];
+      return [name, p.floor.name, p.config.title, { left: "left to the team", needed: "needs your yes", given: "approved" }[approvalOf(p)], codePlace(p.config).replace("https://github.com/", "")];
     } catch (e) {
-      return [name, c.red((e as Error).message), "", ""];
+      return [name, "", c.red((e as Error).message), "", ""];
     }
   });
   if (!rows.length) return out('No builds yet. Start one with: everloop build new <name> --goal "what to build and for whom"');
-  table(["BUILD", "TITLE", "PLAN", "CODE"], rows, { maxWidth: [30, 60, 16, 80] });
+  table(["BUILD", "FLOOR", "TITLE", "PLAN", "CODE"], rows, { maxWidth: [30, 20, 60, 16, 80] });
 }
 
 async function newBuild(ctx: Ctx, name: string): Promise<void> {
@@ -511,6 +515,7 @@ async function newBuild(ctx: Ctx, name: string): Promise<void> {
   const { dir, findings } = createBuild(ctx.paths, {
     name,
     goal,
+    floor: textFlag(ctx, "floor"),
     title: textFlag(ctx, "title"),
     mustHave: textFlag(ctx, "must"),
     style: textFlag(ctx, "style"),
@@ -552,6 +557,189 @@ export async function cmdRules(ctx: Ctx): Promise<void> {
   out(c.dim("Every team gets it with its next update, which is free and offered before its next session."));
 }
 
+// ---------------------------------------------------------------------------
+// Floors, their teams and the limits of the building
+
+const dollars = (usd: number) => (Number.isInteger(usd) ? `$${usd}` : money(usd));
+
+function clockedIn({ atWork, floor }: FloorStatus): string {
+  if (floor.closed) return c.dim("closed");
+  return atWork.length ? c.yellow(`clocked in: ${atWork.map((s) => s.topic).join(", ")}`) : c.dim("clocked out");
+}
+
+export async function cmdFloors(ctx: Ctx): Promise<void> {
+  if (ctx.args.length) throw new UserError("usage: everloop floors (one floor: everloop floor <id>)");
+  const b = buildingStatus(ctx.paths, await listLabSessions(client(), ctx.paths));
+  const { limits } = b;
+  const busy = b.floors.filter((f) => f.atWork.length).length;
+  heading(busy ? `${busy} of ${b.floors.filter((f) => !f.floor.closed).length} floors at work` : "Everybody has clocked out");
+  kv([
+    ["today", `${money(b.todayUsd)} of ${dollars(limits.dailyUsd)}`],
+    ["this month", `${money(b.monthUsd)} of ${dollars(limits.monthlyUsd)}`],
+    ...(b.runningUsd ? ([["set aside", `${money(b.runningUsd)} that sessions at work may still spend`]] as Array<[string, string]>) : []),
+    ["left for new work", `${money(b.leftTodayUsd)} today, ${money(b.leftMonthUsd)} this month`],
+  ]);
+  out();
+  table(
+    ["FLOOR", "NAME", "NOW", "TODAY", "THIS MONTH", "LIMIT", "TEAM"],
+    b.floors.map((f) => {
+      const people = 1 + Object.values(f.floor.agents).reduce((sum, a) => sum + a.count, 0);
+      return [f.floor.id, f.floor.name, clockedIn(f), money(f.spend.todayUsd), money(f.spend.monthUsd), f.floor.budget.monthly_usd ? dollars(f.floor.budget.monthly_usd) : null, `${people} ${people === 1 ? "agent" : "agents"}`];
+    }),
+  );
+  out();
+  out(c.dim("One floor, with its team and models: everloop floor <id>"));
+}
+
+export const FLOOR_USAGE = [
+  "everloop floor <id>",
+  `everloop floor new "NAME" [--team ${Object.keys(TEAMS).join("|")}]`,
+  'everloop floor set <id> [--name "NAME"] [--cap USD|none] [--monthly USD|none] [--about "WHAT EVERYBODY THERE MUST KNOW"]',
+  "everloop floor close <id>",
+  "everloop floor open <id>",
+  `everloop floor hire <id> "NAME" --job "WHAT IT DOES" [--can ${ABILITIES.join(",")}] | --role ${READY_MADE.join("|")}  [--model MODEL] [--effort LEVEL] [--count N]`,
+  'everloop floor change <id> <agent> [--model MODEL] [--effort LEVEL] [--count N] [--name "NAME"] [--job "TEXT"] [--can LIST]',
+  "everloop floor dismiss <id> <agent>",
+];
+
+function agentFlags(ctx: Ctx): AgentChanges {
+  const model = textFlag(ctx, "model");
+  const id = model ? findModel(model) : undefined;
+  if (id === null) throw new UserError(`there is no model "${model}" (see: everloop models)`);
+  const effort = textFlag(ctx, "effort");
+  if (effort && !(EFFORT_LEVELS as readonly string[]).includes(effort)) throw new UserError(`--effort is one of ${EFFORT_LEVELS.join(", ")}`);
+  const can = textFlag(ctx, "can")?.split(/[\s,]+/).filter((x) => x && x !== "none");
+  const odd = can?.find((x) => !(ABILITIES as readonly string[]).includes(x));
+  if (odd) throw new UserError(`--can takes ${ABILITIES.join(", ")}, separated by commas, or none; not "${odd}"`);
+  const count = textFlag(ctx, "count");
+  const changes: AgentChanges = {
+    name: textFlag(ctx, "name"),
+    job: textFlag(ctx, "job"),
+    model: id as AgentSettings["model"] | undefined,
+    effort: effort as AgentSettings["effort"] | undefined,
+    can: can as Ability[] | undefined,
+    count: count === undefined ? undefined : Number(count),
+  };
+  return Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined));
+}
+
+/** An amount, or null for "none", which removes the limit. */
+function limitFlag(ctx: Ctx, name: "cap" | "monthly"): number | null | undefined {
+  return textFlag(ctx, name) === "none" ? null : usdFlag(ctx, name);
+}
+
+function printFloor(f: Floor): void {
+  heading(`${f.name}${f.closed ? c.yellow(" (closed)") : ""}`);
+  kv([
+    ["works on", WORK_TEXT[f.work]],
+    ["one session", f.budget.session_usd ? `up to ${dollars(f.budget.session_usd)}` : "the limit of the building"],
+    ["a month", f.budget.monthly_usd ? `up to ${dollars(f.budget.monthly_usd)}` : "the limit of the building"],
+    ...(f.house_rules ? ([["everybody knows", f.house_rules.replace(/\s+/g, " ")]] as Array<[string, string]>) : []),
+  ]);
+  out();
+  const price = (model: string) => `${dollars(MODEL_PRICES[model]!.inputPerMTok)} / ${dollars(MODEL_PRICES[model]!.outputPerMTok)}`;
+  table(
+    ["AGENT", "NAME", "COUNT", "MODEL", "THINKING", "READ / WRITE", "WHAT"],
+    [
+      ["manager", "Manager", 1, modelTitle(f.manager.model), f.manager.effort, price(f.manager.model), "leads the team"],
+      ...Object.entries(f.agents).map(([id, a]) => [id, a.name, a.count, modelTitle(a.model), a.effort, price(a.model), a.job ?? `ready-made ${a.like}`]),
+    ],
+    { maxWidth: [16, 20, 5, 12, 8, 14, 60] },
+  );
+  out(c.dim("  Prices are for a million tokens, about 750,000 words. All models: everloop models"));
+}
+
+export async function cmdFloor(ctx: Ctx): Promise<void> {
+  const [sub, id, agent, ...rest] = ctx.args;
+  const wants = (n: number) => {
+    if (!id || (n > 1 && !agent) || (n === 1 && agent) || rest.length) throw new UserError(`usage: ${FLOOR_USAGE.find((u) => u.startsWith(`everloop floor ${sub}`))}`);
+  };
+  const p = ctx.paths;
+  const later = () => out(c.dim("The team gets it with its next update, which is free and offered before its next session."));
+  switch (sub) {
+    case undefined:
+      throw new UserError(`usage:\n  ${FLOOR_USAGE.join("\n  ")}`);
+    case "new": {
+      wants(1);
+      const kind = textFlag(ctx, "team") ?? "solo";
+      if (!Object.hasOwn(TEAMS, kind)) throw new UserError(`--team is one of ${Object.keys(TEAMS).join(", ")}`);
+      const f = addFloor(p, id!, kind as TeamKind);
+      out(`${mark.ok()} added the floor ${c.bold(f.name)} (${f.id}). It costs nothing until you give it work`);
+      out();
+      printFloor(f);
+      out();
+      out("Next:");
+      out(`  everloop floor hire ${f.id} "NAME" --job "WHAT IT DOES"${c.dim("   adds an agent")}`);
+      return out(`  everloop build new <name> --floor ${f.id} --goal "..."${c.dim("   gives it work")}`);
+    }
+    case "set": {
+      wants(1);
+      changeFloor(p, id!, { name: textFlag(ctx, "name"), sessionUsd: limitFlag(ctx, "cap"), monthlyUsd: limitFlag(ctx, "monthly"), houseRules: textFlag(ctx, "about") });
+      out(`${mark.ok()} saved`);
+      return printFloor(readFloor(p, id!));
+    }
+    case "close": {
+      wants(1);
+      const { name } = readFloor(p, id!);
+      const how = closeFloorSafely(p, id!, await listLabSessions(client(), p));
+      return out(`${mark.ok()} ${how === "removed" ? `removed ${name}; it never had any work` : `closed ${name}. Its work and notes are kept, and it can be opened again: everloop floor open ${id}`}`);
+    }
+    case "open":
+      wants(1);
+      return out(`${mark.ok()} ${openFloor(p, id!).name} is open`);
+    case "hire": {
+      wants(2);
+      const like = textFlag(ctx, "role") as AgentSettings["like"];
+      if (like && !READY_MADE.includes(like)) throw new UserError(`--role is one of ${READY_MADE.join(", ")}`);
+      const { name: _, ...flags } = agentFlags(ctx);
+      const { floor, id: added } = addAgent(p, id!, { model: "claude-sonnet-5-6", effort: "medium", ...flags, name: agent!, like });
+      out(`${mark.ok()} ${floor.agents[added]!.name} works on ${floor.name} now`);
+      return later();
+    }
+    case "change":
+      wants(2);
+      changeAgent(p, id!, agent!, agentFlags(ctx));
+      out(`${mark.ok()} saved`);
+      return later();
+    case "dismiss":
+      wants(2);
+      removeAgent(p, id!, agent!);
+      out(`${mark.ok()} ${agent} left. What it did is kept`);
+      return later();
+    default:
+      if (id) throw new UserError(`usage:\n  ${FLOOR_USAGE.join("\n  ")}`);
+      return printFloor(readFloor(p, sub));
+  }
+}
+
+export async function cmdModels(_ctx: Ctx): Promise<void> {
+  table(
+    ["MODEL", "READING", "WRITING"],
+    Object.keys(MODEL_NOTES).map((id) => [modelTitle(id), dollars(MODEL_PRICES[id]!.inputPerMTok), dollars(MODEL_PRICES[id]!.outputPerMTok)]),
+  );
+  out();
+  for (const [id, about] of Object.entries(MODEL_NOTES)) out(`${c.bold(modelTitle(id))}  ${about}`);
+  out();
+  out(c.dim("Prices are for a million tokens, about 750,000 words. What an agent has read before costs a tenth or less."));
+  out(c.dim("Thinking is writing, so a higher thinking level costs more with every model."));
+}
+
+export async function cmdLimits(ctx: Ctx): Promise<void> {
+  const amounts = { sessionUsd: usdFlag(ctx, "session"), dailyUsd: usdFlag(ctx, "daily"), monthlyUsd: usdFlag(ctx, "monthly") };
+  if (ctx.args.length) throw new UserError("usage: everloop limits [--session USD] [--daily USD] [--monthly USD] [--yes]");
+  const before = readLimits(ctx.paths);
+  const higher = (["sessionUsd", "dailyUsd", "monthlyUsd"] as const).filter((k) => (amounts[k] ?? 0) > before[k]);
+  if (higher.length && !ctx.flags.yes && !(await confirm(`Allow all floors together up to ${dollars(amounts.dailyUsd ?? before.dailyUsd)} a day and ${dollars(amounts.monthlyUsd ?? before.monthlyUsd)} a month?`))) throw new UserError("cancelled; nothing changed");
+  const l = Object.values(amounts).some((v) => v !== undefined) ? changeLimits(ctx.paths, amounts) : before;
+  heading("Limits of the building");
+  kv([
+    ["one session", dollars(l.sessionUsd)],
+    ["a day", `${dollars(l.dailyUsd)} for all floors together`],
+    ["a month", `${dollars(l.monthlyUsd)} for all floors together`],
+  ]);
+  out(c.dim("  The limit you set in the Claude Console is separate, and stops everything when it is reached."));
+}
+
 export async function cmdAgents(_ctx: Ctx): Promise<void> {
   const rows: string[][] = [];
   for await (const a of client().beta.agents.list()) {
@@ -564,10 +752,10 @@ export async function cmdAgents(_ctx: Ctx): Promise<void> {
 
 export async function cmdPrompt(ctx: Ctx): Promise<void> {
   const { project, rest } = topicArgs(ctx, 1);
-  const role = rest[0] ?? "manager";
-  const roles: readonly string[] = rolesOf(project.config);
-  if (!roles.includes(role)) throw new UserError(`${project.config.name} has no role "${role}" (roles: ${roles.join(", ")})`);
-  out(renderAgentPrompt(ctx.paths, project, role as Role));
+  const id = rest[0] ?? "manager";
+  const ids = agentIds(project.config);
+  if (!ids.includes(id)) throw new UserError(`the team of ${project.config.name} has no "${id}" (agents: ${ids.join(", ")})`);
+  out(renderAgentPrompt(ctx.paths, project, id));
 }
 
 export async function cmdProvision(ctx: Ctx): Promise<void> {
@@ -593,7 +781,7 @@ export async function cmdRun(ctx: Ctx): Promise<void> {
   await runSession(ctx, project, textFlag(ctx, "note"));
 }
 
-function usdFlag(ctx: Ctx, name: "cap" | "add"): number | undefined {
+function usdFlag(ctx: Ctx, name: "cap" | "add" | "monthly" | "session" | "daily"): number | undefined {
   const raw = textFlag(ctx, name);
   if (raw === undefined) return undefined;
   const usd = Number(raw.replace(/^\$/, ""));
@@ -688,9 +876,11 @@ async function runSession(ctx: Ctx, project: LoadedProject, note: string | undef
 }
 
 function teamText(project: LoadedProject): string {
-  const short = (model: string) => model.replace(/^claude-/, "");
-  const team = teamRoles(project.config).map((role) => ({ role, ...memberSettings(project.config, role) }));
-  return [`manager (${short(project.config.team.manager.model)})`, ...team.map((m) => `${m.count} ${m.role}(s) (${short(m.model)})`)].join(", ");
+  const cfg = project.config;
+  return agentIds(cfg).map((id) => {
+    const count = id === "manager" ? 1 : member(cfg, id).count;
+    return `${count > 1 ? `${count} × ` : ""}${displayName(cfg, id)} (${modelTitle(modelOf(cfg, id).model)})`;
+  }).join(", ");
 }
 
 async function followSession(ctx: Ctx, loaded: LoadedProject, sid: string, skip?: ReadonlySet<string>): Promise<void> {
@@ -710,7 +900,7 @@ async function followSession(ctx: Ctx, loaded: LoadedProject, sid: string, skip?
         line: (t) => out(t),
         ...(interactive ? { approve: (call) => confirm(`  Allow ${call.name}: ${call.summary}?`) } : {}),
       },
-      { signal: ac.signal, skip },
+      { signal: ac.signal, skip, nameOf: namesFor(project, loaded.config) },
     );
     if (ac.signal.aborted) return;
     out();
@@ -760,7 +950,7 @@ export async function writeBrief(api: Anthropic, paths: Paths, project: LoadedPr
       topic: { name, title },
       planWaiting: project.config.mode === "build" && approvalOf(project) === "needed",
       session,
-      story: await readStory(api, session.id),
+      story: await readStory(api, session.id, namesFor(name, project.config)),
       memory: new RemoteMemoryBackend(api, store),
       timeZone: schedule.timezone,
     }),
@@ -794,9 +984,10 @@ export async function cmdStatus(ctx: Ctx): Promise<void> {
   heading(`${cfg.title}`);
   kv([
     ["topic", `${cfg.name}${activeTopic(ctx.paths) === cfg.name ? " (active)" : ""}`],
+    ["floor", `${project.floor.name}${project.floor.closed ? c.yellow(" (closed)") : ""}`],
     ["team", teamText(project)],
     ["manager", st.agent_id ? `${st.agent_id} v${st.agent_version}` : null],
-    ...teamRoles(cfg).map((role): [string, string | null] => [role, st.team[role] ? `${st.team[role].id} v${st.team[role].version}` : null]),
+    ...teamIds(cfg).map((id): [string, string | null] => [id, st.team[id] ? `${st.team[id].id} v${st.team[id].version}` : null]),
     ["results", cfg.results_repository?.url ?? "memory and session outputs only"],
     ["environment", st.environment_id],
     ["memory store", st.memory_store_id],
@@ -809,9 +1000,9 @@ export async function cmdStatus(ctx: Ctx): Promise<void> {
   const all = await listLabSessions(client(), ctx.paths);
   const sessions = all.filter((s) => s.topic === cfg.name);
   const spend = summarizeSpend(all, readExternalSpend(ctx.paths, cfg.name), cfg.schedule.timezone);
-  const next = preflight(cfg, spend, { paused: st.paused, reserved: scheduleReservation(ctx.paths) });
+  const next = checkMoney(ctx.paths, project, all, { paused: st.paused, capUsd: cfg.budget.session_usd });
   out();
-  heading("Budget (all topics)");
+  heading("Budget (all floors)");
   kv([
     ["today", `${money(spend.todayUsd)} of ${money(cfg.budget.daily_usd)} (${spend.sessionsToday} sessions)`],
     ["this month", `${money(spend.monthUsd)} of ${money(cfg.budget.monthly_usd)} (${spend.sessionsThisMonth} sessions)`],
@@ -970,7 +1161,7 @@ export async function cmdCosts(ctx: Ctx): Promise<void> {
   const cfg = project.config;
   const st = readState(ctx.paths, cfg.name);
   const exp = scheduleExposure(cfg);
-  heading("Costs (all topics)");
+  heading("Costs (all floors)");
   kv([
     ["session cap", `${money(cfg.budget.session_usd)} (hard, platform-enforced)`],
     ["daily ceiling", money(cfg.budget.daily_usd)],

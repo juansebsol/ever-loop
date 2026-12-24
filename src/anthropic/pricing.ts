@@ -23,6 +23,36 @@ export const MODEL_PRICES: Record<string, ModelPrice> = {
   "claude-fable-5-2": { inputPerMTok: 8, outputPerMTok: 40, cacheReadPerMTok: 0.2 },
 };
 
+/** "Opus 5.6" for claude-opus-5-6. */
+export function modelTitle(id: string): string {
+  return id.replace(/^claude-/, "").replace(/-(\d+)-(\d+)$/, " $1.$2").replace(/^./, (ch) => ch.toUpperCase());
+}
+
+/** The full id for "Opus 5.6", "opus-5-6" or "claude-opus-5-6"; null if there is no such model. */
+export function findModel(text: string): string | null {
+  const key = text.trim().toLowerCase().replace(/^claude[- ]/, "").replace(/[ .]/g, "-");
+  return Object.keys(MODEL_PRICES).find((id) => id === `claude-${key}`) ?? null;
+}
+
+/** What each model is good for, in a sentence, best first. */
+export const MODEL_NOTES: Record<string, string> = {
+  "claude-fable-5-2": "The strongest. For the hardest work, at twice the price of Opus.",
+  "claude-opus-5-6": "The newest Opus. For work that has to be right: leading, building, designing.",
+  "claude-opus-5-5": "The Opus before it, at the same price.",
+  "claude-sonnet-5-6": "Fast and good, at half the price of Opus. For research, testing and writing.",
+  "claude-sonnet-5-5": "The Sonnet before it, at the same price.",
+  "claude-haiku-5-5": "The cheapest by far. For simple, clear tasks. Costs five times as much once it has more than about 75,000 words in its head.",
+};
+
+/** How long an agent thinks before it acts. Thinking is billed as writing. */
+export const EFFORT_NOTES: Record<string, { title: string; about: string }> = {
+  low: { title: "Low", about: "Answers quickly. Fine for simple tasks, and the cheapest." },
+  medium: { title: "Medium", about: "Thinks when it has to. Good for most tasks." },
+  high: { title: "High", about: "Thinks things through. For work that has to be right." },
+  xhigh: { title: "Very high", about: "Thinks longer before it acts, and costs more." },
+  max: { title: "Maximum", about: "Thinks as long as it takes. Costs the most." },
+};
+
 /** Cache writes: 1.25x input for 5-minute entries, 2x for 1-hour entries. */
 export const CACHE_WRITE_MULTIPLIER = { "5m": 1.25, "1h": 2 } as const;
 export const SESSION_RUNTIME_USD_PER_HOUR = 0.08;

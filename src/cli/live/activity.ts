@@ -1,10 +1,11 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import { namesFor } from "../../anthropic/resources.ts";
 import { clean, plain } from "./text.ts";
 
 /**
  * What the team is doing, built from the session's events. The session's own
- * list holds the manager's steps and all messages; the steps of researchers
- * and developers are only in the list of their own thread.
+ * list holds the manager's steps and all messages; the steps of everybody else
+ * are only in the list of their own thread.
  */
 
 type SessionEvent = Anthropic.Beta.Sessions.BetaManagedAgentsSessionEvent;
@@ -55,7 +56,8 @@ export class Activity {
   #updates: Update[] | null = null;
   #seen = new Set<string>();
   #names = new Map<string, string>();
-  #perRole = new Map<string, number>();
+  #perName = new Map<string, number>();
+  readonly #nameOf: (agentName: string | null | undefined) => string;
   #doing = new Map<string, LogEntry>();
   #newest = "";
   #workedMs = 0;
@@ -63,14 +65,18 @@ export class Activity {
   /** Why the session last stopped; null while it runs. */
   stopReason: string | null = null;
 
+  /** `nameOf`: what the agents of this session are called on their floor. */
+  constructor(nameOf = namesFor(null, null)) {
+    this.#nameOf = nameOf;
+  }
+
   /** "Manager", "Developer", or "Developer 2" when there are several. */
   name(threadId: string, agentName?: string | null): string {
     let label = this.#names.get(threadId);
     if (!label) {
-      const role = /(researcher|designer|developer|tester)$/.exec(agentName ?? "")?.[1];
-      const title = role ? role[0]!.toUpperCase() + role.slice(1) : "Agent";
-      const n = (this.#perRole.get(title) ?? 0) + 1;
-      this.#perRole.set(title, n);
+      const title = this.#nameOf(agentName);
+      const n = (this.#perName.get(title) ?? 0) + 1;
+      this.#perName.set(title, n);
       label = n === 1 ? title : `${title} ${n}`;
       this.#names.set(threadId, label);
     }

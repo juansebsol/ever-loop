@@ -28,7 +28,8 @@ export const topOf = (a: Actor): number => {
 };
 
 export function Person({ actor, chosen, still, onChoose, onHover }: { actor: Actor; chosen: boolean; still: boolean; onChoose(): void; onHover(over: boolean): void }) {
-  const figure = useMemo(() => buildFigure(lookOf(actor.name, actor.role), actor.role), [actor.name, actor.role]);
+  const { name, role, color } = actor;
+  const figure = useMemo(() => buildFigure(lookOf(name, role), { role, color }), [name, role, color]);
   useEffect(() => figure.letGo, [figure]);
   const ring = useRef<Mesh>(null);
   /** Seconds since the tin head came off. */

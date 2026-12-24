@@ -1,7 +1,7 @@
 import { CapsuleGeometry, CylinderGeometry, Group, Mesh, SphereGeometry, TorusGeometry, type BufferGeometry, type Material } from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import type { Role } from "../server/types.ts";
-import { ROLE_COLORS, type Look } from "../world/look.ts";
+import type { Kind } from "../server/types.ts";
+import { colorOf, type Look } from "../world/look.ts";
 import { fuse, LIVE } from "./fuse.ts";
 import { dice, once, paint, turned, type Finish } from "./kit.tsx";
 
@@ -59,8 +59,8 @@ function put(parent: Group, geometry: BufferGeometry, color: string, finish: Fin
 const TORSO = turned([[0.001, -0.1], [0.1, -0.085], [0.145, -0.03], [0.146, 0.05], [0.136, 0.16], [0.146, 0.28], [0.166, 0.38], [0.158, 0.44], [0.115, 0.487], [0.062, 0.506], [0.052, 0.512]], 40);
 const COLLAR = () => once("collar", () => new TorusGeometry(0.056, 0.015, 12, 32));
 
-export function buildFigure(look: Look, role: Role): Figure {
-  const shirt = ROLE_COLORS[role];
+export function buildFigure(look: Look, { role, color }: Pick<Kind, "role" | "color">): Figure {
+  const shirt = colorOf({ role, color });
   const root = new Group();
   root.scale.setScalar(look.size);
   const body = group(root, 0, HIP, 0);

@@ -1,12 +1,22 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DESKS, DOOR, isFree, LOUNGE, STROLL, way, type Point } from "../world/plan.ts";
-import { Stage } from "../world/stage.ts";
+import { DOOR, LOUNGE, MAX_DESKS, planFor, STROLL, type Point, type Team } from "../world/plan.ts";
+import { Stage, teamOf } from "../world/stage.ts";
 import { World, type Wanted } from "../world/world.ts";
-import type { FeedItem, OfficeState, ScreenItem, SessionInfo } from "../server/types.ts";
+import type { FeedItem, FloorInfo, Kind, OfficeState, Role, ScreenItem, SessionInfo } from "../server/types.ts";
 
-const MANAGER: Wanted = { name: "Manager", role: "manager", state: "working", doing: "" };
-const DEVELOPER: Wanted = { name: "Developer", role: "developer", state: "working", doing: "writes app.ts" };
+const ready = (role: Role): Kind => ({ agent: role, role, color: null });
+const own = (agent: string, color: Kind["color"] = "teal"): Kind => ({ agent, role: null, color });
+const MANAGER: Wanted = { ...ready("manager"), name: "Manager", state: "working", doing: "" };
+const DEVELOPER: Wanted = { ...ready("developer"), name: "Developer", state: "working", doing: "writes app.ts" };
+const WEBSITES: Team = [{ ...ready("manager"), count: 1 }, { ...ready("researcher"), count: 2 }, { ...ready("designer"), count: 1 }, { ...ready("developer"), count: 2 }, { ...ready("tester"), count: 1 }];
+const TEAMS: Record<string, Team> = {
+  "the website team": WEBSITES,
+  "a manager alone": [{ ...ready("manager"), count: 1 }],
+  "agents of the owner": [{ ...ready("manager"), count: 1 }, { ...own("strategist"), count: 1 }, { ...own("copywriter", "pink"), count: 2 }, { ...ready("designer"), count: 1 }, { ...own("editor", "indigo"), count: 3 }],
+  "a full floor": [{ ...ready("manager"), count: 1 }, { ...own("writer"), count: 5 }, { ...ready("developer"), count: 5 }, { ...own("checker", "olive"), count: 1 }],
+};
+const office = () => new World(() => 0.5, planFor(WEBSITES));
 
 function run(w: { tick(s: number): void }, seconds: number, each: () => void = () => {}): void {
   for (let i = 0; i < seconds * 60; i++) {
@@ -15,22 +25,36 @@ function run(w: { tick(s: number): void }, seconds: number, each: () => void = (
   }
 }
 
-test("every place in the office can be reached without walking through furniture", () => {
-  const places: Point[] = [...DESKS.flatMap((d) => [d.sit, ...d.visit]), ...LOUNGE, ...STROLL];
-  for (const to of places) {
-    const path = way(DOOR.outside, to);
-    assert.deepEqual(path.at(-1), { x: to.x, z: to.z });
-    assert.ok(Math.hypot(to.x - path.at(-2)!.x, to.z - path.at(-2)!.z) < 0.9, `the last step to ${JSON.stringify(to)} is ${JSON.stringify(path.slice(-2))}`);
-    let from: Point = DOOR.inside;
-    for (const p of path.slice(1, -1)) {
-      for (let k = 1; k < 20; k++) assert.ok(isFree({ x: from.x + ((p.x - from.x) * k) / 20, z: from.z + ((p.z - from.z) * k) / 20 }), `blocked on the way to ${JSON.stringify(to)}`);
-      from = p;
+for (const [who, team] of Object.entries(TEAMS)) {
+  test(`${who}: everyone has a desk, and every place can be reached without walking through furniture`, () => {
+    const { desks, isFree, way } = planFor(team);
+    const others = team.reduce((sum, a) => sum + (a.role === "manager" ? 0 : a.count), 0);
+    assert.equal(desks.length, 1 + Math.min(others, MAX_DESKS));
+    for (const a of team) if (a.role !== "manager") assert.deepEqual(desks.filter((d) => d.agent === a.agent).map((d) => d.id).sort(), Array.from({ length: a.count }, (_, n) => `${a.agent} ${n}`));
+    for (const [i, a] of desks.entries()) for (const b of desks.slice(i + 1)) assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 0.7, `${a.id} stands in ${b.id}`);
+
+    const places: Point[] = [...desks.flatMap((d) => [d.sit, ...d.visit]), ...LOUNGE, ...STROLL];
+    for (const to of places) {
+      const path = way(DOOR.outside, to);
+      assert.deepEqual(path.at(-1), { x: to.x, z: to.z });
+      assert.ok(Math.hypot(to.x - path.at(-2)!.x, to.z - path.at(-2)!.z) < 0.9, `the last step to ${JSON.stringify(to)} is ${JSON.stringify(path.slice(-2))}`);
+      let from: Point = DOOR.inside;
+      for (const p of path.slice(1, -1)) {
+        for (let k = 1; k < 20; k++) assert.ok(isFree({ x: from.x + ((p.x - from.x) * k) / 20, z: from.z + ((p.z - from.z) * k) / 20 }), `blocked on the way to ${JSON.stringify(to)}`);
+        from = p;
+      }
     }
-  }
+  });
+}
+
+test("the same team always sits the same way, whoever asks", () => {
+  assert.equal(planFor(WEBSITES), planFor(structuredClone(WEBSITES) as Team));
+  assert.equal(planFor(TEAMS["a manager alone"]!).table, true);
+  assert.equal(planFor(WEBSITES).table, false);
 });
 
 test("a new person comes in through the door and sits down at a desk of their role", () => {
-  const w = new World(() => 0.5);
+  const w = office();
   w.want([MANAGER], true);
   assert.equal(w.actors.get("Manager")!.pose, "type");
   w.want([MANAGER, DEVELOPER]);
@@ -44,14 +68,14 @@ test("a new person comes in through the door and sits down at a desk of their ro
 });
 
 test("when the office opens, everyone clocks in: one after the other, with a tin head on until they are there", () => {
-  const stage = new Stage(new World(() => 0.5));
+  const stage = new Stage(office());
   stage.shut = true;
   const session = { id: "sesn_1", mode: "build", running: true, people: [
-    { name: "Manager", role: "manager", joinedAt: "2026-01-01T10:00:00Z", state: "working" },
-    { name: "Developer", role: "developer", joinedAt: "2026-01-01T10:01:00Z", state: "working" },
-    { name: "Tester", role: "tester", joinedAt: "2026-01-01T10:02:00Z", state: "done" },
+    { ...ready("manager"), name: "Manager", joinedAt: "2026-01-01T10:00:00Z", state: "working" },
+    { ...ready("developer"), name: "Developer", joinedAt: "2026-01-01T10:01:00Z", state: "working" },
+    { ...ready("tester"), name: "Tester", joinedAt: "2026-01-01T10:02:00Z", state: "done" },
   ] } as unknown as SessionInfo;
-  stage.receive({ session, team: [], feed: [], screens: [] } as unknown as OfficeState);
+  stage.receive({ session, floor: "websites", building: null, loading: false, feed: [], screens: [] } as unknown as OfficeState);
   const people = [...stage.world.actors.values()];
   const places = people.map((a) => [a.x, a.z, a.pose]);
   run(stage, 2);
@@ -74,7 +98,7 @@ test("when the office opens, everyone clocks in: one after the other, with a tin
 });
 
 test("the manager walks over, says it, and goes back to work", () => {
-  const w = new World(() => 0.5);
+  const w = office();
   w.want([MANAGER, DEVELOPER], true);
   w.say({ id: "1", from: "Manager", to: "Developer", text: "Build the page" });
   const [manager, dev] = [w.actors.get("Manager")!, w.actors.get("Developer")!];
@@ -92,7 +116,7 @@ test("the manager walks over, says it, and goes back to work", () => {
 });
 
 test("nobody is in two conversations at once, and all of them are held in order", () => {
-  const w = new World(() => 0.5);
+  const w = office();
   const others = [1, 2, 3].map((n): Wanted => ({ ...DEVELOPER, name: `Developer ${n}` }));
   w.want([MANAGER, ...others], true);
   for (const o of others) w.say({ id: `task ${o.name}`, from: "Manager", to: o.name, text: "Do it" });
@@ -108,8 +132,8 @@ test("nobody is in two conversations at once, and all of them are held in order"
 });
 
 test("when the lounge is full, the others go home, and come back for new work", () => {
-  const w = new World(() => 0.5);
-  const team = (state: Wanted["state"]) => [{ ...MANAGER, state }, ...Array.from({ length: 16 }, (_, i): Wanted => ({ name: `Researcher ${i}`, role: "researcher", state, doing: "" }))];
+  const w = office();
+  const team = (state: Wanted["state"]) => [{ ...MANAGER, state }, ...Array.from({ length: 16 }, (_, i): Wanted => ({ ...ready("researcher"), name: `Researcher ${i}`, state, doing: "" }))];
   w.want(team("done"), true);
   assert.equal(w.actors.size, LOUNGE.length);
   assert.equal(w.away.size, 17 - LOUNGE.length);
@@ -122,8 +146,8 @@ test("when the lounge is full, the others go home, and come back for new work", 
 
 const at = (s: number) => new Date(Date.parse("2026-12-22T10:00:00Z") + s * 1000).toISOString();
 const PEOPLE: SessionInfo["people"] = [
-  { name: "Manager", role: "manager", joinedAt: at(0), state: "waiting", seconds: 60, costUsd: 1 },
-  { name: "Developer", role: "developer", joinedAt: at(60), state: "working", seconds: 60, costUsd: 1 },
+  { ...ready("manager"), name: "Manager", joinedAt: at(0), state: "waiting", seconds: 60, costUsd: 1 },
+  { ...ready("developer"), name: "Developer", joinedAt: at(60), state: "working", seconds: 60, costUsd: 1 },
 ];
 const SESSION = { id: "s1", topic: "bakery", title: "Bakery", mode: "build", running: true, createdAt: at(0), people: PEOPLE } as SessionInfo;
 const FEED: FeedItem[] = [
@@ -132,10 +156,10 @@ const FEED: FeedItem[] = [
   { seq: 3, id: "e3", at: at(100), who: "Developer", text: "writes app.ts", step: true },
   { seq: 4, id: "e4", at: at(900), who: "Developer", to: "Manager", text: "The page is done", headline: "The page is done" },
 ];
-const state = (patch: Partial<OfficeState>) => ({ session: SESSION, feed: [], screens: [], team: [], ...patch }) as OfficeState;
+const state = (patch: Partial<OfficeState>) => ({ session: SESSION, floor: "websites", building: null, loading: false, feed: [], screens: [], ...patch }) as OfficeState;
 
 test("live, only what was just said is acted out", () => {
-  const s = new Stage(new World(() => 0.5));
+  const s = new Stage(office());
   s.receive(state({ feed: FEED.slice(0, 3) }), Date.parse(at(600)));
   assert.equal(s.world.talks, 0, "the task was given ten minutes ago");
   assert.deepEqual(s.people.map((p) => [p.name, p.state, p.doing]), [["Manager", "waiting", ""], ["Developer", "working", "writes app.ts"]]);
@@ -147,7 +171,7 @@ test("live, only what was just said is acted out", () => {
 });
 
 test("a session watched again shows everything in order, and ends with everyone resting", () => {
-  const s = new Stage(new World(() => 0.5));
+  const s = new Stage(office());
   s.receive(state({ feed: FEED }), Date.parse(at(2000)));
   s.watch({ session: SESSION, feed: FEED, screens: [] });
   assert.deepEqual([...s.world.actors.keys()], ["Manager"], "the developer has not come yet");
@@ -168,7 +192,7 @@ test("a session watched again shows everything in order, and ends with everyone 
 test("a computer shows what was on it at the moment that is watched", () => {
   const picture = (id: string, seconds: number): ScreenItem => ({ id, at: at(seconds), who: "Developer", kind: "picture", title: `/shots/${id}.png` });
   const [early, late] = [picture("p1", 300), picture("p2", 800)];
-  const s = new Stage(new World(() => 0.5));
+  const s = new Stage(office());
   assert.equal(s.computers().size, 0, "nobody was here yet");
   // Lists of different people are read at the same time, so the order is not the order in time.
   s.receive(state({ feed: FEED, screens: [late, early] }), Date.parse(at(2000)));
@@ -184,4 +208,66 @@ test("a computer shows what was on it at the moment that is watched", () => {
   assert.equal(s.pictures.get("Developer")?.id, "p1");
   s.backToNow();
   assert.equal(s.pictures.get("Developer")?.id, "p2");
+});
+
+const floor = (id: string, team: Team): FloorInfo =>
+  ({ id, name: id, work: "anything", closed: null, atWork: [], waiting: [], agents: team.map((a) => ({ ...a, name: a.role === "manager" ? "Manager" : a.agent, can: [], job: null, model: "", effort: "" })) }) as unknown as FloorInfo;
+const FLOORS = [floor("websites", WEBSITES), floor("marketing", TEAMS["agents of the owner"]!)];
+const on = (id: string, patch: Partial<OfficeState> = {}) => state({ floor: id, building: { floors: FLOORS } as OfficeState["building"], session: null, ...patch });
+
+test("going to another floor closes one, opens the other, and shows its own team at its own desks", () => {
+  const s = new Stage(office());
+  s.receive(on("websites"));
+  assert.equal(s.lid, 1, "the first floor is open from the start");
+  assert.deepEqual([...s.world.actors.keys()].sort(), teamOf(FLOORS[0]!).map((p) => p.name).sort());
+  assert.equal(s.level, 0);
+
+  s.go("marketing");
+  run(s, 0.2);
+  assert.ok(s.lid < 1 && s.lid > 0);
+  s.receive(on("marketing"));
+  assert.equal(s.floor!.id, "websites", "the old floor stays until it is closed");
+  let both = false;
+  run(s, 2, () => (both ||= s.floor!.id === "marketing" && s.world.actors.has("developer")));
+  assert.equal(both, false, "nobody of the old team is seen on the new floor");
+  assert.deepEqual([s.lid, s.level, s.floor!.id], [1, 1, "marketing"]);
+  assert.deepEqual(s.people.map((p) => p.name).sort(), teamOf(FLOORS[1]!).map((p) => p.name).sort());
+  assert.equal(s.world.plan.desks.length, 8);
+
+  s.go(null);
+  run(s, 2);
+  assert.equal(s.lid, 0, "seen from outside, every floor is closed");
+  s.go("marketing");
+  run(s, 2);
+  assert.equal(s.lid, 1);
+});
+
+test("a floor that was closed for good cannot be visited any more", () => {
+  const s = new Stage(office());
+  s.receive(on("websites"));
+  s.go("marketing");
+  s.receive(on("marketing"));
+  run(s, 2);
+  s.receive(on("websites", { building: { floors: [FLOORS[0]!, { ...FLOORS[1]!, closed: at(0) }] } as OfficeState["building"] }));
+  run(s, 2);
+  assert.deepEqual([s.going, s.floor!.id, s.lid, s.storeys.length], ["websites", "websites", 1, 1]);
+});
+
+test("another session on the same floor starts with updates of its own", () => {
+  const s = new Stage(office());
+  s.receive(on("websites", { session: SESSION, feed: FEED }), Date.parse(at(2000)));
+  assert.equal(s.feed.length, 4);
+  s.receive(on("websites", { session: { ...SESSION, id: "s2" }, feed: [{ ...FEED[0]!, id: "other" }] }), Date.parse(at(2000)));
+  assert.deepEqual(s.feed.map((f) => f.id), ["other"]);
+});
+
+test("someone new on the floor comes in through the door, and gets a desk", () => {
+  const s = new Stage(office());
+  s.receive(on("websites"));
+  const more = floor("websites", [...WEBSITES, { ...own("translator"), count: 1 }]);
+  s.receive(on("websites", { building: { floors: [more, FLOORS[1]!] } as OfficeState["building"] }));
+  const translator = s.world.actors.get("translator")!;
+  assert.equal(translator.x, DOOR.outside.x);
+  assert.ok(s.world.plan.desks.some((d) => d.agent === "translator"));
+  assert.ok([...s.world.actors.values()].every((a) => a === translator || a.x > DOOR.inside.x - 0.5), "the others are not sent out");
 });

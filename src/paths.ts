@@ -25,6 +25,8 @@ export interface Paths {
   topics: string;
   /** What the owner wants built. Git-ignored, because client work does not belong in this repository. */
   builds: string;
+  /** The teams: one file per floor. */
+  floors: string;
   prompts: string;
   /** The owner's own rules for each role. */
   rules: string;
@@ -38,6 +40,7 @@ export function paths(root: string = findRoot()): Paths {
     lab: join(root, "lab.yaml"),
     topics: join(root, "topics"),
     builds: join(root, "builds"),
+    floors: join(root, "floors"),
     prompts: join(root, "prompts"),
     rules: join(root, "rules"),
     state: join(root, ".everloop"),

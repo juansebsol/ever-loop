@@ -7,7 +7,7 @@ import { projectStateDir, type Paths } from "../paths.ts";
 import { readAllStates, readState } from "../state.ts";
 import { preflight, usdToCents, type PreflightResult } from "../budget/policy.ts";
 import { remainingFires } from "../config/cron.ts";
-import { CONTINUE_WITHIN_DAYS, CONTINUED_KEY, formatContinued, listLabSessions, readExternalSpend, summarizeSpend, type SessionSpend } from "../budget/ledger.ts";
+import { CONTINUE_WITHIN_DAYS, CONTINUED_KEY, floorSpend, formatContinued, isActive, listLabSessions, readExternalSpend, runningReserve, summarizeSpend, type SessionSpend } from "../budget/ledger.ts";
 import { RemoteMemoryBackend } from "../memory/backend.ts";
 import { APPROVAL_PATH, DIRECTION_PATH, renderSessionContext } from "../memory/layout.ts";
 import { approvalOf, approvePlan, readApproval } from "../builds.ts";
@@ -15,7 +15,7 @@ import { otherTopics, readDirection } from "../topics.ts";
 import { attachmentOf } from "./attachment.ts";
 import { renderBuildAnswer, renderKickoff, renderWrapUp } from "./prompt.ts";
 import { staleResources } from "./provision.ts";
-import { buildSessionParams, redact } from "./resources.ts";
+import { buildSessionParams, namesFor, redact } from "./resources.ts";
 
 /** A session could not be started; the message is meant for the user. */
 export class StartError extends Error {}
@@ -51,10 +51,35 @@ export interface StartResult {
   capUsd: number;
 }
 
-const ACTIVE = new Set(["running", "rescheduling"]);
+export { isActive };
 
-export function isActive(s: Pick<SessionSpend, "status">): boolean {
-  return ACTIVE.has(s.status);
+/**
+ * Whether the money allows `capUsd` more. Any number of sessions may work at
+ * once, but each of them counts as if it had already spent its whole cap. Only
+ * one may work on the same topic or build, because all sessions of one share
+ * its memory and its folder.
+ */
+export function checkMoney(paths: Paths, project: LoadedProject, sessions: SessionSpend[], opts: { capUsd: number; ignoreDaily?: boolean; paused?: boolean; /** Left out: the session whose cap changes. */ except?: string }): PreflightResult {
+  const { config: c, floor } = project;
+  const others = sessions.filter((s) => s.id !== opts.except);
+  const tz = c.schedule.timezone;
+  const pf = preflight(c, summarizeSpend(sessions, readExternalSpend(paths, c.name), tz), {
+    paused: opts.paused,
+    reserved: scheduleReservation(paths),
+    runningUsd: runningReserve(others),
+    floor: { name: floor.name, monthUsd: floorSpend(paths, sessions, floor.id, tz).monthUsd, runningUsd: floorSpend(paths, others, floor.id, tz).runningUsd },
+    capUsd: opts.capUsd,
+    ignoreDaily: opts.ignoreDaily,
+  });
+  for (const s of others.filter(isActive)) {
+    if (s.topic === c.name) pf.reasons.push(`the team is working on ${c.name} already, in session ${s.id}. Two sessions would write the same notes`);
+    else if (s.budgetUsd === null) pf.reasons.push(`session ${s.id} (${s.topic ?? "unknown topic"}) is ${s.status} without a cap, so what it may still spend is not known`);
+  }
+  return { ...pf, allowed: pf.reasons.length === 0 };
+}
+
+function floorIsOpen({ floor }: LoadedProject): void {
+  if (floor.closed) throw new StartError(`the floor ${floor.name} is closed. Open it again first (run: everloop floor open ${floor.id})`);
 }
 
 /**
@@ -82,6 +107,7 @@ export async function startSession(opts: StartOptions): Promise<StartResult> {
   if (!(capUsd >= 0.5 && capUsd <= c.budget.session_usd)) {
     throw new StartError(`the cap for one session must be between $0.50 and the configured $${c.budget.session_usd}`);
   }
+  floorIsOpen(project);
   const provisioned = Boolean(state.agent_id && state.environment_id && state.memory_store_id);
   if (!provisioned && !opts.dryRun) throw new StartError(`topic ${c.name} is not set up in your Anthropic account yet (run: everloop provision ${c.name})`);
   if (provisioned && !opts.dryRun) {
@@ -93,12 +119,7 @@ export async function startSession(opts: StartOptions): Promise<StartResult> {
   let pf: PreflightResult;
   let spendKnown = false;
   if (provisioned && client) {
-    const sessions = await listLabSessions(client, paths);
-    const spend = summarizeSpend(sessions, readExternalSpend(paths, c.name), c.schedule.timezone);
-    pf = preflight(c, spend, { paused: state.paused, reserved: scheduleReservation(paths), capUsd, ignoreDaily: opts.ignoreDaily });
-    const active = sessions.find(isActive);
-    if (active) pf.reasons.push(`session ${active.id} (${active.topic ?? "unknown topic"}) is still ${active.status}; one session at a time`);
-    pf.allowed = pf.reasons.length === 0;
+    pf = checkMoney(paths, project, await listLabSessions(client, paths), { paused: state.paused, capUsd, ignoreDaily: opts.ignoreDaily });
     spendKnown = true;
   } else {
     pf = preflight(c, { todayUsd: 0, monthUsd: 0, gpuMonthUsd: 0 }, { paused: state.paused, capUsd });
@@ -180,6 +201,7 @@ export interface ContinueOptions {
 export async function continueSession(opts: ContinueOptions): Promise<{ sessionId: string; spentUsd: number; capUsd: number; earlierEvents: Set<string> }> {
   const { client, paths, project, addUsd } = opts;
   const c = project.config;
+  floorIsOpen(project);
   if (!(addUsd >= 0.5 && addUsd <= c.budget.session_usd)) {
     throw new StartError(`the extra amount must be between $0.50 and the configured session cap of $${c.budget.session_usd}`);
   }
@@ -194,11 +216,8 @@ export async function continueSession(opts: ContinueOptions): Promise<{ sessionI
   }
   if (s.listCostUsd === null || s.budgetUsd === null) throw new StartError(`${s.id} reports no cost or has no cap, so its spending could not be limited`);
 
-  const spend = summarizeSpend(sessions, readExternalSpend(paths, c.name), c.schedule.timezone);
-  const pf = preflight(c, spend, { paused: readState(paths, c.name).paused, reserved: scheduleReservation(paths), capUsd: addUsd, ignoreDaily: opts.ignoreDaily });
-  const active = sessions.find(isActive);
-  if (active) pf.reasons.push(`session ${active.id} (${active.topic ?? "unknown topic"}) is still ${active.status}; one session at a time`);
-  if (pf.reasons.length) throw new PreflightError({ ...pf, allowed: false });
+  const pf = checkMoney(paths, project, sessions, { paused: readState(paths, c.name).paused, capUsd: addUsd, ignoreDaily: opts.ignoreDaily });
+  if (!pf.allowed) throw new PreflightError(pf);
 
   const earlierEvents = new Set<string>();
   for await (const e of client.beta.sessions.events.list(s.id)) earlierEvents.add(e.id);
@@ -208,7 +227,7 @@ export async function continueSession(opts: ContinueOptions): Promise<{ sessionI
     metadata: { [CONTINUED_KEY]: formatContinued([...s.continued, { at: new Date().toISOString(), spentUsd: s.listCostUsd }]) },
   });
   const text = opts.wrapUp
-    ? renderWrapUp(paths.prompts, c.mode, { leftUsd: addUsd, note: opts.note })
+    ? renderWrapUp(paths.prompts, c, { leftUsd: addUsd, note: opts.note })
     : opts.message ?? `The session may spend up to $${addUsd.toFixed(2)} more. Continue where you stopped.${opts.note ? ` ${opts.note}` : ""}`;
   await messageSession(client, s.id, text);
   return { sessionId: s.id, spentUsd: s.listCostUsd, capUsd, earlierEvents };
@@ -236,7 +255,7 @@ export async function answerBuild(opts: { client: Anthropic; paths: Paths; proje
   const uploaded = attachmentOf(paths, project) ? state.harness?.uploaded_at : undefined;
   const current = last && !(uploaded && uploaded > last.createdAt) && (last.agentVersion ?? state.agent_version) === state.agent_version;
   if (last && current && canContinue(last)) {
-    const message = renderBuildAnswer(kind, { usd, approval: approvalOf(project), note });
+    const message = renderBuildAnswer(kind, { usd, approval: approvalOf(project), note, work: project.config.work });
     const r = await continueSession({ client, paths, project, sessionId: last.id, addUsd: usd, message, ignoreDaily });
     return { sessionId: r.sessionId, continued: true, earlierEvents: r.earlierEvents };
   }
@@ -269,10 +288,9 @@ export async function raiseCap(opts: { client: Anthropic; paths: Paths; project:
     throw new StartError(`the extra amount must be between $0.50 and the configured session cap of $${c.budget.session_usd}`);
   }
   const { session: s, all } = await runningSession(client, paths, opts.sessionId);
-  const spend = summarizeSpend(all, readExternalSpend(paths, c.name), c.schedule.timezone);
   // What the session may still spend under its old cap counts too.
   const stillToSpend = Math.max(0, s.budgetUsd - s.listCostUsd) + addUsd;
-  const pf = preflight(c, spend, { paused: false, reserved: scheduleReservation(paths), capUsd: Math.round(stillToSpend * 100) / 100, ignoreDaily: opts.ignoreDaily });
+  const pf = checkMoney(paths, project, all, { capUsd: Math.round(stillToSpend * 100) / 100, ignoreDaily: opts.ignoreDaily, except: s.id });
   if (!pf.allowed) throw new PreflightError(pf);
   const capUsd = Math.round((s.budgetUsd + addUsd) * 100) / 100;
   await client.beta.sessions.update(s.id, {
@@ -291,8 +309,8 @@ export async function wrapUpRunning(opts: { client: Anthropic; paths: Paths; ses
   if (capUsd < s.budgetUsd) {
     await client.beta.sessions.update(s.id, { budget: { type: "limit", max_list_cost: { amount: usdToCents(capUsd), currency: "USD" } } });
   }
-  const mode = s.topic ? loadProject(paths, s.topic).config.mode : "research";
-  await messageSession(client, s.id, renderWrapUp(paths.prompts, mode, { leftUsd: Math.max(0, capUsd - s.listCostUsd), running: true, note: opts.note }));
+  const about = s.topic ? loadProject(paths, s.topic).config : { mode: "research" as const, work: "research" as const };
+  await messageSession(client, s.id, renderWrapUp(paths.prompts, about, { leftUsd: Math.max(0, capUsd - s.listCostUsd), running: true, note: opts.note }));
   return { capUsd };
 }
 
@@ -354,20 +372,21 @@ function firstLine(content: ReadonlyArray<{ type: string }>): string {
  * ends early, replays history on each connect and de-duplicates by event id
  * (the SSE stream has no replay of its own).
  */
-export async function watchSession(client: Anthropic, sessionId: string, h: WatchHandlers, opts: { signal?: AbortSignal; settleMs?: number; /** Ids of events to leave out. */ skip?: ReadonlySet<string> } = {}): Promise<WatchSummary> {
+export async function watchSession(client: Anthropic, sessionId: string, h: WatchHandlers, opts: { signal?: AbortSignal; settleMs?: number; /** Ids of events to leave out. */ skip?: ReadonlySet<string>; /** What the agents are called on their floor. */ nameOf?: (agentName: string | null | undefined) => string } = {}): Promise<WatchSummary> {
   const seen = new Set<string>();
   const answered = new Set<string>();
   let toolCalls = 0;
   let toolErrors = 0;
   let done: string | null = null;
 
-  // Name each team member once: "researcher 1", "researcher 2", "developer 1".
+  // Name each team member once: "researcher 1", "researcher 2", "fact checker 1".
+  const nameOf = opts.nameOf ?? namesFor(null, null);
   const members = new Map<string, string>();
   const perRole = new Map<string, number>();
   const member = (threadId: string, agentName: string | null | undefined): string => {
     let label = members.get(threadId);
     if (!label) {
-      const role = /(researcher|developer)$/.exec(agentName ?? "")?.[1] ?? agentName ?? "agent";
+      const role = nameOf(agentName).toLowerCase();
       const n = (perRole.get(role) ?? 0) + 1;
       perRole.set(role, n);
       label = `${role} ${n}`;
@@ -500,7 +519,7 @@ export async function watchSession(client: Anthropic, sessionId: string, h: Watc
       // `everloop tell --now` ends the turn just before its message starts the
       // next one, so check that the session is really finished.
       await sleep(opts.settleMs ?? 2000);
-      if (ACTIVE.has((await client.beta.sessions.retrieve(sessionId)).status)) done = null;
+      if (isActive(await client.beta.sessions.retrieve(sessionId))) done = null;
     }
   }
 

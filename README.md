@@ -1,7 +1,7 @@
 # EverLoop
 
 An open-source autonomous lab built on Claude Managed Agents. You choose a
-topic to research or describe something to build; a small team of agents works
+topic to research or describe something to build or write; a small team of agents works
 on it in Anthropic's cloud, with your computer off. Finished work goes to a results repository, and
 everything the team learns is kept for the next session. Every session has a
 hard spending cap.
@@ -30,6 +30,9 @@ money cap is reached; the team is told to aim for about 90 minutes. Between
 sessions nothing runs and nothing is charged. The next session starts when
 you run one, or on a schedule if you turn that on.
 
+These are the teams you start with. Each works on a [floor](#floors) of its own,
+and you can change them or add others:
+
 | Role | Default | Can |
 |---|---|---|
 | Manager | 1 × Opus 5.6 | everything below, give out tasks, publish |
@@ -38,9 +41,42 @@ you run one, or on a schedule if you turn that on.
 | Designer, for builds | 1 × Opus 5.6 | decide how it looks and reads, make sketches, judge finished screens |
 | Tester, for builds | 1 × Sonnet 5.6 | try out what others built, as its user would; changes nothing |
 
-Change the team, models and budget for all topics in `lab.yaml`, or for one
-topic in `topics/<name>/everloop.yaml`. What each role must always do, you decide
-in [your own rules](#your-rules-for-each-role).
+What each role must always do, you decide in [your own rules](#your-rules-for-each-role).
+
+## Floors
+
+EverLoop is a building, and every floor has a team with one kind of work. It starts
+with two: **Websites** and **Research**. Add as many as you like, for example one for
+marketing. In the live screen: "Team and settings", then "Floors". In
+[the office](#the-office): click "Add a floor" on the roof.
+
+- **A new floor** starts with a ready-made team (websites and apps, marketing,
+  reports) or with a manager alone.
+- **You put the team together.** Take a ready-made role, or describe an agent in your
+  own words: its name, its job, and what it may do (search the web, write files, run
+  programs). A floor has one manager and up to 12 others.
+- **Every agent has its own model and thinking level.** The prices stand beside them,
+  from Haiku 5.5 to Fable 5.2.
+- **Floors work at the same time**, and one floor can have several jobs under way. Each
+  is a session with its own hard cap. A session at work counts as if it had already
+  spent its whole cap, so together they stay within your limits for the day and the month.
+- **Clocked in or clocked out:** a floor that is clocked in can spend money right now.
+  One that is clocked out costs nothing.
+- **A floor can have limits of its own**, for one session and for a month.
+- **Closing a floor** keeps what it made, and you can open it again.
+
+```bash
+npm run everloop -- floors                                       # who is at work, what each floor spent
+npm run everloop -- floor new "Marketing" --team marketing
+npm run everloop -- floor hire marketing "Trend spotter" --job "Finds what people in the trade talk about" --can web --model haiku-5.5
+npm run everloop -- floor change marketing copywriter --model sonnet-5.6 --effort low
+npm run everloop -- models                                       # what each model costs
+npm run everloop -- limits --daily 60                            # of the whole building
+```
+
+A floor is a file, `floors/<floor>.yaml`. Teams plan, make and check things. They have
+no logins, so they cannot post, send or buy anything: a marketing team hands you the
+finished posts.
 
 ## Quick start
 
@@ -80,8 +116,8 @@ npm run everloop -- brief                    # what happened, even if it was cut
 npm run everloop -- continue --wrap-up       # billed: let a session that was cut off finish up
 ```
 
-A topic's three agents are created once and used by all its sessions. A new
-topic gets its own three, because their instructions contain its goal.
+A topic's agents are created once and used by all its sessions. A new
+topic gets its own, because their instructions contain its goal.
 
 ## Steering the research
 
@@ -209,7 +245,9 @@ outputs, which `npm run everloop -- sync` downloads.
 
 ## The office
 
-On trial: the team as little people in a 3D office, in your browser. You see
+On trial: your building in 3D, in your browser. From outside you see every floor, with
+light in the windows of those that are clocked in, and what the whole building spends.
+Click a floor to go there: it opens, and the team is there as little people. You see
 who works on what (the lamp on their desk is lit), they walk over to each other to talk,
 and a click on a person or a bubble shows everything they said. Write to the team in the
 bar at the bottom. All menus of the live screen are there too. Drag to turn the room,
@@ -237,6 +275,8 @@ CLI, and asks before it spends anything. Closing it does not stop a session.
 | `topic`, `steer`, `ideas` | Choose what is researched |
 | `build` | Have something built: `new`, `plan`, `change`, `continue`, `approve` |
 | `preview` | See a build's website in the browser |
+| `floors`, `floor` | All floors; one floor and its team: `new`, `set`, `hire`, `change`, `dismiss`, `close`, `open` |
+| `models`, `limits` | What each model costs; how much all floors together may spend |
 | `rules` | Your own rules for each role |
 | `brief` | What one session did |
 | `report`, `status` | The whole topic; team, budget and recent sessions |

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useOffice } from "./context.ts";
+import type { Money } from "../server/types.ts";
 import { usd, usdShort } from "./bits.tsx";
 
 export function Field({ label, hint, children }: { label: string; hint?: string; children(id: string, hintId: string | undefined): ReactNode }) {
@@ -65,11 +66,23 @@ export function Confirm({ question, yes, no = "No, go back", danger, onYes, onNo
   );
 }
 
+/** Not disabled while something is missing: it says what. */
+export function SendButton({ label, missing }: { label: string; missing: string | null }) {
+  const { busy } = useOffice();
+  return (
+    <button type="submit" className="primary wide" disabled={busy} aria-disabled={missing !== null}>
+      {busy ? "One moment" : (missing ?? label)}
+    </button>
+  );
+}
+
 const AMOUNTS = [2, 5, 10, 15, 20];
 
 export interface SpendProps {
   /** Asks for the amount. */
   label: string;
+  /** What may still be spent. */
+  money: Money;
   suggested?: number;
   /** What the session may still spend already, on top of the amount. */
   already?: number;
@@ -87,9 +100,7 @@ export interface SpendProps {
 }
 
 /** Choose an amount, then answer a question that names it. Nothing is spent before that yes. */
-export function Spend({ label, suggested, already = 0, about, question, yes, button, missing, warning, children, onSpend }: SpendProps) {
-  const { state } = useOffice();
-  const money = state.money!;
+export function Spend({ label, money, suggested, already = 0, about, question, yes, button, missing, warning, children, onSpend }: SpendProps) {
   const max = money.sessionUsd;
   const fits = Math.floor(Math.min(max, money.leftTodayUsd, money.leftMonthUsd) * 100) / 100;
   const start = Math.min(suggested ?? max, fits >= 0.5 ? fits : Math.min(5, max));
@@ -104,7 +115,7 @@ export function Spend({ label, suggested, already = 0, about, question, yes, but
   const wrong = missing ?? (amount === null ? `Enter an amount between $0.50 and ${usdShort(max)}` : null);
 
   if (asking && amount !== null) {
-    const extra = [over && `Today could then reach ${usd(money.todayUsd + amount + already)}, over your limit of ${usdShort(money.dailyUsd)}.`, warning].filter(Boolean).join(" ");
+    const extra = [over && `Today could then reach ${usd(money.todayUsd + money.runningUsd + amount + already)}, over your limit of ${usdShort(money.dailyUsd)}.`, warning].filter(Boolean).join(" ");
     return <Confirm question={`${question(amount)}${extra ? ` ${extra}` : ""}`} yes={over ? `${yes}, over today's limit` : yes} onNo={() => setAsking(false)} onYes={() => onSpend(amount, over)} />;
   }
   return (
@@ -118,7 +129,10 @@ export function Spend({ label, suggested, already = 0, about, question, yes, but
       {children}
       <fieldset className="amounts">
         <legend>{label}</legend>
-        <p>Left today: {usd(Math.max(0, money.leftTodayUsd))}</p>
+        <p>
+          Left today: {usd(money.leftTodayUsd)}.{money.runningUsd > 0 && ` Sessions at work may still spend ${usd(money.runningUsd)}, which is taken off already.`}
+          {money.leftMonthUsd < money.leftTodayUsd && ` Left this month: ${usd(money.leftMonthUsd)}.`}
+        </p>
         <div>
           {amounts.map((a) => (
             <label key={a} data-checked={chosen === a}>

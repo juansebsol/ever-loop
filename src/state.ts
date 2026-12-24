@@ -15,8 +15,8 @@ export const projectStateSchema = z
     /** The manager: sessions start with this agent. */
     agent_id: z.string().optional(),
     agent_version: z.number().int().optional(),
-    /** The agents the manager can call on. */
-    team: z.partialRecord(z.enum(["researcher", "designer", "developer", "tester"]), z.object({ id: z.string(), version: z.number().int() })).default({}),
+    /** The agents the manager can call on, by their id in the floor's file. Somebody who left stays here, and is used again if they come back. */
+    team: z.record(z.string(), z.object({ id: z.string(), version: z.number().int() })).default({}),
     memory_store_id: z.string().optional(),
     harness: z
       .object({

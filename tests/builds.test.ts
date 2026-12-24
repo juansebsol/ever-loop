@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { planSchedule } from "../src/anthropic/deployments.ts";
 import { renderBuildAnswer, renderKickoff, renderWrapUp } from "../src/anthropic/prompt.ts";
 import { provision, renderAgentPrompt, staleResources } from "../src/anthropic/provision.ts";
-import { buildToolset, rolesOf, type Role } from "../src/anthropic/resources.ts";
+import { agentIds, buildToolset, type Role } from "../src/anthropic/resources.ts";
 import { answerBuild, startSession, StartError } from "../src/anthropic/sessions.ts";
 import { approvePlan, createBuild, doneMeans, filesProblem, approvalOf, pathFromInput, readApproval, type Approval, type NewBuild } from "../src/builds.ts";
 import { listBuilds, listTopics, loadProject } from "../src/config/load.ts";
@@ -125,8 +125,8 @@ test("the instructions of a build are complete, and say where the work goes", ()
   createBuild(p, BAKERY);
   const project = loadProject(p, "bakery-site");
   project.config.results_repository = { url: "https://github.com/me/results", branch: "main", token_env: "TOKEN" };
-  assert.deepEqual(rolesOf(project.config), ["manager", "researcher", "designer", "developer", "tester"]);
-  for (const role of rolesOf(project.config)) {
+  assert.deepEqual(agentIds(project.config), ["manager", "researcher", "designer", "developer", "tester"]);
+  for (const role of agentIds(project.config)) {
     const text = renderAgentPrompt(p, project, role);
     assert.doesNotMatch(text, /\{\{|undefined|\[object/);
     assert.match(text, /form to order cakes/);
@@ -150,8 +150,8 @@ test("the instructions of a build are complete, and say where the work goes", ()
   assert.match(kickoff("left"), /You are in charge[\s\S]*from start to finish[\s\S]*does not want to be asked/);
   assert.match(kickoff("needed"), /ends with a plan for the owner to approve\. Build nothing/);
   assert.match(kickoff("given"), /The owner approved the plan/);
-  assert.match(renderWrapUp(p.prompts, "build", { leftUsd: 2 }), /If building has begun/);
-  assert.doesNotMatch(renderWrapUp(p.prompts, "research", { leftUsd: 2 }), /building has begun/);
+  assert.match(renderWrapUp(p.prompts, project.config, { leftUsd: 2 }), /If building has begun/);
+  assert.doesNotMatch(renderWrapUp(p.prompts, projectConfig(), { leftUsd: 2 }), /building has begun/);
 });
 
 test("the memory of a build has a plan and an approval instead of experiments", async () => {
@@ -254,7 +254,7 @@ test("new instructions or rules need a new session, because a session keeps thos
 });
 
 test("only builds have a designer and a tester, and the tester cannot search the web or edit", async () => {
-  assert.deepEqual(rolesOf(projectConfig()), ["manager", "researcher", "developer"]);
+  assert.deepEqual(agentIds(projectConfig()), ["manager", "researcher", "developer"]);
   const { p, f, project } = await planned();
   assert.deepEqual(Object.keys(readState(p, "bakery-site").team).sort(), ["designer", "developer", "researcher", "tester"]);
   const enabled = (role: Role) => (buildToolset(project.config, role).configs ?? []).filter((c) => c.enabled).map((c) => c.name).sort();

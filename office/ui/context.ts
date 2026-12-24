@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
 import type { Action } from "../server/actions.ts";
-import type { OfficeState, SessionInfo } from "../server/types.ts";
+import type { FloorInfo, OfficeState, SessionInfo } from "../server/types.ts";
 import type { Stage } from "../world/stage.ts";
 
 /** What the panel on the right can show. */
@@ -10,6 +10,8 @@ export type View =
   | { at: "message"; id: string }
   | { at: "start" | "new-build" | "continue" | "read" | "updates" | "log" | "sessions" | "session" | "raise" | "wrap-up" | "stop" }
   | { at: "builds" | "research" | "ideas" | "topics" | "new-topic" | "team" | "costs" | "rules" | "automatic" | "tools" | "instructions" }
+  | { at: "floors" | "add-floor" | "models" | "limits" | "crew" | "hire" | "house-rules" | "floor-limits" | "close-floor" }
+  | { at: "agent"; agent: string }
   | { at: "start-on"; topic: string }
   | { at: "continue-one"; session: string }
   | { at: "notes" | "experiments" | "direction" | "schedule-on"; topic: string }
@@ -21,14 +23,22 @@ export type View =
 export interface OfficeTools {
   stage: Stage;
   state: OfficeState;
-  /** The session of now, also while an older one is watched. */
+  /** The floor on screen. Null while the whole building is shown. */
+  floor: FloorInfo | null;
+  /** Go to a floor, or step back to see the whole building. */
+  visit(floor: string | null): void;
+  /** The session of now on this floor, also while an older one is watched. */
   session: SessionInfo | null;
+  /** One step further, with a way back. */
   go(view: View): void;
+  /** Instead of what is open now. */
+  open(view: View): void;
   back(): void;
   /** Send an action and show what happened. Resolves to false when it failed. */
   act(action: Action, after?: "close" | "stay" | "back"): Promise<boolean>;
   busy: boolean;
-  watch(session: string): Promise<void>;
+  /** See a session again, on the floor where it was. */
+  watch(session: string, floor: string): Promise<void>;
   /** Puts the cursor where messages to the team are written. */
   compose(): void;
 }

@@ -1,6 +1,6 @@
 import {
-  Activity, BookMarked, Bot, CalendarClock, CalendarCheck, CirclePause, CirclePlay, ClipboardCheck, Compass, Cpu, DollarSign, Download, Eye, FileText, FlaskConical, FolderOpen, Hammer, HeartPulse, History, KeyRound, Lightbulb, ListChecks,
-  MapPin, MessageCircle, NotebookText, Monitor, MonitorPlay, OctagonX, PackageCheck, Plus, RefreshCw, RotateCw, ScrollText, Search, Signpost, SquarePen, Timer, TrendingUp, Wrench,
+  Activity, BookMarked, Bot, Building2, CalendarClock, CalendarCheck, CirclePause, CirclePlay, ClipboardCheck, Compass, Cpu, DollarSign, DoorClosed, Download, Eye, FileText, FlaskConical, FolderOpen, Gauge, HeartPulse, History, KeyRound, Lightbulb, ListChecks,
+  MapPin, MessageCircle, NotebookText, Monitor, MonitorPlay, OctagonX, PackageCheck, Plus, RefreshCw, RotateCw, ScrollText, Search, Signpost, SquarePen, TrendingUp, Users, Wrench,
 } from "lucide-react";
 import { useState } from "react";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
@@ -8,8 +8,9 @@ import type { FeedItem, Role } from "../server/types.ts";
 import { pictureAt, readList, readPage } from "./api.ts";
 import { clock, day, Loaded, Menu, minutes, nameOf, Portrait, Prose, Sections, usd, useLoaded } from "./bits.tsx";
 import { useOffice, type OfficeTools, type View } from "./context.ts";
-import { Choices, Confirm, Spend, TextField } from "./forms.tsx";
-import { Answer, BuildView, Builds, NewBuild, StartOn } from "./builds.tsx";
+import { Answer, BuildView, Builds, jobOn, NewBuild, StartOn } from "./builds.tsx";
+import { AddFloor, AgentSettings, CloseFloor, FloorLimits, Floors, FloorTeam, HireAgent, HouseRules, Limits, Models, priceOf, ROLE_JOBS, thinks } from "./floors.tsx";
+import { Choices, Confirm, SendButton, Spend, TextField } from "./forms.tsx";
 import { doingOf } from "./Office.tsx";
 import { Preview } from "./Preview.tsx";
 import { ScreenView } from "./Screen.tsx";
@@ -20,7 +21,6 @@ const WRAP_UP_USD = 2;
 const TITLES: Partial<Record<View["at"], string>> = {
   message: "Message",
   start: MENUS.start,
-  "new-build": PLACES["build new"].label,
   continue: PLACES.continue.label,
   "continue-one": PLACES.continue.label,
   read: MENUS.read,
@@ -31,7 +31,6 @@ const TITLES: Partial<Record<View["at"], string>> = {
   raise: "Raise the cap",
   "wrap-up": "Wrap up",
   stop: PLACES.stop.label,
-  builds: MENUS.builds,
   research: MENUS.research,
   ideas: PLACES.ideas.label,
   topics: PLACES.topic.label,
@@ -47,10 +46,25 @@ const TITLES: Partial<Record<View["at"], string>> = {
   experiments: PLACES.experiments.label,
   direction: PLACES.steer.label,
   preview: PLACES.preview.label,
+  floors: PLACES.floors.label,
+  "add-floor": PLACES.floor.label,
+  models: PLACES.models.label,
+  limits: PLACES.limits.label,
+  crew: "Agents and their models",
+  hire: "Add an agent",
+  "house-rules": "Name and house rules",
+  "floor-limits": "Limits of this floor",
+  "close-floor": "Close this floor",
 };
 
-export function titleOf(view: View, { state }: OfficeTools): string {
+export function titleOf(view: View, { state, floor }: OfficeTools): string {
   switch (view.at) {
+    case "builds":
+      return jobOn(floor).many;
+    case "new-build":
+      return jobOn(floor).start;
+    case "agent":
+      return floor?.agents.find((a) => a.agent === view.agent)?.name ?? "";
     case "page":
       return view.title;
     case "person":
@@ -70,9 +84,12 @@ export function titleOf(view: View, { state }: OfficeTools): string {
 }
 
 export function Panel({ view }: { view: View }) {
-  const { stage, state, session, go, act } = useOffice();
+  const { stage, state, floor, session, go, act } = useOffice();
   const topic = state.topic?.name;
-  const preview = session?.mode === "build" && { label: PLACES.preview.label, icon: MonitorPlay, about: session.running ? "The website as far as the team has published it." : "The website the team made.", onChoose: () => go({ at: "preview", name: session.topic }) };
+  /** Whose team and notes the menus are about. */
+  const about = session?.topic ?? (!floor || floor.work === "research" ? topic : undefined);
+  const nowhere = <p>Go to a floor first.</p>;
+  const preview = session?.mode === "build" && floor?.work === "software" && { label: PLACES.preview.label, icon: MonitorPlay, about: session.running ? "The website as far as the team has published it." : "The website the team made.", onChoose: () => go({ at: "preview", name: session.topic }) };
   const page = (title: string, query: Record<string, string>) => () => go({ at: "page", title, query });
 
   switch (view.at) {
@@ -90,7 +107,6 @@ export function Panel({ view }: { view: View }) {
       return (
         <Menu
           entries={[
-            { label: "Build something", icon: Hammer, about: "A website, an app, a tool. You describe it, the team does the rest.", onChoose: () => go({ at: "new-build" }) },
             topic !== undefined && { label: PLACES.run.label, hint: nameOf(topic), icon: FlaskConical, about: "The team goes on where it left off. It runs with your computer off.", onChoose: () => go({ at: "start-on", topic }) },
             { label: PLACES.explore.label, icon: Compass, about: "A session that looks for cool things to build or research.", onChoose: () => go({ at: "start-on", topic: "exploration" }) },
           ]}
@@ -99,7 +115,7 @@ export function Panel({ view }: { view: View }) {
     case "start-on":
       return <StartOn topic={view.topic} />;
     case "new-build":
-      return <NewBuild />;
+      return floor ? <NewBuild floor={floor} /> : nowhere;
     case "continue":
       return <SessionList continuable />;
     case "continue-one":
@@ -137,6 +153,7 @@ export function Panel({ view }: { view: View }) {
             { label: "Raise the cap", hint: session.capUsd === null ? undefined : `Now ${usd(session.capUsd)}`, icon: TrendingUp, about: "Let this session spend more. You choose how much.", onChoose: () => go({ at: "raise" }) },
             { label: "Wrap up", icon: PackageCheck, about: "No new work: the team reviews what is there, writes the brief and publishes.", onChoose: () => go({ at: "wrap-up" }) },
             { label: PLACES.stop.label, icon: OctagonX, about: "Right now. You can continue it later.", onChoose: () => go({ at: "stop" }) },
+            { label: "Start another beside it", icon: Plus, about: "Several can work at once. Each needs money of its own.", onChoose: () => go({ at: floor?.work === "research" ? "start" : "new-build" }) },
           ]}
         />
       ) : (
@@ -151,7 +168,7 @@ export function Panel({ view }: { view: View }) {
 
     // Builds
     case "builds":
-      return <Builds />;
+      return floor ? <Builds floor={floor} /> : nowhere;
     case "build":
       return <BuildView name={view.name} />;
     case "preview":
@@ -186,21 +203,56 @@ export function Panel({ view }: { view: View }) {
       return <NewTopic />;
 
     // Team and settings
-    case "team": {
-      const about = session?.running ? session.topic : topic;
+    case "team":
       return (
-        <Menu
-          entries={[
-            { label: PLACES.rules.label, icon: ListChecks, about: "What each role must always do, such as which frameworks to use.", onChoose: () => go({ at: "rules" }) },
-            about !== undefined && { label: PLACES.provision.label, icon: RefreshCw, about: "Free. If something changed, it is also offered before a session starts.", onChoose: () => void act({ action: "update-team", topic: about }, "stay") },
-            { label: PLACES.costs.label, icon: DollarSign, about: "Against your daily and monthly limits.", onChoose: () => go({ at: "costs" }) },
-            topic !== undefined && { label: MENUS.automatic, icon: CalendarClock, about: "Sessions that start without you. Off unless you turn them on.", onChoose: () => go({ at: "automatic" }) },
-            { label: PLACES.doctor.label, icon: HeartPulse, about: "Tools, sign-in, settings, results repository.", onChoose: page(PLACES.doctor.label, { name: "doctor" }) },
-            { label: MENUS.tools, icon: Wrench, about: "Rarely needed: details about the team, your account and this computer.", onChoose: () => go({ at: "tools" }) },
-          ]}
-        />
+        <>
+          {floor && (
+            <>
+              <h3>{floor.name}</h3>
+              <Menu
+                entries={[
+                  { label: "Agents and their models", hint: `${floor.agents.reduce((n, a) => n + a.count, 0)}`, icon: Users, about: "Who works here, what each may do, and what their models cost. Add or remove somebody.", onChoose: () => go({ at: "crew" }) },
+                  { label: "Name and house rules", icon: BookMarked, about: "What everybody on this floor has to know.", onChoose: () => go({ at: "house-rules" }) },
+                  { label: "Limits of this floor", hint: floor.monthlyUsd === null ? undefined : `${usd(floor.monthlyUsd)} a month`, icon: Gauge, about: "What it may spend for one session and in a month.", onChoose: () => go({ at: "floor-limits" }) },
+                  about !== undefined && { label: PLACES.provision.label, icon: RefreshCw, about: "Free. If something changed, it is also offered before a session starts.", onChoose: () => void act({ action: "update-team", topic: about }, "stay") },
+                  floor.work !== "research" && { label: "Close this floor", icon: DoorClosed, about: floor.used ? "Nothing starts there any more. Its work is kept." : "It never had any work, so it is removed.", onChoose: () => go({ at: "close-floor" }) },
+                ]}
+              />
+              <h3>The whole building</h3>
+            </>
+          )}
+          <Menu
+            entries={[
+              { label: PLACES.floors.label, icon: Building2, about: "Go to one, add one, compare models, set the limits of the building.", onChoose: () => go({ at: "floors" }) },
+              { label: PLACES.rules.label, icon: ListChecks, about: "What each role must always do on every floor, such as which frameworks to use.", onChoose: () => go({ at: "rules" }) },
+              { label: PLACES.costs.label, icon: DollarSign, about: "Against your daily and monthly limits.", onChoose: () => go({ at: "costs" }) },
+              topic !== undefined && { label: MENUS.automatic, icon: CalendarClock, about: "Research that starts without you. Off unless you turn it on.", onChoose: () => go({ at: "automatic" }) },
+              { label: PLACES.doctor.label, icon: HeartPulse, about: "Tools, sign-in, settings, results repository.", onChoose: page(PLACES.doctor.label, { name: "doctor" }) },
+              { label: MENUS.tools, icon: Wrench, about: "Rarely needed: details about the team, your account and this computer.", onChoose: () => go({ at: "tools" }) },
+            ]}
+          />
+        </>
       );
-    }
+    case "floors":
+      return <Floors />;
+    case "add-floor":
+      return <AddFloor />;
+    case "models":
+      return <Models />;
+    case "limits":
+      return state.building ? <Limits /> : nowhere;
+    case "crew":
+      return floor ? <FloorTeam floor={floor} /> : nowhere;
+    case "agent":
+      return floor ? <AgentSettings floor={floor} agent={view.agent} /> : nowhere;
+    case "hire":
+      return floor ? <HireAgent floor={floor} /> : nowhere;
+    case "house-rules":
+      return floor ? <HouseRules floor={floor} /> : nowhere;
+    case "floor-limits":
+      return floor && state.building ? <FloorLimits floor={floor} /> : nowhere;
+    case "close-floor":
+      return floor ? <CloseFloor floor={floor} /> : nowhere;
     case "costs":
       return <Costs />;
     case "rules":
@@ -227,14 +279,14 @@ export function Panel({ view }: { view: View }) {
       return (
         <Menu
           entries={[
-            { label: PLACES.status.label, icon: Activity, about: "Ids, budget and recent sessions.", onChoose: page(PLACES.status.label, { name: "status" }) },
-            { label: "What an update would change", icon: ClipboardCheck, about: "Compares the team with your settings. Changes nothing.", onChoose: page("What an update would change", { name: "update-plan" }) },
-            { label: PLACES.prompt.label, icon: BookMarked, about: "What each agent is told.", onChoose: () => go({ at: "instructions" }) },
-            { label: "Preview a session", icon: Eye, about: "The exact request, not sent.", onChoose: page("Preview, not sent", { name: "preview" }) },
+            { label: PLACES.status.label, icon: Activity, about: "Ids, budget and recent sessions.", onChoose: page(PLACES.status.label, { name: "status", ...(about && { topic: about }) }) },
+            about !== undefined && { label: "What an update would change", icon: ClipboardCheck, about: "Compares the team with your settings. Changes nothing.", onChoose: page("What an update would change", { name: "update-plan", topic: about }) },
+            about !== undefined && { label: PLACES.prompt.label, icon: BookMarked, about: "What each agent is told.", onChoose: () => go({ at: "instructions" }) },
+            about !== undefined && { label: "Preview a session", icon: Eye, about: "The exact request, not sent.", onChoose: page("Preview, not sent", { name: "preview", topic: about }) },
             { label: PLACES.agents.label, icon: Bot, about: "All agents EverLoop created.", onChoose: page(PLACES.agents.label, { name: "agents" }) },
             { label: PLACES.login.label, icon: KeyRound, about: "How it works, and whether it does.", onChoose: page(PLACES.login.label, { name: "login" }) },
             { label: PLACES.init.label, icon: FolderOpen, about: "Folders and topics on this computer.", onChoose: page(PLACES.init.label, { name: "init" }) },
-            { label: PLACES.sync.label, icon: Download, about: "The notes, and the files sessions produced. This can take a minute.", onChoose: () => void act({ action: "sync" }, "stay") },
+            about !== undefined && { label: PLACES.sync.label, icon: Download, about: `The notes, and the files sessions produced, of ${nameOf(about)}. This can take a minute.`, onChoose: () => void act({ action: "sync", topic: about }, "stay") },
             { label: PLACES.providers.label, icon: Cpu, about: "For later: rented GPUs are switched off.", onChoose: page(PLACES.providers.label, { name: "providers" }) },
             { label: "Try the GPU queue", icon: Search, about: "Simulated, free.", onChoose: page("GPU queue, simulated", { name: "gpu-try" }) },
             { label: PLACES.schema.label, icon: SquarePen, about: "For developers: what an experiment record contains.", onChoose: () => void act({ action: "schema" }, "stay") },
@@ -242,34 +294,27 @@ export function Panel({ view }: { view: View }) {
         />
       );
     case "instructions":
-      return <Instructions />;
+      return about !== undefined ? <Instructions topic={about} /> : nowhere;
   }
 }
 
 // ---------------------------------------------------------------------------
 // People and messages
 
-const ROLE_JOBS: Record<Role, string> = {
-  manager: "Plans, gives out the work, decides and publishes",
-  researcher: "Reads and finds out what a decision needs",
-  designer: "Decides how a build looks, reads and feels",
-  developer: "Writes and runs the code",
-  tester: "Tries out what was built, and finds what is wrong",
-};
-
 function PersonView({ name }: { name: string }) {
-  const { stage, state, session, go, compose } = useOffice();
+  const { stage, state, floor, session, go, compose } = useOffice();
   const p = stage.people.find((x) => x.name === name);
   if (!p) return <p>{name} is not here at this moment.</p>;
   const mine = stage.history.filter((f) => f.who === name || f.to === name);
   const messages = mine.filter((f) => f.headline).toReversed();
   const steps = mine.filter((f) => f.step).slice(-15).toReversed();
   const picture = stage.pictures.get(name);
+  const settings = floor?.agents.find((a) => a.agent === p.agent);
   return (
     <>
       <div className="person">
-        <Portrait name={p.name} role={p.role} state={p.state} size={84} />
-        <p>{ROLE_JOBS[p.role]}</p>
+        <Portrait name={p.name} kind={p} state={p.state} size={84} />
+        <p>{p.role ? ROLE_JOBS[p.role] : settings?.job}</p>
       </div>
       <p className="now" data-state={p.state}>
         {doingOf(p)}
@@ -288,6 +333,9 @@ function PersonView({ name }: { name: string }) {
             See what is on the screen
           </span>
         </button>
+      )}
+      {settings && !stage.replay && (
+        <Menu entries={[{ label: thinks(settings), icon: SquarePen, about: `${priceOf(settings.model)}, for a million tokens. Change the model, the job or what it may do.`, onChoose: () => go({ at: "agent", agent: settings.agent }) }]} />
       )}
       {session?.running && !stage.replay && (
         <button type="button" className="wide" onClick={compose}>
@@ -387,25 +435,17 @@ function Log() {
   );
 }
 
-export function SendButton({ label, missing }: { label: string; missing: string | null }) {
-  const { busy } = useOffice();
-  return (
-    <button type="submit" className="primary wide" disabled={busy} aria-disabled={missing !== null}>
-      {busy ? "One moment" : (missing ?? label)}
-    </button>
-  );
-}
-
 // ---------------------------------------------------------------------------
 // The session
 
 function Raise() {
-  const { session, act, back } = useOffice();
+  const { state, session, act, back } = useOffice();
   const [note, setNote] = useState("");
-  if (!session?.running) return <p>The session is over.</p>;
+  if (!session?.running || !state.money) return <p>The session is over.</p>;
   const cap = session.capUsd ?? 0;
   return (
     <Spend
+      money={state.money}
       label={`Raise the cap of ${usd(cap)} by how much?`}
       suggested={5}
       already={Math.max(0, cap - (session.costUsd ?? 0))}
@@ -448,8 +488,9 @@ function Stop() {
 }
 
 function SessionList({ continuable }: { continuable?: boolean }) {
-  const { state, go, watch, busy } = useOffice();
-  const rows = useLoaded(() => readList("sessions"), "sessions");
+  const { stage, state, floor, go, watch, busy } = useOffice();
+  const rows = useLoaded(() => readList("sessions", floor ? { floor: floor.id } : {}), `sessions ${floor?.id}`);
+  const open = (id: string | null) => stage.storeys.some((f) => f.id === id);
   return (
     <Loaded from={rows}>
       {(all) => {
@@ -475,9 +516,11 @@ function SessionList({ continuable }: { continuable?: boolean }) {
                       <button type="button" onClick={() => go({ at: "page", title: "Brief", query: { name: "brief", session: s.id } })}>
                         Read the brief
                       </button>
-                      <button type="button" disabled={busy} onClick={() => void watch(s.id)}>
-                        {s.running ? "Watch it from the start" : "Watch it again"}
-                      </button>
+                      {open(s.floor) && (
+                        <button type="button" disabled={busy} onClick={() => void watch(s.id, s.floor!)}>
+                          {s.running ? "Watch it from the start" : "Watch it again"}
+                        </button>
+                      )}
                     </>
                   )}
                 </div>
@@ -498,21 +541,23 @@ function Continue({ id }: { id: string }) {
   const found = useLoaded(async () => {
     const s = (await readList("sessions")).find((x) => x.id === id);
     if (!s) throw new Error("That session is not on the list any more");
-    return { s, ready: await readList("ready", { topic: s.topic }), beside: s.topic === "exploration" || (await readList("builds")).some((b) => b.name === s.topic) };
+    // Only research topics take turns. Everything else runs beside them.
+    return { s, ready: await readList("ready", { topic: s.topic }), beside: s.topic === "exploration" || !(await readList("topics")).some((t) => t.name === s.topic) };
   }, id);
   return (
     <Loaded from={found}>
       {({ s, ready, beside }) => {
-        if (ready.running) return <p>A session is running, and only one can run at a time.</p>;
+        const { money } = ready;
+        if (ready.running) return <p>The team is working on {nameOf(s.topic)} already. Two sessions at once would write the same notes.</p>;
         const which = `the session of ${day(s.createdAt, state.timeZone)} on ${nameOf(s.topic)}`;
         const switches = !beside && s.topic !== state.topic?.name;
         const extra = [switches && `This also switches your topic to ${nameOf(s.topic)}.`, ready.scheduledUsd !== null && `Its automatic sessions start again too, up to ${usd(ready.scheduledUsd)} each.`].filter(Boolean).join(" ") || null;
-        const over = WRAP_UP_USD > (state.money?.leftTodayUsd ?? 0);
+        const over = WRAP_UP_USD > money.leftTodayUsd;
         const go = (usdMore: number, overDaily: boolean) => void act({ action: "continue", session: id, wrapUp: what === "finish", note: what === "go on" ? note || undefined : undefined, usd: usdMore, overDaily }).then((ok) => ok || back());
         if (asking) {
           return (
             <Confirm
-              question={[`Let ${which} finish up, for up to ${usd(WRAP_UP_USD)}?`, over && `Today could then reach ${usd(state.money!.todayUsd + WRAP_UP_USD)}, over your limit of ${usd(state.money!.dailyUsd)}.`, extra].filter(Boolean).join(" ")}
+              question={[`Let ${which} finish up, for up to ${usd(WRAP_UP_USD)}?`, over && `Today could then reach ${usd(money.todayUsd + money.runningUsd + WRAP_UP_USD)}, over your limit of ${usd(money.dailyUsd)}.`, extra].filter(Boolean).join(" ")}
               yes={over ? "Yes, continue it, over today's limit" : "Yes, continue it"}
               onNo={() => setAsking(false)}
               onYes={() => go(WRAP_UP_USD, over)}
@@ -541,7 +586,7 @@ function Continue({ id }: { id: string }) {
           );
         }
         return (
-          <Spend label="How much more may it spend?" suggested={5} question={(n) => `Continue ${which} with up to ${usd(n)} more?`} yes="Yes, continue it" button="Continue the session" warning={extra} onSpend={go}>
+          <Spend money={money} label="How much more may it spend?" suggested={5} question={(n) => `Continue ${which} with up to ${usd(n)} more?`} yes="Yes, continue it" button="Continue the session" warning={extra} onSpend={go}>
             {choice}
             <TextField label="What should it do with it?" hint="Leave empty to let it go on where it stopped." long={4} value={note} onChange={setNote} />
           </Spend>
@@ -569,10 +614,10 @@ function Notes({ topic }: { topic: string }) {
   );
 }
 
-function Instructions() {
+function Instructions({ topic }: { topic: string }) {
   const { go } = useOffice();
-  const roles = useLoaded(() => readList("roles"), "roles");
-  return <Loaded from={roles}>{(list) => <Menu entries={list.map((role) => ({ label: capitalized(role), about: ROLE_JOBS[role], onChoose: () => go({ at: "page", title: `Instructions: ${role}`, query: { name: "instructions", role } }) }))} />}</Loaded>;
+  const agents = useLoaded(() => readList("agents", { topic }), topic);
+  return <Loaded from={agents}>{(list) => <Menu entries={list.map(({ id, name, role }) => ({ label: name, about: role ? ROLE_JOBS[role] : "Works by the job you described", onChoose: () => go({ at: "page", title: `Instructions: ${name}`, query: { name: "instructions", topic, agent: id } }) }))} />}</Loaded>;
 }
 
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -763,28 +808,28 @@ export const asName = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g
 // Team and settings
 
 function Costs() {
-  const { state, go } = useOffice();
-  const { money } = state;
-  const rows = useLoaded(() => readList("sessions"), "sessions");
+  const { state, floor, go } = useOffice();
+  const { building: b } = state;
+  const rows = useLoaded(() => readList("sessions", floor ? { floor: floor.id } : {}), `costs ${floor?.id}`);
+  const lines: Array<[string, number, number | null]> = [
+    ...(floor ? ([[`${floor.name} today`, floor.todayUsd, null], [`${floor.name} this month`, floor.monthUsd, floor.monthlyUsd]] as Array<[string, number, number | null]>) : []),
+    ...(b ? ([["The building today", b.todayUsd, b.dailyUsd], ["The building this month", b.monthUsd, b.monthlyUsd]] as Array<[string, number, number]>) : []),
+  ];
   return (
     <>
-      {money && (
-        <table className="amounts-table">
-          <tbody>
-            {([
-              ["Today", money.todayUsd, money.dailyUsd],
-              ["This month", money.monthUsd, money.monthlyUsd],
-            ] as const).map(([when, spent, limit]) => (
-              <tr key={when} data-over={spent > limit}>
-                <th scope="row">{when}</th>
-                <td>
-                  <b>{usd(spent)}</b> of {usd(limit)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+      <table className="amounts-table">
+        <tbody>
+          {lines.map(([when, spent, limit]) => (
+            <tr key={when} data-over={limit !== null && spent > limit}>
+              <th scope="row">{when}</th>
+              <td>
+                <b>{usd(spent)}</b>
+                {limit !== null && ` of ${usd(limit)}`}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
       <h3>Per session</h3>
       <Loaded from={rows}>
         {(list) => (
@@ -795,6 +840,7 @@ function Costs() {
                   <th scope="row">
                     {nameOf(s.topic)}
                     <small>
+                      {!floor && s.floor && `${b?.floors.find((f) => f.id === s.floor)?.name ?? s.floor}, `}
                       {day(s.createdAt, state.timeZone)}, {clock(s.createdAt, state.timeZone)}
                       {s.running && ", running now"}
                     </small>
@@ -808,8 +854,11 @@ function Costs() {
           </table>
         )}
       </Loaded>
-      <button type="button" className="wide" onClick={() => go({ at: "page", title: "Limits and details", query: { name: "costs" } })}>
-        Limits and details
+      <button type="button" className="wide" onClick={() => go({ at: "limits" })}>
+        {PLACES.limits.label}
+      </button>
+      <button type="button" className="wide" onClick={() => go({ at: "page", title: "All details", query: { name: "costs" } })}>
+        All details
       </button>
     </>
   );

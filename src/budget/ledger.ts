@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
+import { floorIdOf } from "../config/load.ts";
 import { projectStateDir, type Paths } from "../paths.ts";
 import { readAllStates } from "../state.ts";
 import type { SpendSnapshot } from "./policy.ts";
@@ -34,6 +35,22 @@ export interface SessionSpend {
   deploymentId: string | null;
   /** When `everloop continue` raised the cap, and what the session had cost by then. */
   continued: Array<{ at: string; spentUsd: number }>;
+}
+
+const ACTIVE = new Set(["running", "rescheduling"]);
+
+/** At work right now, so it can still spend. */
+export function isActive(s: Pick<SessionSpend, "status">): boolean {
+  return ACTIVE.has(s.status);
+}
+
+/**
+ * What the sessions at work may still spend under their caps. Several may work
+ * at once as long as the ceilings would hold if each one used up its cap. A
+ * session without a reported cost already counts at its cap (summarizeSpend).
+ */
+export function runningReserve(sessions: SessionSpend[]): number {
+  return sessions.filter((s) => isActive(s) && s.listCostUsd !== null).reduce((sum, s) => sum + Math.max(0, (s.budgetUsd ?? 0) - s.listCostUsd!), 0);
 }
 
 /** Session metadata key: `<ISO time>=<cents spent by then>`, separated by `;`. */
@@ -149,4 +166,27 @@ export function summarizeSpend(
     .filter((e) => !e.simulated && localDate(e.ts, timeZone).startsWith(month))
     .reduce((sum, e) => sum + e.usd, 0);
   return { todayUsd, monthUsd, gpuMonthUsd, sessionsToday, sessionsThisMonth, unpricedSessions };
+}
+
+export interface FloorSpend {
+  todayUsd: number;
+  monthUsd: number;
+  /** What its sessions at work may still spend. */
+  runningUsd: number;
+}
+
+/** The sessions of the topics and builds that belong to a floor. */
+export function sessionsOn(p: Paths, sessions: SessionSpend[], floor: string): SessionSpend[] {
+  const floors = new Map<string, string | null>();
+  return sessions.filter((s) => {
+    if (!s.topic) return false;
+    if (!floors.has(s.topic)) floors.set(s.topic, floorIdOf(p, s.topic));
+    return floors.get(s.topic) === floor;
+  });
+}
+
+export function floorSpend(p: Paths, sessions: SessionSpend[], floor: string, timeZone: string, now = new Date()): FloorSpend {
+  const own = sessionsOn(p, sessions, floor);
+  const { todayUsd, monthUsd } = summarizeSpend(own, [], timeZone, now);
+  return { todayUsd, monthUsd, runningUsd: runningReserve(own) };
 }

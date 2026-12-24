@@ -18,6 +18,7 @@ import { latest, moneyLastsMs, renderHome } from "../src/cli/live/view.ts";
 import { cmdDemo } from "../src/cli/commands.ts";
 import { COMMANDS } from "../src/cli/main.ts";
 import { capture, out, table, typed } from "../src/cli/ui.ts";
+import { readFloor } from "../src/floors.ts";
 import { listRules } from "../src/rules.ts";
 import { readState, writeState } from "../src/state.ts";
 import { createTopic, setActiveTopic } from "../src/topics.ts";
@@ -213,7 +214,7 @@ test("updates are listed with their headline and open in full", async (t) => {
 
 test("raising the cap asks for the amount and a yes", async (t) => {
   const { f, terminal } = await screen(t, "running");
-  await terminal.choose("Raise, wrap up or stop");
+  await terminal.choose("Raise, stop or start another");
   await terminal.choose("Raise the cap");
   await terminal.sees(/Raise the cap of \$6\.00 by how much/);
   assert.match(terminal.selected, /^\$5 +to \$11\.00/);
@@ -247,7 +248,7 @@ test("raising the cap asks for the amount and a yes", async (t) => {
 
 test("messages, stopping and leaving a question with Esc", async (t) => {
   const { f, terminal } = await screen(t, "running");
-  await terminal.choose("Raise, wrap up or stop");
+  await terminal.choose("Raise, stop or start another");
   await terminal.choose("Stop the session");
   await terminal.sees(/Stop the whole team now/);
   terminal.press("escape");
@@ -270,7 +271,7 @@ test("closing the screen waits for a change that is being sent", async (t) => {
   const sessions = (f.client as any).beta.sessions;
   const update = sessions.update;
   sessions.update = async (...args: unknown[]) => (await sleep(100), update(...args));
-  await terminal.choose("Raise, wrap up or stop");
+  await terminal.choose("Raise, stop or start another");
   await terminal.choose("Wrap up");
   await terminal.sees(/finish now/);
   await terminal.choose("Yes, wrap up");
@@ -608,6 +609,74 @@ test("changes to a plan go back to the team, which plans again", async (t) => {
   assert.equal(approvalOf(loadProject(p, "bakery-site")), "needed");
 });
 
+test("two teams work at once: the other one is named, and can be shown or joined by a third", async (t) => {
+  const { f, terminal } = await screen(t, "running", async (p, f) => {
+    f.sessions.push(fakeSession({ id: "sesn_explore", metadata: { managed_by: "everloop", everloop_topic: "exploration" }, status: "running", created_at: ago(40), budget: { max_list_cost: { amount: "250" } }, usage: { list_cost: { amount: "150" } } }));
+    await provision({ client: f.client, paths: p, project: loadProject(p, "exploration") });
+  });
+  await terminal.sees(/EverLoop · video-upscaling · Research floor/);
+  assert.match(terminal.text, /Also at work: exploration \(\$1\.50 of \$2\.50\)/);
+  await terminal.choose("Raise, stop or start another");
+  await terminal.choose("Raise the cap");
+  await terminal.choose("$2");
+  await terminal.sees(/Tell the manager/);
+  terminal.press("return");
+  await terminal.sees(/up to \$8\.00 in total\?/);
+  assert.match(terminal.text.replace(/\s+/g, " "), /goes over today's limit of \$10: \$4\.50 is spent already, and other sessions at work may spend \$1\.00 more\./);
+  terminal.press("escape");
+  await terminal.choose("Start something");
+  assert.doesNotMatch(terminal.text, /Research your topic|Explore new ideas/, "both have their team at work");
+  assert.match(terminal.text, /Build something/);
+  terminal.press("escape");
+  await terminal.choose("Show the team on exploration");
+  await terminal.sees(/EverLoop · exploration/);
+  assert.match(terminal.text, /Also at work: video-upscaling/);
+  assert.ok(!f.ops().includes("sessions.create"));
+});
+
+test("floors: add one, hire somebody with a model and its price, and see who is clocked in", async (t) => {
+  const { p, f, terminal } = await screen(t, "running");
+  await terminal.choose("Team and settings");
+  await terminal.choose("Floors");
+  await terminal.sees(/❯ Websites +clocked out/);
+  assert.match(terminal.text, /Research +clocked in: video-upscaling · \$3\.00 this month/);
+  await terminal.choose("Add a floor");
+  await terminal.sees(/What is the new floor called/);
+  terminal.type("Social media");
+  terminal.press("return");
+  await terminal.sees(/Which team should start there/);
+  await terminal.choose("Only a manager");
+  await terminal.sees(/Social media is there/);
+  await terminal.choose("Add an agent");
+  await terminal.sees(/Who is needed/);
+  await terminal.choose("Somebody new");
+  terminal.type("Trend scout");
+  terminal.press("return");
+  await terminal.sees(/What does the Trend scout do/);
+  terminal.type("Finds what people talk about this week, with a link for each");
+  terminal.press("return");
+  await terminal.sees(/What may it do/);
+  await terminal.choose("Search the web");
+  await terminal.sees(/Haiku 5\.5 +\$0\.10 read, \$0\.50 written/);
+  await terminal.choose("Haiku 5.5");
+  await terminal.sees(/How much should it think/);
+  await terminal.choose("Low");
+  await terminal.sees(/Trend scout works on Social media now/);
+  const floor = readFloor(p, "social-media");
+  assert.deepEqual([floor.agents["trend-scout"]!.model, floor.agents["trend-scout"]!.effort], ["claude-haiku-5-5", "low"]);
+  await terminal.choose("Its team");
+  await terminal.choose("Trend scout");
+  await terminal.choose("Let it go");
+  await terminal.choose("Yes, let it go");
+  await terminal.sees(/Trend scout left/);
+  terminal.press("escape");
+  await terminal.choose("Close this floor");
+  await terminal.choose("Yes, close it");
+  await terminal.sees(/Social media is removed/);
+  assert.ok(terminal.isOpen);
+  assert.ok(!f.ops().some((op) => /create|update|send/.test(op)), "nothing of this reaches the account");
+});
+
 test("while a build runs, the research menu stays with the topic, and the session's menu closes when it ends", async (t) => {
   const { f, p, terminal, commands } = await screen(t, "idle", plannedBuild);
   const build = f.sessions.find((s: any) => s.id === "sesn_build") as any;
@@ -631,7 +700,7 @@ test("while a build runs, the research menu stays with the topic, and the sessio
   assert.doesNotMatch(terminal.text, /Saved\. It applies/, "what was done is not shown longer than needed");
   terminal.press("escape");
 
-  await terminal.choose("Raise, wrap up or stop");
+  await terminal.choose("Raise, stop or start another");
   await terminal.sees(/Raise the cap +Now \$3\.00/);
   build.status = "idle";
   await terminal.sees(/The session is over/);

@@ -1,33 +1,13 @@
-# Lab settings shared by every topic: the team, the money, the schedule and
-# the results repository. Each topic in topics/<name>/everloop.yaml only says
-# what to research, and can override any value here.
-
-team:
-  manager:                  # plans, delegates, checks results, publishes
-    model: claude-opus-5-6
-    effort: high
-  researchers:              # read papers, data and code; no shell access
-    count: 2
-    model: claude-sonnet-5-6
-    effort: medium
-  developers:               # build and run the experiments, or what you want built
-    count: 2
-    model: claude-opus-5-6
-    effort: high
-  designers:                # only for builds: decide how it looks and reads
-    count: 1
-    model: claude-opus-5-6
-    effort: high
-  testers:                  # only for builds: try out what others built
-    count: 1
-    model: claude-sonnet-5-6
-    effort: high
+# Settings shared by the whole building: the money, the schedule and the
+# results repository. The teams are in floors/<floor>.yaml. Each topic in
+# topics/<name>/everloop.yaml only says what to research, and can override
+# any value here.
 
 agent:
   web_research: true
   async_tools: true
 
-# The daily and monthly ceilings are compared with the spend of ALL topics.
+# The daily and monthly ceilings are compared with the spend of ALL floors.
 budget:
   session_usd: 20           # hard cap for one session, shared by the whole team
   daily_usd: 20             # at least session_usd, or no session can start

@@ -9,13 +9,19 @@ be guaranteed.
 | | Setting in `lab.yaml` | Value |
 |---|---|---|
 | One session, whole team | `session_usd` | $20 (`run --cap 5` lowers it for one session) |
-| One day, all topics | `daily_usd` | $20 |
-| One month, all topics | `monthly_usd` | $250 |
+| One day, all floors | `daily_usd` | $20 |
+| One month, all floors | `monthly_usd` | $250 |
 | GPU | `gpu_monthly_usd` | $10 maximum, $0 today: no paid provider is enabled |
 | Monthly credits | `anthropic_monthly_credits_usd` | $500 (informational) |
 
 $250 a month at $20 a session is 12 sessions that use their whole cap, so
-roughly three a week. The ceilings are shared: exploring and researching count against the same money.
+roughly three a week. The ceilings are shared by all floors. With these values one
+session at its full cap fills a day, so for several at once, raise `daily_usd` or give
+each a smaller cap: `npm run everloop -- limits --daily 60`.
+
+A floor can have limits of its own in `floors/<floor>.yaml`: `session_usd` replaces the
+one of the building, and `monthly_usd` is what the floor may spend of the building's
+month. Both are checked by EverLoop before a start, like the ceilings.
 
 ## Enforcement layers
 
@@ -38,9 +44,10 @@ list price, web searches ($10 per 1,000) and running time ($0.08 per hour).
 
 - The check runs before each model request, so the total can exceed the cap by
   **one request per agent that is working at that moment**: with a manager,
-  two researchers and two developers, at most five; in a build, with a designer
-  and a tester, at most seven. That is typically cents
-  each, and can be more for a very long answer.
+  two researchers and two developers, at most five; with the website team, at most
+  seven. That is typically cents
+  each, and can be more for a very long answer. Several sessions at once each have
+  their own small overshoot.
 - At the cap everyone stops (`budget_reached`). Work saved to memory by then
   is kept, which is why the manager is told to save as it goes and to wind
   down at about 70%.
@@ -66,10 +73,20 @@ one topic can have an active schedule.
 ### 4. Preflight (EverLoop, before every manual run)
 
 `npm run everloop -- run` reads actual spend from the platform for the sessions of
-**all topics**, including scheduled and archived ones. It starts a session
+**all floors**, including scheduled and archived ones. It starts a session
 only if today's spend plus the new session's full cap fits the daily ceiling,
-and the same for the month. An active schedule's remaining runs are reserved
-first. Only one session runs at a time, across all topics.
+and the same for the month and for a floor's own month. An active schedule's
+remaining runs are reserved first.
+
+Any number of sessions can run at the same time. Each counts as if it had already
+spent its whole cap, so together they cannot go over a ceiling, apart from the small
+overshoot above. The office shows that money as "set aside". A running session without
+a cap (one that was not started by EverLoop) blocks new ones, because nobody knows what
+it will cost. On the same topic or build only one session runs at a time: two would
+write the same notes.
+
+Two starts within the same second, from two windows, are not coordinated: each may
+see the money as free. The caps of both still hold.
 
 To start one session past the daily ceiling, add `--ignore-daily`. The session
 cap and the monthly ceiling still apply; to go past those, change `lab.yaml`
@@ -107,8 +124,14 @@ List prices per million tokens (cached input is what agents re-read each step):
 
 | Model | Input | Output | Cached input |
 |---|---|---|---|
-| Opus 5.6 (manager, developers) | $4 | $20 | $0.20 |
-| Sonnet 5.6 (researchers) | $2 | $10 | $0.10 |
+| Fable 5.2 | $8 | $40 | $0.20 |
+| Opus 5.6 (manager, developers) and 5.5 | $4 | $20 | $0.20 |
+| Sonnet 5.6 (researchers) and 5.5 | $2 | $10 | $0.10 |
+| Haiku 5.5, up to 100,000 tokens of context | $0.10 | $0.50 | $0.01 |
+
+You choose the model and the thinking level of every agent on its floor;
+`npm run everloop -- models` shows the prices there too. Beyond 100,000 tokens Haiku
+costs five times as much.
 
 Writing to the cache costs 1.25 times the input price.
 
@@ -144,7 +167,7 @@ session's page in the Console.
 
 If good sessions keep stopping at the cap, raise `session_usd` and `daily_usd`
 together, or give the manager less to do. Running developers on Sonnet 5.6
-(`team.developers.model`) halves their price per token.
+halves their price per token: `npm run everloop -- floor change research developer --model sonnet-5.6`.
 
 | Month | Anthropic |
 |---|---|
@@ -158,7 +181,9 @@ shows the worst case for any change.
 ## Commands
 
 ```bash
-npm run everloop -- costs         # spend per session against the ceilings, all topics
+npm run everloop -- floors        # which floors are at work, and what each one spent
+npm run everloop -- limits        # the ceilings; --session, --daily, --monthly change them
+npm run everloop -- costs         # spend per session against the ceilings, all floors
 npm run everloop -- status        # today, this month, and whether the next session fits
 npm run everloop -- schedule      # worst-case math, creates nothing
 npm run everloop -- pause         # block runs and pause the schedule

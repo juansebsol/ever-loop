@@ -1,9 +1,9 @@
 import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BoxGeometry, BufferGeometry, Color, CylinderGeometry, Euler, Group, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, PlaneGeometry, Quaternion, Vector3 } from "three";
-import type { Role } from "../server/types.ts";
-import { ROLE_COLORS } from "../world/look.ts";
-import { DESKS, DOOR, FACE, FURNITURE as F, LOUNGE, ROOM, type Desk } from "../world/plan.ts";
+import type { Kind } from "../server/types.ts";
+import { colorOf } from "../world/look.ts";
+import { DOOR, FACE, FURNITURE as F, LOUNGE, ROOM, TABLE, type Desk, type Plan, type Rug as Under } from "../world/plan.ts";
 import type { World } from "../world/world.ts";
 import { fuse, LIVE } from "./fuse.ts";
 import { Ball, Box, dice, drawn, Many, once, paint, Rod, Shell, Turned, Wire, type Vec } from "./kit.tsx";
@@ -78,8 +78,34 @@ function Floor() {
 }
 
 /** Quiet wool, with a trace of the color of whoever works there. */
-function Rug({ x, z, w, d, role }: { x: number; z: number; w: number; d: number; role: Role }) {
-  return <Box at={[x, 0, z]} size={[w, 0.007, d]} color={tint(ROLE_COLORS[role], WOOL, 0.24)} finish="cloth" round={0} castShadow={false} />;
+function Rug({ x, z, w, d, of }: Under) {
+  return <Box at={[x, 0, z]} size={[w, 0.007, d]} color={of ? tint(colorOf(of), WOOL, 0.24) : WOOL} finish="cloth" round={0} castShadow={false} />;
+}
+
+/** The number of the floor, painted on the wall above the coffee bar. */
+function Level({ level, name, font }: { level: number; name: string; font: string }) {
+  const paint = useMemo(() => {
+    const map = drawn(1024, 640, (c) => {
+      c.fillStyle = INK;
+      c.textAlign = "center";
+      c.textBaseline = "alphabetic";
+      c.font = `760 470px ${font}`;
+      c.letterSpacing = "-18px";
+      c.fillText(String(level), 503, 410);
+      c.letterSpacing = "-1px";
+      let size = 84;
+      do c.font = `560 ${size}px ${font}`;
+      while (c.measureText(name).width > 980 && (size -= 4) > 40);
+      c.fillText(name, 512, 540, 1000);
+    });
+    return new MeshBasicMaterial({ map, transparent: true, opacity: 0.86, depthWrite: false, toneMapped: true, polygonOffset: true, polygonOffsetFactor: -2 });
+  }, [level, name, font]);
+  useEffect(() => () => (paint.map?.dispose(), paint.dispose()), [paint]);
+  return (
+    <mesh position={[ROOM.left + 0.004, 1.86, -0.06]} rotation-y={Math.PI / 2} material={paint} userData={LIVE}>
+      <planeGeometry args={[2.0, 1.25]} />
+    </mesh>
+  );
 }
 
 /** The walls are cut open like in an architect's drawing: dark where the cut goes through. */
@@ -188,7 +214,7 @@ function Door({ world }: { world: World }) {
 
 function Chair({ desk, world }: { desk: Desk; world: World }) {
   const seat = useRef<Group>(null!);
-  const color = tint(ROLE_COLORS[desk.role], "#34373e", 0.16);
+  const color = tint(colorOf(desk), "#34373e", 0.16);
   useFrame((_, delta) => {
     let face = desk.sit.face;
     for (const a of world.actors.values()) if (a.desk === desk && Math.hypot(a.x - desk.sit.x, a.z - desk.sit.z) < 0.05 && a.pose !== "talk") face = a.face;
@@ -210,11 +236,11 @@ function Chair({ desk, world }: { desk: Desk; world: World }) {
   );
 }
 
-/** What is on a screen, by role. Lines and blocks: nobody can read it from here. */
-const onScreen = (role: Role) =>
-  once(`screen ${role}`, () => {
-    const random = dice(role.length * 7);
-    const color = ROLE_COLORS[role];
+/** What is on a screen, by job. Lines and blocks: nobody can read it from here. */
+const onScreen = ({ role, color: own }: Pick<Kind, "role" | "color">) =>
+  once(`screen ${role ?? own}`, () => {
+    const random = dice((role ?? own ?? "").length * 7);
+    const color = colorOf({ role, color: own });
     const texture = drawn(512, 320, (c) => {
       const dark = role === "developer" || role === "tester";
       c.fillStyle = dark ? "#171c26" : "#eef1f4";
@@ -241,6 +267,12 @@ const onScreen = (role: Role) =>
       } else if (role === "designer") {
         line(24, 24, 200, 16, "#22262e");
         for (const [x, y, w, h, fill] of [[24, 60, 288, 232, "#d9cfe6"], [330, 60, 158, 108, color], [330, 184, 158, 108, "#efd9b4"]] as const) ((c.fillStyle = fill), c.beginPath(), c.roundRect(x, y, w, h, 10), c.fill());
+      } else if (!role) {
+        c.fillStyle = color;
+        c.fillRect(0, 0, 512, 54);
+        line(24, 21, 150, 12, "#ffffff");
+        for (let i = 0; i < 6; i++) line(24, 82 + i * 38, 210 + random() * 60, 9, i % 3 ? "#a3abb7" : "#3a4049");
+        for (const y of [82, 196]) ((c.fillStyle = y > 100 ? "#dfe3e8" : tint(color, "#ffffff", 0.35)), c.beginPath(), c.roundRect(330, y, 158, 100, 10), c.fill());
       } else {
         line(40, 34, 210, 15, "#22262e");
         for (let i = 0; i < 10; i++) line(40, 76 + i * 22, i % 5 === 4 ? 120 : 260 + random() * 150, 7, "#9aa3af");
@@ -286,7 +318,7 @@ function usePicture(src: string | null, shape: number): MeshBasicMaterial | null
   return shown;
 }
 
-function Screen({ at, w = 0.62, on, role, turn = 0, second }: { at: Vec; w?: number; on: boolean; role: Role; turn?: number; /** Beside the main one: it never shows the picture. */ second?: boolean }) {
+function Screen({ at, w = 0.62, on, of, turn = 0, second }: { at: Vec; w?: number; on: boolean; of: Kind; turn?: number; /** Beside the main one: it never shows the picture. */ second?: boolean }) {
   const h = w * 0.6;
   const { picture, click, point } = useContext(OnDesk);
   const real = usePicture(second ? null : picture, (w - 0.028) / (h - 0.028));
@@ -317,7 +349,7 @@ function Screen({ at, w = 0.62, on, role, turn = 0, second }: { at: Vec; w?: num
           <planeGeometry args={[w - 0.004, h - 0.004]} />
         </mesh>
         {(on || real) && (
-          <mesh position={[0, h / 2, -0.0106]} rotation-y={Math.PI} material={real ?? onScreen(role)} userData={LIVE}>
+          <mesh position={[0, h / 2, -0.0106]} rotation-y={Math.PI} material={real ?? onScreen(of)} userData={LIVE}>
             <planeGeometry args={[w - 0.028, h - 0.028]} />
           </mesh>
         )}
@@ -372,7 +404,7 @@ const Mug = ({ at, color }: { at: Vec; color: string }) => <Rod at={at} r={0.032
 
 function Workplace({ desk, world, on }: { desk: Desk; world: World; on: boolean }) {
   const { role } = desk;
-  const color = ROLE_COLORS[role];
+  const color = colorOf(desk);
   const boss = role === "manager";
   const wide = boss ? 1.8 : 1.5;
   return (
@@ -393,7 +425,7 @@ function Workplace({ desk, world, on }: { desk: Desk; world: World; on: boolean 
         <DeskLamp at={[boss ? -0.72 : role === "tester" ? 0.62 : -0.62, 0.747, 0.2]} side={role === "tester" ? 1 : -1} on={on} />
         {boss && (
           <>
-            <Screen at={[0.26, 0.747, 0.14]} w={0.6} on={on} role={role} turn={0.12} />
+            <Screen at={[0.26, 0.747, 0.14]} w={0.6} on={on} of={desk} turn={0.12} />
             <Keyboard x={0.16} />
             <Box at={[-0.34, 0.747, -0.14]} size={[0.21, 0.018, 0.29]} color={INK} finish="leather" round={0.006} rotation-y={0.12} />
             <Mug at={[0.74, 0.747, -0.05]} color={PAPER} />
@@ -401,7 +433,7 @@ function Workplace({ desk, world, on }: { desk: Desk; world: World; on: boolean 
         )}
         {role === "researcher" && (
           <>
-            <Screen at={[0.02, 0.747, 0.16]} w={0.52} on={on} role={role} />
+            <Screen at={[0.02, 0.747, 0.16]} w={0.52} on={on} of={desk} />
             <Keyboard />
             {(["#4a5a6a", "#b58a4a", "#e4ddd0", "#8a4a42"] as const).map((c, i) => (
               <Box key={c} at={[0.54, 0.747 + i * 0.032, 0.14]} size={[0.24 - i * 0.012, 0.032, 0.17]} color={c} finish="cloth" round={0.004} rotation-y={i * 0.16 - 0.22} />
@@ -412,15 +444,15 @@ function Workplace({ desk, world, on }: { desk: Desk; world: World; on: boolean 
         )}
         {role === "developer" && (
           <>
-            <Screen at={[-0.18, 0.747, 0.15]} w={0.6} on={on} role={role} turn={-0.1} />
-            <Screen at={[0.42, 0.747, 0.1]} w={0.44} on={on} role={role} turn={0.34} second />
+            <Screen at={[-0.18, 0.747, 0.15]} w={0.6} on={on} of={desk} turn={-0.1} />
+            <Screen at={[0.42, 0.747, 0.1]} w={0.44} on={on} of={desk} turn={0.34} second />
             <Keyboard x={-0.08} />
             <Mug at={[0.62, 0.747, -0.18]} color="#5b6b74" />
           </>
         )}
         {role === "designer" && (
           <>
-            <Screen at={[-0.12, 0.747, 0.18]} w={0.66} on={on} role={role} />
+            <Screen at={[-0.12, 0.747, 0.18]} w={0.66} on={on} of={desk} />
             <Box at={[-0.08, 0.75, -0.17]} size={[0.38, 0.01, 0.26]} color={INK} finish="gloss" round={0.004} />
             {([["#d9b06a", 0], ["#7f9c8c", 1], ["#b8705a", 2], ["#5f6f92", 3]] as const).map(([c, i]) => (
               <Box key={c} at={[0.44 + (i % 2) * 0.13, 0.747, -0.05 - Math.floor(i / 2) * 0.16]} size={[0.1, 0.006, 0.13]} color={c} round={0.002} rotation-y={0.05 * i - 0.06} />
@@ -433,19 +465,39 @@ function Workplace({ desk, world, on }: { desk: Desk; world: World; on: boolean 
         )}
         {role === "tester" && (
           <>
-            <Screen at={[-0.14, 0.747, 0.16]} w={0.54} on={on} role={role} turn={-0.06} />
+            <Screen at={[-0.14, 0.747, 0.16]} w={0.54} on={on} of={desk} turn={-0.06} />
             <Keyboard x={-0.12} />
             {[0.3, 0.41].map((x, i) => (
               <group key={x} position={[x, 0.747, -0.1]} rotation-y={0.08 - i * 0.1}>
                 <Box size={[0.076, 0.009, 0.155]} color={INK} finish="gloss" round={0.004} />
                 {on && (
-                  <mesh position-y={0.0096} rotation-x={-Math.PI / 2} material={onScreen("designer")}>
+                  <mesh position-y={0.0096} rotation-x={-Math.PI / 2} material={onScreen({ role: "designer", color: null })}>
                     <planeGeometry args={[0.068, 0.146]} />
                   </mesh>
                 )}
               </group>
             ))}
             <Box at={[-0.58, 0.747, -0.06]} size={[0.18, 0.009, 0.25]} color={STEEL} finish="metal" round={0.004} />
+          </>
+        )}
+        {!role && (
+          <>
+            <Screen at={[-0.06, 0.747, 0.16]} w={0.58} on={on} of={desk} turn={-0.04} />
+            <Keyboard x={-0.08} />
+            {/* Not everybody has the same things on the desk. */}
+            {desk.agent.length % 2 ? (
+              <>
+                <Box at={[0.5, 0.747, -0.08]} size={[0.2, 0.016, 0.27]} color={color} finish="cloth" round={0.005} rotation-y={-0.14} />
+                <Rod at={[0.52, 0.768, -0.1]} r={0.005} h={0.15} color={INK} finish="satin" rotation={[Math.PI / 2, 0, 0.5]} sides={8} />
+                <Mug at={[0.56, 0.747, 0.2]} color={PAPER} />
+              </>
+            ) : (
+              <>
+                <Fern at={[0.56, 0.747, 0.16]} size={0.9} seed={desk.agent.length} />
+                <Mug at={[0.42, 0.747, -0.16]} color={color} />
+                <Box at={[-0.52, 0.747, -0.12]} size={[0.21, 0.006, 0.29]} color={PAPER} round={0.001} rotation-y={0.16} />
+              </>
+            )}
           </>
         )}
       </group>
@@ -782,16 +834,37 @@ function Phone() {
   );
 }
 
+/** For everybody together, where nobody has a desk of their own. */
+function Table() {
+  return (
+    <group position={[TABLE.x, 0, TABLE.z]}>
+      <Rod at={[0, 0.7, 0]} r={0.55} h={0.036} color={WALNUT} finish="wood" sides={72} scale={[2.6, 1, 1]} />
+      {[-0.8, 0.8].map((x) => (
+        <Turned key={x} at={[x, 0, 0]} line={[[0.001, 0], [0.26, 0.004], [0.24, 0.03], [0.07, 0.1], [0.055, 0.4], [0.08, 0.7]]} color={INK} finish="satin" />
+      ))}
+      {[-1, 1].flatMap((side) =>
+        [-0.8, 0, 0.8].map((x) => (
+          <group key={`${side} ${x}`} position={[x, 0, side * 0.7]}>
+            <Rod r={0.15} h={0.02} color={INK} finish="satin" />
+            <Rod r={0.018} h={0.42} color={STEEL} finish="metal" />
+            <Rod at={[0, 0.42, 0]} r={0.19} h={0.055} color={side > 0 ? "#8f8a80" : "#a99c88"} finish="cloth" />
+          </group>
+        )),
+      )}
+      <Box at={[-0.62, 0.737, 0.1]} size={[0.42, 0.004, 0.3]} color={PAPER} round={0.001} rotation-y={0.12} />
+      <Box at={[-0.5, 0.741, -0.02]} size={[0.3, 0.004, 0.21]} color="#ffffff" round={0.001} rotation-y={-0.22} />
+      <Turned at={[0.2, 0.737, 0]} line={[[0.001, 0.008], [0.06, 0], [0.13, 0.05], [0.17, 0.1], [0.162, 0.103], [0.12, 0.06], [0.001, 0.02]]} color="#d6d0c5" finish="matte" />
+      <Mug at={[0.85, 0.737, 0.16]} color={PETROL} />
+      <Mug at={[0.98, 0.737, -0.12]} color={PAPER} />
+    </group>
+  );
+}
+
 const Fixed = memo(function Fixed({ world }: { world: World }) {
   return (
     <>
       <Floor />
       <Walls />
-      <Rug x={-6.2} z={-3.6} w={3.5} d={2.9} role="manager" />
-      <Rug x={2.4} z={0.05} w={4} d={3.4} role="developer" />
-      <Rug x={7.1} z={0.35} w={2.9} d={4.3} role="designer" />
-      <Rug x={5.75} z={3.6} w={4.4} d={2.3} role="tester" />
-      <Rug x={4.55} z={-3.4} w={7.8} d={2.4} role="researcher" />
       <Lounge />
       <TableTennis world={world} />
       <Fig at={[F.plantBack.x, 0, F.plantBack.z]} tall={1.95} />
@@ -806,6 +879,9 @@ export interface RoomProps {
   busy: ReadonlySet<string>;
   /** By desk. */
   computers: ReadonlyMap<string, Computer>;
+  /** The number of the floor, and what it is called. */
+  level: number;
+  name: string;
   board: string;
   font: string;
   onThing(thing: Thing): void;
@@ -814,41 +890,59 @@ export interface RoomProps {
   onDesk(desk: string | null): void;
 }
 
-export function Room({ world, busy, computers, board, font, onThing, onComputer, onHover, onDesk }: RoomProps) {
-  const thing = (name: Thing, children: ReactNode) => (
+export function Room({ world, busy, computers, level, name, board, font, onThing, onComputer, onHover, onDesk }: RoomProps) {
+  const thing = (which: Thing, children: ReactNode) => (
     <group
       onClick={(e: ThreeEvent<MouseEvent>) => {
         if (e.delta > 4) return; // the view was turned
         e.stopPropagation();
-        onThing(name);
+        onThing(which);
       }}
-      onPointerOver={(e) => (e.stopPropagation(), onHover(name))}
+      onPointerOver={(e) => (e.stopPropagation(), onHover(which))}
       onPointerOut={() => onHover(null)}
     >
       {children}
     </group>
   );
+  const { plan } = world;
+  return (
+    <>
+      <Fused>
+        <Fixed world={world} />
+        <Level level={level} name={name} font={font} />
+        {thing("door", <Door world={world} />)}
+        {thing("board", <WhiteBoard text={board} font={font} />)}
+        {thing("shelf", <Shelf />)}
+        {thing("ideas", <PinBoard />)}
+        {thing("safe", <Safe />)}
+        {thing("phone", <Phone />)}
+      </Fused>
+      {/* The desks are put up anew when the team changes. */}
+      <Fused key={plan.key}>
+        <Rugs plan={plan} />
+        {plan.table && <Table />}
+        {plan.desks.map((d) => {
+          const mine = computers.get(d.id);
+          return (
+            <OnDesk key={d.id} value={mine ? { picture: mine.picture, click: () => onComputer(mine.name), point: (at) => onDesk(at ? d.id : null) } : { picture: null }}>
+              <Workplace desk={d} world={world} on={busy.has(d.id)} />
+            </OnDesk>
+          );
+        })}
+      </Fused>
+    </>
+  );
+}
+
+const Rugs = memo(function Rugs({ plan }: { plan: Plan }) {
+  return plan.rugs.map((r) => <Rug key={`${r.x} ${r.z}`} {...r} />);
+});
+
+/** What stays where it is for as long as this is on screen. */
+function Fused({ children }: { children: ReactNode }) {
   const all = useRef<Group>(null!);
   useLayoutEffect(() => fuse(all.current), []);
-  return (
-    <group ref={all}>
-      <Fixed world={world} />
-      {DESKS.map((d) => {
-        const mine = computers.get(d.id);
-        return (
-          <OnDesk key={d.id} value={mine ? { picture: mine.picture, click: () => onComputer(mine.name), point: (at) => onDesk(at ? d.id : null) } : { picture: null }}>
-            <Workplace desk={d} world={world} on={busy.has(d.id)} />
-          </OnDesk>
-        );
-      })}
-      {thing("door", <Door world={world} />)}
-      {thing("board", <WhiteBoard text={board} font={font} />)}
-      {thing("shelf", <Shelf />)}
-      {thing("ideas", <PinBoard />)}
-      {thing("safe", <Safe />)}
-      {thing("phone", <Phone />)}
-    </group>
-  );
+  return <group ref={all}>{children}</group>;
 }
 
 /** Where the name of a thing is shown. */

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type AnimationEvent, type CSSProperties } from "react";
-import type { Role } from "../server/types.ts";
+import type { Kind, Role } from "../server/types.ts";
 import { portraitOf } from "../scene/portrait.ts";
-import { ROLE_COLORS } from "../world/look.ts";
+import { colorOf } from "../world/look.ts";
 import type { Seen } from "../world/stage.ts";
 import { clock } from "./bits.tsx";
 import { Shutter } from "./Shutter.tsx";
@@ -14,6 +14,9 @@ const REMARKS: Record<Role, string[]> = {
   designer: ["Moved the door two pixels left.", "Won't come in until it's kerned.", "This card needs more white space.", "Late. But look at the shadows."],
   tester: ["Pushed the door. It says pull. Filed it.", "Broke the time clock. Twice.", "Clocked in minus one times.", "Tried the window first."],
 };
+
+/** For those the owner described: nobody wrote jokes about their job yet. */
+const NEW_HERE = ["Job title pending.", "Read the job description. Twice.", "New here. Already tired.", "Brought its own stapler.", "Was told there would be snacks."];
 
 /** More would not fit next to each other. */
 const CARDS = 7;
@@ -94,7 +97,7 @@ export function ClockIn({ people, timeZone, drawn, still, problem, onOpen, onDon
 
   const time = timeZone === undefined ? null : clock(now, timeZone);
   const [hours, minutes] = time?.match(/\d+/g)?.map(Number) ?? [];
-  const seen = new Map<Role, number>();
+  const seen = new Map<Role | null, number>();
   return (
     <Shutter clock={hours === undefined ? null : { hours, minutes: minutes! }} stamps={stamping ? cards.length : 0} up={up} onAnimationEnd={ended}>
       {problem ? (
@@ -103,14 +106,15 @@ export function ClockIn({ people, timeZone, drawn, still, problem, onOpen, onDon
         </p>
       ) : (
         <ul className="time-cards" aria-hidden>
-          {cards.map(({ name, role }, i) => {
+          {cards.map(({ name, role, color }, i) => {
+            const remarks = role ? REMARKS[role] : NEW_HERE;
             const nth = seen.get(role) ?? 0;
             seen.set(role, nth + 1);
             return (
-              <li key={name} style={{ "--i": i, "--role": ROLE_COLORS[role], "--tilt": `${((luck * (i + 3)) % 7) - 3}deg` } as CSSProperties}>
-                <Photo name={name} role={role} />
+              <li key={name} style={{ "--i": i, "--role": colorOf({ role, color }), "--tilt": `${((luck * (i + 3)) % 7) - 3}deg` } as CSSProperties}>
+                <Photo name={name} role={role} color={color} />
                 <b>{name}</b>
-                <q>{REMARKS[role][(luck + nth) % REMARKS[role].length]}</q>
+                <q>{remarks[(luck + nth) % remarks.length]}</q>
                 <time data-last={i === cards.length - 1}>
                   <small>In</small> {time}
                 </time>
@@ -123,13 +127,13 @@ export function ClockIn({ people, timeZone, drawn, still, problem, onOpen, onDon
   );
 }
 
-function Photo({ name, role }: { name: string; role: Role }) {
+function Photo({ name, role, color }: { name: string } & Pick<Kind, "role" | "color">) {
   const show = useCallback(
     (el: HTMLCanvasElement | null) => {
-      const picture = el && portraitOf(name, role, true);
+      const picture = el && portraitOf(name, { role, color }, true);
       if (picture) el.getContext("2d")!.drawImage(picture, 0, 0);
     },
-    [name, role],
+    [name, role, color],
   );
   return <canvas width={160} height={160} ref={show} />;
 }

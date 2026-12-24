@@ -121,6 +121,19 @@ function bullet(items: readonly string[], empty = "_(none)_"): string {
   return items.length ? items.map((i) => `- ${i}`).join("\n") : empty;
 }
 
+/** Who writes what here, besides the manager. The usual team has fixed files; everybody else keeps notes. */
+function whoWrites(c: ProjectConfig): string {
+  const agents = Object.values(c.team.agents);
+  if (agents.every((a) => a.like)) {
+    return c.mode === "build"
+      ? "Researchers write only `/notes/<slug>.md`, designers only `/design.md`.\nDevelopers and testers write nothing here."
+      : "Researchers write only `/literature/<slug>.md`. Developers write experiment\nrecords only through the experiment harness. This avoids two agents\noverwriting each other.";
+  }
+  return c.mode === "build"
+    ? "Everybody else writes only what the manager names in a task: `/notes/<slug>.md`,\nand a designer `/design.md`."
+    : "Researchers write only `/literature/<slug>.md`, developers write experiment\nrecords only through the experiment harness, and everybody else only what the\nmanager names in a task.";
+}
+
 export function renderReadme(c: ProjectConfig): string {
   const rows = layoutFor(c).map((e) => `| \`${e.path}\` | ${e.owner} | ${e.purpose} |`).join("\n");
   if (c.mode === "build") return renderBuildReadme(c, rows);
@@ -147,9 +160,7 @@ edit them. **seed** files were created once and are yours to maintain.
 **agent** files are created by you.
 
 The manager maintains the shared files (state, indexes, decisions, journal).
-Researchers write only \`/literature/<slug>.md\`. Developers write experiment
-records only through the experiment harness. This avoids two agents
-overwriting each other.
+${whoWrites(c)}
 
 ## Rules
 
@@ -170,10 +181,11 @@ overwriting each other.
 }
 
 function renderBuildReadme(c: ProjectConfig, rows: string): string {
-  return `# Memory of a build
+  const job = c.work === "anything";
+  return `# Memory of a ${job ? "job" : "build"}
 
-This store is the long-term memory of one thing EverLoop builds for its
-owner. It survives between sessions; the sandbox does not. The code is in the
+This store is the long-term memory of one ${job ? "job EverLoop does" : "thing EverLoop builds"} for its
+owner. It survives between sessions; the sandbox does not. The ${job ? "finished work" : "code"} is in the
 repository, not here.
 
 ## Read first, every session
@@ -193,8 +205,7 @@ edit them. **seed** files were created once and are yours to maintain.
 **agent** files are created by you.
 
 The manager maintains the shared files (plan, state, decisions, journal).
-Researchers write only \`/notes/<slug>.md\`, designers only \`/design.md\`.
-Developers and testers write nothing here.
+${whoWrites(c)}
 
 ## Rules
 
@@ -208,11 +219,11 @@ Developers and testers write nothing here.
 function renderJob(c: ProjectConfig): string {
   const { must_have, style } = c.build!;
   const section = (title: string, text: string | undefined) => (text ? `## ${title}\n\n${text.trim()}\n\n` : "");
-  return `# What to build: ${c.title}
+  return `# ${c.work === "anything" ? "The job" : "What to build"}: ${c.title}
 
 Name: \`${c.name}\`
 
-${section("What the owner wants", c.objective)}${section("It must have, or must never do", must_have)}${section("Sites, apps or styles the owner likes", style)}${section("Constraints", c.constraints.notes.map((n) => `- ${n}`).join("\n"))}_This file is generated from the owner's settings. Later wishes are in \`/direction.md\`._
+${section("What the owner wants", c.objective)}${section("It must have, or must never do", must_have)}${section(c.work === "anything" ? "Examples and styles the owner likes" : "Sites, apps or styles the owner likes", style)}${section("Constraints", c.constraints.notes.map((n) => `- ${n}`).join("\n"))}_This file is generated from the owner's settings. Later wishes are in \`/direction.md\`._
 `;
 }
 

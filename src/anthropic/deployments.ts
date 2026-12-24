@@ -45,6 +45,7 @@ export function planSchedule(paths: Paths, project: LoadedProject, resultsToken?
     if (stale.length) errors.push(`${stale.join(", ")} changed since the last provision (run: everloop provision ${c.name})`);
   }
   if (c.mode === "build") errors.push(`${c.name} is a build. Its sessions start only when you start them`);
+  if (project.floor.closed) errors.push(`the floor ${project.floor.name} is closed (run: everloop floor open ${project.floor.id})`);
   if (c.results_repository && !resultsToken) errors.push(`results_repository is configured but ${c.results_repository.token_env} is not set`);
   const other = otherActiveSchedule(paths, c.name);
   if (c.schedule.enabled && other) errors.push(`topic ${other} already has an active schedule (run: everloop pause ${other})`);

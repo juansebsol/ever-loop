@@ -4,6 +4,7 @@ import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { projectConfigSchema, type ProjectConfig } from "./schema.ts";
 import { checkBudgetConfig, type Finding } from "../budget/policy.ts";
+import { floorAsConfig, FloorError, readFloor, starterFloor, type Floor } from "../floors.ts";
 import { CONFIG_FILE, projectDir, type Paths } from "../paths.ts";
 
 export class ConfigError extends Error {
@@ -16,6 +17,7 @@ export class ConfigError extends Error {
 
 export interface LoadedProject {
   config: ProjectConfig;
+  floor: Floor;
   dir: string;
   file: string;
   findings: Finding[];
@@ -63,20 +65,49 @@ export function mergeConfig(lab: unknown, topic: unknown): unknown {
   return out;
 }
 
+/** Shared settings, then those of the floor, then its own. */
+export function mergeAll(lab: unknown, floor: Floor, topic: unknown): unknown {
+  // A topic may change agents of its floor, but not bring back one that was removed there.
+  const own =
+    isMap(topic) && isMap(topic.team) && isMap(topic.team.agents)
+      ? { ...topic, team: { ...topic.team, agents: Object.fromEntries(Object.entries(topic.team.agents).filter(([id]) => floor.agents[id])) } }
+      : topic;
+  return mergeConfig(mergeConfig(lab ?? {}, floorAsConfig(floor)), own);
+}
+
+/** The floor a topic or build belongs to. Null if its settings cannot be read. */
+export function floorIdOf(p: Paths, name: string): string | null {
+  try {
+    const raw = parseYaml(readFileSync(join(projectDir(p, name), CONFIG_FILE), "utf8")) as unknown;
+    return isMap(raw) ? (typeof raw.floor === "string" ? raw.floor : starterFloor(raw.mode)) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The topics and builds of a floor. */
+export function projectsOn(p: Paths, floor: string): string[] {
+  return listProjects(p).filter((name) => floorIdOf(p, name) === floor);
+}
+
 export function readLab(p: Paths): string | undefined {
   return existsSync(p.lab) ? readFileSync(p.lab, "utf8") : undefined;
 }
 
-export function parseProjectConfig(text: string, source = CONFIG_FILE, labText?: string): { config: ProjectConfig; findings: Finding[] } {
+export function parseProjectConfig(p: Paths, text: string, source = CONFIG_FILE, labText = readLab(p)): { config: ProjectConfig; floor: Floor; findings: Finding[] } {
   const topic = parseYamlFile(text, source);
-  const raw = labText === undefined ? topic : mergeConfig(parseYamlFile(labText, "lab.yaml"), topic);
-  const result = projectConfigSchema.safeParse(raw);
-  if (!result.success) {
-    throw new ConfigError(`${source}${labText === undefined ? "" : " (merged with lab.yaml)"}: invalid configuration`, formatZodIssues(result.error));
+  let floor: Floor;
+  try {
+    floor = readFloor(p, isMap(topic) && typeof topic.floor === "string" ? topic.floor : starterFloor(isMap(topic) ? topic.mode : undefined));
+  } catch (e) {
+    if (e instanceof FloorError) throw new ConfigError(`${source}: ${e.message}`);
+    throw e;
   }
+  const result = projectConfigSchema.safeParse(mergeAll(labText === undefined ? undefined : parseYamlFile(labText, "lab.yaml"), floor, topic));
+  if (!result.success) throw new ConfigError(`${source} (merged with its floor and lab.yaml): invalid configuration`, formatZodIssues(result.error));
   const config = result.data;
   const findings = [...checkBudgetConfig(config), ...checkCapabilities(config)];
-  return { config, findings };
+  return { config, floor, findings };
 }
 
 export function loadProject(p: Paths, name: string): LoadedProject {
@@ -88,11 +119,11 @@ export function loadProject(p: Paths, name: string): LoadedProject {
       `no topic named "${name}"` + (known.length ? ` (known: ${known.join(", ")})` : " (run: everloop topic new <name> --goal \"...\")"),
     );
   }
-  const { config, findings } = parseProjectConfig(readFileSync(file, "utf8"), file, readLab(p));
+  const { config, floor, findings } = parseProjectConfig(p, readFileSync(file, "utf8"), file);
   if (config.name !== name) {
     throw new ConfigError(`${file}: name "${config.name}" does not match its directory "${name}"`);
   }
-  return { config, dir, file, findings };
+  return { config, floor, dir, file, findings };
 }
 
 /**

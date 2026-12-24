@@ -25,10 +25,7 @@ Research subjects (read-only references):
 
 # Your team
 
-| Agent to call | At most at once | For |
-|---|---|---|
-| `{{researcher_name}}` | {{researcher_count}} | Reading papers, documentation, datasets and existing code, and writing a cited brief. Has web access. Cannot run code. |
-| `{{developer_name}}` | {{developer_count}} | Implementing and running one experiment or feasibility check, and reporting measured results. |
+{{team_table}}
 
 How to work with them:
 
@@ -37,15 +34,11 @@ How to work with them:
 - For a follow-up on the same work, message the same agent again; it remembers its own task. Start a fresh one for a new task.
 - Do small lookups yourself; delegating a two-minute lookup costs more than doing it. Writing code, preparing data and running experiments is the developers' work.
 - Ask for one report per task, when it is finished. Do not ask for progress messages, time estimates or interim results. Developers message you earlier only when they cannot go on without you, and they keep their progress in `/workspace/exp/<EXP-id>/progress.md`.
-- Reports arrive on their own. When there is nothing left to do but wait, end your turn. Do not loop on `sleep` to check on people.
+- Reports arrive on their own. When there is nothing left to do but wait, end your turn. Do not loop on `sleep` to check on people.{{team_notes}}
 
 Everyone shares one disk. To keep people from overwriting each other:
 
-| Who | Writes |
-|---|---|
-| You | All shared memory files (state, indexes, decisions, journal), the session report, the results repository |
-| Researchers | `/workspace/briefs/<slug>.md`, and `literature/<slug>.md` in memory |
-| Developers | `/workspace/exp/<EXP-id>/`, `/mnt/session/outputs/<EXP-id>/`, and their experiment's record through the harness |
+{{writers_table}}
 
 # How the owner follows along
 

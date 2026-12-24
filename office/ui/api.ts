@@ -23,7 +23,9 @@ async function get<T>(path: string, query: Record<string, string | undefined> = 
   return answer<T>(await reach(`/api/${path}?${q}`, { signal }));
 }
 
-export const readState = (session: string | null, seq: number, screens: number, signal: AbortSignal) => get<OfficeState>("state", { session: session ?? undefined, seq: String(seq), screens: String(screens) }, signal);
+/** `floor` and `pick` say what to show: a floor, and a session there. The rest says what is known already. */
+export const readState = (q: { floor: string | null; pick: string | null; session: string | null; seq: number; screens: number }, signal: AbortSignal) =>
+  get<OfficeState>("state", { floor: q.floor ?? undefined, pick: q.pick ?? undefined, session: q.session ?? undefined, seq: String(q.seq), screens: String(q.screens) }, signal);
 export const readStory = (session: string) => get<Story>("story", { session });
 /** Where a picture from someone's computer is. */
 export const pictureAt = (session: string, id: string) => `/api/picture?${new URLSearchParams({ session, id })}`;

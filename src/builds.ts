@@ -4,9 +4,10 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stringify } from "yaml";
 import { FILES_DIR, FILES_EXCLUDES, isExcluded, listFiles } from "./anthropic/attachment.ts";
-import { listProjects, parseProjectConfig, readLab, type LoadedProject } from "./config/load.ts";
+import { listProjects, parseProjectConfig, type LoadedProject } from "./config/load.ts";
 import type { ProjectConfig } from "./config/schema.ts";
 import { localDate } from "./budget/ledger.ts";
+import { readFloor, starterFloor } from "./floors.ts";
 import type { Finding } from "./budget/policy.ts";
 import type { MemoryBackend } from "./memory/backend.ts";
 import { APPROVAL_PATH, LEFT_TO_TEAM, NOT_APPROVED, PLAN_PATH } from "./memory/layout.ts";
@@ -108,6 +109,8 @@ function addFiles(source: string, buildDir: string): number {
 
 export interface NewBuild {
   name: string;
+  /** Who does it. Default: the starter floor for websites and apps. */
+  floor?: string;
   title?: string;
   /** What to build, for whom, and what it must do. */
   goal: string;
@@ -136,17 +139,22 @@ export function nameProblem(p: Paths, name: string): string | null {
 export function createBuild(p: Paths, b: NewBuild, now = new Date()): { dir: string; findings: Finding[]; files: number } {
   const problem = nameProblem(p, b.name) ?? (b.files ? filesProblem(b.files) : null);
   if (problem) throw new TopicError(problem);
-  const text = `# Something to build. Git ignores this folder, so nothing about it is
-# published with EverLoop. The team and the budget come from lab.yaml, and
-# anything set here overrides it for this build.
+  const floor = readFloor(p, b.floor ?? starterFloor("build"));
+  if (floor.closed) throw new TopicError(`the floor ${floor.name} is closed. Open it again, or give this to another floor`);
+  if (floor.work === "research") throw new TopicError(`${floor.name} works on research topics. Give this to another floor`);
+  const what = floor.work === "anything" ? "job" : "build";
+  const text = `# ${what === "job" ? "A job for the team" : "Something to build"}. Git ignores this folder, so nothing about it is
+# published with EverLoop. The team comes from its floor and the budget from
+# lab.yaml, and anything set here overrides it for this ${what}.
 ${stringify(
   {
     name: b.name,
     mode: "build",
+    floor: floor.id,
     title: b.title ?? b.name.replace(/-/g, " ").replace(/^./, (ch) => ch.toUpperCase()),
     objective: b.goal.trim(),
     build: {
-      folder: b.repository ? "." : `builds/${localDate(now, Intl.DateTimeFormat().resolvedOptions().timeZone)}-${b.name}`,
+      folder: b.repository ? "." : `${what}s/${localDate(now, Intl.DateTimeFormat().resolvedOptions().timeZone)}-${b.name}`,
       ask_first: b.askFirst ?? false,
       ...(b.mustHave?.trim() ? { must_have: b.mustHave.trim() } : {}),
       ...(b.style?.trim() ? { style: b.style.trim() } : {}),
@@ -155,7 +163,7 @@ ${stringify(
   },
   { lineWidth: 80 },
 )}
-# Building needs documentation, examples and packages from anywhere, so this
+# ${what === "job" ? "The work needs facts and examples" : "Building needs documentation, examples and packages"} from anywhere, so this
 # team can open any website. Attach nothing confidential.
 environment:
   networking: unrestricted
@@ -163,7 +171,7 @@ environment:
   const dir = join(p.builds, b.name);
   const file = join(dir, CONFIG_FILE);
   // Validate before writing, so a too short description leaves nothing behind.
-  const { findings } = parseProjectConfig(text, file, readLab(p));
+  const { findings } = parseProjectConfig(p, text, file);
   mkdirSync(dirname(file), { recursive: true });
   const files = b.files ? addFiles(b.files, dir) : 0;
   writeFileSync(file, text);

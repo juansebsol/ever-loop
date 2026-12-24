@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stringify } from "yaml";
 import { z } from "zod";
-import { listProjects, listTopics, loadProject, parseProjectConfig, readLab } from "./config/load.ts";
+import { listProjects, listTopics, loadProject, parseProjectConfig } from "./config/load.ts";
 import type { Finding } from "./budget/policy.ts";
 import { CONFIG_FILE, projectDir, type Paths } from "./paths.ts";
 import type { MemoryBackend } from "./memory/backend.ts";
@@ -233,14 +233,15 @@ export function createTopic(p: Paths, topic: NewTopic): { file: string; findings
     { name: topic.name, title: topic.title, objective: topic.objective, research_question: topic.research_question },
     { lineWidth: 80 },
   );
-  const text = `# The team, budget, schedule and results repository come from lab.yaml.
+  const text = `# The team comes from its floor, floors/research.yaml. Budget, schedule and
+# results repository come from lab.yaml.
 # Anything set here overrides it for this topic.
 ${body}
 # Optional: repositories the team may read but never change.
 subjects: []
 `;
   // Validate before writing, so a bad name or a too short goal leaves nothing behind.
-  const { findings } = parseProjectConfig(text, file, readLab(p));
+  const { findings } = parseProjectConfig(p, text, file);
   mkdirSync(dir, { recursive: true });
   writeFileSync(file, text);
   if (topic.backlog) {

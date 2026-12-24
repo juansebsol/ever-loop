@@ -15,7 +15,8 @@ npm run everloop -- doctor battery-life                          # validates set
 
 A topic is a folder in `topics/`: `everloop.yaml` (title, objective, question,
 constraints), an optional `memory-seed/` and, once you steer it,
-`direction.md`. Settings shared by all topics (team, budget, schedule, results
+`direction.md`. The team is that of the floor, `floors/research.yaml`. Settings shared
+by all floors (budget, schedule, results
 repository, allowed hosts) live in `lab.yaml`. A topic can override any of
 them; lists are replaced as a whole. Unknown keys are errors.
 
@@ -39,7 +40,7 @@ Each run compares fingerprints and only changes what changed:
 | Memory store `everloop-<topic>` | first run | never replaced; files are seeded if absent |
 | Memory layout | first run | EverLoop-owned files are rewritten, others only created if missing |
 | Harness file (if the topic has one) | first run | its source changes |
-| Team agents (researcher, developer; for builds also designer, tester) | first run | model, effort, prompt, your rules or tools change |
+| Agents of the floor, one by one | first run, or when added to the floor | model, thinking level, job, prompt, your rules or tools change |
 | Manager agent | last | its own settings change, or a team member got a new version |
 
 The manager refers to exact versions of its team, so it is always updated
@@ -55,9 +56,11 @@ npm run everloop -- run --cap 5 --note "Start with EXP-0001"
 
 Before creating the session EverLoop:
 
-1. checks the budget against platform-reported spend of all topics, and
-   reserves money for scheduled runs still to come,
-2. refuses if any EverLoop session is already running,
+1. checks the budget against platform-reported spend of all floors, and
+   reserves money for what running sessions may still spend and for scheduled runs
+   still to come,
+2. refuses if a session on the same topic or build is running (others may), or if the
+   floor is closed,
 3. refuses if a results repository is configured but its token is missing
    (`--no-repo` runs without publishing),
 4. refuses if settings, prompts or the harness changed since the last
@@ -95,9 +98,9 @@ under the cursor does.
 | In the menu | What happens |
 |---|---|
 | Message the team | The manager reads it at its next step, or at once if you choose to interrupt |
-| Raise, wrap up or stop › Wrap up | No new work: review, brief, publish. Lowers the cap to what is spent plus $2, if that is less |
-| Raise, wrap up or stop › Raise the cap | Within your daily and monthly limits; going over today's limit asks separately |
-| Raise, wrap up or stop › Stop the session | Interrupts the whole team. What is in memory is kept; the session can be continued |
+| Raise, stop or start another › Wrap up | No new work: review, brief, publish. Lowers the cap to what is spent plus $2, if that is less |
+| Raise, stop or start another › Raise the cap | Within your daily and monthly limits; going over today's limit asks separately |
+| Raise, stop or start another › Stop the session | Interrupts the whole team. What is in memory is kept; the session can be continued |
 
 Wrapping up is an instruction the team follows; the lowered cap is what the
 platform enforces.
@@ -136,8 +139,8 @@ new session is usually cheaper: it starts empty and reads the memory.
 
 ## 4. Inside a session
 
-The manager is the session's main agent. It can start researchers and
-developers, and for builds designers and testers, as separate agents, each with its own instructions, tools and
+The manager is the session's main agent. It can start the others of its floor, such as
+researchers and developers, as separate agents, each with its own instructions, tools and
 model. They share one sandbox disk and one budget, and they see only the task
 the manager writes for them.
 
@@ -204,11 +207,17 @@ continued (7 days, no new files attached, and no changed instructions or rules);
 that team still knows what it did. Otherwise a new session starts from memory and
 the repository.
 
+A job on a floor for anything else (`prompts/protocol-job.md`), such as marketing,
+goes the same way: plan with a checklist, do the work part by part, have every part
+checked by an agent who did not make it, publish, brief.
+
 Your own rules for a role, in `rules/<role>.md`, are added at the end of its
-instructions in every topic and build.
+instructions in every topic and build. The house rules of a floor are added for
+everybody on it. An agent you described yourself has its job as you wrote it, inside
+the common instructions for the team (`prompts/member.md`).
 
 Print the exact instructions with
-`npm run everloop -- prompt [topic] [manager|researcher|designer|developer|tester]`.
+`npm run everloop -- prompt [topic] [agent]`.
 
 What is enforced and what is an instruction:
 
@@ -216,13 +225,14 @@ What is enforced and what is an instruction:
 |---|---|
 | Session cap for the whole team | Platform |
 | Only the configured agents can be started; no ad-hoc agents, no dynamic workflows | Platform (agent settings) |
-| Researchers cannot run code or push; testers have no web tools | Platform (tools not available) |
+| Researchers cannot run code or push; testers have no web tools; your own agents have only what you ticked | Platform (tools not available) |
+| Model and thinking level of each agent | Platform (agent settings) |
 | Network allowlist (research and exploring; builds are open); the token reaches one repository | Platform |
 | With "Show me the plan first": a build costs no more than the planning cap before your yes | Platform |
 | With "Show me the plan first": nothing but style sketches is built before your yes | Instruction |
 | Testers change nothing in the product, and parts count only after a test | Instruction |
 | Your rules for each role | Instruction |
-| At most 2 researchers and 2 developers at once, and 1 designer and 1 tester | Instruction (the platform allows up to 25 agents per session) |
+| How many of each agent work at once, as set on the floor | Instruction (the platform allows up to 25 agents per session) |
 | Only the manager commits and pushes | Instruction for everybody else |
 | Criteria do not change after pre-registration | Harness check and `npm run everloop -- experiments --audit` |
 

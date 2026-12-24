@@ -15,6 +15,7 @@
 | Exploration sessions that propose new topics | done, three sessions run |
 | Builds: websites, apps and tools, from your description to the tested result | done, not yet run against the API |
 | Designer and tester for builds, and your own rules for each role | done, not yet run against the API |
+| Floors: teams of your own, a model per agent, several sessions at once | done, tried with a pretend account; not yet run against the API |
 | Results repository, published by the manager | done, used in the first session |
 | Persistent memory (store, layout, seed, local mirror) | done, used in the first session |
 | Manual session execution with native budget cap | done, used in the first session |
@@ -50,9 +51,9 @@
   approval by merge, trusted benchmarks only, isolated user or WSL2.
 - RePixel benchmarks on the actual target hardware.
 
-## Phase 5: dashboard
+## Phase 5: more for the floors
 
-- Several topics researched in the same period, with separate budgets.
-- A small web dashboard (read-only first) over the same memory and records.
+- Skills for single agents, such as a house style for the copywriter.
+- Floors that hand work to each other: research writes a brief, marketing uses it.
 - Notifications through a serverless webhook receiver if polling stops being
   enough.

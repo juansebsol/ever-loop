@@ -1,4 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import { namesFor } from "../anthropic/resources.ts";
 import { localDate, type SessionSpend } from "../budget/ledger.ts";
 import { loadLedger } from "../experiments/ledger.ts";
 import type { MemoryBackend } from "../memory/backend.ts";
@@ -31,12 +32,13 @@ export interface SessionStory {
   stopReason: string | null;
 }
 
-export async function readStory(client: Anthropic, sessionId: string): Promise<SessionStory> {
+/** `nameOf`: what the agents of this session are called on their floor. */
+export async function readStory(client: Anthropic, sessionId: string, nameOf = namesFor(null, null)): Promise<SessionStory> {
   const story: SessionStory = { messages: [], reports: [], stopReason: null };
   const text = (content: ReadonlyArray<{ type: string }>) => content.map((b) => (b.type === "text" ? (b as { type: "text"; text: string }).text : "")).join("").trim();
   for await (const e of client.beta.sessions.events.list(sessionId)) {
     if (e.type === "agent.message" && text(e.content)) story.messages.push({ at: e.processed_at ?? "", text: text(e.content) });
-    if (e.type === "agent.thread_message_received") story.reports.push({ at: e.processed_at ?? "", from: /(researcher|developer)$/.exec(e.from_agent_name ?? "")?.[1] ?? "team", text: text(e.content) });
+    if (e.type === "agent.thread_message_received") story.reports.push({ at: e.processed_at ?? "", from: nameOf(e.from_agent_name), text: text(e.content) });
     if (e.type === "session.status_running") story.stopReason = null;
     if (e.type === "session.status_idle") story.stopReason = e.stop_reason.type;
     if (e.type === "session.status_terminated") story.stopReason = "terminated";
@@ -118,7 +120,7 @@ export async function buildSessionBrief(opts: {
   const unread = story.stopReason === null ? [] : story.reports.filter((r) => r.at > lastWord);
   if (unread.length) {
     lines.push("## Reported, but not reviewed by the manager", "");
-    for (const r of unread) lines.push(`From the ${r.from} at ${clock(r.at)}:`, "", quote(clip(r.text, 1500)), "");
+    for (const r of unread) lines.push(`From the ${r.from.toLowerCase()} at ${clock(r.at)}:`, "", quote(clip(r.text, 1500)), "");
   }
 
   if (story.stopReason === "budget_reached") {

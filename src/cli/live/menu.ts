@@ -6,16 +6,18 @@
 export const MENUS = {
   start: "Start something",
   read: "Read",
-  session: "Raise, wrap up or stop",
+  session: "Raise, stop or start another",
   builds: "Builds",
   research: "Research",
   team: "Team and settings",
+  floors: "Floors",
   automatic: "Automatic sessions",
   tools: "More tools",
 } as const;
 
 const AUTOMATIC = `${MENUS.team} › ${MENUS.automatic}`;
 const TOOLS = `${MENUS.team} › ${MENUS.tools}`;
+const FLOORS = `${MENUS.team} › ${MENUS.floors}`;
 
 export interface Place {
   /** The menu it is in, with the ones on the way there; none means the first one. */
@@ -48,6 +50,10 @@ export const PLACES = {
   topic: { menu: MENUS.research, label: "Switch topic" },
   "topic new": { menu: MENUS.research, label: "Create a topic" },
 
+  floors: { menu: MENUS.team, label: MENUS.floors },
+  floor: { menu: FLOORS, label: "Add a floor" },
+  models: { menu: FLOORS, label: "Models and prices" },
+  limits: { menu: FLOORS, label: "Limits of the building" },
   rules: { menu: MENUS.team, label: "Rules for the team" },
   provision: { menu: MENUS.team, label: "Set up or update the team" },
   costs: { menu: MENUS.team, label: "Spending per session" },

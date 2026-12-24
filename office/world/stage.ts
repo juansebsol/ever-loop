@@ -1,10 +1,11 @@
-import type { FeedItem, OfficeState, Person, ScreenItem, SessionInfo, Story } from "../server/types.ts";
-import { DESKS } from "./plan.ts";
+import type { BuildingInfo, FeedItem, FloorInfo, Kind, OfficeState, Person, ScreenItem, SessionInfo, Story } from "../server/types.ts";
+import { planFor, type Team } from "./plan.ts";
 import { World, type Wanted } from "./world.ts";
 
 /**
  * Turns what happens in a session into what happens in the office: live, or
- * from the beginning when a session is watched again.
+ * from the beginning when a session is watched again. It also knows which floor
+ * of the building is open: one at a time, and none while the way leads to another.
  */
 
 /** A message older than this is read in the updates; nobody walks over to say it again. */
@@ -13,6 +14,8 @@ const FRESH_MS = 90_000;
 const REPLAY_SPEED = 30;
 /** A manager who did nothing for this long is waiting for the others. */
 const BUSY_MS = 25_000;
+/** How long it takes to open or close a floor. */
+const LID_SECONDS = 0.65;
 
 export interface Replay {
   session: SessionInfo;
@@ -47,6 +50,12 @@ export class Stage {
   replay: Replay | null = null;
   /** Goes up when something changed that is shown outside the 3D view. */
   version = 0;
+  /** The floor the owner wants to see. Null: the whole building. */
+  going: string | null = null;
+  /** How far the floor in `state` is open: 0 closed, 1 open. */
+  lid = 0;
+  /** What was read of another floor, while the last one still closes. */
+  #arriving: OfficeState | null = null;
   /** Nothing moves before the office opens. */
   shut = false;
   #told = new Set<string>();
@@ -59,6 +68,33 @@ export class Stage {
   /** The session shown, live or watched again. */
   get session(): SessionInfo | null {
     return this.replay?.session ?? this.state?.session ?? null;
+  }
+
+  /** The building as it was read last, also on the way to another floor. */
+  get building(): BuildingInfo | null {
+    return (this.#arriving ?? this.state)?.building ?? null;
+  }
+
+  /** The floors in use, from the ground up. */
+  get storeys(): FloorInfo[] {
+    return this.building?.floors.filter((f) => !f.closed) ?? [];
+  }
+
+  /** The floor that is open, or was open last. */
+  get floor(): FloorInfo | null {
+    return this.building?.floors.find((f) => f.id === this.state?.floor) ?? null;
+  }
+
+  /** How many floors are below it. */
+  get level(): number {
+    return Math.max(0, this.storeys.findIndex((f) => f.id === this.state?.floor));
+  }
+
+  /** Go to a floor, or step back to see the whole building. */
+  go(floor: string | null): void {
+    if (this.replay) this.backToNow();
+    this.going = floor;
+    this.version++;
   }
 
   /** What was said and done up to the moment shown. */
@@ -77,14 +113,14 @@ export class Stage {
     return (replay?.screens ?? this.#screens).filter((i) => i.who === name && (!replay || Date.parse(i.at) <= replay.at)).sort((a, b) => b.at.localeCompare(a.at));
   }
 
-  /** Whose computer is on each desk: of whoever sits there, else of someone of that role without a desk. */
+  /** Whose computer is on each desk: of whoever sits there, else of someone with the same job without a desk. */
   computers(): Map<string, string> {
     const at = new Map<string, string>();
     if (!this.session) return at;
     for (const a of this.world.actors.values()) if (a.desk) at.set(a.desk.id, a.name);
     const seated = new Set(at.values());
     for (const p of this.people) {
-      const free = seated.has(p.name) ? undefined : DESKS.find((d) => d.role === p.role && !at.has(d.id));
+      const free = seated.has(p.name) ? undefined : this.world.plan.desks.find((d) => d.agent === p.agent && !at.has(d.id));
       if (free) at.set(free.id, p.name);
     }
     return at;
@@ -99,8 +135,17 @@ export class Stage {
 
   receive(state: OfficeState, now = Date.now()): void {
     const before = this.state;
-    const other = before === null || state.session?.id !== before.session?.id;
+    // A floor that was closed for good cannot be visited any more.
+    if (!before || (this.going !== null && state.building && !state.building.floors.some((f) => f.id === this.going && !f.closed))) this.going = state.floor;
+    if (before && before.floor !== state.floor && this.lid > 0 && !this.world.still) {
+      this.#arriving = state;
+      this.version++;
+      return;
+    }
+    this.#arriving = null;
+    const other = before === null || state.session?.id !== before.session?.id || state.floor !== before.floor;
     this.state = state;
+    if (!before && this.#opens) this.lid = 1;
     if (other) {
       this.feed = [];
       this.#screens = [];
@@ -111,7 +156,11 @@ export class Stage {
     if (state.feed.length) this.feed = [...this.feed, ...state.feed].sort((a, b) => a.at.localeCompare(b.at));
     this.#screens.push(...state.screens);
     this.version++;
-    if (this.replay) return;
+    if (this.replay) {
+      // The floor was changed to watch a session that was there.
+      if (before?.floor !== state.floor) this.#showThen(true);
+      return;
+    }
     this.#showLive(other, now);
     for (const item of state.feed.toSorted((a, b) => a.at.localeCompare(b.at))) this.#tell(item, now - Date.parse(item.at) < FRESH_MS);
   }
@@ -120,16 +169,44 @@ export class Stage {
     this.pictures = lastPictures(this.#screens);
     const s = this.state!;
     const doing = new Map(this.feed.filter((f) => f.step).map((f) => [f.who, f.text]));
-    this.people = s.session
-      ? s.session.people.map((p) => ({ ...who(p), state: p.state === "stopped" ? "done" : p.state, doing: p.state === "working" ? (doing.get(p.name) ?? "") : "", seconds: p.seconds, costUsd: p.costUsd, stopped: p.state === "stopped" }))
-      : s.team.map((p) => ({ ...p, state: "done", doing: "", seconds: null, costUsd: null, stopped: false }));
+    const team = teamOf(this.floor);
+    // Someone who left the floor is only here while a session from before still runs.
+    const there = (s.session?.people ?? []).filter((p) => s.session!.running || team.some((t) => t.agent === p.agent));
+    this.people = [
+      ...there.map((p): Seen => ({ ...who(p), state: p.state === "stopped" ? "done" : p.state, doing: p.state === "working" ? (doing.get(p.name) ?? "") : "", seconds: p.seconds, costUsd: p.costUsd, stopped: p.state === "stopped" })),
+      ...team.filter((t) => !there.some((p) => p.name === t.name)).map((t): Seen => ({ ...t, state: "done", doing: "", seconds: null, costUsd: null, stopped: false })),
+    ];
     this.#want(placed, now);
+  }
+
+  /** Whether the floor that was read is the one the owner wants to see. */
+  get #opens(): boolean {
+    return this.going !== null && this.going === this.state?.floor && !this.state.loading && !this.#arriving;
+  }
+
+  /** Everybody who belongs to the floor or to the session shown, each with a desk. */
+  #team(): Team {
+    const team = new Map((this.floor?.agents ?? []).map((a) => [a.agent, { ...kind(a), count: a.count }]));
+    const seen = new Map<string, number>();
+    for (const p of this.session?.people ?? []) {
+      const n = (seen.get(p.agent) ?? 0) + 1;
+      seen.set(p.agent, n);
+      if ((this.replay || this.session!.running || team.has(p.agent)) && n > (team.get(p.agent)?.count ?? 0)) team.set(p.agent, { ...kind(p), count: n });
+    }
+    return [...team.values()];
   }
 
   /** The manager first, then whoever came last: they get a place in the lounge before the others. */
   #want(placed: boolean, now: number): void {
     const joined = new Map(this.session?.people.map((p) => [p.name, Math.min(now, Date.parse(p.joinedAt))]));
-    this.world.want(this.people.toSorted((a, b) => Number(b.role === "manager") - Number(a.role === "manager") || (joined.get(b.name) ?? 0) - (joined.get(a.name) ?? 0)), placed);
+    const people = this.people.toSorted((a, b) => Number(b.role === "manager") - Number(a.role === "manager") || (joined.get(b.name) ?? 0) - (joined.get(a.name) ?? 0));
+    const plan = planFor(this.#team());
+    if (plan !== this.world.plan) {
+      this.world.arrange(plan);
+      // The desks were moved around them. Someone new still comes in through the door.
+      if (!placed) this.world.want(people.filter((p) => this.world.actors.has(p.name)), true);
+    }
+    this.world.want(people, placed);
     if (placed) this.world.board = this.history.findLast((f) => f.headline && f.who === "Manager" && !f.to)?.headline ?? "";
   }
 
@@ -190,9 +267,16 @@ export class Stage {
   }
 
   tick(seconds: number): void {
+    const open = this.#opens ? 1 : 0;
+    if (this.lid !== open) {
+      const step = this.world.still ? 1 : Math.min(seconds, 0.05) / LID_SECONDS;
+      this.lid = open ? Math.min(1, this.lid + step) : Math.max(0, this.lid - step);
+      if (this.lid === 0 || this.lid === 1) this.version++;
+    }
+    if (this.lid === 0 && this.#arriving) this.receive(this.#arriving);
     if (this.shut) return;
     const r = this.replay;
-    if (r) {
+    if (r && this.lid === 1) {
       this.world.pace = r.playing ? r.speed : 0;
       // While people talk, time nearly stands still, or they would fall behind.
       const talks = this.world.talks;
@@ -225,7 +309,12 @@ function lastPictures(screens: readonly ScreenItem[], until = Infinity): Map<str
   return last;
 }
 
-const who = ({ name, role }: Person) => ({ name, role });
+const kind = ({ agent, role, color }: Kind): Kind => ({ agent, role, color });
+const who = (p: Person) => ({ name: p.name, ...kind(p) });
+
+/** Everybody on a floor by name. Of several with the same job, the second is "Developer 2". */
+export const teamOf = (floor: FloorInfo | null): Array<Kind & { name: string }> =>
+  (floor?.agents ?? []).flatMap((a) => Array.from({ length: a.count }, (_, i) => ({ name: i ? `${a.name} ${i + 1}` : a.name, ...kind(a) })));
 
 /** Who was there at a moment of a session, and what they were doing. */
 export function peopleAt(session: SessionInfo, feed: readonly FeedItem[], at: number, over: boolean): Seen[] {

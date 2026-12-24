@@ -39,6 +39,10 @@ export interface ListItem {
 }
 
 export interface HomeView {
+  /** The floor its team works on. */
+  floor?: string;
+  /** Other sessions at work, with what they cost. */
+  others?: string[];
   topic: string;
   title: string;
   timeZone: string;
@@ -226,7 +230,7 @@ function fill(top: string[], bottom: string[], size: Size): string[] {
 export function renderHome(v: HomeView, panel: PanelView, notice: Notice | null, size: Size): string[] {
   const { columns } = size;
   const s = v.session;
-  const top = [header(`${c.bold("EverLoop")} · ${v.topic}`, s?.running ? c.green("● running") : c.dim(v.loading ? "loading" : "○ not running"), columns), c.dim(clip(` ${v.title}`, columns)), ""];
+  const top = [header(`${c.bold("EverLoop")} · ${v.topic}${v.floor ? c.dim(` · ${v.floor} floor`) : ""}`, s?.running ? c.green("● running") : c.dim(v.loading ? "loading" : "○ not running"), columns), c.dim(clip(` ${v.title}`, columns)), ""];
   const fact = (label: string, value: string, more = "") => ` ${c.dim(pad(label, 7))}  ${pad(value, 22)}  ${more}`;
 
   if (s?.running) {
@@ -242,6 +246,7 @@ export function renderHome(v: HomeView, panel: PanelView, notice: Notice | null,
     const b = v.budget;
     top.push(fact("Today", `${usd(b.todayUsd)} of ${usd(b.dailyUsd)}`, `${c.dim("This month")}  ${usd(b.monthUsd)} of ${usd(b.monthlyUsd)}`));
   }
+  if (v.others?.length) top.push("", ...wrap(`Also at work: ${v.others.join(", ")}`, columns - 2).map((l) => c.yellow(` ${l}`)));
   if (v.attention) top.push("", ...wrap(v.attention, columns - 2).map((l) => c.yellow(` ${l}`)));
 
   // The panel gets the rows it needs, as long as what matters most stays in view.

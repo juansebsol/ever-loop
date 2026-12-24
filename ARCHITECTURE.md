@@ -10,11 +10,11 @@ research runs.
 flowchart LR
   subgraph Mac["Your Mac (only while you use it)"]
     CLI["everloop CLI (TypeScript)"]
-    CFG["lab.yaml, topics/*, prompts/, research/*"]
+    CFG["lab.yaml, floors/*, topics/*, prompts/, research/*"]
     LOCAL[".everloop/ (git-ignored): resource ids, memory mirror, session outputs"]
   end
   subgraph Anthropic["Anthropic: Claude Managed Agents (runs while the Mac is off)"]
-    AGENT["Agents (versioned): manager, researcher, developer; for builds also designer, tester"]
+    AGENT["Agents (versioned): a manager and the team of its floor"]
     ENV["Environment: cloud sandbox template, limited networking (open for builds)"]
     MEM[("Memory store: research memory")]
     FILES[("Files API: harness, or files for a build")]
@@ -55,10 +55,11 @@ git-ignored `.everloop/` directory holding resource ids and downloads.
 ## Managed Agents concepts, and how EverLoop maps to them
 
 - **Agent**: a versioned configuration (model, system prompt, tools,
-  permission policies). EverLoop creates three per topic: manager, researcher
-  and developer. A build also gets a designer and a tester. Every change creates
+  permission policies). EverLoop creates one for each agent of a floor, for every
+  topic or build: usually a manager, researchers and developers, and for builds a
+  designer and a tester. Every change creates
   a new version, and sessions pin the version they ran with. Prompts are rendered
-  from `prompts/`, the owner's rules in `rules/` and the topic's settings, and an
+  from `prompts/`, the owner's rules in `rules/`, the floor and the topic's settings, and an
   agent is updated only when its fingerprint changes.
 - **Multi-agent session**: the manager is the session's main agent and may
   start copies of the others, listed by exact version. Each gets its own
@@ -117,6 +118,22 @@ The memory of a build is smaller: `objective.md`, `direction.md`, `approval.md`
 (how far the team may go, and the checklist if the owner approved it;
 EverLoop-owned), `plan.md`, `design.md`, `state/`, `decisions.md`, `notes/` and `journal/`.
 
+## Floors
+
+A floor (`floors/<floor>.yaml`) is a team with one kind of work: `research`,
+`software` or `anything`. Topics belong to the research floor; a build says in its
+settings which floor it is for (`floor:`). An agent on it is a ready-made role
+(`like: researcher`) or one the owner described (`job`, and in `can` what it may do),
+each with a model, a thinking level and a number. Settings are merged in this order:
+`lab.yaml`, the floor, the topic or build. A folder without `floors/` has the two
+starter floors, which are written to disk with the first change.
+
+Floors exist only in EverLoop. Anthropic sees agents, named
+`everloop-<topic>-<agent>`, and sessions. Which floor a session belongs to follows from
+its topic, so a floor needs no resources and costs nothing by itself. Sessions of
+different topics and builds run at the same time; two on the same one do not, because
+they would write the same memory.
+
 ## Three kinds of work
 
 `mode` in the settings decides which instructions, memory layout and network a
@@ -127,6 +144,9 @@ team gets. Team, budget, live screen, briefs and publishing are shared.
 | `research` | `topics/<name>/` | the topic's backlog and your direction | experiments kept, explored or dropped |
 | `explore` | `topics/exploration/` | recent papers and your marks | a shortlist of ideas |
 | `build` | `builds/<name>/` (git-ignored) | your description and files | working, tested code; or first a plan, if you ask for it |
+
+On a floor for `anything`, the same machinery does jobs that are not software, with
+instructions of its own (`manager-job.md`, `protocol-job.md`): texts, plans, reports.
 
 A build goes from your description to the result without asking; the session cap
 is what limits it. With `ask_first`, the team stops after the plan. That stop is
@@ -143,8 +163,8 @@ Layered, from hardest to softest (details in
 2. Native budget on every session and scheduled run, shared by the whole team.
 3. Schedule math: worst-case runs per day and per 31 days times the session
    cap must fit the daily and monthly ceilings, or the schedule is refused.
-4. Preflight before every manual run, from platform-reported spend of all topics, with a
-   reservation for scheduled runs still to come.
+4. Preflight before every manual run, from platform-reported spend of all floors, with a
+   reservation for what running sessions may still spend and for scheduled runs still to come.
 5. Soft limits in the prompt (experiments per session, time box).
 
 ## Trust boundaries
@@ -176,6 +196,8 @@ bin/everloop.js                  launcher (built JS if present, else TS sources)
 src/
   cli/                           commands, argument parsing, terminal output
   cli/live/                      the live screen (npm start)
+  floors.ts                      floors, their teams, ready-made teams
+  building.ts                    limits and spend of all floors together
   topics.ts                      active topic, direction, ideas, new topics
   builds.ts                      new builds, their files, how far the team may go
   previews.ts                    a build's website on Vercel, to look at
@@ -190,6 +212,8 @@ src/
   providers/                     GPU provider interface, catalog, local simulation,
                                  trusted benchmark registry
   reports/                       topic report and session brief
+floors/<floor>.yaml              one floor: its team, models and limits
+office/                          the building in 3D in a browser, on trial
 prompts/                         instructions per role, session protocols, kickoff messages
 rules/<role>.md                  the owner's own rules, added to the instructions
 lab.yaml                         settings shared by all topics
@@ -220,6 +244,9 @@ docs/                            methodology, infrastructure, budget, lifecycle
 | Researchers and testers on Sonnet, the others on Opus | Reading and trying things out is the bulk of the tokens and the easier part; judgment, design and code are not. Configurable per role. |
 | A tester who did not build it | Whoever built something knows how it is meant and overlooks what is wrong. It also keeps screenshots and logs out of the manager's context, which is paid for again at every step. |
 | The owner's rules in files of their own | They hold for every topic and build, survive changes to the prompts, and need no knowledge of them. |
+| Agents set up per floor, not per topic | The owner thinks in teams ("my marketing people"), and a team outlives its jobs. |
+| Floors only in EverLoop, not at Anthropic | A floor only groups work. Which one a session belongs to follows from its topic, so there is nothing to create or to keep in step. |
+| Several sessions at once, each counted with its whole cap | Limits hold even if every session uses up its cap, and nothing has to watch them. |
 | Exploration as a separate topic | It has its own memory and protocol, and cannot mix proposals with research in progress. |
 | Builds beside the topics, not as topics | They need a plan and a checklist instead of hypotheses, may be work for a client, and never run on a schedule. |
 | Direction as a file outside the prompt | You can change it at any time without creating new agent versions, and scheduled runs pick it up. |

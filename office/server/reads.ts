@@ -3,11 +3,12 @@ import { planSchedule } from "../../src/anthropic/deployments.ts";
 import { codePlace, filesDir } from "../../src/builds.ts";
 import { resultsToken } from "../../src/cli/commands.ts";
 import { clean } from "../../src/cli/live/text.ts";
-import { listBuilds, listTopics, loadProject } from "../../src/config/load.ts";
+import { floorIdOf, listBuilds, listTopics, loadProject } from "../../src/config/load.ts";
 import { loadLedger } from "../../src/experiments/ledger.ts";
 import { layoutFor, PLAN_PATH } from "../../src/memory/layout.ts";
 import { isActive } from "../../src/anthropic/sessions.ts";
-import { ROLES, rolesOf, type Role } from "../../src/anthropic/resources.ts";
+import { agentIds, displayName, roleOf, ROLES } from "../../src/anthropic/resources.ts";
+import { TEAMS } from "../../src/floors.ts";
 import { listRules, ROLE_PLURAL } from "../../src/rules.ts";
 import { readState } from "../../src/state.ts";
 import { activeTopic, EXPLORATION_TOPIC, FEEDBACK_PATH, IDEAS_PATH, orderIdeas, parseIdeas, parseMarks, readDirection } from "../../src/topics.ts";
@@ -27,13 +28,15 @@ function need(q: Query, key: string): string {
 /** What a command prints, as a page. The browser names a page, never a command. */
 const output = (title: string, argv: (o: Office, q: Query) => string[], kind: Page["kind"] = "text") => async (o: Office, q: Query): Promise<Page> => ({ title, kind, text: await o.run(argv(o, q)) });
 
-const project = (o: Office) => {
-  if (!o.project) throw new Error("there is no topic yet; create one first");
-  return o.project.config.name;
+/** What a question is about: a topic or build the browser names, or any for questions about all of them. */
+const project = (o: Office, q: Query) => {
+  const name = q.get("topic") ?? o.any?.config.name;
+  if (!name) throw new Error("there is no topic yet; create one first");
+  return name;
 };
 
 const PAGES: Record<string, (o: Office, q: Query) => Promise<Page>> = {
-  brief: async (o, q) => ({ title: "Brief", kind: "markdown", text: o.say(clean(await o.brief(q.get("session") ?? undefined))) }),
+  brief: async (o, q) => ({ title: "Brief", kind: "markdown", text: o.say(clean(await o.brief(need(q, "session")))) }),
   note: async (o, q) => {
     const path = need(q, "path");
     const text = await o.memory(need(q, "topic")).read(path);
@@ -44,17 +47,17 @@ const PAGES: Record<string, (o: Office, q: Query) => Promise<Page>> = {
   report: output("Report", (_o, q) => ["report", need(q, "topic")], "markdown"),
   experiment: output("Experiment", (_o, q) => ["results", need(q, "topic"), need(q, "id")]),
   audit: output("All experiments, with checks", (_o, q) => ["experiments", need(q, "topic"), "--audit"]),
-  costs: output("Spending per session", (o) => ["costs", project(o)]),
-  doctor: output("Check that everything works", (o) => ["doctor", ...(o.project ? [project(o)] : [])]),
+  costs: output("Spending per session", (o, q) => ["costs", project(o, q)]),
+  doctor: output("Check that everything works", (o, q) => ["doctor", ...(o.any ? [project(o, q)] : [])]),
   schedule: output("Plan for automatic sessions", (_o, q) => ["schedule", need(q, "topic")]),
-  status: output("Overview of team and sessions", (o) => ["status", project(o)]),
-  "update-plan": output("What an update would change", (o) => ["provision", project(o), "--dry-run"]),
+  status: output("Overview of team and sessions", (o, q) => ["status", project(o, q)]),
+  "update-plan": output("What an update would change", (o, q) => ["provision", project(o, q), "--dry-run"]),
   instructions: output("Instructions", (o, q) => {
-    const role = need(q, "role");
-    if (!rolesOf(o.project!.config).includes(role as Role)) throw new Error(`this team has no ${role}`);
-    return ["prompt", project(o), role];
+    const agent = need(q, "agent");
+    if (!agentIds(loadProject(o.paths, project(o, q)).config).includes(agent)) throw new Error(`this team has no ${agent}`);
+    return ["prompt", project(o, q), agent];
   }, "markdown"),
-  preview: output("Preview, not sent", (o) => ["run", project(o), "--dry-run"]),
+  preview: output("Preview, not sent", (o, q) => ["run", project(o, q), "--dry-run"]),
   agents: output("Agents in your account", () => ["agents"]),
   login: output("Sign-in to Anthropic", () => ["login"]),
   init: output("Where things are stored", () => ["init"]),
@@ -69,7 +72,11 @@ export async function readPage(o: Office, q: Query): Promise<Page> {
 }
 
 const LISTS = {
-  sessions: async (o: Office) => o.rows(),
+  /** Of one floor, or of the whole building. */
+  sessions: async (o: Office, q: Query) => o.rows(q.get("floor")),
+
+  /** Ready-made teams for a new floor. */
+  teams: async () => Object.entries(TEAMS).map(([kind, t]) => ({ kind: kind as keyof typeof TEAMS, title: t.title, about: t.about, agents: Object.values(t.team.agents).map((a) => a.name) })),
 
   notes: async (o: Office, q: Query) => {
     const { config } = loadProject(o.paths, need(q, "topic"));
@@ -121,9 +128,11 @@ const LISTS = {
     };
   },
 
-  builds: async (o: Office): Promise<BuildRow[]> => {
+  builds: async (o: Office, q: Query): Promise<BuildRow[]> => {
+    const floor = need(q, "floor");
     const newest = (name: string) => o.sessions.find((s) => s.topic === name)?.createdAt ?? "~"; // one without a session is new
     return listBuilds(o.paths)
+      .filter((name) => floorIdOf(o.paths, name) === floor)
       .sort((a, b) => newest(b).localeCompare(newest(a)))
       .map((name) => {
         try {
@@ -183,7 +192,11 @@ const LISTS = {
     return { enabled: schedule.enabled, cron: schedule.cron, timezone: schedule.timezone, monthlyUsd: plan.exposure.monthlyUsd, errors: plan.errors.map((e) => o.say(e)) };
   },
 
-  roles: async (o: Office) => (o.project ? [...rolesOf(o.project.config)] : []),
+  /** Whose instructions can be read. */
+  agents: async (o: Office, q: Query) => {
+    const { config } = loadProject(o.paths, need(q, "topic"));
+    return agentIds(config).map((id) => ({ id, name: displayName(config, id), role: roleOf(config, id) }));
+  },
   ready: async (o: Office, q: Query) => o.ready(need(q, "topic")),
 };
 

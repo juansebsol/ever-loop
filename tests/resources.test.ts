@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import {
+  agentIds,
   agentName,
   buildAgentParams,
   buildDeploymentParams,
@@ -9,18 +10,16 @@ import {
   buildSessionParams,
   buildToolset,
   redact,
-  rolesOf,
-  type Role,
 } from "../src/anthropic/resources.ts";
-import { renderKickoff, renderRolePrompt, renderTemplate } from "../src/anthropic/prompt.ts";
+import { renderKickoff, renderInstructions, renderTemplate } from "../src/anthropic/prompt.ts";
 import { renderReadme } from "../src/memory/layout.ts";
 import { ROOT, projectConfig } from "./helpers.ts";
 
 const PROMPTS = join(ROOT, "prompts");
 const inputs = { agentId: "agent_x", agentVersion: 3, environmentId: "env_x", memoryStoreId: "memstore_x", attachmentId: "file_x", kickoff: "go", title: "t", trigger: "manual" as const };
 
-function prompt(c: ReturnType<typeof projectConfig>, role: Role, repo = false): string {
-  return renderRolePrompt(PROMPTS, c, role, {
+function prompt(c: ReturnType<typeof projectConfig>, role: string, repo = false): string {
+  return renderInstructions(PROMPTS, c, role, {
     attachmentPath: c.harness ? "/mnt/session/uploads/harness.tar.gz" : null,
     resultsMountPath: repo ? "/workspace/results" : null,
   });
@@ -53,13 +52,13 @@ test("a disabled schedule yields a manual-only deployment", () => {
 
 test("toolsets: researchers cannot run code, web follows config, approvals map to always_ask", () => {
   const cfg = (t: ReturnType<typeof buildToolset>) => Object.fromEntries((t.configs ?? []).map((c) => [c.name, c]));
-  const enabled = (role: Role, c = projectConfig()) => Object.values(cfg(buildToolset(c, role))).filter((t) => t.enabled).map((t) => t.name).sort();
+  const enabled = (role: string, c = projectConfig()) => Object.values(cfg(buildToolset(c, role))).filter((t) => t.enabled).map((t) => t.name).sort();
   assert.deepEqual(enabled("manager"), ["bash", "edit", "glob", "grep", "read", "web_fetch", "web_search", "write"]);
   assert.deepEqual(enabled("researcher"), ["edit", "glob", "grep", "read", "web_fetch", "web_search", "write"]);
   assert.deepEqual(enabled("developer"), ["bash", "edit", "glob", "grep", "read", "web_fetch", "write"]);
   assert.equal(buildToolset(projectConfig(), "researcher").default_config?.enabled, false, "tools not listed stay off");
   const noWeb = projectConfig((r) => (r.agent.web_research = false));
-  for (const role of rolesOf(noWeb)) assert.ok(!enabled(role, noWeb).some((t) => t?.startsWith("web_")), role);
+  for (const role of agentIds(noWeb)) assert.ok(!enabled(role, noWeb).some((t) => t?.startsWith("web_")), role);
   const ask = cfg(buildToolset(projectConfig((r) => (r.approvals = { require_for: ["bash"] })), "developer"));
   assert.deepEqual(ask.bash?.permission_policy, { type: "always_ask" });
 });
@@ -82,7 +81,7 @@ test("the manager may call only the pinned team; team members cannot call anyone
   assert.deepEqual(researcher.model, { id: "claude-sonnet-5-6", effort: "medium" });
   assert.equal("multiagent" in researcher, false);
   assert.equal("multiagent" in buildAgentParams(c, "developer", "x", team), false);
-  assert.deepEqual(rolesOf(c).map((r) => agentName(c, r)).sort(), ["developer", "manager", "researcher"].map((r) => `everloop-video-upscaling-${r}`));
+  assert.deepEqual(agentIds(c).map((r) => agentName(c, r)).sort(), ["developer", "manager", "researcher"].map((r) => `everloop-video-upscaling-${r}`));
 });
 
 test("environment is cloud, limited networking, no MCP egress", () => {
@@ -97,7 +96,7 @@ test("environment is cloud, limited networking, no MCP egress", () => {
 test("every prompt renders with no unfilled placeholders, for every role, mode and repository setting", () => {
   for (const topic of ["video-upscaling", "exploration"]) {
     const c = projectConfig(() => {}, topic);
-    for (const role of rolesOf(c)) {
+    for (const role of agentIds(c)) {
       for (const repo of [false, true]) {
         const text = prompt(c, role, repo);
         assert.ok(!/\{\{\w+\}\}/.test(text), `${topic} ${role}`);

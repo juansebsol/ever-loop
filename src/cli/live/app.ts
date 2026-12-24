@@ -5,11 +5,13 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { describeApiError, sessionUrl } from "../../anthropic/client.ts";
 import { planSchedule } from "../../anthropic/deployments.ts";
 import { staleResources } from "../../anthropic/provision.ts";
-import { ROLES, rolesOf, type Role } from "../../anthropic/resources.ts";
-import { answerBuild, canContinue, continueSession, downloadOutputs, isActive, messageSession, raiseCap, scheduleReservation, startSession, stopSession, wrapUpRunning, WRAP_UP_USD } from "../../anthropic/sessions.ts";
+import { agentIds, displayName, namesFor, ROLES, type Role } from "../../anthropic/resources.ts";
+import { answerBuild, canContinue, continueSession, downloadOutputs, isActive, messageSession, raiseCap, startSession, stopSession, wrapUpRunning, WRAP_UP_USD } from "../../anthropic/sessions.ts";
 import { CONTINUE_WITHIN_DAYS, listLabSessions, readExternalSpend, summarizeSpend, type SessionSpend } from "../../budget/ledger.ts";
+import { moneyLeft, type MoneyLeft } from "../../building.ts";
 import { approvalOf, codePlace, createBuild, filesDir, filesProblem, nameProblem, pathFromInput } from "../../builds.ts";
 import { listBuilds, listProjects, listTopics, loadProject, readLab, type LoadedProject } from "../../config/load.ts";
+import { listFloors, type Floor } from "../../floors.ts";
 import { loadLedger } from "../../experiments/ledger.ts";
 import { RemoteMemoryBackend } from "../../memory/backend.ts";
 import { checkResultsRepository } from "../../github.ts";
@@ -22,6 +24,7 @@ import { activeTopic, addDirection, EXPLORATION_TOPIC, FEEDBACK_PATH, IDEAS_PATH
 import { capture, err, out } from "../ui.ts";
 import { previewOptions, requireTopic, resultsToken, writeBrief } from "../commands.ts";
 import { Activity, SESSION_EVENTS, THREAD_EVENTS } from "./activity.ts";
+import { floorsMenu } from "./floors.ts";
 import { inMenu, MENUS, PLACES, type Command } from "./menu.ts";
 import type { Key, Terminal } from "./terminal.ts";
 import { clean, firstLine, fold, markdown, wrap } from "./text.ts";
@@ -51,7 +54,7 @@ type Prompt =
   | { kind: "list"; title: string; items: ListItem[]; cursor: number; answer(index: number | null): void }
   | { kind: "text"; title: string; hint?: string; value: string; cursor: number; /** Line breaks in pasted text are kept. */ long?: boolean; answer(value: string | null): void };
 
-interface Entry extends ListItem {
+export interface Entry extends ListItem {
   id: string;
   run(): Promise<void> | void;
 }
@@ -89,6 +92,8 @@ export class LiveScreen {
   #attention: string | null = null;
   #sessions: SessionSpend[] = [];
   #shown: SessionSpend | null = null;
+  /** Which of several sessions at work the owner wants to see. */
+  #picked: string | null = null;
   #threads: Thread[] = [];
   #activity = new Activity();
   /** Per team member: where its list of steps continues, and when it was read up to there. */
@@ -180,8 +185,8 @@ export class LiveScreen {
   }
 
   /**
-   * Topic, spending and which session to show: the running one of any topic,
-   * else the latest of the active topic, of exploration or of a build.
+   * Topic, spending and which session to show: one that is running, of any
+   * topic, else the latest of the active topic, of exploration or of a build.
    */
   async #loadOverview(): Promise<void> {
     const { client, paths } = this.#o;
@@ -192,14 +197,18 @@ export class LiveScreen {
       return;
     }
     this.#project ??= loadProject(paths, name);
+    const before = this.#atWork();
     this.#sessions = await listLabSessions(client, paths);
-    const running = this.#sessions.find((s) => isActive(s) && s.topic && listProjects(paths).includes(s.topic));
+    const atWork = this.#atWork();
+    const running = [this.#picked, this.#shown?.id].map((id) => atWork.find((s) => s.id === id)).find(Boolean) ?? atWork[0];
+    const over = before.find((s) => s.id !== this.#shown?.id && !atWork.some((x) => x.id === s.id));
+    if (over && !this.#notice) this.#notice = { kind: "ok", text: `The team on ${over.topic} has clocked out. Its brief is under "${MENUS.read}".` };
     this.#project = loadProject(paths, running?.topic ?? name);
     this.#topic = this.#isBeside(name) ? null : loadProject(paths, name);
     const topic = this.#project.config.name;
     const next = running ?? this.#sessions.find((s) => s.topic === topic || (s.topic && this.#isBeside(s.topic) && listProjects(paths).includes(s.topic))) ?? null;
     if (next?.id !== this.#shown?.id) {
-      this.#activity = new Activity();
+      this.#activity = new Activity(namesFor(next?.topic ?? null, next?.topic ? loadProject(paths, next.topic).config : null));
       this.#threads = [];
       this.#steps = new Map();
       this.#sessionAt = 0;
@@ -221,6 +230,12 @@ export class LiveScreen {
             ? `This topic is paused, so it starts no sessions. You can resume it under "${PLACES.resume.menu}".`
             : null;
     this.#budgetAt = Date.now();
+  }
+
+  /** Every session that is running now, the newest first. */
+  #atWork(): SessionSpend[] {
+    const known = listProjects(this.#o.paths);
+    return this.#sessions.filter((s) => isActive(s) && s.topic && known.includes(s.topic));
   }
 
   async #loadSession(shown: SessionSpend): Promise<void> {
@@ -366,6 +381,8 @@ export class LiveScreen {
     const spend = c ? summarizeSpend(this.#sessions, readExternalSpend(this.#o.paths, c.name), c.schedule.timezone) : null;
     return {
       topic: c?.name ?? "",
+      floor: this.#project?.floor.name ?? "",
+      others: this.#atWork().filter((x) => x.id !== s?.id).map((x) => `${x.topic} ($${(x.listCostUsd ?? 0).toFixed(2)}${x.budgetUsd === null ? "" : ` of ${usdText(x.budgetUsd)}`})`),
       title: c?.title ?? "",
       timeZone: c?.schedule.timezone ?? "UTC",
       targetMinutes: c?.limits.max_session_minutes ?? 0,
@@ -574,9 +591,9 @@ export class LiveScreen {
   }
 
   /** What a new session may spend. */
-  #askCap(question: string, suggested?: number): Promise<number | null> {
-    const left = this.#left();
-    const max = this.#project!.config.budget.session_usd;
+  #askCap(project: LoadedProject, question: string, suggested?: number): Promise<number | null> {
+    const left = this.#left(project);
+    const max = project.config.budget.session_usd;
     const fits = Math.floor(Math.min(max, left.today, left.month) * 100) / 100;
     return this.#askUsd(`${question} Left today: $${Math.max(0, left.today).toFixed(2)}`, {
       suggested: Math.min(suggested ?? max, fits >= 0.5 ? fits : Math.min(5, max)),
@@ -586,23 +603,16 @@ export class LiveScreen {
   }
 
   /** Last question before spending. Says so when it goes over today's limit. */
-  async #confirmSpend(action: string, yes: string, mayStillSpend: number): Promise<{ ignoreDaily: boolean } | null> {
-    const { today, spent, daily } = this.#left();
+  async #confirmSpend(project: LoadedProject, action: string, yes: string, mayStillSpend: number, sessionId?: string): Promise<{ ignoreDaily: boolean } | null> {
+    const { today, spent, daily, running } = this.#left(project, sessionId);
     const over = mayStillSpend > today + 1e-9;
-    const question = over ? `${action} This goes over today's limit of ${usdText(daily)}: $${spent.toFixed(2)} is spent already.` : action;
+    const question = over ? `${action} This goes over today's limit of ${usdText(daily)}: $${spent.toFixed(2)} is spent already${running ? `, and other sessions at work may spend $${running.toFixed(2)} more` : ""}.` : action;
     return (await this.#confirm(question, over ? `${yes}, over today's limit` : yes)) ? { ignoreDaily: over } : null;
   }
 
-  #left(): { today: number; month: number; spent: number; daily: number } {
-    const c = this.#project!.config;
-    const spend = summarizeSpend(this.#sessions, readExternalSpend(this.#o.paths, c.name), c.schedule.timezone);
-    const reserved = scheduleReservation(this.#o.paths);
-    return {
-      today: c.budget.daily_usd - spend.todayUsd - reserved.todayUsd,
-      month: c.budget.monthly_usd - spend.monthUsd - reserved.monthUsd,
-      spent: spend.todayUsd,
-      daily: c.budget.daily_usd,
-    };
+  /** What is left for work on a topic. `except` is the session whose cap is about to change. */
+  #left(project: LoadedProject, except?: string): MoneyLeft {
+    return moneyLeft(this.#o.paths, project, this.#sessions, except);
   }
 
   // -------------------------------------------------------------------------
@@ -716,14 +726,14 @@ export class LiveScreen {
                 ...(this.#continuable().length ? [entry("continue", "The last one, or an earlier one of any topic or build. Asks before it spends anything.", () => this.#continue())] : []),
               ]),
           ...(this.#sessions.length ? [this.#submenu("read", "The brief, the updates, the full log and the team's notes.", () => this.#readMenu(), s?.topic)] : []),
-          ...(running ? [this.#submenu("session", "Give the session more money, have it finish up, or stop it.", () => this.#sessionMenu(), s.topic)] : []),
+          ...(running ? [this.#submenu("session", "More money for this session, an end to it, or a second one beside it.", () => this.#sessionMenu(), s.topic)] : []),
         ];
     return [
       ...now,
       { id: "builds", label: MENUS.builds, hint: this.#buildsWaiting(), about: "Websites, apps and tools the team makes for you.", gap: now.length > 0, run: () => this.#builds() },
       this.#submenu("research", "Ideas, experiments and notes, and what your topic is.", () => this.#researchMenu(), this.#topic?.config.name),
-      this.#submenu("team", "Your rules, spending, automatic sessions and checks.", () => this.#teamMenu()),
-      { id: "close", label: "Close", about: running ? "The session keeps running." : "Nothing is running.", run: () => this.#quit() },
+      this.#submenu("team", "Floors, agents and their models, your rules, limits and spending.", () => this.#teamMenu()),
+      { id: "close", label: "Close", about: running ? (this.#atWork().length > 1 ? "The sessions keep running." : "The session keeps running.") : "Nothing is running.", run: () => this.#quit() },
     ];
   }
 
@@ -732,14 +742,14 @@ export class LiveScreen {
     return { id, label: MENUS[id], about, run: () => this.#enter(of ? `${MENUS[id]} · ${of}` : MENUS[id], entries) };
   }
 
-  /** Empty while a session runs, because only one can run at a time. */
+  /** Without the ones that are at work already: a topic has one session at a time. */
   #startMenu(): Entry[] {
-    if (this.#shown && isActive(this.#shown)) return [];
-    const topic = this.#topic?.config;
+    const busy = this.#atWork().map((s) => s.topic);
+    const topic = busy.includes(this.#topic?.config.name ?? null) ? null : this.#topic?.config;
     return [
       { id: "build", label: "Build something", about: "A website, an app, a tool. You describe it, the team does the rest.", run: () => this.#newBuild() },
       ...(topic ? [{ ...entry("run", "The team goes on where it left off. It runs with your computer off.", () => this.#start(topic.name)), hint: topic.name }] : []),
-      entry("explore", "A session that looks for cool things to build or research.", () => this.#start(EXPLORATION_TOPIC)),
+      ...(busy.includes(EXPLORATION_TOPIC) ? [] : [entry("explore", "A session that looks for cool things to build or research.", () => this.#start(EXPLORATION_TOPIC))]),
     ];
   }
 
@@ -767,7 +777,18 @@ export class LiveScreen {
       { id: "raise", label: "Raise the cap", hint: s.budgetUsd === null ? undefined : `Now $${s.budgetUsd.toFixed(2)}`, about: "Let this session spend more. You choose how much.", run: () => this.#raise() },
       { id: "wrap-up", label: "Wrap up", about: "No new work: the team reviews what is there, writes the brief and publishes.", run: () => this.#wrapUp() },
       entry("stop", "Right now. You can continue it later.", () => this.#stop()),
+      ...this.#atWork().filter((x) => x.id !== s.id).map((x, i) => ({ id: `show ${x.id}`, label: `Show the team on ${x.topic}`, hint: this.#sessionItem(x).hint, about: "It is at work too. This one goes on.", gap: i === 0, run: () => this.#showSession(x.id) })),
+      { ...this.#submenu("start", "Beside this one. It counts against the same limits.", () => this.#startMenu()), gap: true },
+      ...(this.#continuable().length ? [entry("continue", "Beside this one. Asks before it spends anything.", () => this.#continue())] : []),
     ];
+  }
+
+  async #showSession(id: string): Promise<void> {
+    this.#picked = id;
+    this.#working("Loading");
+    await this.#reload();
+    this.#levels.length = 1;
+    this.#notice = null;
   }
 
   /** The messages of the session shown, newest first. New ones appear while the list is open. */
@@ -805,6 +826,7 @@ export class LiveScreen {
 
   #teamMenu(): Entry[] {
     return [
+      this.#floorsEntry(),
       entry("rules", "What each role must always do, such as which frameworks to use.", () => this.#rules()),
       ...(this.#project ? [entry("provision", "Free. If something changed, it is also offered before a session starts.", () => this.#provision())] : []),
       ...(this.#project ? [{ ...entry("costs", "Against your daily and monthly limits.", () => this.#output("Spending", ["costs", this.#name()])), gap: true }] : []),
@@ -812,6 +834,27 @@ export class LiveScreen {
       { ...entry("doctor", "Tools, sign-in, settings, results repository.", () => this.#output("Health check", ["doctor", ...(this.#project ? [this.#name()] : [])])), gap: true },
       this.#submenu("tools", "Rarely needed: details about the team, your account and this computer.", () => this.#toolsMenu()),
     ];
+  }
+
+  #floorsEntry(): Entry {
+    const about = "Every floor has a team of its own. Add floors and agents, choose their models, and see who is at work.";
+    return entry("floors", about, () =>
+      floorsMenu({
+        paths: this.#o.paths,
+        sessions: () => this.#sessions,
+        enter: (title, entries, more) => this.#enter(title, entries, more),
+        back: () => void this.#levels.pop(),
+        ask: (title, opts) => this.#ask(title, opts),
+        askUsd: (title, opts) => this.#askUsd(title, opts),
+        choose: (title, items, cursor) => this.#choose(title, items, cursor),
+        confirm: (question, yes, opts) => this.#confirm(question, yes, opts),
+        done: (text) => {
+          this.#notice = { kind: "ok", text };
+          this.#budgetAt = 0; // the team and the limits are read again
+        },
+        show: (id) => void this.#showSession(id),
+      }),
+    );
   }
 
   #automaticMenu(): Entry[] {
@@ -852,21 +895,21 @@ export class LiveScreen {
 
   async #start(topic: string): Promise<void> {
     const { client, paths } = this.#o;
-    this.#mustBeIdle();
+    this.#mustBeFree(topic);
     const project = requireTopic(topic, paths);
     const c = project.config;
     if (!(await this.#teamReady(project))) return;
     await this.#wake(topic);
     const token = await this.#publishing(project);
     if (token === null) return;
-    const cap = await this.#askCap("How much may this session spend at most?");
+    const cap = await this.#askCap(project, "How much may this session spend at most?");
     if (cap === null) return;
     const exploring = c.mode === "explore";
     const about = await this.#ask(exploring ? "An area you are curious about?" : "Anything it should focus on?", {
       hint: exploring ? "Leave empty to let the team look anywhere." : "Leave empty to follow the backlog and your direction.",
     });
     if (about === null) return;
-    const go = await this.#confirmSpend(`Start a session on ${c.name} that may spend up to $${cap.toFixed(2)}?`, "Yes, start it", cap);
+    const go = await this.#confirmSpend(project, `Start a session on ${c.name} that may spend up to $${cap.toFixed(2)}?`, "Yes, start it", cap);
     if (!go) return;
     const note = about && exploring ? `Look in this area: ${about}` : about;
     await this.#send("Starting the session", () => startSession({ client, paths, project, note: note || undefined, ...token, capUsd: cap, ignoreDaily: go.ignoreDaily }));
@@ -906,7 +949,7 @@ export class LiveScreen {
     if (add === null) return;
     const note = wrapUp ? "" : await this.#ask("What should it do with it?", { hint: "Leave empty to let it go on where it stopped." });
     if (note === null) return;
-    const go = await this.#confirmSpend(`Continue ${which} with up to $${add.toFixed(2)} more?`, "Yes, continue it", add);
+    const go = await this.#confirmSpend(project, `Continue ${which} with up to $${add.toFixed(2)} more?`, "Yes, continue it", add);
     if (!go) return;
     await this.#send("Continuing the session", () => continueSession({ client, paths, project, sessionId, addUsd: add, wrapUp, note: note || undefined, ignoreDaily: go.ignoreDaily }));
     await this.#finished(`The session is running again, with up to $${add.toFixed(2)} more.`);
@@ -915,7 +958,8 @@ export class LiveScreen {
   /** Stopped sessions of any topic that can still go on, newest first. */
   #continuable(): SessionSpend[] {
     const topics = listProjects(this.#o.paths);
-    return this.#sessions.filter((s) => s.topic && topics.includes(s.topic) && canContinue(s));
+    const busy = this.#atWork().map((s) => s.topic);
+    return this.#sessions.filter((s) => s.topic && topics.includes(s.topic) && !busy.includes(s.topic) && canContinue(s));
   }
 
   /** A session as a line in a list: when, which topic, what it cost, and what came out of it if its brief was read here before. */
@@ -967,7 +1011,7 @@ export class LiveScreen {
     if (add === null) return;
     const note = await this.#ask("Tell the manager what it is for?", { hint: "Leave empty to only raise the cap. A message costs a little, because the manager has to read it." });
     if (note === null) return;
-    const go = await this.#confirmSpend(`Let this session spend up to $${(cap + add).toFixed(2)} in total?`, "Yes, raise it", Math.max(0, cap - (s.listCostUsd ?? 0)) + add);
+    const go = await this.#confirmSpend(project, `Let this session spend up to $${(cap + add).toFixed(2)} in total?`, "Yes, raise it", Math.max(0, cap - (s.listCostUsd ?? 0)) + add, s.id);
     if (!go) return;
     const r = await this.#send("Raising the cap", () => raiseCap({ client, paths, project, sessionId: s.id, addUsd: add, note: note || undefined, ignoreDaily: go.ignoreDaily }));
     await this.#finished(`The session's cap is now $${r.capUsd.toFixed(2)}.`);
@@ -1224,8 +1268,10 @@ export class LiveScreen {
 
   async #newBuild(): Promise<void> {
     const { paths } = this.#o;
+    const floor = await this.#askFloor();
+    if (!floor) return;
     const goal = await this.#askValid(
-      "What should the team build?",
+      floor.work === "software" ? "What should the team build?" : `What should the team on ${floor.name} do?`,
       "What it is, who it is for, what it must have, and sites or styles you like. Write as much as you want, or paste your whole prompt.",
       (v) => (v.length < 20 ? "please say a little more, in a sentence or two" : v.length > 20_000 ? "that is too long. Put the long version into a file, and attach it in a moment" : null),
       true,
@@ -1242,12 +1288,22 @@ export class LiveScreen {
       { label: "Show me the plan first", hint: "The team plans, then stops until you say yes" },
     ]);
     if (way === null) return;
-    const r = createBuild(paths, { name, goal, files: files ? pathFromInput(files) : undefined, repository: repository || undefined, askFirst: way === 1 });
+    const r = createBuild(paths, { name, goal, floor: floor.id, files: files ? pathFromInput(files) : undefined, repository: repository || undefined, askFirst: way === 1 });
     this.#levels.length = 1;
     this.#builds();
     const saved = `${name} is saved${r.files ? ` with ${r.files} attached file${r.files === 1 ? "" : "s"}` : ""}`;
     if (await this.#confirm(`${saved}. Start the team now? You choose the amount next.`, "Yes, start", { harmless: true })) return this.#startBuild(name);
     this.#notice = { kind: "ok", text: `${name} is saved. You can start the team at any time.` };
+  }
+
+  /** Which team gets the job. Not asked while there is only one that takes jobs. */
+  async #askFloor(): Promise<Floor | null> {
+    const floors = listFloors(this.#o.paths).filter((f) => f.work !== "research");
+    if (!floors.length) throw new Error(`no floor takes such jobs. Add one under "${MENUS.team} › ${MENUS.floors}"`);
+    if (floors.length === 1) return floors[0]!;
+    const team = (f: Floor) => ["Manager", ...Object.values(f.agents).map((a) => (a.count > 1 ? `${a.count} × ${a.name}` : a.name))].join(", ");
+    const at = await this.#choose("Which floor should do it?", floors.map((f) => ({ label: f.name, hint: team(f) })));
+    return at === null ? null : floors[at]!;
   }
 
   /** Where the code goes: empty for the shared results repository, else an address. Null if cancelled. */
@@ -1270,19 +1326,19 @@ export class LiveScreen {
   /** The first session of a build. */
   async #startBuild(name: string): Promise<void> {
     const { client, paths } = this.#o;
-    this.#mustBeIdle();
+    this.#mustBeFree(name);
     const project = requireTopic(name, paths);
     if (!(await this.#teamReady(project))) return;
     await this.#wake(name);
     const token = await this.#publishing(project);
     if (token === null) return;
     const planning = approvalOf(project) === "needed";
-    const cap = await this.#askCap(planning ? "How much may planning cost at most? You decide about building when you have the plan." : "How much may the whole job cost at most?", planning ? 5 : undefined);
+    const cap = await this.#askCap(project, planning ? "How much may planning cost at most? You decide about building when you have the plan." : "How much may the whole job cost at most?", planning ? 5 : undefined);
     if (cap === null) return;
     const question = planning
       ? `Let the team plan ${name} for up to $${cap.toFixed(2)}? It builds nothing before you say yes to the plan.`
       : `Let the team make ${name} from start to finish, for up to $${cap.toFixed(2)}?`;
-    const go = await this.#confirmSpend(question, "Yes, start", cap);
+    const go = await this.#confirmSpend(project, question, "Yes, start", cap);
     if (!go) return;
     await this.#send("Starting the session", () => startSession({ client, paths, project, ...token, capUsd: cap, ignoreDaily: go.ignoreDaily }));
     await this.#finished(`The manager has your job and is ${planning ? "planning it" : "in charge"}. It runs in Anthropic's cloud, so you can close this window at any time.`);
@@ -1323,7 +1379,7 @@ export class LiveScreen {
             { id: "notes", label: "The team's notes", about: "Everything it wrote down.", run: () => this.#notes(project) },
           ]
         : []),
-      ...(sessions().length ? [entry("preview", "Puts what is finished so far on Vercel and opens it. Anyone with the link can see it. Free, also while the team works.", () => this.#preview(project))] : []),
+      ...(sessions().length && project.config.work === "software" ? [entry("preview", "Puts what is finished so far on Vercel and opens it. Anyone with the link can see it. Free, also while the team works.", () => this.#preview(project))] : []),
       { id: "add", label: "Add files for the team", about: "Opens a folder. Used from the next session on.", run: () => this.#addFiles(project) },
     ];
     this.#enter(name, entries, { detail: () => about });
@@ -1332,7 +1388,7 @@ export class LiveScreen {
   async #answer(project: LoadedProject, kind: "approve" | "change" | "more"): Promise<void> {
     const { client, paths } = this.#o;
     const { name } = project.config;
-    this.#mustBeIdle();
+    this.#mustBeFree(name);
     const approved = approvalOf(project) !== "needed";
     if (!(await this.#teamReady(project))) return;
     await this.#wake(name);
@@ -1347,13 +1403,13 @@ export class LiveScreen {
           });
     if (note === null || (kind === "change" && !note)) return;
     const building = approved || kind === "approve";
-    const usd = await this.#askCap(kind === "approve" ? "How much may building it cost at most?" : "How much may that cost at most?", kind === "approve" ? undefined : building ? 5 : 2);
+    const usd = await this.#askCap(project, kind === "approve" ? "How much may building it cost at most?" : "How much may that cost at most?", kind === "approve" ? undefined : building ? 5 : 2);
     if (usd === null) return;
     const question =
       kind === "approve"
         ? `Approve the plan and let the team build ${name} for up to $${usd.toFixed(2)}?`
         : `Let the team ${kind === "change" ? (approved ? "make these changes" : "change the plan") : approved ? "go on" : "go on planning"} for up to $${usd.toFixed(2)}?`;
-    const go = await this.#confirmSpend(question, kind === "approve" ? "Yes, build it" : "Yes, go on", usd);
+    const go = await this.#confirmSpend(project, question, kind === "approve" ? "Yes, build it" : "Yes, go on", usd);
     if (!go) return;
     await this.#send("Telling the team", () => answerBuild({ client, paths, project, kind, note: note || undefined, usd, ...token, ignoreDaily: go.ignoreDaily }));
     await this.#finished(`The team is ${building ? "building" : "planning"}, for up to $${usd.toFixed(2)}. You can close this window at any time.`);
@@ -1400,8 +1456,9 @@ export class LiveScreen {
     this.#notice = { kind: "ok", text: `Put them into ${folder}. The team gets them in a new session. Nothing confidential: this team can open any website.` };
   }
 
-  #mustBeIdle(): void {
-    if (this.#shown && isActive(this.#shown)) throw new Error("a session is running, and only one can run at a time. Wrap it up or stop it first; you can continue it later");
+  /** Several teams can work at once, but not two on the same thing: they would write the same notes. */
+  #mustBeFree(topic: string): void {
+    if (this.#atWork().some((s) => s.topic === topic)) throw new Error(`the team is working on ${topic} already. Wrap that up or stop it first; you can continue it later`);
   }
 
   // -------------------------------------------------------------------------
@@ -1486,9 +1543,10 @@ export class LiveScreen {
 
   async #instructions(): Promise<void> {
     const name = this.#name();
-    const roles = rolesOf(this.#project!.config);
-    const choice = await this.#choose("Whose instructions?", roles.map((r) => ({ label: capitalized(r) })));
-    if (choice !== null) await this.#output(`Instructions: ${roles[choice]}`, ["prompt", name, roles[choice]!], { markdown: true });
+    const c = this.#project!.config;
+    const people = agentIds(c).map((id) => ({ id, label: displayName(c, id) }));
+    const choice = await this.#choose("Whose instructions?", people);
+    if (choice !== null) await this.#output(`Instructions: ${people[choice]!.label}`, ["prompt", name, people[choice]!.id], { markdown: true });
   }
 
   async #demo(): Promise<void> {
@@ -1526,7 +1584,7 @@ const BUILD_HELP: Detail = {
   sections: [
     ["1 You", "Describe the job, attach what you have, and choose what it may cost."],
     ["2 The manager", "Takes over. Plans the job and gives each piece of work to the right person."],
-    ["3 The team", "Researchers find out what is needed, designers decide how it looks, developers build it, and testers try out every part before it counts."],
+    ["3 The team", "Everybody on that floor does their part, and somebody else checks it before it counts."],
     ["4 The result", "The code, how to start it, pictures and a brief. Nothing is put online."],
     ["Your part", "None, until it is done. If you prefer, the team can show you the plan first."],
   ],

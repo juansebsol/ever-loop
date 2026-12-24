@@ -4,9 +4,10 @@ import { stripVTControlCharacters } from "node:util";
 import type Anthropic from "@anthropic-ai/sdk";
 import { describeApiError, sessionUrl } from "../../src/anthropic/client.ts";
 import { staleResources } from "../../src/anthropic/provision.ts";
-import { memberSettings, teamRoles } from "../../src/anthropic/resources.ts";
-import { canContinue, downloadOutputs, isActive, scheduleReservation } from "../../src/anthropic/sessions.ts";
-import { listLabSessions, readExternalSpend, summarizeSpend, type SessionSpend } from "../../src/budget/ledger.ts";
+import { agentIdIn, MANAGER, namesFor, ROLES, type Role } from "../../src/anthropic/resources.ts";
+import { canContinue, downloadOutputs, isActive } from "../../src/anthropic/sessions.ts";
+import { listLabSessions, sessionsOn, type SessionSpend } from "../../src/budget/ledger.ts";
+import { buildingStatus, moneyLeft, type BuildingStatus, type FloorStatus } from "../../src/building.ts";
 import { approvalOf } from "../../src/builds.ts";
 import { previewOptions, resultsToken, writeBrief } from "../../src/cli/commands.ts";
 import { Activity, SESSION_EVENTS, THREAD_EVENTS } from "../../src/cli/live/activity.ts";
@@ -16,24 +17,30 @@ import { inMenu, MENUS, PLACES } from "../../src/cli/live/menu.ts";
 import { clean, firstLine } from "../../src/cli/live/text.ts";
 import { moneyLastsMs } from "../../src/cli/live/view.ts";
 import { capture } from "../../src/cli/ui.ts";
-import { listBuilds, listProjects, listTopics, loadProject, type LoadedProject } from "../../src/config/load.ts";
+import { floorIdOf, listProjects, listTopics, loadProject, type LoadedProject } from "../../src/config/load.ts";
+import type { ProjectConfig } from "../../src/config/schema.ts";
+import type { Floor } from "../../src/floors.ts";
 import { RemoteMemoryBackend } from "../../src/memory/backend.ts";
 import { isBuild, projectStateDir, type Paths } from "../../src/paths.ts";
 import { makePreview, openToAnyone, readPreview, VERCEL_KEY, VERCEL_KEY_PAGE } from "../../src/previews.ts";
 import { readState } from "../../src/state.ts";
 import { activeTopic, EXPLORATION_TOPIC } from "../../src/topics.ts";
 import { Screens } from "./screens.ts";
-import type { FeedItem, Money, OfficeState, Person, PreviewInfo, Ready, Role, SessionInfo, SessionRow, Story } from "./types.ts";
+import type { AgentInfo, BuildingInfo, FeedItem, FloorInfo, Kind, Money, OfficeState, Person, PreviewInfo, Ready, SessionInfo, SessionRow, Story } from "./types.ts";
 
 /**
- * What the team is doing, for the browser. It reads the same things at the same
- * pace as the live screen of the CLI, and only while a browser asks for them.
+ * What the teams are doing, for the browser. It reads the same things at the
+ * same pace as the live screen of the CLI, and only while a browser asks for
+ * them: the session on the floor that is looked at in full, all others only by
+ * what they cost.
  */
 
 const SESSION_EVERY_MS = 3_000;
 const OVERVIEW_EVERY_MS = 30_000;
-/** Finished sessions kept to watch again. Each can hold a hundred megabytes of pictures. */
-const MAX_STORIES = 3;
+/** How long an answer waits for a session that is read for the first time. */
+const PATIENCE_MS = 1_500;
+/** Sessions kept in memory. Each can hold a hundred megabytes of pictures. */
+const MAX_RECORDINGS = 5;
 
 type Thread = Anthropic.Beta.Sessions.BetaManagedAgentsSessionThread;
 
@@ -46,24 +53,45 @@ export interface OfficeOptions {
   openPath(path: string): void;
 }
 
+const isRole = (id: string): id is Role => (ROLES as readonly string[]).includes(id);
+
+/** What somebody is on their floor today, or by their id alone when they are no longer there. */
+function kindOf(team: { agents: Floor["agents"] } | null, id: string): Kind {
+  const a = team && Object.hasOwn(team.agents, id) ? team.agents[id] : undefined;
+  if (a) return { agent: id, role: a.like ?? null, color: a.like ? null : (a.color ?? "slate") };
+  return { agent: id, role: isRole(id) ? id : null, color: isRole(id) ? null : "slate" };
+}
+
 /** One session, with everything read of it so far. */
 class Recording {
   spend: SessionSpend;
-  readonly activity = new Activity();
+  readonly #config: ProjectConfig | null;
+  readonly activity: Activity;
   threads: Thread[] = [];
   readonly feed: FeedItem[] = [];
   readonly screens = new Screens();
   readonly #known = new Set<string>();
   /** Per team member: where its list of steps continues, and when it was read up to there. */
   readonly #steps = new Map<string, { page: string | null; readAt: string }>();
+  #loading: Promise<void> | null = null;
   #loadingSteps: Promise<boolean> | null = null;
   loadedAt = 0;
+  /** Everything was read, with all steps. */
+  complete = false;
 
-  constructor(spend: SessionSpend) {
+  constructor(spend: SessionSpend, config: ProjectConfig | null) {
     this.spend = spend;
+    this.#config = config;
+    this.activity = new Activity(namesFor(spend.topic, config));
   }
 
-  async load(client: Anthropic): Promise<void> {
+  /** Several can ask at once. */
+  load(client: Anthropic): Promise<void> {
+    this.#loading ??= this.#load(client).finally(() => (this.#loading = null));
+    return this.#loading;
+  }
+
+  async #load(client: Anthropic): Promise<void> {
     const { id } = this.spend;
     const since = this.activity.since();
     const [session, threads, events] = await Promise.all([
@@ -142,7 +170,7 @@ class Recording {
     }));
     return rows.map(({ thread, name, working }) => ({
       name,
-      role: roleOf(name),
+      ...kindOf(this.#config?.team ?? null, thread.parent_thread_id ? agentIdIn(agentName(thread) ?? "", this.spend.topic) : MANAGER),
       joinedAt: thread.created_at,
       state: working ? "working" : this.running && name === "Manager" ? "waiting" : !this.running && this.activity.stopReason === "budget_reached" ? "stopped" : "done",
       seconds: thread.usage?.active_seconds ?? null,
@@ -169,16 +197,13 @@ export class Office {
   readonly paths: Paths;
   readonly #o: OfficeOptions;
   sessions: SessionSpend[] = [];
-  /** What it is about: what the running session belongs to, else the active topic. */
-  project: LoadedProject | null = null;
   /** The active research topic. */
   topic: LoadedProject | null = null;
-  #shown: Recording | null = null;
-  /** Finished sessions that were watched again. They do not change. */
-  readonly #stories = new Map<string, Promise<Recording>>();
+  /** What was read of sessions, the one asked for last at the end. */
+  readonly #recordings = new Map<string, Recording>();
   /** Builds that are on their way to Vercel. */
   readonly #uploading = new Map<string, Promise<void>>();
-  #attention: string | null = null;
+  #building: { at: number; status: BuildingStatus; info: BuildingInfo } | null = null;
   #problem: string | null = null;
   #overviewAt = 0;
   #refreshing: Promise<void> | null = null;
@@ -193,26 +218,48 @@ export class Office {
   // -------------------------------------------------------------------------
   // Reading
 
-  /** Everything the browser shows, with what is new in the feed since `after`. */
-  async state(after: { session: string | null; seq: number; screens: number }): Promise<OfficeState> {
+  /**
+   * Everything the browser shows: the building, one floor, and one session on
+   * it. `after` says which session it knows already and how far.
+   */
+  async state(q: { floor?: string | null; pick?: string | null; after: { session: string | null; seq: number; screens: number } }): Promise<OfficeState> {
     const refreshed = this.#refresh();
     if (!this.#overviewAt) await refreshed; // later, the numbers of a moment ago will do
-    const shown = this.#shown;
-    const same = shown !== null && after.session === shown.spend.id;
+    let problem = this.#problem;
+    let building: BuildingStatus | null = null;
+    try {
+      building = this.#status().status;
+    } catch (e) {
+      problem = this.say((e as Error).message);
+    }
+    const open = building?.floors.filter((f) => !f.floor.closed) ?? [];
+    const floor = open.find((f) => f.floor.id === q.floor) ?? this.#busiest(open);
+    const spend = floor ? this.#sessionOn(floor, q.pick ?? null) : null;
+    let shown: Recording | null = null;
+    if (spend) {
+      shown = this.#record(spend);
+      const loading = this.#keepCurrent(shown);
+      if (!shown.loadedAt) await Promise.race([loading, new Promise((r) => setTimeout(r, PATIENCE_MS))]);
+      problem ??= this.#problem;
+    }
+    const ready = shown !== null && shown.loadedAt > 0 && shown.threads.length > 0;
+    const same = ready && q.after.session === shown!.spend.id;
     const topic = this.topic?.config;
+    const project = floor ? this.#projectOn(floor, spend) : null;
     return {
       timeZone: this.timeZone,
+      building: building && this.#status().info,
+      floor: floor?.floor.id ?? "",
       topic: topic ? { name: topic.name, title: topic.title, paused: Boolean(readState(this.paths, topic.name).paused) } : null,
-      session: shown?.threads.length ? this.#info(shown) : null,
-      feed: shown?.threads.length ? shown.feed.slice(same ? after.seq : 0) : [],
-      screens: shown?.threads.length ? shown.screens.items.slice(same ? after.screens : 0) : [],
-      team: this.#team(),
-      money: this.money(),
-      attention: this.#attention,
-      waiting: listBuilds(this.paths).filter((name) => this.planWaits(name)),
-      canContinue: this.sessions.some((s) => this.#mayContinue(s)),
-      publishes: Boolean(this.project?.config.results_repository),
-      problem: this.#problem,
+      session: ready ? this.#info(shown!) : null,
+      loading: shown !== null && !shown.loadedAt,
+      feed: ready ? shown!.feed.slice(same ? q.after.seq : 0) : [],
+      screens: ready ? shown!.screens.items.slice(same ? q.after.screens : 0) : [],
+      money: floor && this.#overviewAt ? this.#money(floor, project, spend && isActive(spend) ? spend.id : undefined) : null,
+      attention: floor ? this.#attention(floor, project, Boolean(spend && isActive(spend))) : `There is no topic yet. Create one under "${MENUS.research}".`,
+      canContinue: floor !== undefined && sessionsOn(this.paths, this.sessions, floor.floor.id).some((s) => this.#mayContinue(s)),
+      publishes: Boolean(this.any?.config.results_repository),
+      problem,
     };
   }
 
@@ -220,7 +267,8 @@ export class Office {
   async reload(): Promise<void> {
     await this.#refreshing;
     this.#overviewAt = 0;
-    if (this.#shown) this.#shown.loadedAt = 0;
+    this.#building = null;
+    for (const r of this.#recordings.values()) if (r.running) r.loadedAt = 0;
     await this.#refresh();
   }
 
@@ -228,20 +276,6 @@ export class Office {
     this.#refreshing ??= (async () => {
       try {
         if (Date.now() - this.#overviewAt >= OVERVIEW_EVERY_MS) await this.#loadOverview();
-        const shown = this.#shown;
-        if (shown && (!shown.loadedAt || (shown.running && Date.now() - shown.loadedAt >= SESSION_EVERY_MS))) {
-          const wasRunning = shown.loadedAt > 0 && shown.running;
-          await shown.load(this.client);
-          this.sessions = this.sessions.map((s) => (s.id === shown.spend.id ? shown.spend : s));
-          const steps = shown.loadSteps(this.client);
-          if (!shown.running) {
-            if (!(await steps)) shown.loadedAt = 0; // else nothing would ask for them again
-            if (wasRunning) {
-              this.#overviewAt = 0;
-              void downloadOutputs(this.client, this.paths, shown.spend.topic!, shown.spend.id).catch(() => {});
-            }
-          }
-        }
         this.#problem = null;
       } catch (e) {
         this.#problem = `Could not reach Anthropic: ${describeApiError(e)}. Trying again.`;
@@ -251,37 +285,156 @@ export class Office {
     return this.#refreshing;
   }
 
-  /** Topic, spending, and which session to show: the running one, else the latest. The same choice as in the CLI. */
   async #loadOverview(): Promise<void> {
     const { paths } = this;
-    const name = activeTopic(paths) ?? listTopics(paths).find((t) => t !== EXPLORATION_TOPIC) ?? listBuilds(paths)[0];
-    if (!name) {
-      this.#attention = `There is no topic yet. Create one under "${MENUS.research}".`;
-      this.#overviewAt = Date.now();
+    const name = activeTopic(paths) ?? listTopics(paths).find((t) => t !== EXPLORATION_TOPIC);
+    this.topic = name && !this.isBeside(name) ? loadProject(paths, name) : null;
+    this.sessions = await listLabSessions(this.client, paths);
+    this.#overviewAt = Date.now();
+    this.#building = null;
+  }
+
+  /** Read a session again when it is time to. */
+  async #keepCurrent(r: Recording): Promise<void> {
+    if (r.loadedAt && (!r.running || Date.now() - r.loadedAt < SESSION_EVERY_MS)) return;
+    const wasRunning = r.loadedAt > 0 && r.running;
+    try {
+      await r.load(this.client);
+    } catch (e) {
+      this.#problem = `Could not reach Anthropic: ${describeApiError(e)}. Trying again.`;
       return;
     }
-    this.sessions = await listLabSessions(this.client, paths);
-    const known = this.sessions.filter((s) => s.topic && listProjects(paths).includes(s.topic));
-    const running = known.find(isActive);
-    this.project = loadProject(paths, running?.topic ?? name);
-    this.topic = this.isBeside(name) ? null : loadProject(paths, name);
-    const next = running ?? known.find((s) => s.topic === name || this.isBeside(s.topic!)) ?? null;
-    if (next?.id !== this.#shown?.spend.id) this.#shown = next && new Recording(next);
-    else if (next && this.#shown && next.status !== this.#shown.spend.status) this.#shown.loadedAt = 0;
+    this.sessions = this.sessions.map((s) => (s.id === r.spend.id ? r.spend : s));
+    const steps = r.loadSteps(this.client);
+    if (r.running) return;
+    void steps.then((all) => {
+      if (!all) r.loadedAt = 0; // else nothing would ask for them again
+      r.complete = all;
+    });
+    if (wasRunning) {
+      this.#overviewAt = 0;
+      void downloadOutputs(this.client, this.paths, r.spend.topic!, r.spend.id).catch(() => {});
+    }
+  }
 
-    const topic = this.project.config.name;
-    const needs = running ? null : this.teamNeeds(this.project);
-    const errors = this.project.findings.filter((f) => f.severity === "error");
-    this.#attention = errors.length
-      ? `${this.project.file} has problems: ${errors.map((f) => f.message).join("; ")}`
-      : needs === "setup"
-        ? "This topic's team is not set up in your Anthropic account yet. That is free, and offered when you start a session."
-        : needs === "update"
-          ? "Settings, rules or instructions changed. The team gets them in a free update, offered when you start a session."
-          : !running && readState(paths, topic).paused
-            ? `This topic is paused, so it starts no sessions. You can resume it under "${PLACES.resume.menu}".`
-            : null;
-    this.#overviewAt = Date.now();
+  // -------------------------------------------------------------------------
+  // The building and its floors
+
+  /** The numbers move as fast as the sessions are read, not with every question. */
+  #status(): { status: BuildingStatus; info: BuildingInfo } {
+    if (this.#building && Date.now() - this.#building.at < SESSION_EVERY_MS) return this.#building;
+    const status = buildingStatus(this.paths, this.sessions);
+    const info: BuildingInfo = {
+      floors: status.floors.map((f) => this.#floorInfo(f)),
+      sessionUsd: status.limits.sessionUsd,
+      todayUsd: status.todayUsd,
+      dailyUsd: status.limits.dailyUsd,
+      monthUsd: status.monthUsd,
+      monthlyUsd: status.limits.monthlyUsd,
+      runningUsd: status.runningUsd,
+      scheduledTodayUsd: status.scheduled.todayUsd,
+      scheduledMonthUsd: status.scheduled.monthUsd,
+      leftTodayUsd: status.leftTodayUsd,
+      leftMonthUsd: status.leftMonthUsd,
+    };
+    this.#building = { at: Date.now(), status, info };
+    return this.#building;
+  }
+
+  #floorInfo({ floor, projects, atWork, spend }: FloorStatus): FloorInfo {
+    const agents: AgentInfo[] = [
+      { agent: MANAGER, role: MANAGER, color: null, name: "Manager", job: null, can: [], count: 1, ...floor.manager },
+      ...Object.entries(floor.agents).map(([id, a]) => ({ ...kindOf(floor, id), name: a.name, job: a.job ?? null, can: a.can ?? [], count: a.count, model: a.model, effort: a.effort })),
+    ];
+    return {
+      id: floor.id,
+      name: floor.name,
+      work: floor.work,
+      closed: floor.closed ?? null,
+      agents,
+      houseRules: floor.house_rules ?? "",
+      atWork: atWork.map((s) => ({ id: s.id, title: this.#titleOf(s.topic!), costUsd: s.listCostUsd, capUsd: s.budgetUsd })),
+      ...spend,
+      sessionUsd: floor.budget.session_usd ?? null,
+      monthlyUsd: floor.budget.monthly_usd ?? null,
+      waiting: projects.filter((name) => isBuild(this.paths, name) && this.planWaits(name)),
+      used: projects.length > 0,
+    };
+  }
+
+  #titleOf(name: string): string {
+    try {
+      return loadProject(this.paths, name).config.title;
+    } catch {
+      return name; // its settings have a problem; what it costs can still be seen
+    }
+  }
+
+  /** Where to look first: where someone is at work, else where someone worked last. */
+  #busiest(open: FloorStatus[]): FloorStatus | undefined {
+    const known = this.sessions.filter((s) => s.topic && open.some((f) => f.projects.includes(s.topic!)));
+    const last = known.find(isActive) ?? known[0];
+    return open.find((f) => last && f.projects.includes(last.topic!)) ?? open[0];
+  }
+
+  /** The one the owner picked, the one at work, or the last one. */
+  #sessionOn({ floor, projects }: FloorStatus, pick: string | null): SessionSpend | null {
+    const own = this.sessions.filter((s) => s.topic && projects.includes(s.topic));
+    const mine = floor.work === "research" ? own.filter((s) => s.topic === this.topic?.config.name || this.isBeside(s.topic!)) : own;
+    return own.find((s) => s.id === pick) ?? own.find(isActive) ?? mine[0] ?? null;
+  }
+
+  /** What a floor is about: what its session belongs to, or the research topic. */
+  #projectOn({ floor }: FloorStatus, spend: SessionSpend | null): LoadedProject | null {
+    if (floor.work === "research" && !(spend && isActive(spend)) && this.topic) return this.topic;
+    try {
+      return spend ? loadProject(this.paths, spend.topic!) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  #money({ floor }: FloorStatus, project: LoadedProject | null, except: string | undefined): Money {
+    if (project) return this.moneyFor(project, except);
+    const { status } = this.#status();
+    const own = status.floors.find((f) => f.floor.id === floor.id)!.spend;
+    const ofFloor = floor.budget.monthly_usd === undefined ? Infinity : floor.budget.monthly_usd - own.monthUsd - own.runningUsd;
+    return { todayUsd: status.todayUsd, dailyUsd: status.limits.dailyUsd, runningUsd: status.runningUsd, leftTodayUsd: status.leftTodayUsd, leftMonthUsd: Math.max(0, Math.min(status.leftMonthUsd, ofFloor)), sessionUsd: floor.budget.session_usd ?? status.limits.sessionUsd };
+  }
+
+  #attention({ floor }: FloorStatus, project: LoadedProject | null, running: boolean): string | null {
+    if (running) return null;
+    if (floor.work !== "research") return null;
+    if (!project) return `There is no topic yet. Create one under "${MENUS.research}".`;
+    const errors = project.findings.filter((f) => f.severity === "error");
+    if (errors.length) return `${project.file} has problems: ${errors.map((f) => f.message).join("; ")}`;
+    const needs = this.teamNeeds(project);
+    if (needs === "setup") return "This topic's team is not set up in your Anthropic account yet. That is free, and offered when you start a session.";
+    if (needs === "update") return "Settings, rules or instructions changed. The team gets them in a free update, offered when you start a session.";
+    return readState(this.paths, project.config.name).paused ? `This topic is paused, so it starts no sessions. You can resume it under "${PLACES.resume.menu}".` : null;
+  }
+
+  // -------------------------------------------------------------------------
+  // Sessions
+
+  #record(spend: SessionSpend): Recording {
+    let r = this.#recordings.get(spend.id);
+    if (!r) {
+      let config: ProjectConfig | null = null;
+      try {
+        config = loadProject(this.paths, spend.topic!).config;
+      } catch {
+        // Its settings have a problem; the session can still be watched.
+      }
+      r = new Recording(spend, config);
+    } else if (spend.status !== r.spend.status) {
+      r.spend = spend;
+      r.loadedAt = 0;
+    }
+    this.#recordings.delete(spend.id);
+    this.#recordings.set(spend.id, r);
+    for (const oldest of [...this.#recordings.keys()].slice(0, -MAX_RECORDINGS)) this.#recordings.delete(oldest);
+    return r;
   }
 
   #info(r: Recording): SessionInfo {
@@ -291,7 +444,7 @@ export class Office {
     try {
       project = loadProject(this.paths, spend.topic!);
     } catch {
-      // Its settings have a problem; the session can still be watched.
+      // As above.
     }
     return {
       id: spend.id,
@@ -312,37 +465,25 @@ export class Office {
 
   /** A session from its beginning, to watch it again. */
   async story(id: string): Promise<Story> {
-    const r = await this.#recording(id);
+    const r = await this.#whole(id);
     return { session: this.#info(r), feed: r.feed, screens: r.screens.items };
   }
 
   /** What was on the computers in a session. */
   async screens(id: string): Promise<Screens> {
-    return (await this.#recording(id)).screens;
+    const known = this.#recordings.get(id);
+    return (known?.loadedAt ? known : await this.#whole(id)).screens;
   }
 
-  async #recording(id: string): Promise<Recording> {
-    if (this.#shown?.spend.id === id) return this.#shown;
-    const known = this.#stories.get(id);
-    if (known) return known;
+  async #whole(id: string): Promise<Recording> {
     const spend = this.sessions.find((s) => s.id === id && s.topic);
     if (!spend) throw new Error("that session is not one of EverLoop's recent sessions");
-    const loading = (async () => {
-      const r = new Recording(spend);
-      await r.load(this.client);
-      if (!(await r.loadSteps(this.client))) throw new Error("the session could not be loaded completely. Try again");
-      return r;
-    })();
-    this.#stories.set(id, loading);
-    for (const oldest of [...this.#stories.keys()].slice(0, -MAX_STORIES)) this.#stories.delete(oldest);
-    try {
-      const r = await loading;
-      if (r.running) this.#stories.delete(id); // it still changes
-      return r;
-    } catch (e) {
-      this.#stories.delete(id);
-      throw e;
-    }
+    const r = this.#record(spend);
+    if (r.complete && !r.running) return r;
+    if (!r.loadedAt || r.running) await r.load(this.client);
+    if (!(await r.loadSteps(this.client))) throw new Error("the session could not be loaded completely. Try again");
+    r.complete = !r.running;
+    return r;
   }
 
   // -------------------------------------------------------------------------
@@ -366,41 +507,35 @@ export class Office {
     return { ...about, ...(await readPreview(o)) };
   }
 
-  #team(): OfficeState["team"] {
-    if (!this.project) return [];
-    const c = this.project.config;
-    return [
-      { role: "manager", name: "Manager" },
-      ...teamRoles(c).flatMap((role) => Array.from({ length: memberSettings(c, role).count }, (_, i) => ({ role, name: i ? `${capitalized(role)} ${i + 1}` : capitalized(role) }))),
-    ];
-  }
-
   // -------------------------------------------------------------------------
   // Facts that the actions need too
 
   get timeZone(): string {
-    return this.project?.config.schedule.timezone ?? "UTC";
+    return this.#building?.status.limits.timeZone ?? this.any?.config.schedule.timezone ?? "UTC";
   }
 
-  money(): Money | null {
-    if (!this.project || !this.#overviewAt) return null;
-    const { name, budget, schedule } = this.project.config;
-    const spend = summarizeSpend(this.sessions, readExternalSpend(this.paths, name), schedule.timezone);
-    const reserved = scheduleReservation(this.paths);
-    return {
-      todayUsd: spend.todayUsd,
-      dailyUsd: budget.daily_usd,
-      monthUsd: spend.monthUsd,
-      monthlyUsd: budget.monthly_usd,
-      leftTodayUsd: budget.daily_usd - spend.todayUsd - reserved.todayUsd,
-      leftMonthUsd: budget.monthly_usd - spend.monthUsd - reserved.monthUsd,
-      sessionUsd: budget.session_usd,
-    };
+  /** For questions that are not about one topic, but need one all the same. */
+  get any(): LoadedProject | null {
+    if (this.topic) return this.topic;
+    for (const name of listProjects(this.paths)) {
+      try {
+        return loadProject(this.paths, name);
+      } catch {
+        // The next one, then.
+      }
+    }
+    return null;
   }
 
-  /** The session that is running now. */
-  running(): SessionSpend | null {
-    return this.sessions.find(isActive) ?? null;
+  /** `except`: the session whose own cap is about to change. */
+  moneyFor(project: LoadedProject, except?: string): Money {
+    const m = moneyLeft(this.paths, project, this.sessions, except);
+    return { todayUsd: m.spent, dailyUsd: m.daily, runningUsd: m.running, leftTodayUsd: Math.max(0, m.today), leftMonthUsd: Math.max(0, m.month), sessionUsd: project.config.budget.session_usd };
+  }
+
+  /** The session that works on a topic or build now. */
+  runningOn(topic: string): SessionSpend | null {
+    return this.sessions.find((s) => s.topic === topic && isActive(s)) ?? null;
   }
 
   /** Exploring and builds are used beside the active topic, without switching to them. */
@@ -419,7 +554,8 @@ export class Office {
     const st = readState(this.paths, topic);
     return {
       team: this.teamNeeds(project),
-      running: this.running() !== null,
+      running: this.runningOn(topic) !== null,
+      money: this.moneyFor(project),
       publishing: repo && !resultsToken(project) ? `${repo.token_env} is not set in .env, so the team cannot publish to ${repo.url}.` : null,
       scheduledUsd: st.paused && st.deployment_id && st.schedule ? st.schedule.session_usd : null,
     };
@@ -447,22 +583,23 @@ export class Office {
   }
 
   #mayContinue(s: SessionSpend): boolean {
-    return s.topic !== null && listProjects(this.paths).includes(s.topic) && canContinue(s);
+    return s.topic !== null && listProjects(this.paths).includes(s.topic) && canContinue(s) && !this.runningOn(s.topic);
   }
 
-  rows(): SessionRow[] {
-    const known = listProjects(this.paths);
+  /** Newest first, of one floor or of the whole building. */
+  rows(floor: string | null): SessionRow[] {
+    const known = new Map(listProjects(this.paths).map((name) => [name, floorIdOf(this.paths, name)]));
     return this.sessions
-      .filter((s) => s.topic && known.includes(s.topic))
+      .filter((s) => s.topic && known.has(s.topic) && (!floor || known.get(s.topic) === floor))
       .map((s) => {
         const file = join(projectStateDir(this.paths, s.topic!), "sessions", s.id, "brief.md");
         const summary = existsSync(file) ? inShort(readFileSync(file, "utf8")) : null;
-        return { id: s.id, topic: s.topic!, createdAt: s.createdAt, running: isActive(s), costUsd: s.listCostUsd, summary: summary && firstLine(summary), canContinue: this.#mayContinue(s) };
+        return { id: s.id, topic: s.topic!, floor: known.get(s.topic!) ?? null, createdAt: s.createdAt, running: isActive(s), costUsd: s.listCostUsd, summary: summary && firstLine(summary), canContinue: this.#mayContinue(s) };
       });
   }
 
-  async brief(id?: string): Promise<string> {
-    const s = this.sessions.find((x) => (id ? x.id === id : x.id === this.#shown?.spend.id));
+  async brief(id: string): Promise<string> {
+    const s = this.sessions.find((x) => x.id === id);
     if (!s?.topic) throw new Error("there is no session yet");
     return (await writeBrief(this.client, this.paths, loadProject(this.paths, s.topic), s)).markdown;
   }
@@ -498,10 +635,3 @@ export class Office {
 function agentName(t: Thread): string | null {
   return "name" in t.agent ? t.agent.name : null;
 }
-
-function roleOf(name: string): Role {
-  const role = /^[A-Za-z]+/.exec(name)?.[0].toLowerCase();
-  return role === "manager" || role === "researcher" || role === "designer" || role === "tester" ? role : "developer";
-}
-
-const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);

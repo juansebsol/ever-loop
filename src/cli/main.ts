@@ -1,4 +1,5 @@
 import { ConfigError } from "../config/load.ts";
+import { FloorError } from "../floors.ts";
 import { TopicError } from "../topics.ts";
 import { describeApiError } from "../anthropic/client.ts";
 import { createClient } from "../anthropic/client.ts";
@@ -10,7 +11,7 @@ import Anthropic from "@anthropic-ai/sdk";
 
 const VERSION = "0.1.0";
 
-const GROUPS = ["Work", "Topics", "Inspect", "Money and schedule", "Setup"] as const;
+const GROUPS = ["Work", "Floors", "Topics", "Inspect", "Money and schedule", "Setup"] as const;
 
 interface CommandSpec {
   run: (ctx: cmd.Ctx) => Promise<void>;
@@ -22,13 +23,18 @@ interface CommandSpec {
 export const COMMANDS: Record<string, CommandSpec> = {
   run: { run: cmd.cmdRun, usage: 'run [topic] [--note "TEXT"] [--cap USD] [--ignore-daily] [--dry-run] [--no-watch] [--no-repo]', summary: "Start a session in Anthropic's cloud", group: "Work" },
   explore: { run: cmd.cmdExplore, usage: 'explore [--about "AREA"] [--cap USD] [--ignore-daily] [--dry-run] [--no-watch] [--no-repo]', summary: "Start a session that looks for new topics", group: "Work" },
-  build: { run: cmd.cmdBuild, usage: 'build [list] | build new <name> --goal "TEXT" [--title T] [--must "TEXT"] [--style "TEXT"] [--files FOLDER] [--repo URL] [--ask-first] | build plan <name> | build change <name> "TEXT" --cap USD | build continue <name> --cap USD [--note "TEXT"] | build approve <name> --cap USD [--note "TEXT"]', summary: "Have the team plan, design, build and test something", group: "Work" },
+  build: { run: cmd.cmdBuild, usage: 'build [list] | build new <name> --goal "TEXT" [--floor ID] [--title T] [--must "TEXT"] [--style "TEXT"] [--files FOLDER] [--repo URL] [--ask-first] | build plan <name> | build change <name> "TEXT" --cap USD | build continue <name> --cap USD [--note "TEXT"] | build approve <name> --cap USD [--note "TEXT"]', summary: "Have the team plan, design, build and test something", group: "Work" },
   preview: { run: cmd.cmdPreview, usage: "preview [build] [--public]", summary: "Put a build's website on Vercel and get a link to it", group: "Work" },
   continue: { run: cmd.cmdContinue, usage: 'continue [topic] [session] --wrap-up | --add USD  [--note "TEXT"] [--ignore-daily] [--no-watch]', summary: "Continue a stopped session: finish it up, or give it more money", group: "Work" },
   watch: { run: cmd.cmdWatch, usage: "watch [topic] [session]", summary: "Follow a session live (Ctrl-C detaches)", group: "Work" },
   tell: { run: cmd.cmdTell, usage: 'tell [topic] "TEXT" [--now]', summary: "Send a message to the session that is running", group: "Work" },
   stop: { run: cmd.cmdStop, usage: "stop [topic]", summary: "Stop the running session; it can be continued", group: "Work" },
   demo: { run: cmd.cmdDemo, usage: "demo [topic] [--quick] [--frames N]", summary: "Run the experiment harness offline with local memory", group: "Work" },
+
+  floors: { run: cmd.cmdFloors, usage: "floors", summary: "The whole building: who is at work, and what every floor spent", group: "Floors" },
+  floor: { run: cmd.cmdFloor, usage: cmd.FLOOR_USAGE.map((u) => u.replace("everloop ", "")).join(" | "), summary: "One floor and its team: add, change or remove agents, choose their models", group: "Floors" },
+  models: { run: cmd.cmdModels, usage: "models", summary: "The models you can choose, with their prices", group: "Floors" },
+  limits: { run: cmd.cmdLimits, usage: "limits [--session USD] [--daily USD] [--monthly USD] [--yes]", summary: "How much all floors together may spend", group: "Money and schedule" },
 
   topic: { run: cmd.cmdTopic, usage: 'topic [list] | topic new <name> --goal "TEXT" [--title T] [--question Q] | topic new [name] --from IDEA-ID | topic switch <name> [--yes]', summary: "List, create or switch research topics", group: "Topics" },
   rules: { run: cmd.cmdRules, usage: 'rules [manager|researcher|designer|developer|tester] [--add "TEXT"] [--remove NUMBER]', summary: "Your own rules for each role, such as which frameworks to use", group: "Topics" },
@@ -52,7 +58,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
   login: { run: cmd.cmdLogin, usage: "login", summary: "Explain and verify Anthropic credentials", group: "Setup" },
   doctor: { run: cmd.cmdDoctor, usage: "doctor [topic]", summary: "Check tools, credentials, settings and the results repository", group: "Setup" },
   provision: { run: cmd.cmdProvision, usage: "provision [topic] [--dry-run]", summary: "Create or update a topic's team and memory (free)", group: "Setup" },
-  prompt: { run: cmd.cmdPrompt, usage: "prompt [topic] [manager|researcher|developer]", summary: "Print a team member's instructions", group: "Setup" },
+  prompt: { run: cmd.cmdPrompt, usage: "prompt [topic] [agent]", summary: "Print a team member's instructions", group: "Setup" },
   agents: { run: cmd.cmdAgents, usage: "agents", summary: "List EverLoop agents in the workspace", group: "Setup" },
   providers: { run: cmd.cmdProviders, usage: "providers [simulate]", summary: "GPU providers, hardware and prices", group: "Setup" },
   schema: { run: cmd.cmdSchema, usage: "schema", summary: "Write schemas/experiment.schema.json", group: "Setup" },
@@ -79,7 +85,7 @@ function help(): void {
 export function parseArgv(argv: string[]): { args: string[]; flags: cmd.Flags } {
   const args: string[] = [];
   const flags: cmd.Flags = {};
-  const valueFlags = new Set(["note", "title", "out", "frames", "goal", "question", "from", "about", "cap", "add", "must", "style", "files", "repo", "remove"]);
+  const valueFlags = new Set(["note", "title", "out", "frames", "goal", "question", "from", "about", "cap", "add", "must", "style", "files", "repo", "remove", "floor", "team", "name", "job", "can", "role", "model", "effort", "count", "monthly", "session", "daily"]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === "--") {
@@ -138,7 +144,7 @@ async function main(argv: string[]): Promise<number> {
     await spec.run({ paths, args, flags });
     return 0;
   } catch (e) {
-    if (e instanceof UserError || e instanceof TopicError) {
+    if (e instanceof UserError || e instanceof TopicError || e instanceof FloorError) {
       err(`${c.red("error")} ${e.message}`);
       return 1;
     }

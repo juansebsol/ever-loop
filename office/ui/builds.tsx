@@ -1,27 +1,31 @@
 import { FileText, FolderOpen, FolderPlus, MonitorPlay, NotebookText, Plus, ScrollText } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { PLACES } from "../../src/cli/live/menu.ts";
-import type { Ready } from "../server/types.ts";
+import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
+import type { FloorInfo, Ready } from "../server/types.ts";
 import { readList } from "./api.ts";
 import { Loaded, Menu, nameOf, Prose, Sections, usd, useLoaded } from "./bits.tsx";
 import { useOffice } from "./context.ts";
-import { Choices, Spend, TextField } from "./forms.tsx";
-import { asName, SendButton } from "./Panel.tsx";
+import { Choices, SendButton, Spend, TextField } from "./forms.tsx";
+import { asName } from "./Panel.tsx";
 
 /** Builds, and starting sessions of any kind. */
 
-export function Builds() {
+/** A floor for websites and apps builds things. Every other one does jobs. */
+export const jobOn = (floor: FloorInfo | null) => (floor?.work === "anything" ? { one: "job", many: "Jobs", start: "Give the team a job" } : { one: "build", many: MENUS.builds as string, start: PLACES["build new"].label as string });
+
+export function Builds({ floor }: { floor: FloorInfo }) {
   const { go } = useOffice();
-  const builds = useLoaded(() => readList("builds"), "builds");
+  const builds = useLoaded(() => readList("builds", { floor: floor.id }), `${floor.id} ${floor.atWork.length}`);
   return (
     <>
-      <Menu entries={[{ label: PLACES["build new"].label, icon: Plus, main: true, about: "You describe it. Free, until the team starts.", onChoose: () => go({ at: "new-build" }) }]} />
+      <Menu entries={[{ label: jobOn(floor).start, icon: Plus, main: true, about: "You describe it. Free, until the team starts.", onChoose: () => go({ at: "new-build" }) }]} />
       <Loaded from={builds}>{(list) => <Menu entries={list.map((b) => ({ label: b.title, hint: b.state, about: b.problem ?? (b.title.toLowerCase().replaceAll(" ", "-") === b.name ? undefined : b.name), onChoose: () => go({ at: "build", name: b.name }) }))} />}</Loaded>
     </>
   );
 }
 
-export function NewBuild() {
+export function NewBuild({ floor }: { floor: FloorInfo }) {
+  const word = jobOn(floor).one;
   const { state, act, go } = useOffice();
   const [goal, setGoal] = useState("");
   const [name, setName] = useState("");
@@ -39,11 +43,11 @@ export function NewBuild() {
       onSubmit={(e) => {
         e.preventDefault();
         if (missing) return;
-        void act({ action: "new-build", name, goal, askFirst: way === "plan", ...(place === "own" ? { repository: repository.trim() } : {}) }, "back").then((ok) => ok && go({ at: "build", name }));
+        void act({ action: "new-build", floor: floor.id, name, goal, askFirst: way === "plan", ...(place === "own" ? { repository: repository.trim() } : {}) }, "back").then((ok) => ok && go({ at: "build", name }));
       }}
     >
-      <TextField label="What should the team build?" hint="What it is, who it is for, what it must have, and sites or styles you like. Write as much as you want, or paste your whole prompt." long={9} value={goal} onChange={setGoal} />
-      <TextField label="A short name" hint="Lowercase letters, numbers and dashes." placeholder="bakery-site" value={name} onChange={(v) => setName(asName(v))} />
+      <TextField label={word === "job" ? "What should the team do?" : "What should the team build?"} hint={word === "job" ? "What you need, what it is for, who will read it, and anything it must know. Write as much as you want." : "What it is, who it is for, what it must have, and sites or styles you like. Write as much as you want, or paste your whole prompt."} long={9} value={goal} onChange={setGoal} />
+      <TextField label="A short name" hint="Lowercase letters, numbers and dashes." placeholder={word === "job" ? "spring-campaign" : "bakery-site"} value={name} onChange={(v) => setName(asName(v))} />
       <Choices
         label="How should the team work?"
         value={way}
@@ -54,23 +58,24 @@ export function NewBuild() {
         ]}
       />
       <Choices
-        label="Where should the code go?"
+        label={word === "job" ? "Where should the results go?" : "Where should the code go?"}
         value={place}
         onChange={setPlace}
         options={[
           state.publishes ? { value: "shared", label: "Into your results repository", about: "In a folder of its own, with the date and the name" } : { value: "shared", label: "Only into the session's files", about: "No results repository is connected" },
-          { value: "own", label: "Into a repository of its own", about: "Better for work you hand over, such as a client's website" },
+          { value: "own", label: "Into a repository of its own", about: "Better for work you hand over to somebody" },
         ]}
       />
       {place === "own" && <TextField label="Its address on GitHub" hint="Create it with a README first, and allow your EverLoop token to write to it." placeholder="https://github.com/you/bakery-site" value={repository} onChange={setRepository} />}
       <p>Saving is free and starts nothing. You can add files, such as a logo or photos, in the next step.</p>
-      <SendButton label="Save the build" missing={missing} />
+      <SendButton label={`Save the ${word}`} missing={missing} />
     </form>
   );
 }
 
 export function BuildView({ name }: { name: string }) {
-  const { go, act, session } = useOffice();
+  const { go, act, floor, session } = useOffice();
+  const word = jobOn(floor).one;
   // The plan and the state change when the team starts or stops.
   const build = useLoaded(() => readList("build", { of: name }), `${name} ${session?.id} ${session?.running}`);
   return (
@@ -84,16 +89,16 @@ export function BuildView({ name }: { name: string }) {
             {!b.running && (
               <Menu
                 entries={[
-                  !b.lastSession && { label: "Start the team", main: true, about: approved ? "You choose the amount. The manager does the rest." : "You choose the amount. Nothing is built before your yes.", onChoose: () => go({ at: "start-on", topic: name }) },
-                  b.lastSession !== null && b.plan !== null && !approved && { label: "Approve the plan, and build it", main: true, about: "You choose the amount.", onChoose: answer("approve") },
-                  b.lastSession !== null && (b.plan !== null || approved) && { label: approved ? "Ask for changes" : "Ask for changes to the plan", about: approved ? "The team changes what is built." : "The team changes it, and asks you again.", onChoose: answer("change") },
+                  !b.lastSession && { label: "Start the team", main: true, about: approved ? "You choose the amount. The manager does the rest." : "You choose the amount. Nothing is made before your yes.", onChoose: () => go({ at: "start-on", topic: name }) },
+                  b.lastSession !== null && b.plan !== null && !approved && { label: word === "job" ? "Approve the plan, and do it" : "Approve the plan, and build it", main: true, about: "You choose the amount.", onChoose: answer("approve") },
+                  b.lastSession !== null && (b.plan !== null || approved) && { label: approved ? "Ask for changes" : "Ask for changes to the plan", about: approved ? "The team changes what it made." : "The team changes it, and asks you again.", onChoose: answer("change") },
                   b.lastSession !== null && (approved || b.plan === null) && { label: approved ? "Go on" : "Go on planning", about: approved ? "With what is still open on the checklist." : "The session stopped before the plan was written.", onChoose: answer("more") },
                 ]}
               />
             )}
             <Menu
               entries={[
-                b.lastSession !== null && { label: PLACES.preview.label, icon: MonitorPlay, about: b.running ? "The website as far as the team has published it." : "The website the team made.", onChoose: () => go({ at: "preview", name }) },
+                b.lastSession !== null && word === "build" && { label: PLACES.preview.label, icon: MonitorPlay, about: b.running ? "The website as far as the team has published it." : "The website the team made.", onChoose: () => go({ at: "preview", name }) },
                 b.lastSession !== null && { label: "Open its pictures and files", icon: FolderOpen, about: "Copies them to this computer and opens the folder.", onChoose: () => void act({ action: "open-results", topic: name }, "stay") },
                 b.lastSession !== null && { label: "Read the brief", icon: FileText, about: "What the last session did.", onChoose: () => go({ at: "page", title: "Brief", query: { name: "brief", session: b.lastSession! } }) },
                 b.lastSession !== null && { label: "The team's notes", icon: NotebookText, about: "Everything it wrote down.", onChoose: () => go({ at: "notes", topic: name }) },
@@ -123,7 +128,7 @@ function WhenReady({ topic, children }: { topic: string; children(ready: Ready):
   return (
     <Loaded from={ready}>
       {(r) => {
-        if (r.running) return <p>A session is running, and only one can run at a time. Wrap it up or stop it first; you can continue it later.</p>;
+        if (r.running) return <p>The team is working on {nameOf(topic)} already. Two sessions at once would write the same notes. You can raise its cap, or start something else beside it.</p>;
         if (r.team) {
           return (
             <div className="form">
@@ -154,16 +159,16 @@ export function StartOn({ topic }: { topic: string }) {
     <WhenReady topic={topic}>
       {(ready) =>
         exploring || research ? (
-          <Spend label="How much may this session spend at most?" question={(n) => `Start a session on ${nameOf(topic)} that may spend up to ${usd(n)}?`} yes="Yes, start it" button="Start the session" warning={without(ready)} onSpend={start(ready.publishing !== null)}>
+          <Spend money={ready.money} label="How much may this session spend at most?" question={(n) => `Start a session on ${nameOf(topic)} that may spend up to ${usd(n)}?`} yes="Yes, start it" button="Start the session" warning={without(ready)} onSpend={start(ready.publishing !== null)}>
             <TextField label={exploring ? "An area you are curious about?" : "Anything it should focus on?"} hint={exploring ? "Leave empty to let the team look anywhere." : "Leave empty to follow the backlog and your direction."} long={3} value={note} onChange={setNote} />
           </Spend>
         ) : (
           <Loaded from={build}>
             {(b) =>
               b?.planning ? (
-                <Spend label="How much may planning cost at most? You decide about building when you have the plan." suggested={5} question={(n) => `Let the team plan ${topic} for up to ${usd(n)}? It builds nothing before you say yes to the plan.`} yes="Yes, start" button="Start planning" warning={without(ready)} onSpend={start(ready.publishing !== null)} />
+                <Spend money={ready.money} label="How much may planning cost at most? You decide about the rest when you have the plan." suggested={5} question={(n) => `Let the team plan ${topic} for up to ${usd(n)}? It makes nothing before you say yes to the plan.`} yes="Yes, start" button="Start planning" warning={without(ready)} onSpend={start(ready.publishing !== null)} />
               ) : (
-                <Spend label="How much may the whole job cost at most?" question={(n) => `Let the team make ${topic} from start to finish, for up to ${usd(n)}?`} yes="Yes, start" button="Start the team" warning={without(ready)} onSpend={start(ready.publishing !== null)} />
+                <Spend money={ready.money} label="How much may the whole job cost at most?" question={(n) => `Let the team make ${topic} from start to finish, for up to ${usd(n)}?`} yes="Yes, start" button="Start the team" warning={without(ready)} onSpend={start(ready.publishing !== null)} />
               )
             }
           </Loaded>
@@ -177,7 +182,7 @@ export function Answer({ name, kind, approved }: { name: string; kind: "approve"
   const { act, back } = useOffice();
   const [note, setNote] = useState("");
   const ask = {
-    approve: { label: "Anything to add, or answers to its questions?", hint: "Leave it empty to go with the plan and what it suggests.", question: (n: number) => `Approve the plan and let the team build ${name} for up to ${usd(n)}?`, yes: "Yes, build it", button: "Approve and build", suggested: undefined },
+    approve: { label: "Anything to add, or answers to its questions?", hint: "Leave it empty to go with the plan and what it suggests.", question: (n: number) => `Approve the plan and let the team make ${name} for up to ${usd(n)}?`, yes: "Yes, go ahead", button: "Approve the plan", suggested: undefined },
     change: { label: approved ? "What should change?" : "What should change in the plan?", hint: "Name everything at once. The team reads this as it is.", question: (n: number) => `Let the team ${approved ? "make these changes" : "change the plan"} for up to ${usd(n)}?`, yes: "Yes, go on", button: "Ask for the changes", suggested: approved ? 5 : 2 },
     more: { label: "Anything it should do first?", hint: "Leave it empty to let it go on where it stopped.", question: (n: number) => `Let the team ${approved ? "go on" : "go on planning"} for up to ${usd(n)}?`, yes: "Yes, go on", button: approved ? "Go on" : "Go on planning", suggested: approved ? 5 : 2 },
   }[kind];
@@ -185,7 +190,8 @@ export function Answer({ name, kind, approved }: { name: string; kind: "approve"
     <WhenReady topic={name}>
       {(ready) => (
         <Spend
-          label={kind === "approve" ? "How much may building it cost at most?" : "How much may that cost at most?"}
+          money={ready.money}
+          label={kind === "approve" ? "How much may the work cost at most?" : "How much may that cost at most?"}
           suggested={ask.suggested}
           question={ask.question}
           yes={ask.yes}

@@ -95,7 +95,17 @@ test("spend and running sessions of other topics count against the shared ceilin
   await assert.rejects(start, PreflightError);
   other.usage = { list_cost: { amount: "0" } };
   other.status = "running";
-  await assert.rejects(start, /one session at a time/);
+  await assert.rejects(start, /\$10\.00 that sessions at work may still spend/, "a running session counts as if it had spent its whole cap");
+  other.budget = { max_list_cost: { amount: "400" } };
+  const start6 = (extra = {}) => startSession({ client: f.client, paths: p, project: video(p), capUsd: 6, ...extra });
+  assert.equal((await start6()).preflight.allowed, true, "two sessions at once are fine when both fit");
+  await assert.rejects(startSession({ client: f.client, paths: p, project: video(p), capUsd: 6.01 }), PreflightError);
+  other.budget = null;
+  await assert.rejects(start6({ ignoreDaily: true }), /without a cap/, "what it may spend is not known");
+  other.metadata.everloop_topic = "video-upscaling";
+  other.budget = { max_list_cost: { amount: "400" } };
+  await assert.rejects(start6(), /working on video-upscaling already/);
+  other.metadata.everloop_topic = "exploration";
 
   // A scheduled session may not carry our metadata; the manager's id identifies it.
   f.sessions.push(fakeSession({ id: "sesn_scheduled", agent: { id: "agent_manager" }, deployment_id: "depl_1" }));

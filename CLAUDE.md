@@ -15,10 +15,12 @@ image upscaler). Owner: experienced full-stack developer (TypeScript, Rust,
 Python), Apple Silicon Mac with mise, Windows PC with an RTX 3070 8 GB. New
 to Managed Agents: explain platform decisions in plain words. Say "topic"
 and "session" (one work shift), not "project" or "run"; internal type names
-still say project (`ProjectConfig`, `LoadedProject`).
+still say project (`ProjectConfig`, `LoadedProject`). A "floor" is a team with one
+kind of work; a floor is "clocked in" while a session on it can spend money.
 
 Three kinds of work (`mode`): `research`, `explore` (finds new topics) and
-`build` (makes something the owner describes, such as a client's website).
+`build` (makes something the owner describes, such as a client's website). On a floor
+whose `work` is `anything`, a build is called a job (texts, plans, reports).
 
 ## Owner's rules (do not relax without asking)
 
@@ -49,28 +51,33 @@ Three kinds of work (`mode`): `research`, `explore` (finds new topics) and
 ## Layout
 
 - `src/` TypeScript CLI (`src/cli/main.ts` entry, `commands.ts` all commands,
-  `live/` the live screen: `app.ts` state, menus and actions, `menu.ts` where
-  each command is in the menus, `view.ts` pure drawing, `activity.ts` events to
+  `live/` the live screen: `app.ts` state, menus and actions, `floors.ts` the menus about
+  floors, `menu.ts` where each command is in the menus, `view.ts` pure drawing, `activity.ts` events to
   clock, log and steps, `terminal.ts`).
-  `topics.ts` (active topic, direction, ideas), `builds.ts` (new builds, their
+  `floors.ts` (floors, their agents, the ready-made `TEAMS`), `building.ts` (limits and
+  spend of all floors, `moneyLeft`), `topics.ts` (active topic, direction, ideas), `builds.ts` (new builds, their
   files, `approvalOf`), `rules.ts` (the owner's rules), `github.ts` (repo check),
   `previews.ts` (a build's website on Vercel).
   Modules: `config` (schema, YAML loading, cron math), `budget` (policy,
   preflight, spend ledger), `anthropic` (client, provision, sessions,
-  deployments, prompt rendering, upload of the harness or of a build's files
-  (`attachment.ts`), pricing), `memory` (remote
+  deployments, prompt rendering, `roster.ts` (the team as the manager reads it), upload of
+  the harness or of a build's files (`attachment.ts`), pricing (also what the browser shows)), `memory` (remote
   and local backends, layout), `experiments` (record schema, ledger audit),
   `providers` (GPU interface, catalog, local simulation, trusted registry),
   `reports`.
 - `prompts/`: `manager.md`, `researcher.md`, `developer.md` (system prompts),
   `protocol-{research,explore}.md` (rendered into the manager's), and
   `kickoff-{research,explore}.md` (first message of a session). Builds have
-  their own set (`*-build.md`, also designer and tester). `shared-{cost,money,safety}.md`
+  their own set (`*-build.md`, also designer and tester), and so do jobs (`*-job.md`).
+  `member.md` surrounds the job of an agent the owner described. `shared-{cost,money,safety}.md`
   are part of both managers' instructions.
 - `rules/<role>.md`: the owner's rules, added to that role's instructions everywhere.
   They are the owner's text: add or change them only when asked.
-- `lab.yaml` (shared settings), merged under `topics/<name>/everloop.yaml`
-  (+ `memory-seed/`, `direction.md`). `topics/exploration` has `mode: explore`.
+- `floors/<id>.yaml`: a floor with its team, models, house rules and own limits, tracked in
+  git. The office and the CLI rewrite these files. Without the folder there are the two
+  starter floors (`STARTERS` in `floors.ts`), `websites` and `research`.
+- `lab.yaml` (shared settings), then the floor, then `topics/<name>/everloop.yaml`
+  (+ `memory-seed/`, `direction.md`), each over the one before. `topics/exploration` has `mode: explore`.
 - `builds/<name>/` (git-ignored, may be client work): `everloop.yaml`, `files/` from
   the owner, `approval.md`. Created by `createBuild()`, never by hand in the repo.
 - `research/video-upscaling/` Python harness `vreuse` (numpy only). Its
@@ -81,11 +88,11 @@ Three kinds of work (`mode`): `research`, `explore` (finds new topics) and
   its own `package.json`. `server.ts` is a Node server on 127.0.0.1 only: `server/`
   answers `/api/*` by importing `../src` directly, Next.js draws the page. `world/` is who
   walks where and says what, the floor plan and the light of each hour (no graphics,
-  tested). `scene/` draws it with three.js: `Room.tsx` furniture, `figure.ts` and
+  tested). `scene/` draws it with three.js: `Building.tsx` the closed floors, `Room.tsx` furniture, `figure.ts` and
   `Person.tsx` people, `portrait.ts` their pictures in the list, `Light.tsx` and
   `picture.ts` light and the finished picture, `fuse.ts` makes one mesh of all parts that
   never move. `server/screens.ts` keeps what was on the team's computers. `ui/` has the panels
-  and the opening (`Shutter.tsx`, `ClockIn.tsx`), `app/globals.css` all colors and sizes. `src/` knows nothing about it, and the CLI must not change for it.
+  (`floors.tsx`: building, floors, agents, models, limits) and the opening (`Shutter.tsx`, `ClockIn.tsx`), `app/globals.css` all colors and sizes. `src/` knows nothing about it.
 - `.everloop/` local state (git-ignored): `active-topic`,
   `topics/<name>/state.json` (resource ids, fingerprints, applied schedule),
   demo memory, mirror, outputs.
@@ -119,7 +126,8 @@ Three kinds of work (`mode`): `research`, `explore` (finds new topics) and
   CLI, so all limits hold there; the page asks for a yes that names the amount. It
   takes its menu names from `PLACES`, and a test fails if a command has no place in it.
   Try actions with `tests/fake-client.ts` and a copied workspace, never on the real account.
-  In `Room.tsx`, anything that moves or changes its look needs `userData={LIVE}`, or it
+  `planFor()` in `world/plan.ts` places the desks for any team (up to 12 besides the manager),
+  and `Stage` opens one floor at a time (`going`, `lid`). In `Room.tsx`, anything that moves or changes its look needs `userData={LIVE}`, or it
   stays as it was when the page opened.
 - Tests: `npm run check` (tsc, node:test, pytest). The TS suite also runs
   the Python harness and validates its records against the zod schema.
@@ -172,9 +180,23 @@ Three kinds of work (`mode`): `research`, `explore` (finds new topics) and
 - Memory store is the research memory; experiment records are JSON in it
   (compact copy; full record in session outputs).
 - Harness uploaded via Files API (re-uploaded only on content change).
-- Team: 1 manager (Opus 5.6), 2 researchers (Sonnet 5.6, no shell), 2
-  developers (Opus 5.6); builds also 1 designer (Opus 5.6) and 1 tester (Sonnet
-  5.6, no web). `teamRoles(c)` says who is in a team. Team counts are instructions, not platform limits.
+- Starter teams: 1 manager (Opus 5.6), 2 researchers (Sonnet 5.6, no shell), 2
+  developers (Opus 5.6); on Websites also 1 designer (Opus 5.6) and 1 tester (Sonnet
+  5.6, no web). `agentIds(c)` says who is in a team. Team counts are instructions, not platform limits.
+- Floors (December 2026, asked for by the owner: separate offices for separate groups of
+  agents, in one building). A floor groups topics and builds, and has the team: ready-made
+  roles (`like`) or agents the owner described (`job`, `can`: web, files, programs), each
+  with its own model and thinking level, prices beside the choice. Anthropic knows nothing
+  about floors. Closing one keeps everything (one never used is removed). Research and
+  exploration share the one `research` floor; every other floor gets work through the
+  build machinery (`floor:` in the build's settings). Agents are not given skills yet; the
+  owner wants that later.
+- Several sessions at once (December 2026, asked for by the owner, instead of the
+  one-session rule, which was EverLoop's own): each one at work counts as if it had spent
+  its whole cap (`runningReserve`). One without a cap blocks new ones. On the same topic or
+  build only one runs, because two would write the same memory.
+- Money is shown in two places on purpose: a floor shows its own, "The building" shows all
+  (the owner found both on one screen confusing).
 - Cost rules in the prompts (December 2026, after measuring the first session):
   the manager is woken only by finished work (developers keep `progress.md`
   and send one report under 250 words), does not read source code, and every
@@ -278,19 +300,19 @@ Three kinds of work (`mode`): `research`, `explore` (finds new topics) and
   The team never puts anything online. Option B (three versions, a taste profile, a
   nightly job list) was offered and not chosen.
 - Rules per role (December 2026, asked for by the owner), e.g. which frameworks to
-  use. They outrank the prompts except on money, safety and honest results.
+  use. They hold for managers and ready-made roles on every floor; an agent the owner described
+  has its job text, and house rules hold for everybody on one floor. They outrank the prompts except on money, safety and honest results.
   `rules/developer.md` and the icon rule in `rules/designer.md` are an adapted copy
   from the owner's private okf-context-library (tech stack, ground rules); its Docs
   folder habits were left out, because the team keeps its plan in memory.
   The owner chose the other designer rules (from published design guides) and Turso
   as the database, and had the manager and researcher rules added from published
   guides for agent teams. Rules only say what `prompts/` does not say already.
-- Budget ceilings, the one-session rule and the one-schedule rule apply across
-  all topics.
+- Budget ceilings and the one-schedule rule apply across all floors.
 - Polling instead of webhooks (no public endpoint).
 - Tool permission default `always_allow` (unattended runs must not stall;
   sandbox has no secrets). Configurable per tool.
-- Defaults: $20 per session, $20 per day (raised from $10 by the owner after the
+- Defaults: $20 per session, $20 per day (so one session at its full cap fills a day) (raised from $10 by the owner after the
   first session), $250 per month (the owner's Console limit is $250). The default
   weekday schedule no longer fits the month; it is off. Budget layers: Console organization limit > session cap > schedule math >
   preflight (with reservation for scheduled runs still to come) > prompt.
@@ -304,8 +326,14 @@ Three kinds of work (`mode`): `research`, `explore` (finds new topics) and
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 116 TypeScript and 45
-Python tests.
+repository) and the live screen. `npm run check` runs 126 TypeScript and 45
+Python tests, `npm --prefix office run check` 35 more.
+
+Floors, agents of your own, several sessions at once and the building in the office
+(December 2026) are tested with a pretend account only. The instructions of the
+existing agents are word for word the same as before (compared). The research and exploration
+teams still wait for an update because of earlier changes to rules and prompts. No agent of
+the owner's own and no job has been through a real session yet.
 
 The video-upscaling team was provisioned on 2026-12-21 and read back to verify
 it (provision, status, memory and agents work live). The owner started the

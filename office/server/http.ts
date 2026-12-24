@@ -85,7 +85,7 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
     if (req.method !== "GET") return send(res, 405, { error: "Not possible" });
     switch (url.pathname) {
       case "/api/state":
-        return send(res, 200, await office.state({ session: q.get("session"), seq: Number(q.get("seq")) || 0, screens: Number(q.get("screens")) || 0 }));
+        return send(res, 200, await office.state({ floor: q.get("floor"), pick: q.get("pick"), after: { session: q.get("session"), seq: Number(q.get("seq")) || 0, screens: Number(q.get("screens")) || 0 } }));
       case "/api/story":
         return send(res, 200, await office.story(q.get("session") ?? ""));
       case "/api/picture": {

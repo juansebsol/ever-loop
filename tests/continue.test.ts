@@ -64,7 +64,9 @@ test("a session is not continued when that would be unsafe or impossible", async
   const other = stopped({ id: "sesn_b", metadata: { ...MINE, everloop_topic: "exploration" }, status: "running" });
   f.sessions.push(other);
   await assert.rejects(go({ sessionId: "sesn_b" }), /belongs to the topic exploration/);
-  await assert.rejects(go(), /one session at a time/);
+  other.metadata.everloop_topic = "video-upscaling";
+  await assert.rejects(go({ sessionId: "sesn_a" }), /working on video-upscaling already/, "two sessions never write the same notes");
+  other.metadata.everloop_topic = "exploration";
   other.status = "idle";
   other.usage = { list_cost: { amount: "23900" } };
   await assert.rejects(go(), (e: Error) => e instanceof PreflightError && /monthly ceiling/.test(e.message), "the monthly ceiling still applies");

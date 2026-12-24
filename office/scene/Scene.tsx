@@ -1,15 +1,17 @@
 "use client";
 
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { PCFShadowMap, PerspectiveCamera, Vector3 } from "three";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { PCFShadowMap, PerspectiveCamera, Vector3, type Group } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { pictureAt } from "../ui/api.ts";
 import { StepIcon } from "../ui/bits.tsx";
+import type { FloorInfo } from "../server/types.ts";
 import type { Light } from "../world/light.ts";
-import { ROLE_COLORS } from "../world/look.ts";
-import { DESKS, ROOM } from "../world/plan.ts";
+import { colorOf } from "../world/look.ts";
+import { LEVEL, ROOM } from "../world/plan.ts";
 import type { Stage } from "../world/stage.ts";
+import { ADD, beside, Building, groundOf, heightOf } from "./Building.tsx";
 import { Lighting } from "./Light.tsx";
 import { Person, topOf } from "./Person.tsx";
 import { Room, THING_AT, type Thing } from "./Room.tsx";
@@ -35,6 +37,11 @@ export interface SceneProps {
   /** Whether the owner moved the camera, or it is back where it belongs. */
   onMoved(moved: boolean): void;
   onChoose(name: string): void;
+  /** A closed floor was clicked. */
+  onFloor(floor: string): void;
+  onAddFloor(): void;
+  /** What is written beside a floor when the whole building is shown. */
+  storey(floor: FloorInfo): ReactNode;
   onThing(thing: Thing): void;
   /** The computer of this person was clicked. */
   onComputer(name: string): void;
@@ -46,6 +53,10 @@ export interface SceneProps {
   onReady(): void;
 }
 
+/** On a narrow screen the whole building is only seen from far away. */
+const FURTHEST = 320;
+const FAR = FURTHEST + 70;
+
 const FONT = '"Mona Sans Variable", sans-serif';
 
 export function Scene(props: SceneProps) {
@@ -55,10 +66,16 @@ export function Scene(props: SceneProps) {
   const [thing, setThing] = useState<Thing | null>(null);
   /** The desk whose computer is pointed at. */
   const [desk, setDesk] = useState<string | null>(null);
+  /** The closed floor pointed at. */
+  const [storey, setStorey] = useState<string | null>(null);
   const [font, setFont] = useState("sans-serif");
   const [sharpness, setSharpness] = useState(2);
   const labels = useRef(new Map<string, HTMLElement>());
-  const { world } = stage;
+  const { world, storeys } = stage;
+  /** People and things can only be pointed at once the floor is open. */
+  const inside = stage.lid === 1;
+  const outside = stage.going === null && stage.lid === 0;
+  const people = inside ? [...world.actors.values()].filter((a) => a.queues <= 0) : [];
   const computers = new Map(
     [...stage.computers()].map(([id, name]) => {
       const picture = stage.pictures.get(name);
@@ -74,11 +91,11 @@ export function Scene(props: SceneProps) {
 
   // The room moves under a mouse that stays where it is, so nothing is pointed at any more.
   useEffect(() => {
-    const clear = () => (setHovered(null), setThing(null), setDesk(null));
+    const clear = () => (setHovered(null), setThing(null), setDesk(null), setStorey(null));
     clear();
     const settled = setTimeout(clear, 900);
     return () => clearTimeout(settled);
-  }, [props.insets, chosen]);
+  }, [props.insets, chosen, stage.going]);
 
   const label = (name: string) => (el: HTMLElement | null) => {
     if (el) labels.current.set(name, el);
@@ -86,33 +103,53 @@ export function Scene(props: SceneProps) {
   };
 
   return (
-    <div className="scene" data-pointing={hovered !== null || thing !== null || desk !== null}>
-      <Canvas shadows={{ type: PCFShadowMap }} gl={{ antialias: false, powerPreference: "high-performance" }} dpr={[1, sharpness]} camera={{ fov: 21, near: 4, far: 220, position: [14, 18, 22] }}>
+    <div className="scene" data-pointing={hovered !== null || thing !== null || desk !== null || storey !== null}>
+      <Canvas shadows={{ type: PCFShadowMap }} gl={{ antialias: false, powerPreference: "high-performance" }} dpr={[1, sharpness]} camera={{ fov: 21, near: 4, far: FAR, position: [14, 18, 22] }}>
         <Loop {...props} labels={labels} onRedraw={() => redraw((n) => n + 1)} />
         <Rig {...props} />
         <Pace sharpness={sharpness} onSharpness={setSharpness} />
-        <Lighting goal={props.light} world={world} />
-        <Room
-          world={world}
-          busy={new Set([...world.actors.values()].flatMap((a) => (a.desk && a.state === "working" ? [a.desk.id] : [])))}
-          board={world.board}
-          font={font}
-          computers={computers}
-          onThing={props.onThing}
-          onComputer={props.onComputer}
-          onHover={setThing}
-          onDesk={setDesk}
-        />
-        {[...world.actors.values()].map((a) => (
-          <Person key={a.name} actor={a} chosen={a.name === chosen} still={props.still} onChoose={() => onChoose(a.name)} onHover={(over) => setHovered(over ? a.name : null)} />
-        ))}
+        <Lighting goal={props.light} stage={stage} />
+        <Building stage={stage} light={props.light} hovered={storey} onHover={setStorey} onFloor={props.onFloor} onAdd={props.onAddFloor} />
+        <Inside stage={stage}>
+          <Room
+            world={world}
+            busy={new Set([...world.actors.values()].flatMap((a) => (a.desk && a.state === "working" ? [a.desk.id] : [])))}
+            level={stage.level + 1}
+            name={stage.floor?.name ?? ""}
+            board={world.board}
+            font={font}
+            computers={computers}
+            onThing={props.onThing}
+            onComputer={props.onComputer}
+            onHover={setThing}
+            onDesk={setDesk}
+          />
+          {[...world.actors.values()].map((a) => (
+            <Person key={a.name} actor={a} chosen={a.name === chosen} still={props.still} onChoose={() => onChoose(a.name)} onHover={(over) => setHovered(over ? a.name : null)} />
+          ))}
+        </Inside>
       </Canvas>
       <div className="labels">
-        {[...world.actors.values()].filter((a) => a.queues <= 0).map((a) => (
+        {outside &&
+          storeys.map((f, i) => (
+            <div key={f.id} ref={label(`storey ${i}`)} className="storey">
+              <button type="button" data-on={storey === f.id} onClick={() => props.onFloor(f.id)} onPointerEnter={() => setStorey(f.id)} onPointerLeave={() => setStorey(null)}>
+                {props.storey(f)}
+              </button>
+            </div>
+          ))}
+        {outside && (
+          <div ref={label(`storey ${storeys.length}`)} className="storey" data-free>
+            <button type="button" data-on={storey === ADD} onClick={props.onAddFloor} onPointerEnter={() => setStorey(ADD)} onPointerLeave={() => setStorey(null)}>
+              <b>Add a floor</b>
+            </button>
+          </div>
+        )}
+        {people.map((a) => (
           <div key={a.name} ref={label(a.name)} className="label" data-front={hovered === a.name || a.name === chosen || a.bubble !== null} data-quiet={a.state === "done" && world.actors.size > CROWD}>
             {a.bubble ? (
               <button type="button" className="bubble" data-owner={a.bubble.owner} onClick={() => onMessage(a.bubble!.id)}>
-                <strong style={{ "--role": ROLE_COLORS[a.role] } as React.CSSProperties}>{a.bubble.owner ? "You" : a.name}</strong>
+                <strong style={{ "--role": colorOf(a) } as React.CSSProperties}>{a.bubble.owner ? "You" : a.name}</strong>
                 {a.bubble.text}
               </button>
             ) : (
@@ -121,7 +158,7 @@ export function Scene(props: SceneProps) {
                 type="button"
                 className="tag"
                 tabIndex={-1}
-                style={{ "--role": ROLE_COLORS[a.role] } as React.CSSProperties}
+                style={{ "--role": colorOf(a) } as React.CSSProperties}
                 onClick={() => onChoose(a.name)}
                 onPointerEnter={() => setHovered(a.name)}
                 onPointerLeave={() => setHovered(null)}
@@ -155,6 +192,13 @@ export function Scene(props: SceneProps) {
 /** From this many people on, those who rest show their name only when pointed at. */
 const CROWD = 8;
 
+/** The open floor. Behind closed windows there is nothing to draw. */
+function Inside({ stage, children }: { stage: Stage; children: ReactNode }) {
+  const all = useRef<Group>(null!);
+  useFrame(() => void (all.current.visible = stage.lid > 0));
+  return <group ref={all}>{children}</group>;
+}
+
 /** Lets time pass, and keeps names and bubbles above heads. */
 function Loop({ stage, insets, still, labels, onRedraw, onChange, onReady }: SceneProps & { labels: RefObject<Map<string, HTMLElement>>; onRedraw(): void }) {
   const shown = useRef("");
@@ -178,13 +222,23 @@ function Loop({ stage, insets, still, labels, onRedraw, onChange, onReady }: Sce
       version.current = stage.version;
       onChange();
     }
+    // The floors from the ground up. When the building is small, their names need more room than they do.
+    for (let i = 0, lowest = Infinity; ; i++) {
+      const el = labels.current.get(`storey ${i}`);
+      if (!el) break;
+      at.set(...beside(stage, i)).project(camera);
+      const y = Math.min((0.5 - at.y * 0.5) * size.height, lowest - el.offsetHeight / 2);
+      lowest = y - el.offsetHeight / 2 - 5;
+      el.style.transform = `translate(${((at.x * 0.5 + 0.5) * size.width).toFixed(1)}px, ${y.toFixed(1)}px) translateY(-50%)`;
+    }
     const placed: Array<{ el: HTMLElement; x: number; y: number; w: number; h: number; z: number; front: boolean }> = [];
     for (const [name, el] of labels.current) {
       const a = world.actors.get(name);
       if (a) {
         at.set(a.x, topOf(a), a.z);
       } else if (name.startsWith("desk ")) {
-        const d = DESKS.find((x) => x.id === name.slice(5))!;
+        const d = world.plan.desks.find((x) => x.id === name.slice(5));
+        if (!d) continue;
         at.set(d.x, 1.3, d.z);
       } else if (name.startsWith("thing ")) at.set(...THING_AT[name.slice(6) as Thing]);
       else continue;
@@ -243,7 +297,24 @@ const UP = new Vector3(0, 1, 0);
 /** On a tall screen the long side of the room goes up instead of across. */
 const direction = (width: number, height: number) => (width < height * 0.9 ? new Vector3().setFromSphericalCoords(1, 0.72, 1.12) : new Vector3().setFromSphericalCoords(1, 1.0, 0.62));
 
-/** The camera: shows the whole office, or goes to someone who was chosen. */
+/** What the camera shows when nobody is chosen: the open floor, or the whole building. */
+interface Whole {
+  middle: Vector3;
+  /** From where. */
+  from: Vector3;
+  corners: Vector3[];
+}
+
+const cornersOf = (low: number, high: number) => [ROOM.left - 0.3, ROOM.right + 0.3].flatMap((x) => [low, high].flatMap((y) => [ROOM.back - 0.3, ROOM.front + 0.3].map((z) => new Vector3(x, y, z))));
+const OPEN_FLOOR = cornersOf(-0.6, ROOM.height + 0.3);
+
+function wholeOf(stage: Stage, width: number, height: number): Whole {
+  if (stage.going !== null) return { middle: MIDDLE, from: direction(width, height), corners: OPEN_FLOOR };
+  const [low, high] = [groundOf(stage), heightOf(stage)];
+  return { middle: new Vector3(0, low + high / 2, 0), from: new Vector3().setFromSphericalCoords(1, 1.2, 0.66), corners: cornersOf(low - 0.4, low + high + 0.2) };
+}
+
+/** The camera: shows the whole office or building, or goes to someone who was chosen. */
 function Rig({ stage, insets, chosen, still, home, onMoved }: Pick<SceneProps, "stage" | "insets" | "chosen" | "still" | "home" | "onMoved">) {
   const { gl, size } = useThree();
   const camera = useThree((s) => s.camera) as PerspectiveCamera;
@@ -253,6 +324,8 @@ function Rig({ stage, insets, chosen, still, home, onMoved }: Pick<SceneProps, "
   const first = useRef(true);
   /** Goes from 1 to 0 while the camera comes in. */
   const opening = useRef(0);
+  const level = useRef(stage.level);
+  const { going } = stage;
 
   useEffect(() => {
     const c = new OrbitControls(camera, gl.domElement);
@@ -261,7 +334,7 @@ function Rig({ stage, insets, chosen, still, home, onMoved }: Pick<SceneProps, "
     c.enableDamping = true;
     c.dampingFactor = 0.12;
     c.minDistance = 8;
-    c.maxDistance = 150;
+    c.maxDistance = FURTHEST;
     c.minPolarAngle = 0.35;
     c.maxPolarAngle = 1.35;
     // The open sides stay in front.
@@ -298,25 +371,32 @@ function Rig({ stage, insets, chosen, still, home, onMoved }: Pick<SceneProps, "
   useEffect(() => {
     goal.current = { name: chosen };
     onMoved(false);
-  }, [chosen, home, onMoved]);
+  }, [chosen, home, going, onMoved]);
   // Another size or another panel: show the whole office again, unless the owner looks at something.
   useEffect(() => void (goal.current ??= first.current ? { name: null } : null), [size.width, size.height]);
 
   useFrame((_, delta) => {
     const c = controls.current;
     if (!c) return;
-    const ease = first.current ? 1 : 1 - Math.exp(-delta * 5);
+    // The floor that opens stands at height 0. The camera moves with the house, so nobody sees it jump.
+    if (level.current !== stage.level) {
+      const by = (level.current - stage.level) * LEVEL;
+      level.current = stage.level;
+      camera.position.y += by;
+      c.target.y += by;
+    }
+    const ease = first.current || still ? 1 : 1 - Math.exp(-delta * (stage.lid < 1 ? 3.6 : 5));
     const o = offset.current;
     o.x += ((insets.right - insets.left) / 2 - o.x) * ease;
     o.y += ((insets.bottom - insets.top) / 2 - o.y) * ease;
     camera.setViewOffset(size.width, size.height, o.x, o.y, size.width, size.height);
     if (goal.current) {
       const a = goal.current.name === null ? undefined : stage.world.actors.get(goal.current.name);
-      const target = a ? new Vector3(a.x, 0.8, a.z) : MIDDLE;
-      const whole = direction(size.width, size.height);
+      const whole = wholeOf(stage, size.width, size.height);
+      const target = a ? new Vector3(a.x, 0.8, a.z) : whole.middle;
       const distance = a ? 14 : fit(whole, size.width - insets.right - insets.left, size.height - insets.top - insets.bottom, size.height, camera.fov);
       const from = camera.position.clone().sub(c.target);
-      if (!a) from.normalize().lerp(whole, ease).setLength(camera.position.distanceTo(c.target));
+      if (!a) from.normalize().lerp(whole.from, ease).setLength(camera.position.distanceTo(c.target));
       c.target.lerp(target, ease);
       from.setLength(from.length() + (distance - from.length()) * ease);
       camera.position.copy(c.target).add(from);
@@ -325,23 +405,22 @@ function Rig({ stage, insets, chosen, still, home, onMoved }: Pick<SceneProps, "
     if (opening.current > 0) {
       if (!stage.shut) opening.current = Math.max(0, opening.current - Math.min(delta, 0.05) / 2.2);
       const far = opening.current ** 3;
-      const whole = direction(size.width, size.height);
+      const whole = wholeOf(stage, size.width, size.height);
       const to = fit(whole, size.width - insets.right - insets.left, size.height - insets.top - insets.bottom, size.height, camera.fov);
-      camera.position.copy(whole.applyAxisAngle(UP, -0.5 * far)).multiplyScalar(to * (1 + far * 0.35)).add(MIDDLE);
+      camera.position.copy(whole.from.applyAxisAngle(UP, -0.5 * far)).multiplyScalar(to * (1 + far * 0.35)).add(whole.middle);
     }
     c.update();
   });
   return null;
 }
 
-/** How far away the camera has to be for the whole room to fit into the free part of the view. */
-export function fit(from: Vector3, width: number, height: number, full: number, fov: number): number {
-  const eye = new PerspectiveCamera(fov, 1, 1, 220);
+/** How far away the camera has to be for all of it to fit into the free part of the view. */
+function fit({ from, middle, corners }: Whole, width: number, height: number, full: number, fov: number): number {
+  const eye = new PerspectiveCamera(fov, 1, 1, FAR);
   const perPixel = (2 * Math.tan((fov * Math.PI) / 360)) / full;
-  const corners = [ROOM.left - 0.3, ROOM.right + 0.3].flatMap((x) => [-0.6, ROOM.height + 0.3].flatMap((y) => [ROOM.back - 0.3, ROOM.front + 0.3].map((z) => new Vector3(x, y, z))));
-  for (let d = 18; d < 150; d += 0.5) {
-    eye.position.copy(from).multiplyScalar(d).add(MIDDLE);
-    eye.lookAt(MIDDLE);
+  for (let d = 18; d < FURTHEST; d += 0.5) {
+    eye.position.copy(from).multiplyScalar(d).add(middle);
+    eye.lookAt(middle);
     eye.updateMatrixWorld();
     const fits = corners.every((corner) => {
       const v = corner.clone().applyMatrix4(eye.matrixWorldInverse);
@@ -349,5 +428,5 @@ export function fit(from: Vector3, width: number, height: number, full: number, 
     });
     if (fits) return d;
   }
-  return 150;
+  return FURTHEST;
 }

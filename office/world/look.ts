@@ -1,4 +1,4 @@
-import type { Role } from "../server/types.ts";
+import type { AgentColor, Kind, Role } from "../server/types.ts";
 
 /** One color per role, everywhere: clothes, chairs, names. */
 export const ROLE_COLORS: Record<Role, string> = {
@@ -8,6 +8,18 @@ export const ROLE_COLORS: Record<Role, string> = {
   developer: "#d58a3e",
   tester: "#559a72",
 };
+
+/** For agents the owner described. None of them can be taken for a role, or for the amber of work. */
+export const OWN_COLORS: Record<AgentColor, string> = {
+  teal: "#2b9698",
+  pink: "#d27ba6",
+  indigo: "#4b52a6",
+  olive: "#8b9040",
+  rust: "#a4522f",
+  slate: "#6d7886",
+};
+
+export const colorOf = ({ role, color }: Pick<Kind, "role" | "color">): string => (role ? ROLE_COLORS[role] : OWN_COLORS[color ?? "slate"]);
 
 export const HAIR = ["short", "bob", "bun", "curls", "swept", "long"] as const;
 
@@ -28,7 +40,7 @@ const TROUSERS = ["#2b3340", "#37343f", "#57504a", "#2f3b38", "#8b8478"];
 const SHOES = ["#f1efea", "#26282d", "#a9764c"];
 
 /** Everyone looks like themselves each time they come in: the look follows from the name. */
-export function lookOf(name: string, role: Role): Look {
+export function lookOf(name: string, role: Role | null): Look {
   let n = 7;
   for (const ch of name) n = (n * 33 + ch.charCodeAt(0)) >>> 0;
   const pick = <T>(list: readonly T[], shift: number): T => list[(n >>> shift) % list.length]!;

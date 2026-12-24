@@ -1,24 +1,28 @@
 "use client";
 
-import { ArrowLeft, ArrowUp, BookOpen, FlaskConical, Hammer, Moon, Pause, Play, Scan, SlidersHorizontal, Sun, X, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ArrowUp, BookOpen, ClipboardList, FlaskConical, Hammer, Moon, Pause, Play, Scan, SlidersHorizontal, Sun, X } from "lucide-react";
 import { Component, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
 import { Scene } from "../scene/Scene.tsx";
 import type { Thing } from "../scene/Room.tsx";
 import type { Action } from "../server/actions.ts";
-import type { FeedItem, OfficeState, SessionInfo } from "../server/types.ts";
+import type { BuildingInfo, FeedItem, FloorInfo, OfficeState, SessionInfo } from "../server/types.ts";
 import { hourIn, isDark, lightAt, MIDNIGHT, NOON } from "../world/light.ts";
-import { Stage, type Replay, type Seen } from "../world/stage.ts";
+import { Stage, teamOf, type Replay, type Seen } from "../world/stage.ts";
 import { readState, readStory, send } from "./api.ts";
-import { clock, day, minutes, Portrait, usd, usdShort } from "./bits.tsx";
+import { clock, day, Item, minutes, Portrait, usd, usdShort } from "./bits.tsx";
+import { jobOn } from "./builds.tsx";
 import { ClockIn } from "./ClockIn.tsx";
 import { OfficeProvider, useOffice, type OfficeTools, type View } from "./context.ts";
+import { BuildingSide, Elevator, Sign, Storey } from "./floors.tsx";
 import { Panel, titleOf } from "./Panel.tsx";
 
 const ASK_EVERY_MS = 3_000;
 /** How much room the sheets at the sides take, with the space around them. */
 const SIDE = 312;
 const PANEL = 456;
+/** The names of the floors stand beside the building. */
+const NAMES = 216;
 
 /** The keyboard goes on where the owner looks. */
 const takeFocus = (el: HTMLElement | null) => el?.focus({ preventScroll: true });
@@ -32,6 +36,13 @@ function useMedia(query: string): boolean {
     },
     () => matchMedia(query).matches,
   );
+}
+
+function heightOf(el: HTMLElement | null, tell: (height: number) => void) {
+  if (!el) return;
+  const sizes = new ResizeObserver(() => tell(el.offsetHeight));
+  sizes.observe(el);
+  return () => sizes.disconnect();
 }
 
 /** The light follows the clock, unless the owner chose day or night. */
@@ -73,6 +84,8 @@ export function Office() {
   const enter = useCallback(() => (still ? void (stage.shut = false) : stage.open()), [stage, still]);
   const entered = useCallback(() => setEntrance(false), []);
   const ask = useRef<() => Promise<void>>(async () => {});
+  /** Which of several sessions at work on this floor to show. Null: the newest. */
+  const pick = useRef<string | null>(null);
 
   // Ask what is new, but only while someone looks.
   useEffect(() => {
@@ -81,7 +94,7 @@ export function Office() {
     let last: Promise<void> = Promise.resolve();
     const once = async () => {
       try {
-        const state = await readState(stage.state?.session?.id ?? null, stage.seq, stage.seen, stop.signal);
+        const state = await readState({ floor: stage.going ?? stage.state?.floor ?? null, pick: pick.current, session: stage.state?.session?.id ?? null, seq: stage.seq, screens: stage.seen }, stop.signal);
         if (stop.signal.aborted) return;
         stage.receive(state);
         setOffline(null);
@@ -114,6 +127,20 @@ export function Office() {
   }, [notice]);
 
   const { state } = stage;
+  const visit = useCallback(
+    (to: string | null) => {
+      if (to !== stage.going) pick.current = null;
+      stage.go(to);
+      setViews([]);
+      redraw();
+      void ask.current();
+    },
+    [stage, redraw],
+  );
+  const show = (id: string) => {
+    pick.current = id;
+    void ask.current();
+  };
   const back = useCallback(() => setViews((v) => v.slice(0, -1)), []);
   const open = useCallback((view: View) => setViews([view]), []);
 
@@ -123,6 +150,9 @@ export function Office() {
     setNotice(null);
     try {
       const said = await send(action);
+      // What was just started is what the owner wants to see.
+      if (action.action === "start" || action.action === "answer") pick.current = null;
+      if (action.action === "continue") pick.current = action.session;
       await ask.current();
       setNotice({ text: said, wrong: false });
       if (after === "close") setViews([]);
@@ -136,11 +166,13 @@ export function Office() {
     }
   };
 
-  const watch = async (id: string) => {
+  const watch = async (id: string, at: string) => {
     setBusy(true);
     setNotice(null);
     try {
-      stage.watch(await readStory(id));
+      const story = await readStory(id);
+      if (at !== stage.going) visit(at);
+      stage.watch(story);
       setViews([]);
     } catch (e) {
       setNotice({ text: (e as Error).message, wrong: true });
@@ -158,21 +190,20 @@ export function Office() {
 
   const view = views.at(-1) ?? null;
   const [dock, setDock] = useState(130);
+  const [top, setTop] = useState(180);
   const composer = useRef<HTMLTextAreaElement>(null);
   const { light, dark, turn } = useLight(stage.replay?.at ?? Date.now(), state?.timeZone ?? "UTC");
-  const measure = useCallback((el: HTMLElement | null) => {
-    if (!el) return;
-    const sizes = new ResizeObserver(() => setDock(el.offsetHeight));
-    sizes.observe(el);
-    return () => sizes.disconnect();
-  }, []);
-  const insets = useMemo(
-    () => (small ? { top: 150, right: 0, bottom: view ? innerHeight * 0.6 : dock + 70, left: 0 } : { top: 26, right: view ? PANEL : 14, bottom: dock + 28, left: view && narrow ? 14 : SIDE }),
-    [small, narrow, view !== null, dock],
-  );
+  const measure = useCallback((el: HTMLElement | null) => heightOf(el, setDock), []);
+  const measureTop = useCallback((el: HTMLElement | null) => heightOf(el, setTop), []);
+  /** The whole building is shown. */
+  const outside = state !== null && stage.going === null;
+  const insets = useMemo(() => {
+    if (small) return { top: top + (outside ? 26 : 40), right: outside ? 150 : 0, bottom: view ? innerHeight * 0.6 : outside ? 76 : dock + 70, left: outside ? 8 : 0 };
+    return { top: 26, right: (view ? PANEL : 14) + (outside ? NAMES : 0), bottom: outside ? 26 : dock + 28, left: view && narrow ? 14 : SIDE };
+  }, [small, narrow, view !== null, dock, top, outside]);
 
   // At the same place in both, so that it goes on when the office appears behind it.
-  const door = entrance && <ClockIn people={state && stage.people} timeZone={state?.timeZone} drawn={drawn} still={still} problem={state ? null : offline} onOpen={enter} onDone={entered} />;
+  const door = entrance && <ClockIn people={state && !state.loading ? stage.people : null} timeZone={state?.timeZone} drawn={drawn} still={still} problem={state ? null : offline} onOpen={enter} onDone={entered} />;
   if (!state) {
     return (
       <>
@@ -182,16 +213,23 @@ export function Office() {
     );
   }
 
-  const session = state.session;
+  const floors = stage.storeys;
+  const floor = floors.find((f) => f.id === stage.going) ?? null;
+  // On the way to another floor, what was read is still about the last one.
+  const here = floor !== null && state.floor === floor.id && !state.loading;
+  const session = here ? state.session : null;
   const running = session?.running ?? false;
+  const research = floor?.work === "research";
+  const jobs = jobOn(floor);
+  const begin: { label: string; view: View } = research ? { label: MENUS.start, view: { at: "start" } } : { label: jobs.start, view: { at: "new-build" } };
   const compose = () => {
     setViews([]);
     composer.current?.focus();
   };
-  const tools: OfficeTools = { stage, state, session, go: (v) => setViews((all) => [...all, v]), back, act, busy, watch, compose };
+  const tools: OfficeTools = { stage, state, floor, visit, session, go: (v) => setViews((all) => [...all, v]), open, back, act, busy, watch, compose };
 
   const things: Record<Thing, string> = {
-    door: running ? MENUS.session : MENUS.start,
+    door: running ? MENUS.session : begin.label,
     board: "The updates",
     shelf: "The team's notes",
     ideas: "Ideas found so far",
@@ -199,8 +237,8 @@ export function Office() {
     phone: running ? PLACES.tell.label : MENUS.read,
   };
   const onThing = (thing: Thing) => {
-    const notes = session?.topic ?? state.topic?.name;
-    if (thing === "door") open({ at: running ? "session" : "start" });
+    const notes = session?.topic ?? (research ? state.topic?.name : undefined);
+    if (thing === "door") open(running ? { at: "session" } : begin.view);
     else if (thing === "board") open({ at: "updates" });
     else if (thing === "shelf") notes && open({ at: "notes", topic: notes });
     else if (thing === "ideas") open({ at: "ideas" });
@@ -208,6 +246,11 @@ export function Office() {
     else if (running) compose();
     else open({ at: "read" });
   };
+  const lamp = (
+    <button type="button" className="plain" aria-label={dark ? "Turn on daylight" : "Make it night"} title={dark ? "Turn on daylight" : "Make it night"} onClick={turn}>
+      {dark ? <Sun size={18} strokeWidth={1.7} aria-hidden /> : <Moon size={18} strokeWidth={1.7} aria-hidden />}
+    </button>
+  );
   const chosen = view?.at === "person" || view?.at === "screen" ? view.name : null;
   // The camera goes to a person who was chosen, and stays there while their computer is open.
   const visited = chosen !== null && views.some((v) => v.at === "person" && v.name === chosen) ? chosen : null;
@@ -215,7 +258,7 @@ export function Office() {
   return (
     <>
       <OfficeProvider value={tools}>
-        <main className="office" data-panel={view !== null} style={{ "--dock": `${dock}px` } as CSSProperties}>
+        <main className="office" data-panel={view !== null} data-outside={outside} style={{ "--dock": `${outside ? 0 : dock}px` } as CSSProperties}>
           <NoPicture>
             <Scene
               stage={stage}
@@ -227,6 +270,9 @@ export function Office() {
               home={home}
               onMoved={setMoved}
               onChoose={(name) => open({ at: "person", name })}
+              onFloor={visit}
+              onAddFloor={() => open({ at: "add-floor" })}
+              storey={(f) => <Storey floor={f} level={floors.indexOf(f) + 1} />}
               onThing={onThing}
               onComputer={(name) => open({ at: "screen", name })}
               onMessage={(id) => open({ at: "message", id })}
@@ -237,50 +283,73 @@ export function Office() {
           {moved && (
             <button type="button" className="whole" onClick={() => setHome((n) => n + 1)}>
               <Scan size={16} strokeWidth={1.8} aria-hidden />
-              Show the whole office
+              {outside ? "Show the whole building" : "Show the whole office"}
             </button>
           )}
 
-          <aside className="side" aria-label="The team and its work">
-            <header>
-              <div>
-                <h1>{stage.session ? stage.session.title : (state.topic?.title ?? "EverLoop")}</h1>
-                <Status stage={stage} state={state} />
-              </div>
-              <button type="button" className="plain" aria-label={dark ? "Turn on daylight" : "Make it night"} title={dark ? "Turn on daylight" : "Make it night"} onClick={turn}>
-                {dark ? <Sun size={18} strokeWidth={1.7} aria-hidden /> : <Moon size={18} strokeWidth={1.7} aria-hidden />}
-              </button>
-            </header>
-            <Attention state={state} replay={stage.replay} onAnswer={(name) => open({ at: "build", name })} />
-            <Team people={stage.people} chosen={chosen} onChoose={(name) => open({ at: "person", name })} />
-            <nav aria-label="Menu">
-              <Item icon={BookOpen} label={MENUS.read} on={views[0]?.at === "read"} onClick={() => open({ at: "read" })} />
-              <Item icon={Hammer} label={MENUS.builds} on={views[0]?.at === "builds"} badge={state.waiting.length} onClick={() => open({ at: "builds" })} />
-              <Item icon={FlaskConical} label={MENUS.research} on={views[0]?.at === "research"} onClick={() => open({ at: "research" })} />
-              <Item icon={SlidersHorizontal} label={MENUS.team} on={views[0]?.at === "team"} onClick={() => open({ at: "team" })} />
-            </nav>
-            <Money state={state} watched={stage.replay?.session ?? null} onOpen={() => open({ at: "costs" })} />
+          <aside className="side" ref={measureTop} aria-label={outside ? "The building" : "The team and its work"}>
+            {outside && state.building ? (
+              <BuildingSide building={state.building} on={views[0]?.at} header={lamp} />
+            ) : (
+              <>
+                <header>
+                  <div>
+                    <h1>{floor?.name ?? "EverLoop"}</h1>
+                    {floor && <Sign floor={floor} />}
+                    {here ? <Status stage={stage} state={state} /> : <p>One moment</p>}
+                  </div>
+                  {lamp}
+                </header>
+                {floor && floor.atWork.length > 1 && !stage.replay && (
+                  <ul className="at-work" aria-label="Sessions at work on this floor">
+                    {floor.atWork.map((s) => (
+                      <li key={s.id}>
+                        <button type="button" aria-pressed={s.id === session?.id} onClick={() => show(s.id)}>
+                          <span>{s.title}</span>
+                          {s.costUsd !== null && <b>{usd(s.costUsd)}</b>}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <Attention waiting={floor?.waiting ?? []} attention={here ? state.attention : null} replay={stage.replay} onAnswer={(name) => open({ at: "build", name })} />
+                <Team people={here ? stage.people : resting(floor)} chosen={chosen} onChoose={(name) => open({ at: "person", name })} />
+                <nav aria-label="Menu">
+                  <Item icon={BookOpen} label={MENUS.read} on={views[0]?.at === "read"} onClick={() => open({ at: "read" })} />
+                  {research ? (
+                    <Item icon={FlaskConical} label={MENUS.research} on={views[0]?.at === "research"} onClick={() => open({ at: "research" })} />
+                  ) : (
+                    <Item icon={jobs.one === "job" ? ClipboardList : Hammer} label={jobs.many} on={views[0]?.at === "builds"} badge={floor?.waiting.length} onClick={() => open({ at: "builds" })} />
+                  )}
+                  <Item icon={SlidersHorizontal} label={MENUS.team} on={views[0]?.at === "team"} onClick={() => open({ at: "team" })} />
+                </nav>
+                {floor && <Money building={state.building} floor={floor} session={session} watched={stage.replay?.session ?? null} onOpen={() => open({ at: "costs" })} />}
+              </>
+            )}
+            {!outside && floor && <Elevator floors={floors} at={floor.id} onFloor={visit} />}
           </aside>
 
-          <section className="console" ref={measure} aria-label="Talk to the team">
-            <Latest stage={stage} timeZone={state.timeZone} onMessage={(id) => open({ at: "message", id })} onAll={() => open({ at: "updates" })} />
-            {stage.replay ? (
-              <Player stage={stage} replay={stage.replay} timeZone={state.timeZone} redraw={redraw} />
-            ) : running ? (
-              <Composer key={session!.id} field={composer} onSession={() => open({ at: "session" })} />
-            ) : (
-              <div className="starts">
-                <button type="button" className="primary" onClick={() => open({ at: "start" })}>
-                  {MENUS.start}
-                </button>
-                {state.canContinue && (
-                  <button type="button" onClick={() => open({ at: "continue" })}>
-                    {PLACES.continue.label}
+          {!outside && (
+            <section className="console" ref={measure} aria-label="Talk to the team">
+              {here && <Latest stage={stage} timeZone={state.timeZone} onMessage={(id) => open({ at: "message", id })} onAll={() => open({ at: "updates" })} />}
+              {stage.replay ? (
+                <Player stage={stage} replay={stage.replay} timeZone={state.timeZone} redraw={redraw} />
+              ) : running ? (
+                <Composer key={session!.id} field={composer} onSession={() => open({ at: "session" })} />
+              ) : (
+                <div className="starts">
+                  <button type="button" className="primary" disabled={!here} onClick={() => open(begin.view)}>
+                    {begin.label}
                   </button>
-                )}
-              </div>
-            )}
-          </section>
+                  {here && state.canContinue && (
+                    <button type="button" onClick={() => open({ at: "continue" })}>
+                      {PLACES.continue.label}
+                    </button>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
 
           {(notice || offline || state.problem) && (
             <div className="notice" data-wrong={notice?.wrong ?? true} role="status">
@@ -319,38 +388,31 @@ export function Office() {
   );
 }
 
-function Item({ icon: Icon, label, on, badge, onClick }: { icon: LucideIcon; label: string; on: boolean; badge?: number; onClick(): void }) {
-  return (
-    <button type="button" aria-pressed={on} onClick={onClick}>
-      <Icon size={18} strokeWidth={1.7} aria-hidden />
-      <span>{label}</span>
-      {badge ? <b aria-label={`${badge} waiting for your answer`}>{badge}</b> : null}
-    </button>
-  );
-}
+/** Everybody on a floor of which nothing else was read yet. */
+const resting = (floor: FloorInfo | null): Seen[] => teamOf(floor).map((t) => ({ ...t, state: "done", doing: "", seconds: null, costUsd: null, stopped: false }));
 
 function Status({ stage: { session: s, replay }, state: { timeZone } }: { stage: Stage; state: OfficeState }) {
-  if (replay) return <p>Watching the session of {day(replay.from, timeZone)} again</p>;
-  if (!s) return <p>The team has not started yet</p>;
-  if (s.running) return <p data-running>At work for {minutes(s.workedMs)}</p>;
+  if (replay) return <p>Watching {replay.session.title} of {day(replay.from, timeZone)} again</p>;
+  if (!s) return <p>Nothing was done here yet</p>;
+  if (s.running) return <p>{s.title}, for {minutes(s.workedMs)}</p>;
   return (
     <p>
-      {s.ending.charAt(0).toUpperCase()}
+      {s.title}. {s.ending.charAt(0).toUpperCase()}
       {s.ending.slice(1)}, {day(s.createdAt, timeZone)}
     </p>
   );
 }
 
-function Attention({ state, replay, onAnswer }: { state: OfficeState; replay: Replay | null; onAnswer(name: string): void }) {
-  if (replay || (!state.waiting.length && !state.attention)) return null;
+function Attention({ waiting, attention, replay, onAnswer }: { waiting: string[]; attention: string | null; replay: Replay | null; onAnswer(name: string): void }) {
+  if (replay || (!waiting.length && !attention)) return null;
   return (
     <div className="attention">
-      {state.waiting.map((name) => (
+      {waiting.map((name) => (
         <button type="button" key={name} onClick={() => onAnswer(name)}>
           The plan for {name} is waiting for your answer
         </button>
       ))}
-      {state.attention && <p>{state.attention}</p>}
+      {attention && <p>{attention}</p>}
     </div>
   );
 }
@@ -420,9 +482,10 @@ function Composer({ field, onSession }: { field: React.RefObject<HTMLTextAreaEle
   );
 }
 
-function Money({ state: { session, money }, watched, onOpen }: { state: OfficeState; watched: SessionInfo | null; onOpen(): void }) {
-  if (!money) return null;
+/** What this floor costs. The money of the whole building is shown when stepping back. */
+function Money({ building, floor, session, watched, onOpen }: { building: BuildingInfo | null; floor: FloorInfo; session: SessionInfo | null; watched: SessionInfo | null; onOpen(): void }) {
   const cost = !watched && session?.running && session.costUsd !== null && session.capUsd ? { spent: session.costUsd, cap: session.capUsd } : null;
+  const limit = floor.monthlyUsd;
   return (
     <button type="button" className="money" onClick={onOpen} aria-label={PLACES.costs.label}>
       {watched && watched.costUsd !== null && (
@@ -441,18 +504,23 @@ function Money({ state: { session, money }, watched, onOpen }: { state: OfficeSt
           {session!.lastsMs !== null && <span className="lasts">Lasts about {minutes(session!.lastsMs)} more</span>}
         </>
       )}
-      <span className="limit" data-over={money.todayUsd > money.dailyUsd}>
-        <span>Today</span>
-        <span>
-          <b>{usd(money.todayUsd)}</b> of {usdShort(money.dailyUsd)}
-        </span>
-      </span>
       <span className="limit">
+        <span>This floor today</span>
+        <b>{usd(floor.todayUsd)}</b>
+      </span>
+      <span className="limit" data-over={limit !== null && floor.monthUsd > limit}>
         <span>This month</span>
         <span>
-          <b>{usd(money.monthUsd)}</b> of {usdShort(money.monthlyUsd)}
+          <b>{usd(floor.monthUsd)}</b>
+          {limit !== null ? ` of ${usdShort(limit)}` : building && ` of ${usdShort(building.monthlyUsd)} shared`}
         </span>
       </span>
+      {building && (
+        <span className="limit">
+          <span>Left for new work today</span>
+          <b>{usd(Math.max(0, Math.min(building.leftTodayUsd, building.leftMonthUsd, limit === null ? Infinity : limit - floor.monthUsd - floor.runningUsd)))}</b>
+        </span>
+      )}
     </button>
   );
 }
@@ -468,7 +536,7 @@ function Team({ people, chosen, onChoose }: { people: Seen[]; chosen: string | n
       {sorted.map((p) => (
         <li key={p.name}>
           <button type="button" aria-pressed={p.name === chosen} data-state={p.state} onClick={() => onChoose(p.name)}>
-            <Portrait name={p.name} role={p.role} state={p.state} />
+            <Portrait name={p.name} kind={p} state={p.state} />
             <span>
               <b>{p.name}</b>
               <small>{doingOf(p)}</small>

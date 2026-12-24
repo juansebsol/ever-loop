@@ -1,8 +1,8 @@
 import { z } from "zod";
 
 /**
- * Schema for a topic: `topics/<name>/everloop.yaml` merged over the shared
- * `lab.yaml` (see load.ts). The code calls a topic a "project".
+ * Schema for a topic: `topics/<name>/everloop.yaml` merged over its floor and
+ * the shared `lab.yaml` (see load.ts). The code calls a topic a "project".
  *
  * Every setting here maps to something EverLoop can actually enforce or pass
  * to a provider. Settings that are enforced only by the agent's instructions
@@ -23,6 +23,24 @@ export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
 /** Tools of `agent_toolset_20260401`. */
 export const AGENT_TOOLS = ["bash", "read", "write", "edit", "glob", "grep", "web_fetch", "web_search"] as const;
 
+/** Agents with instructions of their own in `prompts/`. All others are described by the owner. */
+export const READY_MADE = ["researcher", "designer", "developer", "tester"] as const;
+export type ReadyMade = (typeof READY_MADE)[number];
+
+/** What an agent the owner described may use, besides reading files. */
+export const ABILITIES = ["web", "files", "programs"] as const;
+export type Ability = (typeof ABILITIES)[number];
+
+/** What a floor is for: `software` makes websites, apps and tools; `research` works on topics; `anything` takes every other job. */
+export const WORK = ["software", "research", "anything"] as const;
+export type Work = (typeof WORK)[number];
+
+/** In the office. The ready-made ones have their own. */
+export const AGENT_COLORS = ["teal", "pink", "indigo", "olive", "rust", "slate"] as const;
+
+/** A floor has a desk for each of them, and the platform runs at most 25 at once. */
+export const MAX_PEOPLE = 12;
+
 export const GPU_PROVIDER_IDS = ["local-sim", "modal", "salad", "local-rtx"] as const;
 
 const slug = z
@@ -35,13 +53,49 @@ const hostname = z
   .string()
   .regex(/^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i, "expected a hostname such as arxiv.org or *.github.com");
 
-const teamMember = (model: (typeof MODEL_IDS)[number], effort: (typeof EFFORT_LEVELS)[number]) => ({
-  model: z.enum(MODEL_IDS).default(model),
-  effort: z.enum(EFFORT_LEVELS).default(effort),
+const thinks = { model: z.enum(MODEL_IDS), effort: z.enum(EFFORT_LEVELS) };
+
+export const managerSchema = z.object(thinks).strict();
+
+export const agentSchema = z
+  .object({
+    /** What it is called in messages and in the office. */
+    name: z.string().trim().min(1).max(32).regex(/^[\p{L}][\p{L}\d '&/-]*$/u, "use letters, digits and spaces, starting with a letter"),
+    /** Works by the ready-made instructions of this role. */
+    like: z.enum(READY_MADE).optional(),
+    /** What it does, in the owner's words. Needed without `like`; with it, it comes on top. */
+    job: z.string().trim().max(8000).optional(),
+    /** Only without `like`. */
+    can: z.array(z.enum(ABILITIES)).optional(),
+    /** How many of it may work at once. Soft: the manager is told, the session budget is the hard stop. */
+    count: z.number().int().min(1).max(5).default(1),
+    ...thinks,
+    color: z.enum(AGENT_COLORS).optional(),
+  })
+  .strict()
+  .refine((a) => a.like || (a.job?.length ?? 0) >= 10, { path: ["job"], message: "say in a sentence what it does" });
+
+export type AgentSettings = z.infer<typeof agentSchema>;
+
+/** Ids that mean something else in the state of a topic. */
+export const RESERVED_IDS = ["manager", "environment", "harness", "files", "deployment"];
+
+/** Whom the manager can call on, by a short id that never changes. */
+export const agentsSchema = z.record(slug, agentSchema).superRefine((agents, ctx) => {
+  const names = new Map<string, string>();
+  for (const [id, a] of Object.entries(agents)) {
+    const name = a.name.toLowerCase();
+    if (RESERVED_IDS.includes(id) && id !== "manager") ctx.addIssue({ code: "custom", path: [id], message: `"${id}" cannot be the id of an agent` });
+    if (id === "manager" || name === "manager") ctx.addIssue({ code: "custom", path: [id], message: "every floor has one manager already" });
+    if (/ \d+$/.test(name)) ctx.addIssue({ code: "custom", path: [id, "name"], message: "a name cannot end with a number: several of the same kind are numbered already" });
+    if (names.has(name)) ctx.addIssue({ code: "custom", path: [id, "name"], message: `there is already somebody called ${a.name}` });
+    names.set(name, id);
+  }
+  const people = Object.values(agents).reduce((sum, a) => sum + a.count, 0);
+  if (people > MAX_PEOPLE) ctx.addIssue({ code: "custom", message: `a floor has room for ${MAX_PEOPLE} besides the manager, and this would be ${people}` });
 });
 
-/** How many of a role may work at once. Soft: the manager is told, the session budget is the hard stop. */
-const headcount = (count: number) => z.number().int().min(1).max(5).default(count);
+export const houseRules = z.string().trim().max(8000);
 
 export const projectConfigSchema = z
   .object({
@@ -72,17 +126,13 @@ export const projectConfigSchema = z
       .strict()
       .optional(),
 
-    team: z
-      .object({
-        manager: z.object(teamMember("claude-opus-5-6", "high")).strict().prefault({}),
-        researchers: z.object({ count: headcount(2), ...teamMember("claude-sonnet-5-6", "medium") }).strict().prefault({}),
-        developers: z.object({ count: headcount(2), ...teamMember("claude-opus-5-6", "high") }).strict().prefault({}),
-        /** Designers and testers work only on builds. */
-        designers: z.object({ count: headcount(1), ...teamMember("claude-opus-5-6", "high") }).strict().prefault({}),
-        testers: z.object({ count: headcount(1), ...teamMember("claude-sonnet-5-6", "high") }).strict().prefault({}),
-      })
-      .strict()
-      .prefault({}),
+    /** The floor its team works on, in `floors/<id>.yaml`. The next three come from there. */
+    floor: slug,
+    work: z.enum(WORK),
+    /** What everyone on the floor has to know. */
+    house_rules: houseRules.optional(),
+
+    team: z.object({ manager: managerSchema, agents: agentsSchema }).strict(),
 
     agent: z
       .object({
@@ -102,6 +152,8 @@ export const projectConfigSchema = z
         daily_usd: usd,
         /** Monthly ceiling for Anthropic spend by all topics together. */
         monthly_usd: usd,
+        /** Monthly ceiling for the floor alone, within the one above. */
+        floor_monthly_usd: usd.optional(),
         /** Monthly ceiling for external GPU spend by this project. */
         gpu_monthly_usd: usd.default(0),
         /** Monthly Anthropic credits available to the whole organization (informational). */
@@ -219,6 +271,7 @@ export const projectConfigSchema = z
   .strict()
   .superRefine((c, ctx) => {
     if (c.mode !== "build" && !c.research_question) ctx.addIssue({ code: "custom", path: ["research_question"], message: "required" });
+    if ((c.mode === "build") === (c.work === "research")) ctx.addIssue({ code: "custom", path: ["floor"], message: c.mode === "build" ? "this floor only does research; put the work on another floor" : "topics belong on the research floor" });
     if ((c.mode === "build") !== Boolean(c.build)) ctx.addIssue({ code: "custom", path: ["build"], message: "belongs to mode: build, and is required there" });
   });
 

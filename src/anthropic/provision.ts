@@ -9,19 +9,19 @@ import { syncLayout } from "../memory/layout.ts";
 import { readApproval } from "../builds.ts";
 import { readRules } from "../rules.ts";
 import { readDirection } from "../topics.ts";
-import { renderRolePrompt } from "./prompt.ts";
+import { renderInstructions } from "./prompt.ts";
 import { attachmentOf, contentHash, pack, upload } from "./attachment.ts";
 import {
   buildAgentParams,
   buildEnvironmentParams,
   buildMemoryStoreParams,
+  agentIds,
   fingerprint,
   attachmentMount,
+  MANAGER,
   RESULTS_MOUNT,
   ROLES,
-  rolesOf,
-  teamRoles,
-  type Role,
+  teamIds,
 } from "./resources.ts";
 
 /**
@@ -51,9 +51,9 @@ export interface ProvisionOptions {
   onStep?: (s: Step) => void;
 }
 
-export function renderAgentPrompt(paths: Paths, project: LoadedProject, role: Role): string {
+export function renderAgentPrompt(paths: Paths, project: LoadedProject, id: string): string {
   const c = project.config;
-  return renderRolePrompt(paths.prompts, c, role, {
+  return renderInstructions(paths.prompts, c, id, {
     attachmentPath: attachmentOf(paths, project) ? `/mnt/session/uploads${attachmentMount(c)}` : null,
     resultsMountPath: c.results_repository ? RESULTS_MOUNT : null,
     rules: Object.fromEntries(ROLES.map((r) => [r, readRules(paths, r)])),
@@ -102,8 +102,8 @@ export function staleResources(paths: Paths, project: LoadedProject): string[] {
   if (state.pushed.environment !== fingerprint(buildEnvironmentParams(c))) stale.push("environment");
   const attached = attachmentOf(paths, project);
   if (attached && state.harness?.sha256 !== contentHash(attached)) stale.push(attached.kind);
-  for (const role of rolesOf(c)) {
-    if (state.pushed[role] !== fingerprint(buildAgentParams(c, role, renderAgentPrompt(paths, project, role), state.team))) stale.push(role);
+  for (const id of agentIds(c)) {
+    if (state.pushed[id] !== fingerprint(buildAgentParams(c, id, renderAgentPrompt(paths, project, id), state.team))) stale.push(id);
   }
   return stale;
 }
@@ -186,29 +186,29 @@ export async function provision(opts: ProvisionOptions): Promise<{ state: Projec
   // 5. The team first, then the manager, whose definition pins the team's versions.
   // Agents are versioned: an update creates a new version, so changing a team
   // member also updates the manager.
-  const syncAgent = async (role: Role, current: { id: string; version: number } | undefined): Promise<{ id: string; version: number } | undefined> => {
-    const params = buildAgentParams(c, role, renderAgentPrompt(paths, project, role), state.team);
+  const syncAgent = async (id: string, current: { id: string; version: number } | undefined): Promise<{ id: string; version: number } | undefined> => {
+    const params = buildAgentParams(c, id, renderAgentPrompt(paths, project, id), state.team);
     const fp = fingerprint(params);
     const model = params.model as { id: string; effort?: unknown };
     const about = `${model.id}, effort ${String(model.effort)}`;
     if (!current) {
       if (opts.dryRun) {
-        step({ resource: role, action: "create", detail: `${params.name} (${about})` });
+        step({ resource: id, action: "create", detail: `${params.name} (${about})` });
         return undefined;
       }
       const agent = await client.beta.agents.create(params);
-      state.pushed[role] = fp;
-      step({ resource: role, action: "create", id: agent.id, detail: about });
+      state.pushed[id] = fp;
+      step({ resource: id, action: "create", id: agent.id, detail: about });
       return { id: agent.id, version: agent.version };
     }
     // In a dry run the team's versions have not moved yet, so infer the manager's update from theirs.
-    const teamChanges = opts.dryRun && role === "manager" && steps.some((s) => (teamRoles(c) as readonly string[]).includes(s.resource) && s.action !== "unchanged");
-    if (state.pushed[role] === fp && !teamChanges) {
-      step({ resource: role, action: "unchanged", id: current.id, detail: `version ${current.version}` });
+    const teamChanges = opts.dryRun && id === MANAGER && steps.some((s) => teamIds(c).includes(s.resource) && s.action !== "unchanged");
+    if (state.pushed[id] === fp && !teamChanges) {
+      step({ resource: id, action: "unchanged", id: current.id, detail: `version ${current.version}` });
       return current;
     }
     if (opts.dryRun) {
-      step({ resource: role, action: "update", id: current.id });
+      step({ resource: id, action: "update", id: current.id });
       return current;
     }
     const agent = await client.beta.agents.update(current.id, {
@@ -221,17 +221,17 @@ export async function provision(opts: ProvisionOptions): Promise<{ state: Projec
       ...(params.multiagent ? { multiagent: params.multiagent } : {}),
       metadata: params.metadata ?? {},
     });
-    state.pushed[role] = fp;
-    step({ resource: role, action: "update", id: agent.id, detail: `now version ${agent.version}` });
+    state.pushed[id] = fp;
+    step({ resource: id, action: "update", id: agent.id, detail: `now version ${agent.version}` });
     return { id: agent.id, version: agent.version };
   };
 
-  for (const role of teamRoles(c)) {
-    const agent = await syncAgent(role, state.team[role]);
-    if (agent) state.team[role] = agent;
+  for (const id of teamIds(c)) {
+    const agent = await syncAgent(id, state.team[id]);
+    if (agent) state.team[id] = agent;
     save();
   }
-  const manager = await syncAgent("manager", state.agent_id ? { id: state.agent_id, version: state.agent_version ?? 1 } : undefined);
+  const manager = await syncAgent(MANAGER, state.agent_id ? { id: state.agent_id, version: state.agent_version ?? 1 } : undefined);
   if (manager) {
     state.agent_id = manager.id;
     state.agent_version = manager.version;

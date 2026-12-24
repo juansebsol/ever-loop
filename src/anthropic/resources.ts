@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import type Anthropic from "@anthropic-ai/sdk";
-import type { ProjectConfig } from "../config/schema.ts";
-import { AGENT_TOOLS } from "../config/schema.ts";
+import { AGENT_TOOLS, READY_MADE, type Ability, type AgentSettings, type ProjectConfig, type ReadyMade } from "../config/schema.ts";
 import type { ProjectState } from "../state.ts";
 import { usdToCents } from "../budget/policy.ts";
 
@@ -26,50 +25,96 @@ export const RESULTS_MOUNT = "/workspace/results";
 export const METADATA_KEYS = { topic: "everloop_topic", role: "everloop_role", managedBy: "managed_by" } as const;
 
 /**
- * The team. Sessions run the manager; it calls on the others, several
- * copies at a time if needed. All of them share one sandbox and one budget.
+ * The team comes from the floor. Sessions run the manager; it calls on the
+ * others, several copies at a time if needed. All of them share one sandbox and
+ * one budget. Everybody but the manager has a short id in the floor's file.
  */
-export type TeamRole = "researcher" | "designer" | "developer" | "tester";
-export type Role = "manager" | TeamRole;
-export const ROLES = ["manager", "researcher", "designer", "developer", "tester"] as const satisfies readonly Role[];
+export const MANAGER = "manager";
 
-/** Whom the manager can call on. Only builds need designers and testers. */
-export function teamRoles(c: ProjectConfig): readonly TeamRole[] {
-  return c.mode === "build" ? ["researcher", "designer", "developer", "tester"] : ["researcher", "developer"];
+/** What somebody is: the manager, one of the ready-made roles, or null for an agent the owner described. */
+export type Role = typeof MANAGER | ReadyMade;
+export const ROLES = [MANAGER, ...READY_MADE] as const satisfies readonly Role[];
+
+/** Whom the manager can call on. */
+export function teamIds(c: ProjectConfig): string[] {
+  return Object.keys(c.team.agents);
 }
 
-export function rolesOf(c: ProjectConfig): readonly Role[] {
-  return ["manager", ...teamRoles(c)];
+/** Everybody, the manager first. */
+export function agentIds(c: ProjectConfig): string[] {
+  return [MANAGER, ...teamIds(c)];
 }
 
-const TEAM_KEYS = { researcher: "researchers", designer: "designers", developer: "developers", tester: "testers" } as const satisfies Record<TeamRole, keyof ProjectConfig["team"]>;
+/** Settings of somebody the manager can call on. */
+export function member(c: ProjectConfig, id: string): AgentSettings {
+  const a = Object.hasOwn(c.team.agents, id) ? c.team.agents[id] : undefined;
+  if (!a) throw new Error(`there is no agent "${id}" on this team (agents: ${agentIds(c).join(", ")})`);
+  return a;
+}
 
-/** Model, effort and count of a team member. */
-export function memberSettings(c: ProjectConfig, role: TeamRole): ProjectConfig["team"]["researchers"] {
-  return c.team[TEAM_KEYS[role]];
+export function roleOf(c: ProjectConfig, id: string): Role | null {
+  return id === MANAGER ? MANAGER : (member(c, id).like ?? null);
+}
+
+export function displayName(c: ProjectConfig, id: string): string {
+  return id === MANAGER ? "Manager" : member(c, id).name;
 }
 
 /** Tools per role. Researchers get no shell, so they cannot run code or push to the results repository. Testers judge what is there. */
-const ROLE_TOOLS: Record<Role, ReadonlySet<string>> = {
-  manager: new Set(AGENT_TOOLS),
-  researcher: new Set(["read", "write", "edit", "glob", "grep", "web_fetch", "web_search"]),
-  designer: new Set(AGENT_TOOLS),
-  developer: new Set(["bash", "read", "write", "edit", "glob", "grep", "web_fetch"]),
-  tester: new Set(["bash", "read", "write", "glob", "grep"]),
+const ROLE_TOOLS: Record<Role, readonly string[]> = {
+  manager: AGENT_TOOLS,
+  researcher: ["read", "write", "edit", "glob", "grep", "web_fetch", "web_search"],
+  designer: AGENT_TOOLS,
+  developer: ["bash", "read", "write", "edit", "glob", "grep", "web_fetch"],
+  tester: ["bash", "read", "write", "glob", "grep"],
 };
+
+const ABILITY_TOOLS: Record<Ability, readonly string[]> = { web: ["web_search", "web_fetch"], files: ["write", "edit"], programs: ["bash"] };
+
+/** Everybody can read what the others made. The rest is for the owner to say. */
+export function toolsOf(c: ProjectConfig, id: string): ReadonlySet<string> {
+  const role = roleOf(c, id);
+  return new Set(role ? ROLE_TOOLS[role] : ["read", "glob", "grep", ...(member(c, id).can ?? []).flatMap((a) => ABILITY_TOOLS[a])]);
+}
+
+/** What the owner gives to a floor: a build where software is made, a job everywhere else. */
+export function jobWord(c: Pick<ProjectConfig, "work">): "build" | "job" {
+  return c.work === "anything" ? "job" : "build";
+}
 
 export function resourceName(c: ProjectConfig): string {
   return `everloop-${c.name}`;
 }
 
 /** The manager sees these names and uses them to pick whom to call. */
-export function agentName(c: ProjectConfig, role: Role): string {
-  return `${resourceName(c)}-${role}`;
+export function agentName(c: ProjectConfig, id: string): string {
+  return `${resourceName(c)}-${id}`;
 }
 
-function modelFor(c: ProjectConfig, role: Role): { id: string; effort: ProjectConfig["team"]["manager"]["effort"] } {
-  const m = role === "manager" ? c.team.manager : memberSettings(c, role);
-  return { id: m.model, effort: m.effort };
+/** Who is meant by a name such as `everloop-bakery-fact-checker`. Without the topic, only the ready-made roles can be told apart. */
+export function agentIdIn(name: string, topic?: string | null): string {
+  const prefix = topic ? `everloop-${topic}-` : null;
+  if (prefix && name.startsWith(prefix)) return name.slice(prefix.length);
+  return ROLES.find((r) => name.endsWith(`-${r}`)) ?? name;
+}
+
+/**
+ * What to call the agents of a session: by their names on the floor today, or
+ * by their id when somebody is no longer there.
+ */
+export function namesFor(topic: string | null, c: ProjectConfig | null): (agentName: string | null | undefined) => string {
+  return (agentName) => {
+    if (!agentName) return "Agent";
+    const id = agentIdIn(agentName, topic);
+    if (id === agentName) return "Agent";
+    if (c && id !== MANAGER && Object.hasOwn(c.team.agents, id)) return displayName(c, id);
+    return id.replace(/-/g, " ").replace(/^./, (ch) => ch.toUpperCase());
+  };
+}
+
+export function modelOf(c: ProjectConfig, id: string): ProjectConfig["team"]["manager"] {
+  const { model, effort } = id === MANAGER ? c.team.manager : member(c, id);
+  return { model, effort };
 }
 
 export function fingerprint(value: unknown): string {
@@ -116,7 +161,7 @@ export function buildMemoryStoreParams(c: ProjectConfig): MemoryStoreCreate {
     name: resourceName(c),
     description:
       c.mode === "build"
-        ? `Long-term memory of the EverLoop build "${c.name}": what the owner wants, the plan and whether it is approved, state, notes, decisions and session journal. Start with README.md.`
+        ? `Long-term memory of the EverLoop ${jobWord(c)} "${c.name}": what the owner wants, the plan and whether it is approved, state, notes, decisions and session journal. Start with README.md.`
         : `Long-term research memory for EverLoop topic "${c.name}": objective, direction, state, hypothesis backlog, ` +
           "experiment records and index, failures, discoveries, literature notes, decisions and session journal. " +
           "Start with README.md.",
@@ -125,11 +170,12 @@ export function buildMemoryStoreParams(c: ProjectConfig): MemoryStoreCreate {
 }
 
 /** Permission policy per tool: sandbox-local tools run without prompts unless the topic requires approval. */
-export function buildToolset(c: ProjectConfig, role: Role): Anthropic.Beta.Agents.BetaManagedAgentsAgentToolset20260401Params {
+export function buildToolset(c: ProjectConfig, id: string): Anthropic.Beta.Agents.BetaManagedAgentsAgentToolset20260401Params {
   const requireApproval = new Set(c.approvals.require_for);
+  const tools = toolsOf(c, id);
   const configs = AGENT_TOOLS.map((name) => {
     const isWeb = name === "web_fetch" || name === "web_search";
-    const enabled = ROLE_TOOLS[role].has(name) && (!isWeb || c.agent.web_research);
+    const enabled = tools.has(name) && (!isWeb || c.agent.web_research);
     const policy = requireApproval.has(name) ? { type: "always_ask" as const } : { type: c.approvals.default_policy };
     return { name, type: name, enabled, permission_policy: policy };
   });
@@ -166,34 +212,48 @@ const DESCRIPTIONS: Partial<typeof BUILD_DESCRIPTIONS> = {
     "Give it the experiment id, the frozen definition, the brief to read, its working directory, and the time limit.",
 };
 
-export function buildAgentParams(c: ProjectConfig, role: Role, systemPrompt: string, team: ProjectState["team"] = {}): AgentCreate {
+/** The manager reads this when it chooses whom to call. */
+function describe(c: ProjectConfig, id: string): string {
+  const role = roleOf(c, id);
+  const job = id === MANAGER ? undefined : member(c, id).job;
+  const own = job ? `${job} ` : "";
+  if (!role) return `${own.slice(0, 1700)}Give it one self-contained task: the goal, the files to read, where to write, and what to report.`;
+  return own.slice(0, 1200) + ((c.mode === "build" ? undefined : DESCRIPTIONS[role]) ?? BUILD_DESCRIPTIONS[role])(c);
+}
+
+export function buildAgentParams(c: ProjectConfig, id: string, systemPrompt: string, team: ProjectState["team"] = {}): AgentCreate {
+  const { model, effort } = modelOf(c, id);
   return {
-    name: agentName(c, role),
-    description: ((c.mode === "build" ? undefined : DESCRIPTIONS[role]) ?? BUILD_DESCRIPTIONS[role])(c).slice(0, 2048),
-    model: modelFor(c, role),
+    name: agentName(c, id),
+    description: describe(c, id).slice(0, 2048),
+    model: { id: model, effort },
     system: systemPrompt,
-    tools: [buildToolset(c, role)],
-    ...(role === "manager" ? { multiagent: buildTeam(c, team) } : {}),
-    metadata: { [METADATA_KEYS.topic]: c.name, [METADATA_KEYS.role]: role, [METADATA_KEYS.managedBy]: "everloop" },
+    tools: [buildToolset(c, id)],
+    ...(id === MANAGER ? { multiagent: buildTeam(c, team) } : {}),
+    metadata: { [METADATA_KEYS.topic]: c.name, [METADATA_KEYS.role]: id, [METADATA_KEYS.managedBy]: "everloop" },
   };
 }
 
 /**
  * The manager may call only on the listed agents, at pinned versions. Agents
  * it would invent itself and dynamic workflows are switched off, because both
- * can start many more agents than the team in the configuration.
+ * can start many more agents than the team in the configuration. A manager
+ * alone on its floor may call nobody.
  */
 function buildTeam(c: ProjectConfig, team: ProjectState["team"]): NonNullable<AgentCreate["multiagent"]> {
+  const ids = teamIds(c);
   return {
     type: "multiagent_20261001",
-    subagents: {
-      type: "enabled",
-      predefined_agents: teamRoles(c).map((role) => {
-        const agent = team[role];
-        return agent ? { type: "agent" as const, id: agent.id, version: agent.version } : `<${role} id, after provision>`;
-      }),
-      inline_agents: { type: "disabled" },
-    },
+    subagents: ids.length
+      ? {
+          type: "enabled",
+          predefined_agents: ids.map((id) => {
+            const agent = team[id];
+            return agent ? { type: "agent" as const, id: agent.id, version: agent.version } : `<${id} id, after provision>`;
+          }),
+          inline_agents: { type: "disabled" },
+        }
+      : { type: "disabled" },
     workflows: { type: "disabled" },
   };
 }
@@ -220,7 +280,7 @@ export function buildResources(c: ProjectConfig, s: Pick<SessionInputs, "memoryS
       memory_store_id: s.memoryStoreId,
       access: "read_write",
       instructions:
-        `The ${c.mode === "build" ? "memory of this build" : "topic's research memory"}. Read README.md first: it lists what to read before anything else and who ` +
+        `The ${c.mode === "build" ? `memory of this ${jobWord(c)}` : "topic's research memory"}. Read README.md first: it lists what to read before anything else and who ` +
         "writes which file. Update it as you work.",
     },
   ];

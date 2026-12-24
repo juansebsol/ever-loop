@@ -170,19 +170,98 @@ test("a preview without a key says how to get one, and sends nothing", async (t)
   assert.match((await act({ action: "open-preview", build: "bakery" })).body.error, /no preview of this build yet/);
 });
 
-test("starting keeps to the limits, and to one session at a time", async (t) => {
-  const { act, session, f } = await office(t);
+test("starting keeps to the limits", async (t) => {
+  const { act, f } = await office(t);
   assert.match((await act({ action: "start", topic: "video-upscaling", usd: 50 })).body.error, /\$10/);
+  assert.ok(!f.ops().includes("sessions.create"));
   assert.equal((await act({ action: "start", topic: "video-upscaling", usd: 4 })).status, 200);
   assert.equal(f.calls.find((c) => c.op === "sessions.create")!.params.budget.max_list_cost.amount, "400");
+});
 
-  session("running");
+test("floors work at the same time, and a session at work counts as if it had spent its whole cap", async (t) => {
+  const { act, session, state, f, p, o } = await office(t);
+  session("running"); // spent $3 of $6, so $4 of the $10 for today are left
+  await act({ action: "new-build", name: "bakery", goal: "A small website for a bakery.", askFirst: false });
+  await provision({ client: f.client, paths: p, project: loadProject(p, "bakery") });
+  await o.reload();
+  const { building, money } = await state("?floor=websites");
+  assert.deepEqual([building!.todayUsd, building!.runningUsd, building!.leftTodayUsd, money!.leftTodayUsd], [3, 3, 4, 4]);
+
   f.calls.length = 0;
-  await act({ action: "sync" }); // reads the sessions again
-  const second = await act({ action: "start", topic: "video-upscaling", usd: 2 });
-  assert.equal(second.status, 400);
-  assert.match(second.body.error, /only one can run at a time/);
+  assert.match((await act({ action: "start", topic: "video-upscaling", usd: 1 })).body.error, /working on that already/);
+  assert.match((await act({ action: "start", topic: "bakery", usd: 5 })).body.error, /\$/);
   assert.ok(!f.ops().includes("sessions.create"));
+  assert.equal((await act({ action: "start", topic: "bakery", usd: 4 })).status, 200);
+  assert.equal(f.calls.filter((c) => c.op === "sessions.create").length, 1);
+});
+
+test("each floor shows its own session, team and money", async (t) => {
+  const { act, session, state, ask, f, o } = await office(t);
+  session("running");
+  await act({ action: "new-build", name: "bakery", goal: "A small website for a bakery.", askFirst: false });
+  f.sessions.push(fakeSession({ id: "sesn_2", metadata: { managed_by: "everloop", everloop_topic: "bakery" }, status: "idle", created_at: now(), usage: { list_cost: { amount: "200" } } }));
+  await o.reload();
+  assert.equal((await state()).floor, "research", "the floor at work is shown first");
+  const [research, websites] = [await state("?floor=research"), await state("?floor=websites")];
+  assert.deepEqual([research.session?.id, websites.session?.id, websites.session?.running], ["sesn_1", "sesn_2", false]);
+  const floors = new Map(websites.building!.floors.map((x) => [x.id, x]));
+  assert.deepEqual([...floors.values()].map((x) => [x.id, x.monthUsd, x.atWork.map((s) => s.id)]), [["websites", 2, []], ["research", 3, ["sesn_1"]]]);
+  assert.deepEqual(floors.get("websites")!.agents.map((a) => `${a.count} ${a.name}`), ["1 Manager", "2 Researcher", "1 Designer", "2 Developer", "1 Tester"]);
+  assert.equal(websites.building!.monthUsd, 5);
+  const rows = async (query: string) => (await ask(`/api/list?name=sessions${query}`)).body.map((x: { id: string }) => x.id);
+  assert.deepEqual([await rows("&floor=websites"), (await rows("")).length], [["sesn_2"], 2]);
+});
+
+test("floors, agents and limits can be changed, and that sends nothing to Anthropic", async (t) => {
+  const { act, state, f } = await office(t);
+  f.calls.length = 0;
+  const ok = async (action: Action) => {
+    const { status, body } = await act(action);
+    assert.equal(status, 200, body.error);
+    return body.said as string;
+  };
+  const refused = async (action: Action, why: RegExp) => assert.match((await act(action)).body.error, why);
+  const floor = async (id: string) => (await state()).building!.floors.find((x) => x.id === id);
+
+  await ok({ action: "add-floor", name: "Social media", kind: "solo" });
+  assert.deepEqual((await floor("social-media"))!.agents.map((a) => a.agent), ["manager"]);
+  await refused({ action: "add-floor", name: "Social media", kind: "solo" }, /already/);
+  await ok({ action: "hire", floor: "social-media", name: "Trend spotter", job: "Finds what people talk about this week.", can: ["web"], model: "claude-haiku-5-5", effort: "low" });
+  await ok({ action: "change-agent", floor: "social-media", agent: "trend-spotter", model: "claude-sonnet-5-6", effort: "medium", count: 2 });
+  const agent = (await floor("social-media"))!.agents[1]!;
+  assert.deepEqual([agent.name, agent.role, agent.count, agent.model, agent.effort, agent.can], ["Trend spotter", null, 2, "claude-sonnet-5-6", "medium", ["web"]]);
+  assert.equal((await act({ action: "hire", floor: "social-media", name: "Spy", job: "Something.", can: [], model: "gpt" as never, effort: "low" })).status, 400);
+
+  await ok({ action: "change-floor", floor: "social-media", sessionUsd: 5, monthlyUsd: 20, houseRules: "Write in Spanish." });
+  const changed = (await floor("social-media"))!;
+  assert.deepEqual([changed.sessionUsd, changed.monthlyUsd, changed.houseRules], [5, 20, "Write in Spanish."]);
+  await refused({ action: "limits", sessionUsd: 10, dailyUsd: 4, monthlyUsd: 250 }, /at least/);
+  await ok({ action: "limits", sessionUsd: 8, dailyUsd: 40, monthlyUsd: 200 });
+  const { building } = await state();
+  assert.deepEqual([building!.sessionUsd, building!.dailyUsd, building!.monthlyUsd], [8, 40, 200]);
+
+  await ok({ action: "dismiss", floor: "social-media", agent: "trend-spotter" });
+  assert.equal((await floor("social-media"))!.agents.length, 1);
+  assert.match(await ok({ action: "close-floor", floor: "social-media" }), /removed/);
+  assert.equal(await floor("social-media"), undefined, "one that was never used is gone");
+  assert.deepEqual(f.ops().filter((op) => /create|update|send/.test(op)), []);
+});
+
+test("a floor with work on it is closed, not removed, and never while somebody is there", async (t) => {
+  const { act, state, f, o } = await office(t);
+  await act({ action: "new-build", name: "bakery", goal: "A small website for a bakery.", askFirst: false });
+  const s = fakeSession({ id: "sesn_2", metadata: { managed_by: "everloop", everloop_topic: "bakery" }, status: "running", created_at: now() });
+  f.sessions.push(s);
+  await o.reload();
+  assert.match((await act({ action: "close-floor", floor: "websites" })).body.error, /at work/);
+  s.status = "idle";
+  await o.reload();
+  assert.match((await act({ action: "close-floor", floor: "websites" })).body.said, /kept/);
+  const { building, floor } = await state("?floor=websites");
+  assert.ok(building!.floors.find((x) => x.id === "websites")!.closed);
+  assert.equal(floor, "research", "a closed floor is not shown");
+  assert.match((await act({ action: "start", topic: "bakery", usd: 1 })).body.error, /closed/);
+  assert.equal((await act({ action: "open-floor", floor: "websites" })).status, 200);
 });
 
 test("going over today's limit needs its own yes", async (t) => {
@@ -229,7 +308,7 @@ test("errors name places in the menus, not commands to type", async (t) => {
 });
 
 test("everything the CLI can do has its place here", () => {
-  const code = ["Panel.tsx", "builds.tsx"].map((file) => readFileSync(join(import.meta.dirname, "../ui", file), "utf8")).join("");
+  const code = ["Panel.tsx", "builds.tsx", "floors.tsx"].map((file) => readFileSync(join(import.meta.dirname, "../ui", file), "utf8")).join("");
   // `build` is the menu itself, `results` shows the experiments, and the offline demo needs no office.
   const elsewhere = ["build", "results", "demo"];
   assert.deepEqual(Object.keys(PLACES).filter((key) => !elsewhere.includes(key) && !code.includes(`PLACES.${key}.`) && !code.includes(`PLACES["${key}"]`)), []);
