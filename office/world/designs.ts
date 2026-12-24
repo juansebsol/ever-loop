@@ -1,4 +1,4 @@
-/** How the building can look from outside. The owner chooses in the settings. */
+/** How the building can look from outside, and the people in it. The owner chooses both in the settings. */
 export const DESIGNS = {
   brick: { name: "Brick works", about: "An old factory turned into offices: dark brick, tall steel windows and a glass hall on top." },
   timber: { name: "Timber house", about: "Solid wood, deep balconies and full-height glass, with a glass pavilion on the roof." },
@@ -6,8 +6,18 @@ export const DESIGNS = {
   stone: { name: "Stone hall", about: "Slim stone pillars on every floor. The top stays open, with a garden inside." },
 } as const;
 
-export type DesignId = keyof typeof DESIGNS;
+export const STYLES = {
+  film: { name: "Animated film", about: "Big eyes that blink, sculpted hair and real clothes." },
+  toys: { name: "Art toys", about: "Vinyl figures to collect: a big head, tiny legs, hardly a face." },
+  oversized: { name: "Oversized", about: "Tall and slim in clothes that are much too big, like a fashion drawing." },
+  wooden: { name: "Wooden figures", about: "Turned from wood and painted, with joints of brass." },
+  clankers: { name: "Clankers", about: "Little robots, each with another head. Their eyes glow amber while they work." },
+} as const;
 
-export const isDesign = (id: unknown): id is DesignId => typeof id === "string" && Object.hasOwn(DESIGNS, id);
-/** Also for a design that was chosen once and does not exist any more. */
-export const designOf = (id: unknown): DesignId => (isDesign(id) ? id : "brick");
+export type DesignId = keyof typeof DESIGNS;
+export type StyleId = keyof typeof STYLES;
+
+/** What was chosen, or the first one. Also for something that was chosen once and does not exist any more. */
+const chosen = <T extends object>(from: T, id: unknown): keyof T => (typeof id === "string" && Object.hasOwn(from, id) ? id : Object.keys(from)[0]) as keyof T;
+export const designOf = (id: unknown): DesignId => chosen(DESIGNS, id);
+export const styleOf = (id: unknown): StyleId => chosen(STYLES, id);

@@ -89,7 +89,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   answers `/api/*` by importing `../src` directly, Next.js draws the page. `world/` is who
   walks where and says what, the floor plan and the light of each hour (no graphics,
   tested). `scene/` draws it with three.js: `Building.tsx` the building
-  from outside, `building/` its designs (one file each, listed in `building/index.ts`), `Room.tsx` furniture, `figure.ts` and
+  from outside, `building/` its designs (one file each, listed in `building/index.ts`), `Room.tsx` furniture, `people/` and
   `Person.tsx` people, `portrait.ts` their pictures in the list, `Light.tsx` and
   `picture.ts` light and the finished picture, `fuse.ts` makes one mesh of all parts that
   never move. `server/screens.ts` keeps what was on the team's computers. `ui/` has the panels
@@ -249,6 +249,13 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   Windows are lit only on floors that are clocked in. The building itself cannot be clicked:
   a floor is chosen by its name beside it (the owner's choice, after clicks on the house
   reached people inside).
+- The people have five styles (December 2026: the owner asked for people "a bit better, more
+  stylistic", chose Animated film out of five drafts and kept the others as a choice): "Team and
+  settings", "How the team looks", kept in the browser like the building. Names and texts are in
+  `world/designs.ts`, one file per style in `scene/people/`, the pictures of the cards in
+  `public/people/`. All styles have the same joints (`style.ts`), so `Person.tsx` moves them all.
+  Bodies, clothes and hair are formulas melted together (`sculpt.ts`), shaped once in the browser
+  behind the clock-in door. Clankers are robots already, so they get no tin head.
 - How the office looks (December 2026, after the owner called the first version "wack"
   and asked for "high end app"): a photographed architect's model with real materials.
   The light follows the owner's clock (a button switches it, a session watched again has
@@ -346,7 +353,7 @@ Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
 repository) and the live screen. `npm run check` runs 127 TypeScript and 45
-Python tests, `npm --prefix office run check` 36 more.
+Python tests, `npm --prefix office run check` 38 more.
 
 Floors, agents of your own, several sessions at once and the building in the office
 (December 2026) are tested with a pretend account only. The instructions of the

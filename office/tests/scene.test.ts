@@ -4,7 +4,8 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { BoxGeometry, Group, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from "three";
 import { fuse, LIVE } from "../scene/fuse.ts";
-import { designOf, DESIGNS } from "../world/designs.ts";
+import { ball, sculpt } from "../scene/people/sculpt.ts";
+import { designOf, DESIGNS, styleOf, STYLES } from "../world/designs.ts";
 import { DAY_OUTSIDE, DAY_ROUND, hourIn, isDark, lightAt, mix } from "../world/light.ts";
 
 test("the light goes around the day without jumps", () => {
@@ -30,6 +31,32 @@ test("the building is Brick works until the owner chooses, and each design has i
   assert.equal(designOf("bronze"), "bronze");
   for (const gone of ["a design from before", "toString", ""]) assert.equal(designOf(gone), "brick");
   for (const id of Object.keys(DESIGNS)) assert.ok(existsSync(join(import.meta.dirname, `../public/buildings/${id}.jpg`)), id);
+});
+
+test("the people are from an animated film until the owner chooses, and each style has its picture", () => {
+  assert.equal(styleOf(null), "film");
+  assert.equal(styleOf("clankers"), "clankers");
+  for (const gone of ["a style from before", "toString", ""]) assert.equal(styleOf(gone), "film");
+  for (const id of Object.keys(STYLES)) assert.ok(existsSync(join(import.meta.dirname, `../public/people/${id}.jpg`)), id);
+});
+
+test("a sculpted shape is closed, lies on its surface, and faces outward", () => {
+  const g = sculpt(ball([0.02, 0, 0], 0.1), [-0.15, -0.15, -0.15], [0.17, 0.15, 0.15], 0.01);
+  const [position, normal, index] = [g.getAttribute("position"), g.getAttribute("normal"), g.getIndex()!];
+  const middle = new Vector3(0.02, 0, 0);
+  const at = (i: number) => new Vector3().fromBufferAttribute(position, i).sub(middle);
+  for (let i = 0; i < position.count; i++) {
+    assert.ok(Math.abs(at(i).length() - 0.1) < 1e-3);
+    assert.ok(at(i).normalize().dot(new Vector3().fromBufferAttribute(normal, i)) > 0.99);
+  }
+  // In a closed surface every edge belongs to two triangles, once in each direction.
+  const edges = new Set<string>();
+  for (let i = 0; i < index.count; i += 3) {
+    const [a, b, c] = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
+    assert.ok(at(b).sub(at(a)).cross(at(c).sub(at(a))).dot(at(a)) > -1e-9);
+    for (const edge of [`${a} ${b}`, `${b} ${c}`, `${c} ${a}`]) assert.ok(!edges.has(edge)), edges.add(edge);
+  }
+  for (const edge of edges) assert.ok(edges.has(edge.split(" ").reverse().join(" ")));
 });
 
 test("the light follows the clock of the owner's timezone", () => {

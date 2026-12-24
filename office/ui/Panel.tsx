@@ -1,16 +1,16 @@
 import {
   Activity, BookMarked, Bot, Building2, CalendarClock, CalendarCheck, CircleDollarSign, CirclePause, CirclePlay, ClipboardCheck, Compass, Cpu, DollarSign, DoorClosed, Download, Eye, FileText, FlaskConical, FolderOpen, Gauge, HeartPulse, History, KeyRound, Lightbulb, ListChecks,
-  MapPin, MessageCircle, NotebookText, Monitor, MonitorPlay, OctagonX, PackageCheck, Palette, Plus, RefreshCw, RotateCw, ScrollText, Search, Signpost, SquarePen, TrendingUp, Users, Wrench,
+  MapPin, MessageCircle, NotebookText, Monitor, MonitorPlay, OctagonX, PackageCheck, Palette, PersonStanding, Plus, RefreshCw, RotateCw, ScrollText, Search, Signpost, SquarePen, TrendingUp, Users, Wrench,
 } from "lucide-react";
 import { useState } from "react";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
 import type { FeedItem, Role } from "../server/types.ts";
-import { DESIGNS } from "../world/designs.ts";
+import { DESIGNS, STYLES } from "../world/designs.ts";
 import { pictureAt, readList, readPage } from "./api.ts";
 import { clock, day, Loaded, Menu, minutes, nameOf, Portrait, Prose, Sections, usd, usdShort, useLoaded } from "./bits.tsx";
 import { useOffice, type OfficeTools, type View } from "./context.ts";
 import { Answer, BuildView, Builds, jobOn, NewBuild, StartOn } from "./builds.tsx";
-import { AddFloor, AgentSettings, BuildingDesign, CloseFloor, FloorLimit, Floors, FloorTeam, HireAgent, HouseRules, Limits, Models, priceOf, ROLE_JOBS, thinks } from "./floors.tsx";
+import { AddFloor, AgentSettings, BuildingDesign, CloseFloor, FloorLimit, Floors, FloorTeam, HireAgent, HouseRules, Limits, Models, priceOf, ROLE_JOBS, TeamStyle, thinks } from "./floors.tsx";
 import { Choices, Confirm, SendButton, Spend, TextField } from "./forms.tsx";
 import { doingOf } from "./Office.tsx";
 import { Preview } from "./Preview.tsx";
@@ -57,6 +57,7 @@ const TITLES: Partial<Record<View["at"], string>> = {
   "floor-limit": "Most for one session",
   "close-floor": "Close this floor",
   design: "Building design",
+  style: "How the team looks",
 };
 
 export function titleOf(view: View, { state, floor }: OfficeTools): string {
@@ -86,7 +87,7 @@ export function titleOf(view: View, { state, floor }: OfficeTools): string {
 }
 
 export function Panel({ view }: { view: View }) {
-  const { stage, state, floor, session, go, act, design } = useOffice();
+  const { stage, state, floor, session, go, act, design, style } = useOffice();
   const topic = state.topic?.name;
   /** Whose team and notes the menus are about. */
   const about = session?.topic ?? (!floor || floor.work === "research" ? topic : undefined);
@@ -227,6 +228,7 @@ export function Panel({ view }: { view: View }) {
             entries={[
               { label: PLACES.floors.label, icon: Building2, about: "Go to one, add one, compare models.", onChoose: () => go({ at: "floors" }) },
               { label: "Building design", hint: DESIGNS[design].name, icon: Palette, about: "How the building looks from outside.", onChoose: () => go({ at: "design" }) },
+              { label: "How the team looks", hint: STYLES[style].name, icon: PersonStanding, about: "Film characters, art toys, wooden figures or robots, on every floor.", onChoose: () => go({ at: "style" }) },
               { label: PLACES.rules.label, icon: ListChecks, about: "What each role must always do on every floor, such as which frameworks to use.", onChoose: () => go({ at: "rules" }) },
               { label: PLACES.limits.label, hint: state.building ? `${usdShort(state.building.dailyUsd)} a day` : undefined, icon: Gauge, about: "What all floors together may spend in a day and in a month, and the most for one session.", onChoose: () => go({ at: "limits" }) },
               { label: PLACES.costs.label, icon: DollarSign, about: "Against your daily and monthly limits.", onChoose: () => go({ at: "costs" }) },
@@ -243,6 +245,8 @@ export function Panel({ view }: { view: View }) {
       return <AddFloor />;
     case "design":
       return <BuildingDesign />;
+    case "style":
+      return <TeamStyle />;
     case "models":
       return <Models />;
     case "limits":

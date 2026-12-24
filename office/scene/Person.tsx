@@ -4,7 +4,7 @@ import type { Mesh } from "three";
 import { LOUNGE, type Rest } from "../world/plan.ts";
 import { lookOf } from "../world/look.ts";
 import type { Actor } from "../world/world.ts";
-import { buildFigure, HIP } from "./figure.ts";
+import type { Style } from "./people/style.ts";
 
 /** What someone sits on, or null when standing. */
 export function seatOf(a: Actor): Seat | null {
@@ -17,23 +17,27 @@ export function seatOf(a: Actor): Seat | null {
 type Seat = "chair" | "sofa" | "armchair" | "beanbag";
 type Pair = [number, number];
 
-/** How much lower the hip is than when standing. */
-const DROP: Record<Seat, number> = { chair: 0.27, sofa: 0.33, armchair: 0.33, beanbag: 0.44 };
+/** How high the hip of a slim person is on each of them. */
+const HEIGHT: Record<Seat, number> = { chair: 0.53, sofa: 0.47, armchair: 0.47, beanbag: 0.36 };
+/** How many steps they make: long legs make fewer. */
+const paceOf = ({ hip }: Style) => Math.min(12.5, 6.7 / hip);
 /** How long a tin head is in the air. */
 const POP = 0.8;
 /** Where names are shown, above the head. */
-export const topOf = (a: Actor): number => {
+export const topOf = (a: Actor, style: Style): number => {
   const seat = seatOf(a);
-  return (a.clanker ? 2.08 : 1.84) - (seat ? DROP[seat] : 0);
+  const top = a.clanker && style.tin !== null ? Math.max(style.tall, style.eyes + 0.4 * style.tin) : style.tall;
+  return top + 0.1 - (seat ? style.hip - HEIGHT[seat] - style.sit : 0);
 };
 
-export function Person({ actor, chosen, still, onChoose, onHover }: { actor: Actor; chosen: boolean; still: boolean; onChoose(): void; onHover(over: boolean): void }) {
+export function Person({ actor, style, chosen, still, onChoose, onHover }: { actor: Actor; style: Style; chosen: boolean; still: boolean; onChoose(): void; onHover(over: boolean): void }) {
   const { name, role, color } = actor;
-  const figure = useMemo(() => buildFigure(lookOf(name, role), { role, color }), [name, role, color]);
+  const figure = useMemo(() => style.build(lookOf(name, role), { role, color }), [style, name, role, color]);
   useEffect(() => figure.letGo, [figure]);
   const ring = useRef<Mesh>(null);
   /** Seconds since the tin head came off. */
   const bare = useRef(Infinity);
+  const pace = paceOf(style);
   const offset = useMemo(() => actor.name.length * 1.7 + actor.name.charCodeAt(actor.name.length - 1), [actor.name]);
 
   useFrame(({ clock }, delta) => {
@@ -46,14 +50,17 @@ export function Person({ actor, chosen, still, onChoose, onHover }: { actor: Act
 
     // Off it goes: up, around and gone.
     const off = (bare.current = a.clanker ? 0 : bare.current + delta);
-    f.tin.visible = off < POP;
-    f.tin.position.y = 0.215 + off * 3.1 - off * off * 3.4;
-    f.tin.rotation.set(-off * 5, off * 7, 0);
-    f.tin.scale.setScalar(Math.max(0.001, 1 - (off / POP) ** 4));
+    if (f.tin) {
+      f.own.visible = !a.clanker;
+      f.tin.visible = off < POP;
+      f.tin.position.y = off * 3.1 - off * off * 3.4;
+      f.tin.rotation.set(-off * 5, off * 7, 0);
+      f.tin.scale.setScalar(Math.max(0.001, 1 - (off / POP) ** 4));
+    }
 
     const seat = seatOf(a);
     const breath = Math.sin(t * 1.7);
-    const step = Math.sin(t * 8.4);
+    const step = Math.sin(t * pace);
     // Angles: 0 hangs down, negative points forward.
     let arm: Pair = [0.04 + breath * 0.02, 0.04 - breath * 0.02];
     let elbow: Pair = [-0.18, -0.18];
@@ -64,18 +71,19 @@ export function Person({ actor, chosen, still, onChoose, onHover }: { actor: Act
     let lean = 0;
     let twist = 0;
     let lift = breath * 0.003;
+    let rock = 0;
 
     if (seat) {
       leg = [-1.5, -1.5];
-      knee = [1.46, 1.46];
+      knee = style.dangles ? [0.35, 0.28] : [1.46, 1.46];
       arm = [-0.42, -0.42];
       elbow = [-0.95, -0.95];
-      if (seat === "beanbag") [leg, knee] = [[-1.82, -1.74], [1.16, 1.0]];
+      if (seat === "beanbag") [leg, knee] = [[-1.82, -1.74], style.dangles ? [0.3, 0.2] : [1.16, 1.0]];
       if (seat !== "chair") {
         lean = seat === "beanbag" ? -0.4 : -0.2;
         shake = Math.sin(t * 0.4) * 0.34;
         // One leg over the other.
-        if (seat === "armchair") [leg, knee] = [[-1.5, -1.78], [1.4, 1.2]];
+        if (seat === "armchair") [leg, knee] = [[-1.5, -1.78], style.dangles ? [0.3, 0.2] : [1.4, 1.2]];
       }
     }
     const marches = a.clanker && a.pose === "walk";
@@ -96,8 +104,9 @@ export function Person({ actor, chosen, still, onChoose, onHover }: { actor: Act
         arm = [step * 0.5, -step * 0.5];
         elbow = [-0.35 - Math.max(0, -step) * 0.4, -0.35 - Math.max(0, step) * 0.4];
         leg = [-step * 0.52, step * 0.52];
-        knee = [0.08 + Math.max(0, Math.cos(t * 8.4)) * 0.85, 0.08 + Math.max(0, -Math.cos(t * 8.4)) * 0.85];
-        lift = Math.abs(Math.cos(t * 8.4)) * 0.022 - 0.012;
+        knee = [0.08 + Math.max(0, Math.cos(t * pace)) * 0.85, 0.08 + Math.max(0, -Math.cos(t * pace)) * 0.85];
+        lift = (Math.abs(Math.cos(t * pace)) * 0.0275 - 0.015) * style.hip;
+        rock = step * style.rocks;
         lean = 0.05;
         twist = step * 0.09;
         shake = 0;
@@ -170,13 +179,12 @@ export function Person({ actor, chosen, still, onChoose, onHover }: { actor: Act
       f.legs[i].rotation.x = to(f.legs[i].rotation.x, leg[i]);
       f.knees[i].rotation.x = to(f.knees[i].rotation.x, knee[i]);
     }
-    f.body.position.y = to(f.body.position.y, HIP + lift - (seat ? DROP[seat] : 0));
+    f.body.position.y = to(f.body.position.y, (seat ? HEIGHT[seat] + style.sit : style.hip) + lift);
+    f.body.rotation.z = to(f.body.rotation.z, rock);
     f.torso.rotation.set(to(f.torso.rotation.x, lean), to(f.torso.rotation.y, twist), 0);
     f.torso.scale.y = 1 + breath * 0.004;
-    f.head.rotation.set(to(f.head.rotation.x, nod - lean * 0.7), to(f.head.rotation.y, shake - twist), 0);
-    f.mouth.visible = a.pose === "talk";
-    f.smile.visible = !f.mouth.visible;
-    f.mouth.scale.y = 0.35 + Math.abs(Math.sin(t * 9)) * 0.75;
+    f.head.rotation.set(to(f.head.rotation.x, nod - lean * 0.7), to(f.head.rotation.y, shake - twist), -rock * 0.6);
+    f.face(t, { talks: a.pose === "talk", works: a.state === "working" || a.clanker });
     f.mug.visible = a.pose === "coffee";
     f.paddle.visible = a.pose === "table tennis";
     f.phone.visible = a.pose === "listen" && a.bubble?.owner === true;

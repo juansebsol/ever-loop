@@ -7,7 +7,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { pictureAt } from "../ui/api.ts";
 import { StepIcon } from "../ui/bits.tsx";
 import type { FloorInfo } from "../server/types.ts";
-import type { DesignId } from "../world/designs.ts";
+import type { DesignId, StyleId } from "../world/designs.ts";
 import { isDark, type Light } from "../world/light.ts";
 import { colorOf } from "../world/look.ts";
 import { LEVEL, ROOM } from "../world/plan.ts";
@@ -15,6 +15,7 @@ import type { Stage } from "../world/stage.ts";
 import { ADD, beside, Building, groundOf, heightOf } from "./Building.tsx";
 import { LAND, X, Z } from "./building/shapes.tsx";
 import { Lighting } from "./Light.tsx";
+import { PEOPLE } from "./people/index.ts";
 import { Person, topOf } from "./Person.tsx";
 import { Room, THING_AT, type Thing } from "./Room.tsx";
 
@@ -33,6 +34,7 @@ export interface SceneProps {
   light: Light;
   daylight: Light;
   design: DesignId;
+  style: StyleId;
   chosen: string | null;
   /** Fewer movements, for people who asked their computer for that. */
   still: boolean;
@@ -117,7 +119,7 @@ export function Scene(props: SceneProps) {
         <Rig {...props} />
         <Pace sharpness={sharpness} onSharpness={setSharpness} />
         <Lighting inside={props.light} outside={props.daylight} stage={stage} design={props.design} still={props.still} />
-        <Building stage={stage} design={props.design} dark={isDark(props.light)} hovered={storey} />
+        <Building stage={stage} design={props.design} style={props.style} dark={isDark(props.light)} hovered={storey} />
         <Inside stage={stage}>
           <Room
             world={world}
@@ -133,7 +135,7 @@ export function Scene(props: SceneProps) {
             onDesk={setDesk}
           />
           {[...world.actors.values()].map((a) => (
-            <Person key={a.name} actor={a} chosen={a.name === chosen} still={props.still} onChoose={() => onChoose(a.name)} onHover={(over) => setHovered(over ? a.name : null)} />
+            <Person key={a.name} actor={a} style={PEOPLE[props.style]} chosen={a.name === chosen} still={props.still} onChoose={() => onChoose(a.name)} onHover={(over) => setHovered(over ? a.name : null)} />
           ))}
         </Inside>
       </Canvas>
@@ -208,7 +210,7 @@ function Inside({ stage, children }: { stage: Stage; children: ReactNode }) {
 }
 
 /** Lets time pass, and keeps names and bubbles above heads. */
-function Loop({ stage, insets, still, labels, onRedraw, onChange, onReady }: SceneProps & { labels: RefObject<Map<string, HTMLElement>>; onRedraw(): void }) {
+function Loop({ stage, style, insets, still, labels, onRedraw, onChange, onReady }: SceneProps & { labels: RefObject<Map<string, HTMLElement>>; onRedraw(): void }) {
   const shown = useRef("");
   const version = useRef(-1);
   const drawn = useRef(0);
@@ -243,7 +245,7 @@ function Loop({ stage, insets, still, labels, onRedraw, onChange, onReady }: Sce
     for (const [name, el] of labels.current) {
       const a = world.actors.get(name);
       if (a) {
-        at.set(a.x, topOf(a), a.z);
+        at.set(a.x, topOf(a, PEOPLE[style]), a.z);
       } else if (name.startsWith("desk ")) {
         const d = world.plan.desks.find((x) => x.id === name.slice(5));
         if (!d) continue;

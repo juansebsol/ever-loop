@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 import type { Action } from "../server/actions.ts";
 import type { FloorInfo, OfficeState, SessionInfo } from "../server/types.ts";
-import type { DesignId } from "../world/designs.ts";
+import type { DesignId, StyleId } from "../world/designs.ts";
 import type { Stage } from "../world/stage.ts";
 
 /** What the panel on the right can show. */
@@ -11,7 +11,7 @@ export type View =
   | { at: "message"; id: string }
   | { at: "start" | "new-build" | "continue" | "read" | "updates" | "log" | "sessions" | "session" | "raise" | "wrap-up" | "stop" }
   | { at: "builds" | "research" | "ideas" | "topics" | "new-topic" | "team" | "costs" | "rules" | "automatic" | "tools" | "instructions" }
-  | { at: "floors" | "add-floor" | "models" | "limits" | "crew" | "hire" | "house-rules" | "floor-limit" | "close-floor" | "design" }
+  | { at: "floors" | "add-floor" | "models" | "limits" | "crew" | "hire" | "house-rules" | "floor-limit" | "close-floor" | "design" | "style" }
   | { at: "agent"; agent: string }
   | { at: "start-on"; topic: string }
   | { at: "continue-one"; session: string }
@@ -45,6 +45,9 @@ export interface OfficeTools {
   /** How the building looks from outside. */
   design: DesignId;
   redesign(design: DesignId): void;
+  /** How the people look. */
+  style: StyleId;
+  restyle(style: StyleId): void;
 }
 
 const Context = createContext<OfficeTools | null>(null);

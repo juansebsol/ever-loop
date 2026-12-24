@@ -5,6 +5,7 @@ import gfm from "remark-gfm";
 import type { Kind } from "../server/types.ts";
 import { portraitOf } from "../scene/portrait.ts";
 import { colorOf } from "../world/look.ts";
+import { useOffice } from "./context.ts";
 
 export const usd = (n: number) => `$${n.toFixed(2)}`;
 export const usdShort = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
@@ -36,16 +37,18 @@ export function StepIcon({ doing, state }: { doing: string; state: string }) {
 
 /** The person in the room, up close. */
 export function Portrait({ name, kind: { role, color }, state, size = 36 }: { name: string; kind: Pick<Kind, "role" | "color">; state?: string; size?: number }) {
+  const { style } = useOffice();
+  const doing = state === "working" ? "works" : "rests";
   const show = useCallback(
     (el: HTMLCanvasElement | null) => {
-      const picture = el && portraitOf(name, { role, color });
+      const picture = el && portraitOf(style, name, { role, color }, doing);
       if (picture) el.getContext("2d")!.drawImage(picture, 0, 0);
     },
-    [name, role, color],
+    [style, name, role, color, doing],
   );
   return (
     <span className="portrait" data-state={state} style={{ "--role": colorOf({ role, color }), width: size, height: size } as CSSProperties} aria-hidden>
-      <canvas key={`${role ?? color} ${name}`} width={160} height={160} ref={show} />
+      <canvas key={`${style} ${role ?? color} ${name} ${doing}`} width={160} height={160} ref={show} />
     </span>
   );
 }

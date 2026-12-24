@@ -261,6 +261,9 @@ hall. Choose one under "Team and settings", "Building design"; floors and teams 
 they are. The people on the plaza and the roof are only decoration, and
 are gone while a floor is open.
 
+The team comes in five styles: Animated film, Art toys, Oversized, Wooden figures and
+Clankers. Choose one under "Team and settings", "How the team looks".
+
 Click a computer to see what is on it: the pictures someone looked at, the files they
 wrote and the commands they ran. It changes while they work, and costs nothing.
 

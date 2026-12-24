@@ -2,14 +2,16 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { BoxGeometry, EdgesGeometry, LineBasicMaterial, LineSegments, type Group } from "three";
 import type { FloorInfo } from "../server/types.ts";
-import type { DesignId } from "../world/designs.ts";
+import type { DesignId, StyleId } from "../world/designs.ts";
 import { LEVEL } from "../world/plan.ts";
 import type { Stage } from "../world/stage.ts";
 import type { Lamp } from "./building/design.ts";
 import { LOOKS } from "./building/index.ts";
 import { mood } from "./building/materials.ts";
+import { PasserStyle } from "./building/Passer.tsx";
 import { SLAB, X, Z } from "./building/shapes.tsx";
 import { once, type Vec } from "./kit.tsx";
+import { PEOPLE } from "./people/index.ts";
 
 /**
  * The building from outside, in the design the owner chose. The floor that is open
@@ -39,6 +41,8 @@ export const lampsOf = (stage: Stage, design: DesignId): readonly Lamp[] => (sta
 export interface BuildingProps {
   stage: Stage;
   design: DesignId;
+  /** How the people around it look. */
+  style: StyleId;
   dark: boolean;
   /** The floor whose name is pointed at. The building itself is only looked at. */
   hovered: string | null;
@@ -61,7 +65,7 @@ function Free({ dark }: { dark: boolean }) {
 
 export const ADD = "add a floor";
 
-export function Building({ stage, design, dark, hovered }: BuildingProps) {
+export function Building({ stage, design, style, dark, hovered }: BuildingProps) {
   const { storeys, level } = stage;
   const { Storey, Slab, Door, Roof, Plot, Trees } = LOOKS[design];
   const house = useRef<Group>(null!);
@@ -99,27 +103,29 @@ export function Building({ stage, design, dark, hovered }: BuildingProps) {
     </group>
   );
   return (
-    <group ref={house} key={design}>
-      <Plot />
-      <group ref={trees}>
-        <Trees />
-      </group>
-      <group position-y={level * LEVEL}>
-        <Slab />
-      </group>
-      {storeys.slice(0, level).map(storey)}
-      <group ref={lid}>
-        {storeys.slice(level).map((f, i) => storey(f, level + i))}
-        <group position-y={top}>
-          <group ref={roof}>
-            <Roof n={storeys.length} />
-          </group>
-          <group ref={free} visible={false}>
-            <Free dark={dark} />
+    <PasserStyle value={PEOPLE[style]}>
+      <group ref={house} key={design}>
+        <Plot />
+        <group ref={trees}>
+          <Trees />
+        </group>
+        <group position-y={level * LEVEL}>
+          <Slab />
+        </group>
+        {storeys.slice(0, level).map(storey)}
+        <group ref={lid}>
+          {storeys.slice(level).map((f, i) => storey(f, level + i))}
+          <group position-y={top}>
+            <group ref={roof}>
+              <Roof n={storeys.length} />
+            </group>
+            <group ref={free} visible={false}>
+              <Free dark={dark} />
+            </group>
           </group>
         </group>
       </group>
-    </group>
+    </PasserStyle>
   );
 }
 

@@ -1,10 +1,11 @@
 import { useFrame } from "@react-three/fiber";
-import { useEffect, useMemo } from "react";
+import { createContext, useContext, useEffect, useMemo } from "react";
 import { Mesh, type MeshPhysicalMaterial } from "three";
 import { lookOf } from "../../world/look.ts";
-import { buildFigure } from "../figure.ts";
 import { LIVE } from "../fuse.ts";
 import { once } from "../kit.tsx";
+import { film } from "../people/film.ts";
+import type { Style } from "../people/style.ts";
 import { mood } from "./materials.ts";
 
 type Spot = readonly [x: number, z: number];
@@ -22,6 +23,9 @@ export interface PasserProps {
   turn?: number;
 }
 
+/** They look like the people inside. */
+export const PasserStyle = createContext<Style>(film);
+
 const METERS_A_SECOND = 1.15;
 
 /** They fade away while a floor is open, so they cannot share the paint of the team. */
@@ -29,7 +33,8 @@ const worn = (paint: MeshPhysicalMaterial): MeshPhysicalMaterial => once(`worn $
 
 /** Someone around the building. They are not on the team, so they wear no color of a role. */
 export function Passer({ name, path, start = 0, y = 0, turn = 0 }: PasserProps) {
-  const f = useMemo(() => buildFigure(lookOf(name, null), { role: null, color: "slate" }), [name]);
+  const style = useContext(PasserStyle);
+  const f = useMemo(() => style.build(lookOf(name, null), { role: null, color: null }), [style, name]);
   useEffect(() => f.letGo, [f]);
   const parts = useMemo(() => {
     const all: Mesh<Mesh["geometry"], MeshPhysicalMaterial>[] = [];
@@ -58,6 +63,7 @@ export function Passer({ name, path, start = 0, y = 0, turn = 0 }: PasserProps) 
       p.castShadow = seen > 0.5;
     }
     const time = mood.time.value;
+    f.face(time + start * 9 + name.length, { talks: path.length === 1 && Math.sin(time * 0.5 + (turn > 0 ? 0 : Math.PI)) > 0.2, works: false });
     if (path.length === 1) {
       f.root.position.set(path[0]![0], y, path[0]![1]);
       f.root.rotation.y = turn + Math.sin(time * 0.4 + start * 9) * 0.08;
@@ -74,8 +80,11 @@ export function Passer({ name, path, start = 0, y = 0, turn = 0 }: PasserProps) 
     f.root.position.set(way.a[0] + (way.b[0] - way.a[0]) * k, y, way.a[1] + (way.b[1] - way.a[1]) * k);
     const by = way.turn - f.root.rotation.y;
     f.root.rotation.y += Math.atan2(Math.sin(by), Math.cos(by)) * Math.min(1, delta * 6);
-    const step = Math.sin(at * 4.4);
-    const bend = Math.cos(at * 4.4);
+    const stride = 3.5 / Math.max(0.5, style.hip);
+    const step = Math.sin(at * stride);
+    const bend = Math.cos(at * stride);
+    f.body.rotation.z = step * style.rocks;
+    f.head.rotation.z = -step * style.rocks * 0.6;
     f.legs[0].rotation.x = -step * 0.46;
     f.legs[1].rotation.x = step * 0.46;
     f.knees[0].rotation.x = 0.08 + Math.max(0, bend) * 0.75;

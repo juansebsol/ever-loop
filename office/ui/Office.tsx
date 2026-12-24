@@ -7,7 +7,7 @@ import { Scene } from "../scene/Scene.tsx";
 import type { Thing } from "../scene/Room.tsx";
 import type { Action } from "../server/actions.ts";
 import type { BuildingInfo, FeedItem, FloorInfo, OfficeState, SessionInfo } from "../server/types.ts";
-import { designOf, type DesignId } from "../world/designs.ts";
+import { designOf, styleOf, type DesignId, type StyleId } from "../world/designs.ts";
 import { DAY_OUTSIDE, hourIn, isDark, lightAt, MIDNIGHT, NOON } from "../world/light.ts";
 import { Stage, teamOf, type Replay, type Seen } from "../world/stage.ts";
 import { readState, readStory, send } from "./api.ts";
@@ -66,14 +66,17 @@ function useLight(at: number, timeZone: string) {
   return { light, daylight, dark, turn };
 }
 
-/** How the building looks is kept in this browser, like the light. */
-function useDesign(): [DesignId, (design: DesignId) => void] {
-  const [design, setDesign] = useState(() => designOf(localStorage.getItem("office building")));
-  const choose = useCallback((to: DesignId) => {
-    localStorage.setItem("office building", to);
-    setDesign(to);
-  }, []);
-  return [design, choose];
+/** How the building and the people look is kept in this browser, like the light. */
+function useKept<T extends string>(key: string, read: (kept: string | null) => T): [T, (to: T) => void] {
+  const [value, setValue] = useState(() => read(localStorage.getItem(key)));
+  const keep = useCallback(
+    (to: T) => {
+      localStorage.setItem(key, to);
+      setValue(to);
+    },
+    [key],
+  );
+  return [value, keep];
 }
 
 export function Office() {
@@ -203,11 +206,17 @@ export function Office() {
   const [dock, setDock] = useState(130);
   const [top, setTop] = useState(180);
   const composer = useRef<HTMLTextAreaElement>(null);
-  const [design, setDesign] = useDesign();
+  const [design, setDesign] = useKept("office building", designOf);
+  const [style, setStyle] = useKept("office people", styleOf);
   /** From inside nothing of it can be seen, so the owner steps out. The choice stays open beside it, where there is room for both. */
   const redesign = (to: DesignId) => {
     setDesign(to);
     if (stage.going !== null) goTo(null);
+    if (small) setViews([]);
+  };
+  /** The team is seen from inside, and those who walk around the building from outside. */
+  const restyle = (to: StyleId) => {
+    setStyle(to);
     if (small) setViews([]);
   };
   const { light, daylight, dark, turn } = useLight(stage.replay?.at ?? Date.now(), state?.timeZone ?? "UTC");
@@ -221,7 +230,7 @@ export function Office() {
   }, [small, narrow, view !== null, dock, top, outside]);
 
   // At the same place in both, so that it goes on when the office appears behind it.
-  const door = entrance && <ClockIn people={state && !state.loading ? stage.people : null} timeZone={state?.timeZone} drawn={drawn} still={still} problem={state ? null : offline} onOpen={enter} onDone={entered} />;
+  const door = entrance && <ClockIn style={style} people={state && !state.loading ? stage.people : null} timeZone={state?.timeZone} drawn={drawn} still={still} problem={state ? null : offline} onOpen={enter} onDone={entered} />;
   if (!state) {
     return (
       <>
@@ -244,7 +253,7 @@ export function Office() {
     setViews([]);
     composer.current?.focus();
   };
-  const tools: OfficeTools = { stage, state, floor, visit, session, go: (v) => setViews((all) => [...all, v]), open, back, act, busy, watch, compose, design, redesign };
+  const tools: OfficeTools = { stage, state, floor, visit, session, go: (v) => setViews((all) => [...all, v]), open, back, act, busy, watch, compose, design, redesign, style, restyle };
 
   const things: Record<Thing, string> = {
     door: running ? MENUS.session : begin.label,
@@ -285,6 +294,7 @@ export function Office() {
               light={light}
               daylight={daylight}
               design={design}
+              style={style}
               chosen={visited}
               still={still}
               things={things}

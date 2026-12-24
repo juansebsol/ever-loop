@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type AnimationEvent, type CSSProperties } from "react";
 import type { Kind, Role } from "../server/types.ts";
 import { portraitOf } from "../scene/portrait.ts";
+import type { StyleId } from "../world/designs.ts";
 import { colorOf } from "../world/look.ts";
 import type { Seen } from "../world/stage.ts";
 import { clock } from "./bits.tsx";
@@ -24,6 +25,8 @@ const CARDS = 7;
 const PAUSE_MS = 1_600;
 
 interface Props {
+  /** How the people look. */
+  style: StyleId;
   /** Null while nobody knows yet who works here. */
   people: Seen[] | null;
   timeZone: string | undefined;
@@ -38,7 +41,7 @@ interface Props {
 }
 
 /** The office opens: everyone's time card is stamped, and the shutter goes up. A click or a key skips it. */
-export function ClockIn({ people, timeZone, drawn, still, problem, onOpen, onDone }: Props) {
+export function ClockIn({ style, people, timeZone, drawn, still, problem, onOpen, onDone }: Props) {
   const [luck] = useState(() => Math.floor(Math.random() * 1000));
   const [now] = useState(() => Date.now());
   const [up, setUp] = useState(false);
@@ -112,7 +115,7 @@ export function ClockIn({ people, timeZone, drawn, still, problem, onOpen, onDon
             seen.set(role, nth + 1);
             return (
               <li key={name} style={{ "--i": i, "--role": colorOf({ role, color }), "--tilt": `${((luck * (i + 3)) % 7) - 3}deg` } as CSSProperties}>
-                <Photo name={name} role={role} color={color} />
+                <Photo style={style} name={name} role={role} color={color} />
                 <b>{name}</b>
                 <q>{remarks[(luck + nth) % remarks.length]}</q>
                 <time data-last={i === cards.length - 1}>
@@ -127,13 +130,13 @@ export function ClockIn({ people, timeZone, drawn, still, problem, onOpen, onDon
   );
 }
 
-function Photo({ name, role, color }: { name: string } & Pick<Kind, "role" | "color">) {
+function Photo({ style, name, role, color }: { style: StyleId; name: string } & Pick<Kind, "role" | "color">) {
   const show = useCallback(
     (el: HTMLCanvasElement | null) => {
-      const picture = el && portraitOf(name, { role, color }, true);
+      const picture = el && portraitOf(style, name, { role, color }, "clocks in");
       if (picture) el.getContext("2d")!.drawImage(picture, 0, 0);
     },
-    [name, role, color],
+    [style, name, role, color],
   );
   return <canvas width={160} height={160} ref={show} />;
 }

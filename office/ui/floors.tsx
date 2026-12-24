@@ -1,10 +1,10 @@
 import { Building2, DollarSign, Plus, SlidersHorizontal, Tags } from "lucide-react";
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { EFFORT_NOTES, MODEL_NOTES, MODEL_PRICES, modelTitle } from "../../src/anthropic/pricing.ts";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
 import type { Action } from "../server/actions.ts";
 import type { Ability, AgentInfo, BuildingInfo, FloorInfo, Role, Work } from "../server/types.ts";
-import { DESIGNS, type DesignId } from "../world/designs.ts";
+import { DESIGNS, STYLES } from "../world/designs.ts";
 import { readList } from "./api.ts";
 import { Item, Loaded, Menu, Portrait, usd, usdShort, useLoaded } from "./bits.tsx";
 import { useOffice } from "./context.ts";
@@ -183,22 +183,46 @@ export function BuildingSide({ building: b, header, on }: { building: BuildingIn
   );
 }
 
-/** How the building looks from outside. A click changes it at once, and it is seen beside the choice. */
-export function BuildingDesign() {
-  const { design, redesign } = useOffice();
+/** Looks to choose from, each with its picture. A click changes it at once, and it is seen beside the choice. */
+function Looks<T extends string>({ all, pictures, chosen, onChoose, children }: { all: Record<T, { name: string; about: string }>; pictures: string; chosen: T; onChoose(to: T): void; children: string }) {
   const name = useId();
+  const [wanted, setWanted] = useState(chosen);
+  // To build another look takes a moment, so what was clicked is marked first.
+  useEffect(() => {
+    if (wanted === chosen) return;
+    const t = setTimeout(() => onChoose(wanted), 40);
+    return () => clearTimeout(t);
+  }, [wanted]);
   return (
     <fieldset className="designs">
-      <legend>All floors and teams stay as they are.</legend>
-      {(Object.keys(DESIGNS) as DesignId[]).map((id) => (
-        <label key={id} data-checked={id === design}>
-          <input type="radio" name={name} checked={id === design} onChange={() => redesign(id)} />
-          <img src={`/buildings/${id}.jpg`} alt="" width={464} height={408} />
-          <b>{DESIGNS[id].name}</b>
-          <small>{DESIGNS[id].about}</small>
+      <legend>{children}</legend>
+      {(Object.keys(all) as T[]).map((id) => (
+        <label key={id} data-checked={id === wanted}>
+          <input type="radio" name={name} checked={id === wanted} onChange={() => setWanted(id)} />
+          <img src={`/${pictures}/${id}.jpg`} alt="" width={464} height={408} />
+          <b>{all[id].name}</b>
+          <small>{all[id].about}</small>
         </label>
       ))}
     </fieldset>
+  );
+}
+
+export function BuildingDesign() {
+  const { design, redesign } = useOffice();
+  return (
+    <Looks all={DESIGNS} pictures="buildings" chosen={design} onChoose={redesign}>
+      All floors and teams stay as they are.
+    </Looks>
+  );
+}
+
+export function TeamStyle() {
+  const { style, restyle } = useOffice();
+  return (
+    <Looks all={STYLES} pictures="people" chosen={style} onChoose={restyle}>
+      For everybody in the building. Their names, colors and work stay as they are.
+    </Looks>
   );
 }
 
