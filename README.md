@@ -48,7 +48,7 @@ What each role must always do, you decide in [your own rules](#your-rules-for-ea
 EverLoop is a building, and every floor has a team with one kind of work. It starts
 with two: **Websites** and **Research**. Add as many as you like, for example one for
 marketing. In the live screen: "Team and settings", then "Floors". In
-[the office](#the-office): click "Add a floor" on the roof.
+[the office](#the-office): click "Add a floor" beside the building.
 
 - **A new floor** starts with a ready-made team (websites and apps, marketing,
   reports) or with a manager alone.
@@ -250,7 +250,7 @@ outputs, which `npm run everloop -- sync` downloads.
 
 On trial: your building in 3D, in your browser. From outside you see every floor, with
 light in the windows of those that are clocked in, and what the whole building spends.
-Click a floor to go there: it opens, and the team is there as little people. You see
+Click the name of a floor beside the building to go there: it opens, and the team is there as little people. You see
 who works on what (the lamp on their desk is lit), they walk over to each other to talk,
 and a click on a person or a bubble shows everything they said. Write to the team in the
 bar at the bottom. All menus of the live screen are there too. Drag to turn the room,
@@ -258,7 +258,8 @@ scroll to get closer.
 
 The building comes in four designs: Brick works, Timber house, Bronze tower and Stone
 hall. Choose one under "Team and settings", "Building design"; floors and teams stay as
-they are. The people on the plaza and the roof are only decoration.
+they are. The people around the building and behind its windows are only
+decoration, and are gone while a floor is open.
 
 Click a computer to see what is on it: the pictures someone looked at, the files they
 wrote and the commands they ran. It changes while they work, and costs nothing.

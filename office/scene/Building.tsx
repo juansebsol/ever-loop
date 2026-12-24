@@ -1,4 +1,4 @@
-import { useFrame, type ThreeEvent } from "@react-three/fiber";
+import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { BoxGeometry, EdgesGeometry, LineBasicMaterial, LineSegments, type Group } from "three";
 import type { FloorInfo } from "../server/types.ts";
@@ -7,6 +7,7 @@ import { LEVEL } from "../world/plan.ts";
 import type { Stage } from "../world/stage.ts";
 import type { Lamp } from "./building/design.ts";
 import { LOOKS } from "./building/index.ts";
+import { mood } from "./building/materials.ts";
 import { SLAB, X, Z } from "./building/shapes.tsx";
 import { once, type Vec } from "./kit.tsx";
 
@@ -39,12 +40,12 @@ export interface BuildingProps {
   stage: Stage;
   design: DesignId;
   dark: boolean;
-  /** The floor pointed at. */
+  /** The floor whose name is pointed at. The building itself is only looked at. */
   hovered: string | null;
-  onHover(floor: string | null): void;
-  onFloor(floor: string): void;
-  onAdd(): void;
 }
+
+/** So many seconds the people around the building take to fade away. */
+const LEAVE = 0.4;
 
 /** From this height on, an open floor looks over the trees. */
 const OVER_TREES = 2;
@@ -60,9 +61,9 @@ function Free({ dark }: { dark: boolean }) {
 
 export const ADD = "add a floor";
 
-export function Building({ stage, design, dark, hovered, onHover, onFloor, onAdd }: BuildingProps) {
+export function Building({ stage, design, dark, hovered }: BuildingProps) {
   const { storeys, level } = stage;
-  const { Storey, Slab, Door, Roof, Plot, Trees, high } = LOOKS[design];
+  const { Storey, Slab, Door, Roof, Plot, Trees } = LOOKS[design];
   const house = useRef<Group>(null!);
   const lid = useRef<Group>(null!);
   const roof = useRef<Group>(null!);
@@ -70,7 +71,6 @@ export function Building({ stage, design, dark, hovered, onHover, onFloor, onAdd
   const trees = useRef<Group>(null!);
   const drawers = useRef(new Map<string, Group>());
   const top = storeys.length * LEVEL;
-  const outside = stage.going === null && stage.lid === 0;
   useFrame((_, delta) => {
     house.current.position.y = groundOf(stage);
     const k = stage.lid;
@@ -80,6 +80,9 @@ export function Building({ stage, design, dark, hovered, onHover, onFloor, onAdd
     const grown = stage.level < OVER_TREES ? 1 - k : 1;
     trees.current.visible = grown > 0;
     trees.current.scale.y = Math.max(grown, 0.001);
+    // On an open floor only its own team is seen. The others are back when the house is nearly closed.
+    const seen = stage.going === null && k < 0.6 ? 1 : 0;
+    mood.people.value += Math.max(-delta / LEAVE, Math.min(delta / LEAVE, seen - mood.people.value));
     // The floor pointed at comes out a little, like a drawer.
     const ease = Math.min(1, delta * 9);
     for (const [id, g] of drawers.current) g.position.z += ((id === hovered && stage.going === null ? 0.7 : 0) - g.position.z) * ease;
@@ -87,30 +90,12 @@ export function Building({ stage, design, dark, hovered, onHover, onFloor, onAdd
     up.y += ((hovered === ADD && stage.going === null ? LEVEL : 0) - up.y) * ease;
     free.current.visible = up.y > LEVEL * 0.6;
   });
-  /** What is pointed at stays where it is, also while the floor moves. */
-  const pointed = (id: string, y: number, h: number, choose: () => void): ReactNode =>
-    outside && (
-      <mesh
-        position={[0, y + h / 2, 0]}
-        visible={false}
-        onClick={(e: ThreeEvent<MouseEvent>) => {
-          if (e.delta > 4) return; // the view was turned
-          e.stopPropagation();
-          choose();
-        }}
-        onPointerOver={(e: ThreeEvent<PointerEvent>) => (e.stopPropagation(), onHover(id))}
-        onPointerOut={() => onHover(null)}
-      >
-        <boxGeometry args={[X * 2, h, Z * 2]} />
-      </mesh>
-    );
   const storey = (f: FloorInfo, i: number): ReactNode => (
     <group key={f.id} position-y={i * LEVEL}>
       <group ref={(g) => void (g ? drawers.current.set(f.id, g) : drawers.current.delete(f.id))}>
         <Storey i={i} lit={f.atWork.length > 0} />
         {i === 0 && <Door />}
       </group>
-      {pointed(f.id, 0, LEVEL, () => onFloor(f.id))}
     </group>
   );
   return (
@@ -132,7 +117,6 @@ export function Building({ stage, design, dark, hovered, onHover, onFloor, onAdd
           <group ref={free} visible={false}>
             <Free dark={dark} />
           </group>
-          {pointed(ADD, 0, high * 0.8, onAdd)}
         </group>
       </group>
     </group>

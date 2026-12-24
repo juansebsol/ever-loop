@@ -1,6 +1,6 @@
 "use client";
 
-import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Canvas, events, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { PCFShadowMap, PerspectiveCamera, Vector3, type Group } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -42,7 +42,7 @@ export interface SceneProps {
   /** Whether the owner moved the camera, or it is back where it belongs. */
   onMoved(moved: boolean): void;
   onChoose(name: string): void;
-  /** A closed floor was clicked. */
+  /** The name of a floor was clicked. */
   onFloor(floor: string): void;
   onAddFloor(): void;
   /** What is written beside a floor when the whole building is shown. */
@@ -71,7 +71,7 @@ export function Scene(props: SceneProps) {
   const [thing, setThing] = useState<Thing | null>(null);
   /** The desk whose computer is pointed at. */
   const [desk, setDesk] = useState<string | null>(null);
-  /** The closed floor pointed at. */
+  /** The floor whose name is pointed at. */
   const [storey, setStorey] = useState<string | null>(null);
   const [font, setFont] = useState("sans-serif");
   const [sharpness, setSharpness] = useState(2);
@@ -102,6 +102,9 @@ export function Scene(props: SceneProps) {
     return () => clearTimeout(settled);
   }, [props.insets, chosen, stage.going]);
 
+  // Clicks go through walls, and the team is behind them also while the building is closed.
+  const pointing = useMemo<typeof events>(() => (store) => ({ ...events(store), filter: (hits) => (stage.lid === 1 ? hits : []) }), [stage]);
+
   const label = (name: string) => (el: HTMLElement | null) => {
     if (el) labels.current.set(name, el);
     else labels.current.delete(name);
@@ -109,12 +112,12 @@ export function Scene(props: SceneProps) {
 
   return (
     <div className="scene" data-pointing={hovered !== null || thing !== null || desk !== null || storey !== null}>
-      <Canvas shadows={{ type: PCFShadowMap }} gl={{ antialias: false, powerPreference: "high-performance" }} dpr={[1, sharpness]} camera={{ fov: 21, near: 4, far: FAR, position: [14, 18, 22] }}>
+      <Canvas shadows={{ type: PCFShadowMap }} gl={{ antialias: false, powerPreference: "high-performance" }} dpr={[1, sharpness]} camera={{ fov: 21, near: 4, far: FAR, position: [14, 18, 22] }} events={pointing}>
         <Loop {...props} labels={labels} onRedraw={() => redraw((n) => n + 1)} />
         <Rig {...props} />
         <Pace sharpness={sharpness} onSharpness={setSharpness} />
         <Lighting inside={props.light} outside={props.daylight} stage={stage} design={props.design} still={props.still} />
-        <Building stage={stage} design={props.design} dark={isDark(props.light)} hovered={storey} onHover={setStorey} onFloor={props.onFloor} onAdd={props.onAddFloor} />
+        <Building stage={stage} design={props.design} dark={isDark(props.light)} hovered={storey} />
         <Inside stage={stage}>
           <Room
             world={world}

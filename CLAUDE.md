@@ -243,12 +243,17 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   the browser (localStorage), and `src/` does not know it. Names and texts are in
   `world/designs.ts`, the pictures of the cards in `public/buildings/`; make a new picture when
   a design changes. The owner wants to see people move around outside: `Passer.tsx` walks them
-  over the plaza and the roof. They belong to no team, so they all wear the same grey blue and
-  have no names. Windows are lit only on floors that are clocked in.
+  over the plaza and the roof, and behind the windows (`Crew`), where painted ones looked cheap
+  because they stood still. They belong to no team, so they all wear the same grey blue and
+  have no names, and they fade away while a floor is open, where only its team should be seen.
+  Windows are lit only on floors that are clocked in. The building itself cannot be clicked:
+  a floor is chosen by its name beside it (the owner's choice, after clicks on the house
+  reached people inside).
 - How the office looks (December 2026, after the owner called the first version "wack"
   and asked for "high end app"): a photographed architect's model with real materials.
   The light follows the owner's clock (a button switches it, a session watched again has
-  the light of its time), and a desk lamp is lit wherever someone works. Colors belong
+  the light of its time); by day it is the light of a late afternoon, because the owner found
+  noon too white. A desk lamp is lit wherever someone works. Colors belong
   to roles; amber means at work or needs attention; everything else is neutral. One
   sidebar, one bar at the bottom to write to the team, one panel on the right.
 - Lists whose entries need reading show the one under the cursor in full above the

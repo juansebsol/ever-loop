@@ -3,8 +3,8 @@ import { dice, drawn, once } from "../kit.tsx";
 
 /** What the buildings are made of. */
 
-/** What the light of the moment means for windows and lamps, and the time that passes outside. */
-export const mood = { night: { value: 0 }, sky: { value: new Color("#cfe6f2") }, time: { value: 0 } };
+/** What the light of the moment means for windows and lamps, the time that passes outside, and how much is seen of the people there. */
+export const mood = { night: { value: 0 }, sky: { value: new Color("#cfe6f2") }, time: { value: 0 }, people: { value: 1 } };
 
 const metal = (key: string, color: string, metalness: number, roughness: number) => once(`metal ${key}`, () => new MeshPhysicalMaterial({ color, metalness, roughness }));
 export const BRONZE = () => metal("bronze", "#5a4a3c", 0.62, 0.38);

@@ -2,10 +2,10 @@ import { memo, useMemo } from "react";
 import { Box, paint, type Vec } from "../kit.tsx";
 import type { Design } from "./design.ts";
 import { BRONZE, gravel, lamp, slabs, stone as rock } from "./materials.ts";
-import { Passer } from "./Passer.tsx";
+import { Crew, Passer } from "./Passer.tsx";
 import { Grass, Hedge, SAGE, Tree } from "./plants.tsx";
 import { useRooms } from "./rooms.ts";
-import { allAround, around, Bars, Block, Fixed, Glass, Plate, rim, S, SLAB, useOnce, X, Z, type Bar } from "./shapes.tsx";
+import { allAround, around, Bars, Block, Core, Fixed, Glass, Plate, rim, S, SLAB, useOnce, X, Z, type Bar } from "./shapes.tsx";
 import { Base, Bench, Bollards, Doors, Table, Water } from "./things.tsx";
 
 /** Slender stone pillars on every floor, moved by half a step each time. On top the hall stays open to the sky. */
@@ -38,9 +38,10 @@ const Storey = memo(function Storey({ i, lit }: { i: number; lit: boolean }) {
     <>
       <Fixed>
         <Plate w={EX} d={EZ} h={BAND} r={0.03} material={rock(STONE)} soft={0.012} />
-        <Box at={[0, BAND, 0]} size={[X * 2 - 0.6, H, Z * 2 - 0.6]} color="#24282a" round={0.004} />
+        <Core at={[0, BAND, 0]} w={X - 0.12} d={Z - 0.12} h={H} color="#24282a" />
       </Fixed>
       <Glass along={allAround(X - 0.12, Z - 0.12)} h={H} y={BAND} material={glass} />
+      {lit && <Crew seed={i + 4} w={X - 0.12} d={Z - 0.12} y={BAND} />}
       <Bars list={standing} material={rock(STONE)} />
       <Bars list={frames} material={BRONZE()} />
     </>

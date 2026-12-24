@@ -2,10 +2,10 @@ import { memo } from "react";
 import { Box, type Vec } from "../kit.tsx";
 import type { Design } from "./design.ts";
 import { BRONZE, lamp, slabs, STEEL, stone } from "./materials.ts";
-import { Passer } from "./Passer.tsx";
+import { Crew, Passer } from "./Passer.tsx";
 import { Hedge, Tree } from "./plants.tsx";
 import { useRooms } from "./rooms.ts";
-import { allAround, around, Bars, Block, Fixed, Glass, Plate, rim, S, SLAB, useOnce, X, Z, type Bar } from "./shapes.tsx";
+import { allAround, around, Bars, Block, Core, Fixed, Glass, Plate, rim, S, SLAB, useOnce, X, Z, type Bar } from "./shapes.tsx";
 import { Base, Bench, Doors, Tube, Water } from "./things.tsx";
 
 /** Bronze and warm glass, after the great office towers of the fifties. Lines run from the ground to the roof. */
@@ -32,9 +32,10 @@ const Storey = memo(function Storey({ i, lit }: { i: number; lit: boolean }) {
     <>
       <Fixed>
         <Plate w={X} d={Z} h={BAND} r={0.02} material={BRONZE()} soft={0.004} />
-        <Box at={[0, BAND, 0]} size={[X * 2 - 0.6, H, Z * 2 - 0.6]} color="#231f1b" round={0.004} />
+        <Core at={[0, BAND, 0]} w={X} d={Z} h={H} color="#231f1b" />
       </Fixed>
       <Glass along={allAround(X, Z)} h={H} y={BAND} material={glass} />
+      {lit && <Crew seed={i + 5} w={X} d={Z} y={BAND} />}
       <Bars list={bars} material={BRONZE()} />
     </>
   );

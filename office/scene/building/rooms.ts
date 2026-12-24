@@ -95,25 +95,6 @@ const furniture = () =>
           c.restore();
         }
       };
-      const person = (x: number, floor: number, [shirt, skin, hair]: readonly [string, string, string], standing: boolean) => {
-        const seat = standing ? floor - 0.86 * M : floor - 0.5 * M;
-        c.fillStyle = "#2f353d";
-        c.fillRect(x - 15, seat, 13, floor - seat);
-        c.fillRect(x + 2, seat, 13, floor - seat);
-        c.fillStyle = shirt;
-        c.beginPath();
-        c.roundRect(x - 26, seat - 92, 52, 98, [20, 20, 6, 6]);
-        c.fill();
-        c.fillStyle = skin;
-        c.fillRect(x - 6, seat - 104, 12, 16);
-        c.beginPath();
-        c.ellipse(x, seat - 118, 16, 19, 0, 0, Math.PI * 2);
-        c.fill();
-        c.fillStyle = hair;
-        c.beginPath();
-        c.ellipse(x, seat - 125, 17, 15, 0, Math.PI, 0);
-        c.fill();
-      };
       const desk = (x: number, floor: number, w: number, on: boolean) => {
         c.fillStyle = "#b08e68";
         c.fillRect(x, floor - 0.74 * M, w, 7);
@@ -137,9 +118,8 @@ const furniture = () =>
         c.fillStyle = "#f4ead6";
         c.fillRect(x, 96, w, 9);
       };
-      const who = [["#46525f", "#dcb08a", "#2a211c"], ["#e4e0d8", "#8d5f41", "#1d1917"], ["#7b8276", "#e3b893", "#6b452a"], ["#a38a6c", "#bd8a63", "#28201c"]] as const;
-      for (const people of [true, false]) {
-        const top = people ? 0 : CH;
+      for (const on of [true, false]) {
+        const top = on ? 0 : CH;
         for (let i = 0; i < CELLS; i++) {
           c.save();
           c.beginPath();
@@ -148,19 +128,10 @@ const furniture = () =>
           c.translate(i * CW, top);
           const floor = CH - 14;
           if (i === 0) {
-            if (people) {
-              person(120, floor, who[0], false);
-              person(290, floor, who[2], false);
-            }
-            desk(70, floor, 330, people);
+            desk(70, floor, 330, on);
             line(110, 240);
             plant(462, floor, 0.9);
           } else if (i === 1) {
-            if (people) {
-              person(110, floor, who[1], false);
-              person(230, floor, who[3], false);
-              person(360, floor, who[0], false);
-            }
             c.fillStyle = "#8c6a48";
             c.fillRect(60, floor - 0.74 * M, 380, 12);
             c.fillStyle = "#2a2e33";
@@ -172,18 +143,13 @@ const furniture = () =>
             c.beginPath();
             c.roundRect(120, floor - 0.76 * M, 300, 0.6 * M, 12);
             c.fill();
-            if (people) person(210, floor - 6, who[1], false);
             c.fillStyle = "#5f6662";
             c.beginPath();
             c.roundRect(108, floor - 0.42 * M, 324, 0.3 * M, 10);
             c.fill();
             plant(58, floor, 1.35);
           } else {
-            if (people) {
-              person(80, floor, who[3], true);
-              person(330, floor, who[1], false);
-            }
-            desk(150, floor, 330, people);
+            desk(150, floor, 330, on);
             line(180, 260);
           }
           c.restore();
@@ -233,12 +199,15 @@ export interface Rooms {
   from?: number;
 }
 
-/** Glass with rooms behind it. With the light on, people are in there. */
+/**
+ * Glass with rooms behind it. The panes leave no depth behind, so that whoever
+ * walks right behind them (`Crew`) can be drawn over the painted room.
+ */
 export function useRooms(lit: boolean, { seed, wide, high, tint = "#e6ece8", from = 0 }: Rooms): Material {
   const [material, own] = useMemo(() => {
     const own = { rLit: { value: lit ? 1 : 0 }, rWide: { value: wide }, rHigh: { value: high }, rDeep: { value: 3.6 }, rSeed: { value: seed }, rTint: { value: new Color(tint) }, rFrom: { value: from } };
     // The panes draw their own reflections, so lamps must not leave dots on them.
-    const m = new MeshPhysicalMaterial({ color: "#0c1418", roughness: 1, specularIntensity: 0 });
+    const m = new MeshPhysicalMaterial({ color: "#0c1418", roughness: 1, specularIntensity: 0, depthWrite: false });
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, own, { rNight: mood.night, rSky: mood.sky, rWalls: { value: walls() }, rThings: { value: furniture() } });
       sh.vertexShader = `varying vec2 rAt; varying vec3 rDir; uniform float rFrom;\n${sh.vertexShader}`.replace(

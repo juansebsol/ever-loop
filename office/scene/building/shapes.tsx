@@ -1,8 +1,8 @@
 import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
-import { BoxGeometry, BufferGeometry, ExtrudeGeometry, Float32BufferAttribute, Matrix4, Path, Quaternion, Shape, Vector3, type Group, type InstancedMesh, type Material } from "three";
+import { BoxGeometry, BufferGeometry, ExtrudeGeometry, Float32BufferAttribute, Matrix4, MeshBasicMaterial, Path, Quaternion, Shape, Vector3, type Group, type InstancedMesh, type Material } from "three";
 import { LEVEL, ROOM } from "../../world/plan.ts";
 import { fuse, LIVE } from "../fuse.ts";
-import { once, paint, type Finish, type Vec } from "../kit.tsx";
+import { Box, once, paint, type Finish, type Vec } from "../kit.tsx";
 
 /** The shapes the buildings are put together from. */
 
@@ -41,6 +41,15 @@ export const straight = (from: readonly [number, number], to: readonly [number, 
     return [from, to].map(([x, z]) => ({ x, z, nx: (from[1] - to[1]) / long, nz: (to[0] - from[0]) / long }));
   });
 
+/** What is dark behind the panes of a room. It leaves a way along them, and is closed at the top. `w` and `d` are half the size of the glass. */
+export const Core = ({ at = [0, 0, 0], w, d, h, color }: { at?: Vec; w: number; d: number; h: number; color: string }) => (
+  <group position={at}>
+    <Box at={[0, 0, 0]} size={[(w - WAY) * 2, h, (d - WAY) * 2]} color={color} round={0.004} />
+    <Box at={[0, h - 0.04, 0]} size={[(w - 0.2) * 2, 0.04, (d - 0.2) * 2]} color={color} round={0.004} />
+  </group>
+);
+const WAY = 1.35;
+
 /** Panes along a line. Their uv are meters, which the rooms behind them need. */
 export function Glass({ along, h, y = 0, material }: { along: Point[]; h: number; y?: number; material: Material }) {
   const geometry = once(`glass ${along.map((p) => `${p.x} ${p.z}`)} ${h}`, () => {
@@ -61,7 +70,13 @@ export function Glass({ along, h, y = 0, material }: { along: Point[]; h: number
     g.setAttribute("uv", new Float32BufferAttribute(uv, 2));
     return g.setIndex(index);
   });
-  return <mesh position-y={y} geometry={geometry} material={material} userData={LIVE} receiveShadow />;
+  return (
+    <group position-y={y} userData={LIVE}>
+      <mesh geometry={geometry} material={material} renderOrder={1} receiveShadow userData={LIVE} />
+      {/* Once whoever is behind the panes is drawn, they close, or the corners of the dark room behind would throw shade on them. */}
+      <mesh geometry={geometry} material={once("closed", () => new MeshBasicMaterial({ colorWrite: false, transparent: true }))} renderOrder={3} userData={LIVE} />
+    </group>
+  );
 }
 
 /** A flat slab. `w` and `d` are half its size; y is its underside. */
