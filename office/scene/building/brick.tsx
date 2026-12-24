@@ -3,10 +3,10 @@ import { DoubleSide, MeshPhysicalMaterial, PlaneGeometry } from "three";
 import { Box, once, Rod, type Vec } from "../kit.tsx";
 import type { Design } from "./design.ts";
 import { brickwork, lamp, planks, slabs, STEEL, stone } from "./materials.ts";
-import { Crew, Passer } from "./Passer.tsx";
+import { Passer } from "./Passer.tsx";
 import { Grass, RUST, Tree } from "./plants.tsx";
 import { useRooms } from "./rooms.ts";
-import { allAround, Bars, Block, Core, Fixed, Glass, Plate, railing, S, SLAB, straight, useOnce, Wall, X, Z, type Bar, type Hole } from "./shapes.tsx";
+import { allAround, Bars, Block, Fixed, Glass, Plate, railing, S, SLAB, straight, useOnce, Wall, X, Z, type Bar, type Hole } from "./shapes.tsx";
 import { Base, Bench, Bollards, Doors, Planter, Table } from "./things.tsx";
 
 /** A brick factory that became offices: tall steel windows, and a new hall of black steel and glass on the roof. */
@@ -42,7 +42,7 @@ const Storey = memo(function Storey({ i, lit }: { i: number; lit: boolean }) {
   return (
     <>
       <Fixed>
-        <Core w={X - 0.28} d={Z - 0.28} h={S} color="#26211f" />
+        <Box at={[0, 0, 0]} size={[X * 2 - 0.9, S, Z * 2 - 0.9]} color="#26211f" round={0.004} />
         <group position={[0, 0, Z]}>
           <Wall length={X * 2} h={S} holes={holes(FRONT)} thick={0.34} material={brickwork()} />
         </group>
@@ -63,7 +63,6 @@ const Storey = memo(function Storey({ i, lit }: { i: number; lit: boolean }) {
       <Glass along={straight([X - 0.28, Z], [X - 0.28, -Z])} h={TALL} y={SILL} material={side} />
       <Bars list={steel} material={STEEL()} />
       <Bars list={sills} material={stone("#b3a999")} />
-      {lit && <Crew seed={i + 3} w={X - 0.28} d={Z - 0.28} y={SLAB} />}
     </>
   );
 });
@@ -112,7 +111,7 @@ const Roof = memo(function Roof() {
         ))}
         <Plate at={[-6.4, TOP, 1.4]} w={2.3} d={4} h={0.04} r={0.01} material={planks("#8d7355")} soft={0.004} />
         <Plate at={[1.6, TOP, 3.7]} w={5.5} d={1.7} h={0.04} r={0.01} material={planks("#8d7355")} soft={0.004} />
-        <Core at={[x, TOP, z]} w={w} d={d} h={h} color="#26211f" />
+        <Box at={[x, TOP, z]} size={[w * 2 - 0.5, h, d * 2 - 0.5]} color="#26211f" round={0.004} />
         <Table at={[-7, TOP + 0.04, 3.4]} turn={0.5} />
         <Table at={[-6, TOP + 0.04, 0.8]} turn={1.4} />
         <Table at={[-1.4, TOP + 0.04, 3.7]} turn={0.2} />
@@ -125,7 +124,6 @@ const Roof = memo(function Roof() {
       </Fixed>
       <group position={[x, TOP, z]}>
         <Glass along={allAround(w, d)} h={h} material={glass} />
-        <Crew seed={33} w={w} d={d} y={0} />
         {Array.from({ length: TEETH }, (_, t) => (
           <mesh key={t} position={[-w + t * TOOTH.long + 0.02, h + 0.52, 0]} rotation-y={Math.PI / 2} geometry={once("tooth", () => new PlaneGeometry(d * 2, 1.02))} material={t ? lamp("#ffe0ad", 1.5, 0.35) : pane()} />
         ))}
@@ -139,7 +137,7 @@ const Roof = memo(function Roof() {
     </>
   );
 });
-const TALK = [[[-4.4, 2.7]], [[-3.7, 3.3]]] as const;
+const TALK = [[[-4, 2.7]], [[-3.3, 3.3]]] as const;
 const ON_TOP = [[-8.1, 4.9], [6.1, 5], [6.1, 4.8], [-4.8, 4.8], [-4.9, -0.8], [-8.2, -1]] as const;
 
 const Door = memo(function Door() {
@@ -177,8 +175,8 @@ const Plot = memo(function Plot() {
   );
 });
 /** Along the street, there and back, from the door to a bench, and around the corner. */
-const PAST = [[-14, 12], [14, 12.3], [14, 12.5], [-14, 12.3]] as const;
-const BACK = [[14, 11.6], [3.6, 11.9], [-13.6, 11.6], [-13.6, 11.4], [3.6, 11.5], [14, 11.3]] as const;
+const PAST = [[-14, 11.95], [14, 12.05], [14, 12.2], [-14, 12.15]] as const;
+const BACK = [[14, 12.9], [3.6, 12.8], [-13.6, 12.9], [-13.6, 12.7], [3.6, 12.65], [14, 12.7]] as const;
 const IN_AND_OUT = [[0.4, 7.2], [0.5, 10.8], [-8, 11], [-0.4, 10.5], [-0.4, 7.2]] as const;
 const BESIDE = [[3.6, 8.4], [11, 8.3], [11.1, -7.6], [10.8, -7.6], [10.7, 7.9], [3.6, 8]] as const;
 

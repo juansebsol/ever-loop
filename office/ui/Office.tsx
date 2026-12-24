@@ -269,6 +269,7 @@ export function Office() {
       {dark ? <Sun size={18} strokeWidth={1.7} aria-hidden /> : <Moon size={18} strokeWidth={1.7} aria-hidden />}
     </button>
   );
+  const elevator = !outside && floor && <Elevator floors={floors} at={floor.id} onFloor={visit} />;
   const chosen = view?.at === "person" || view?.at === "screen" ? view.name : null;
   // The camera goes to a person who was chosen, and stays there while their computer is open.
   const visited = chosen !== null && views.some((v) => v.at === "person" && v.name === chosen) ? chosen : null;
@@ -276,7 +277,7 @@ export function Office() {
   return (
     <>
       <OfficeProvider value={tools}>
-        <main className="office" data-panel={view !== null} data-outside={outside} style={{ "--dock": `${outside ? 0 : dock}px` } as CSSProperties}>
+        <main className="office" data-panel={view !== null} data-outside={outside} style={{ "--dock": `${outside ? 0 : dock}px`, "--top": `${top}px` } as CSSProperties}>
           <NoPicture>
             <Scene
               stage={stage}
@@ -300,13 +301,6 @@ export function Office() {
               onReady={ready}
             />
           </NoPicture>
-          {moved && (
-            <button type="button" className="whole" onClick={() => setHome((n) => n + 1)}>
-              <Scan size={16} strokeWidth={1.8} aria-hidden />
-              {outside ? "Show the whole building" : "Show the whole office"}
-            </button>
-          )}
-
           <aside className="side" ref={measureTop} aria-label={outside ? "The building" : "The team and its work"}>
             {outside && state.building ? (
               <BuildingSide building={state.building} on={views[0]?.at} header={lamp} />
@@ -346,8 +340,18 @@ export function Office() {
                 {floor && <Money building={state.building} floor={floor} session={session} watched={stage.replay?.session ?? null} onOpen={() => open({ at: "costs" })} />}
               </>
             )}
-            {!outside && floor && <Elevator floors={floors} at={floor.id} onFloor={visit} />}
+            {small && elevator}
           </aside>
+
+          <div className="corner">
+            {!small && elevator}
+            {moved && (
+              <button type="button" className="whole" onClick={() => setHome((n) => n + 1)}>
+                <Scan size={16} strokeWidth={1.8} aria-hidden />
+                {outside ? "Show the whole building" : "Show the whole office"}
+              </button>
+            )}
+          </div>
 
           {!outside && (
             <section className="console" ref={measure} aria-label="Talk to the team">

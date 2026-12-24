@@ -199,15 +199,12 @@ export interface Rooms {
   from?: number;
 }
 
-/**
- * Glass with rooms behind it. The panes leave no depth behind, so that whoever
- * walks right behind them (`Crew`) can be drawn over the painted room.
- */
+/** Glass with rooms behind it. Nobody is in them: people behind windows only distract. */
 export function useRooms(lit: boolean, { seed, wide, high, tint = "#e6ece8", from = 0 }: Rooms): Material {
   const [material, own] = useMemo(() => {
     const own = { rLit: { value: lit ? 1 : 0 }, rWide: { value: wide }, rHigh: { value: high }, rDeep: { value: 3.6 }, rSeed: { value: seed }, rTint: { value: new Color(tint) }, rFrom: { value: from } };
     // The panes draw their own reflections, so lamps must not leave dots on them.
-    const m = new MeshPhysicalMaterial({ color: "#0c1418", roughness: 1, specularIntensity: 0, depthWrite: false });
+    const m = new MeshPhysicalMaterial({ color: "#0c1418", roughness: 1, specularIntensity: 0 });
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, own, { rNight: mood.night, rSky: mood.sky, rWalls: { value: walls() }, rThings: { value: furniture() } });
       sh.vertexShader = `varying vec2 rAt; varying vec3 rDir; uniform float rFrom;\n${sh.vertexShader}`.replace(

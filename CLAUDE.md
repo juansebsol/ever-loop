@@ -243,8 +243,8 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   the browser (localStorage), and `src/` does not know it. Names and texts are in
   `world/designs.ts`, the pictures of the cards in `public/buildings/`; make a new picture when
   a design changes. The owner wants to see people move around outside: `Passer.tsx` walks them
-  over the plaza and the roof, and behind the windows (`Crew`), where painted ones looked cheap
-  because they stood still. They belong to no team, so they all wear the same grey blue and
+  over the plaza and the roof, around everything that stands there. Nobody is behind the windows:
+  the owner found painted people cheap and walking ones distracting. They belong to no team, so they all wear the same grey blue and
   have no names, and they fade away while a floor is open, where only its team should be seen.
   Windows are lit only on floors that are clocked in. The building itself cannot be clicked:
   a floor is chosen by its name beside it (the owner's choice, after clicks on the house
@@ -255,7 +255,8 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   the light of its time); by day it is the light of a late afternoon, because the owner found
   noon too white. A desk lamp is lit wherever someone works. Colors belong
   to roles; amber means at work or needs attention; everything else is neutral. One
-  sidebar, one bar at the bottom to write to the team, one panel on the right.
+  sidebar, one bar at the bottom to write to the team, one panel on the right. The menu of the
+  floors is at the top right (the owner's choice) and moves aside for the panel.
 - Lists whose entries need reading show the one under the cursor in full above the
   list (`detail` of a menu level, `renderDetail`), so that nothing has to be opened
   first. The owner asked for this for the ideas.

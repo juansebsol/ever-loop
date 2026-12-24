@@ -2,10 +2,10 @@ import { memo } from "react";
 import { Box, paint, Rod, type Vec } from "../kit.tsx";
 import type { Design } from "./design.ts";
 import { gravel, lawn, planks, slabs, STEEL } from "./materials.ts";
-import { Crew, Passer } from "./Passer.tsx";
+import { Passer } from "./Passer.tsx";
 import { Grass, SAGE, Tree } from "./plants.tsx";
 import { useRooms } from "./rooms.ts";
-import { allAround, around, Bars, Block, Core, Fixed, Glass, Plate, railing, rim, S, SLAB, useOnce, X, Z, type Bar } from "./shapes.tsx";
+import { allAround, around, Bars, Block, Fixed, Glass, Plate, railing, rim, S, SLAB, useOnce, X, Z, type Bar } from "./shapes.tsx";
 import { Base, Bench, Bollards, Planter, Table } from "./things.tsx";
 
 /** An office of solid wood: deep balconies on round posts, thin fins, glass from floor to ceiling. */
@@ -45,14 +45,13 @@ const Storey = memo(function Storey({ i, lit }: { i: number; lit: boolean }) {
     <>
       <Fixed>
         <Deck color="#a08262" />
-        <Core at={[0, SLAB, 0]} w={X - 0.1} d={Z - 0.1} h={H} color="#24282b" />
+        <Box at={[0, SLAB, 0]} size={[X * 2 - 0.6, H, Z * 2 - 0.6]} color="#24282b" round={0.004} />
         {[-1, 1].flatMap((s) => [
           ...[-1, -0.6, -0.2, 0.2, 0.6, 1].map((x) => <Rod key={`${s} x ${x}`} at={[x * (X + 0.72), SLAB, s * (Z + 0.72)]} r={0.13} h={H} color={OAK} finish="satin" />),
           ...[-1 / 3, 1 / 3].map((z) => <Rod key={`${s} z ${z}`} at={[s * (X + 0.72), SLAB, z * (Z + 0.72)]} r={0.13} h={H} color={OAK} finish="satin" />),
         ])}
       </Fixed>
       <Glass along={allAround(X - 0.1, Z - 0.1)} h={H} y={SLAB} material={glass} />
-      {lit && <Crew seed={i + 2} w={X - 0.1} d={Z - 0.1} y={SLAB} />}
       <Bars list={wood} material={paint("#a9865f", "wood")} />
       <Bars list={steel} material={STEEL()} />
     </>
@@ -75,7 +74,7 @@ const Roof = memo(function Roof() {
         <Deck color="#8d7355" />
         <Plate at={[PX, SLAB + PH, PZ]} w={PW + 1.1} d={PD + 1.1} h={0.2} r={0.05} color={OAK} finish="wood" soft={0.012} />
         <Plate at={[PX, SLAB + PH + 0.2, PZ]} w={PW + 1.13} d={PD + 1.13} h={0.04} r={0.05} material={STEEL()} soft={0.006} />
-        <Core at={[PX, SLAB, PZ]} w={PW} d={PD} h={PH} color="#24282b" />
+        <Box at={[PX, SLAB, PZ]} size={[PW * 2 - 0.5, PH, PD * 2 - 0.5]} color="#24282b" round={0.004} />
         <Planter at={[-7.6, SLAB, -4.9]} w={3.6} d={2.2} h={0.54} material={STEEL()} />
         <Planter at={[-9.4, SLAB, 1.6]} w={1} d={5.2} h={0.54} material={STEEL()} />
         <Planter at={[3.4, SLAB, 6.35]} w={7} d={0.9} h={0.54} material={STEEL()} />
@@ -86,7 +85,6 @@ const Roof = memo(function Roof() {
       </Fixed>
       <group position={[PX, SLAB, PZ]}>
         <Glass along={allAround(PW, PD)} h={PH} material={glass} />
-        <Crew seed={31} w={PW} d={PD} y={0} />
       </group>
       <Bars list={posts} material={paint(OAK, "wood")} />
       <Bars list={rail} material={STEEL()} />
@@ -134,9 +132,9 @@ const Plot = memo(function Plot() {
     </>
   );
 });
-const PAST = [[-14, 11.5], [14.2, 11.7], [14.2, 11.3], [-14, 11.9]] as const;
-const BACK = [[14, 12.1], [-13.8, 12.2], [-13.8, 12], [14, 11.9]] as const;
-const IN_AND_OUT = [[-1.9, 8.2], [-1.9, 11.6], [9, 11.5], [-1.2, 11.2], [-1.2, 8.2]] as const;
+const PAST = [[-14, 11.65], [14.2, 11.65], [14.2, 11.75], [-14, 11.75]] as const;
+const BACK = [[14, 12.2], [-13.8, 12.25], [-13.8, 12.15], [14, 12.15]] as const;
+const IN_AND_OUT = [[-1.9, 8.2], [-1.9, 11.25], [9, 11.25], [-1.2, 11.22], [-1.2, 8.2]] as const;
 
 const Trees = memo(function Trees() {
   const birch = "#b9b2a4";

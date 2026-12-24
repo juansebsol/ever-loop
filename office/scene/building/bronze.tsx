@@ -2,10 +2,10 @@ import { memo } from "react";
 import { Box, type Vec } from "../kit.tsx";
 import type { Design } from "./design.ts";
 import { BRONZE, lamp, slabs, STEEL, stone } from "./materials.ts";
-import { Crew, Passer } from "./Passer.tsx";
+import { Passer } from "./Passer.tsx";
 import { Hedge, Tree } from "./plants.tsx";
 import { useRooms } from "./rooms.ts";
-import { allAround, around, Bars, Block, Core, Fixed, Glass, Plate, rim, S, SLAB, useOnce, X, Z, type Bar } from "./shapes.tsx";
+import { allAround, around, Bars, Block, Fixed, Glass, Plate, rim, S, SLAB, useOnce, X, Z, type Bar } from "./shapes.tsx";
 import { Base, Bench, Doors, Tube, Water } from "./things.tsx";
 
 /** Bronze and warm glass, after the great office towers of the fifties. Lines run from the ground to the roof. */
@@ -32,10 +32,9 @@ const Storey = memo(function Storey({ i, lit }: { i: number; lit: boolean }) {
     <>
       <Fixed>
         <Plate w={X} d={Z} h={BAND} r={0.02} material={BRONZE()} soft={0.004} />
-        <Core at={[0, BAND, 0]} w={X} d={Z} h={H} color="#231f1b" />
+        <Box at={[0, BAND, 0]} size={[X * 2 - 0.6, H, Z * 2 - 0.6]} color="#231f1b" round={0.004} />
       </Fixed>
       <Glass along={allAround(X, Z)} h={H} y={BAND} material={glass} />
-      {lit && <Crew seed={i + 5} w={X} d={Z} y={BAND} />}
       <Bars list={bars} material={BRONZE()} />
     </>
   );
@@ -67,8 +66,8 @@ const Roof = memo(function Roof() {
     </>
   );
 });
-const TALK = [[[-4, 2.4]], [[-3.3, 3]]] as const;
-const ON_TOP = [[-7.4, 4.5], [8.4, 4.4], [8.4, 4.2], [-2, 4.2], [-4.4, 4.2], [-4.6, -4.8], [-7.2, -4.8]] as const;
+const TALK = [[[-2.4, 2.2]], [[-1.7, 2.8]]] as const;
+const ON_TOP = [[-7.6, 4.5], [8.4, 4.4], [8.4, 4.2], [-2, 4.2], [-4.4, 4.2], [-4.4, -4.8], [-7.6, -4.8]] as const;
 
 const Door = memo(function Door() {
   return (
@@ -122,10 +121,10 @@ const Plot = memo(function Plot() {
     </>
   );
 });
-const PAST = [[-14, 11.9], [-1, 12.6], [14, 12.7], [14, 12.9], [-1, 12.8], [-14, 12.2]] as const;
-const BACK = [[13.8, 8], [0.6, 8.3], [0.4, 12.2], [-13.4, 12.6], [-13.4, 12.4], [0.1, 12], [0.4, 8.1], [13.8, 7.8]] as const;
+const PAST = [[-14, 12.4], [14, 12.6], [14, 12.8], [-14, 12.75]] as const;
+const BACK = [[13.8, 8], [0.6, 8.3], [0.4, 11.9], [-13.4, 11.95], [-13.4, 11.8], [0.1, 11.75], [0.4, 8.1], [13.8, 7.8]] as const;
 const IN_AND_OUT = [[-3.9, 7.2], [-3.4, 10.4], [-10.8, 10], [-10.8, -4], [-10.9, 9.4], [-4.4, 9.8]] as const;
-const BESIDE = [[11.4, 8.2], [11.4, -8], [11.7, -8], [11.7, 8.2]] as const;
+const BESIDE = [[11.4, 7.2], [11.4, -8], [11.7, -8], [11.7, 7.2]] as const;
 
 const Trees = memo(function Trees() {
   return PITS.map(([x, z], k) => <Tree key={k} at={[x, 0, z]} h={4.1 + (k % 3) * 0.25} r={1.5 + (k % 2) * 0.12} seed={40 + k} />);

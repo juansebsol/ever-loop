@@ -258,8 +258,8 @@ scroll to get closer.
 
 The building comes in four designs: Brick works, Timber house, Bronze tower and Stone
 hall. Choose one under "Team and settings", "Building design"; floors and teams stay as
-they are. The people around the building and behind its windows are only
-decoration, and are gone while a floor is open.
+they are. The people on the plaza and the roof are only decoration, and
+are gone while a floor is open.
 
 Click a computer to see what is on it: the pictures someone looked at, the files they
 wrote and the commands they ran. It changes while they work, and costs nothing.
