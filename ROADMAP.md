@@ -1,6 +1,8 @@
 # Roadmap
 
-## Phase 1: a research team with persistent memory (first cloud session done)
+As of 24 December 2026.
+
+## Phase 1: a team in the cloud with persistent memory (research, exploring and building have run for real)
 
 | Item | Status |
 |---|---|
@@ -13,8 +15,9 @@
 | Agent team: manager, researchers, developers, with separate tools and models | done, used in the first session |
 | Topics: create, switch, steer, message a running session | done; messages not yet tried on a real session |
 | Exploration sessions that propose new topics | done, three sessions run |
-| Builds: websites, apps and tools, from your description to the tested result | done, not yet run against the API |
-| Designer and tester for builds, and your own rules for each role | done, not yet run against the API |
+| Builds: websites, apps and tools, from your description to the tested result | done, one website built and published |
+| Designer and tester for builds, and your own rules for each role | done, used in the first build |
+| Previews: a build's website on Vercel, with a link | done, used for the first build |
 | Floors: teams of your own, a model per agent, several sessions at once | done, tried with a pretend account; not yet run against the API |
 | Results repository, published by the manager | done, used in the first session |
 | Persistent memory (store, layout, seed, local mirror) | done, used in the first session |
@@ -25,6 +28,7 @@
 | Offline demonstration (`npm run everloop -- demo`) | done |
 | CLI commands | done |
 | Live screen (`npm start`) to follow and control sessions | done; its actions on a running session not yet tried on a real one |
+| Office: the team in 3D in the browser, with everything the live screen can do | done, on trial; its actions tried with a pretend account only |
 | Scheduled deployments (plan by default, `--apply` to create) | done, not yet run against the API |
 | **Milestone:** a session started from the Mac runs EXP-0001 in the cloud, saves and publishes it, and a later session continues with the Mac off | first part done; the later session needs your approval |
 

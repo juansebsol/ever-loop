@@ -1,329 +1,170 @@
-# EverLoop
+<div align="center">
+  <img src="docs/images/everloop-logo.svg" alt="EverLoop logo: a robot whose eyes are an infinity sign" width="120">
+  <h1>EverLoop</h1>
+  <p><strong>A team of AI agents that works in the cloud while your computer is off.</strong><br>
+  You choose what to research, or describe what to build. Every session has a hard spending cap.</p>
+  <p>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache-2.0"></a>
+    <a href="#quick-start"><img src="https://img.shields.io/badge/node-24%2B-3c873a" alt="Node 24 or newer"></a>
+    <a href="ROADMAP.md"><img src="https://img.shields.io/badge/status-early-orange" alt="Status: early"></a>
+  </p>
+  <p>
+    <a href="#quick-start"><strong>Quick start</strong></a> ·
+    <a href="#how-it-works">How it works</a> ·
+    <a href="#watch-them-work">Office</a> ·
+    <a href="#what-it-costs">Costs</a> ·
+    <a href="#documentation">Docs</a>
+  </p>
+</div>
 
-An open-source autonomous lab built on Claude Managed Agents. You choose a
-topic to research or describe something to build or write; a small team of agents works
-on it in Anthropic's cloud, with your computer off. Finished work goes to a results repository, and
-everything the team learns is kept for the next session. Every session has a
-hard spending cap.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/office-night.jpg">
+  <img src="docs/images/office-day.jpg" alt="The EverLoop office in the browser: a floor with seven agents at their desks. The tester has walked over to the manager and says that the booking works on phones. Beside it are what everyone is doing and what the session has cost.">
+</picture>
 
-The first topic is efficient AI video upscaling on 4-8 GB consumer GPUs for
-[RePixel](https://github.com/juansebsol/re-pixel).
+<sub>The pictures show a practice team with made-up work.</sub>
 
-> Status: early. The first research session has run in the cloud from start to
-> finish. See [ROADMAP.md](ROADMAP.md).
+EverLoop is open source and built on Claude Managed Agents. A manager leads researchers,
+designers, developers and testers. They work in Anthropic's cloud, publish what is finished
+to a GitHub repository of yours, and remember what they learned for the next session.
+
+## Features
+
+- **Research:** reads papers, runs experiments, and keeps only what holds up. What failed is written down too.
+- **Exploring:** goes through hundreds of recent papers and proposes what is worth trying. You pick.
+- **Building:** a website, an app or a tool from your description, tested by an agent that did not build it.
+- **Your own teams:** add a floor for marketing or anything else, and describe the agents you want on it.
+- **A model for each agent:** from Haiku 5.5 to Fable 5.2, with the prices beside the choice.
+- **Hard limits:** a cap for every session, and ceilings for the day and the month.
+- **Two ways to use it:** an office in your browser, or a screen in your terminal.
+- **Nothing to host:** between sessions nothing runs and nothing is charged.
 
 ## How it works
 
-A **topic** is one line of research. A **session** is one work shift on it:
+A **session** is one work shift:
 
-1. The **manager** reads the topic's memory and your latest direction, and
-   decides what to do.
-2. **Researchers** read papers, documentation and data, and write cited briefs.
-3. **Developers** implement and run the experiments.
-4. The manager checks the raw results and decides for each one: **keep** it,
-   **explore** it further, or **drop** it.
-5. Kept work is published to the results repository. Notes, decisions and the
-   next step go to memory, and the sandbox is discarded.
+1. The **manager** reads the memory and your latest direction, and decides what to do.
+2. **Researchers** read papers, documentation and data, and write briefs with sources.
+3. **Developers** build it or run the experiments. For builds, a **designer** decides how it
+   looks and a **tester** tries it out.
+4. The manager checks the results, and keeps, continues or drops each one.
+5. Finished work is published. Notes, decisions and the next step go to memory.
 
-A session has no fixed length. It ends when the team is done or when the
-money cap is reached; the team is told to aim for about 90 minutes. Between
-sessions nothing runs and nothing is charged. The next session starts when
-you run one, or on a schedule if you turn that on.
+It ends when the team is done or the cap is reached. The next one starts when you say so, or
+on a schedule if you turn that on.
 
-These are the teams you start with. Each works on a [floor](#floors) of its own,
-and you can change them or add others:
+These are the agents you start with, and you can change all of them:
 
 | Role | Default | Can |
 |---|---|---|
 | Manager | 1 × Opus 5.6 | everything below, give out tasks, publish |
 | Researcher | 2 × Sonnet 5.6 | search and read the web, write briefs; cannot run code |
 | Developer | 2 × Opus 5.6 | write and run code, fetch documentation |
-| Designer, for builds | 1 × Opus 5.6 | decide how it looks and reads, make sketches, judge finished screens |
+| Designer, for builds | 1 × Opus 5.6 | decide how it looks and reads, judge finished screens |
 | Tester, for builds | 1 × Sonnet 5.6 | try out what others built, as its user would; changes nothing |
 
-What each role must always do, you decide in [your own rules](#your-rules-for-each-role).
-
-## Floors
-
-EverLoop is a building, and every floor has a team with one kind of work. It starts
-with two: **Websites** and **Research**. Add as many as you like, for example one for
-marketing. In the live screen: "Team and settings", then "Floors". In
-[the office](#the-office): click "Add a floor" beside the building.
-
-- **A new floor** starts with a ready-made team (websites and apps, marketing,
-  reports) or with a manager alone.
-- **You put the team together.** Take a ready-made role, or describe an agent in your
-  own words: its name, its job, and what it may do (search the web, write files, run
-  programs). A floor has one manager and up to 12 others.
-- **Every agent has its own model and thinking level.** The prices stand beside them,
-  from Haiku 5.5 to Fable 5.2.
-- **Floors work at the same time**, and one floor can have several jobs under way. Each
-  is a session with its own hard cap. A session at work counts as if it had already
-  spent its whole cap, so together they stay within your limits for the day and the month.
-- **Clocked in or clocked out:** a floor that is clocked in can spend money right now.
-  One that is clocked out costs nothing.
-- **Limits:** you set how much all floors together may spend in a day and in a month
-  ("Spending limits", or "Change the limits" in the office's building view), and you choose
-  an amount each time you start something. When the daily limit is reached, nothing new
-  starts until midnight, unless you allow it for that one session.
-- **Closing a floor** keeps what it made, and you can open it again.
-
-```bash
-npm run everloop -- floors                                       # who is at work, what each floor spent
-npm run everloop -- floor new "Marketing" --team marketing
-npm run everloop -- floor hire marketing "Trend spotter" --job "Finds what people in the trade talk about" --can web --model haiku-5.5
-npm run everloop -- floor change marketing copywriter --model sonnet-5.6 --effort low
-npm run everloop -- models                                       # what each model costs
-npm run everloop -- limits --daily 60                            # of the whole building
-```
-
-A floor is a file, `floors/<floor>.yaml`. Teams plan, make and check things. They have
-no logins, so they cannot post, send or buy anything: a marketing team hands you the
-finished posts.
+The first research topic is efficient AI video upscaling on 4-8 GB consumer GPUs, for
+[RePixel](https://github.com/juansebsol/re-pixel).
 
 ## Quick start
 
-Requirements: Node 24+ (Node 26 via `mise` is configured), and Python 3.10+
-for the offline demo.
+You need Node 24 or newer, and an Anthropic Console account with credits for real sessions.
 
 ```bash
+git clone https://github.com/juansebsol/ever-loop.git
+cd ever-loop
 npm install
-npm run setup:python     # local venv for the experiment harness
-npm start                # the live screen
+npm start
 ```
 
-Nothing is installed outside this folder. The **live screen** shows the running
-session (time, cost, cap, how long the money lasts, what each agent is doing)
-and has menus for everything: move with the arrow keys, choose with Enter, go
-back with Esc. There is nothing to memorize. It asks before anything that lets
-a session spend more. Closing it does not stop a session.
-
-Everything is also a command, for scripts or if you prefer typing:
-`npm run everloop -- <command>`. Look around without cost:
+That opens the live screen, with a menu for everything. Nothing is installed outside the
+folder. You can look around before you connect an account:
 
 ```bash
-npm run everloop -- doctor                   # checks the setup
-npm run everloop -- topic                    # your topics
-npm run everloop -- prompt                   # the manager's instructions
-npm run everloop -- run --dry-run            # the exact request, not sent
-npm run everloop -- demo                     # the first experiment, on your computer (about 2 minutes)
+npm run everloop -- doctor           # checks the setup
+npm run everloop -- run --dry-run    # shows the exact request, sends nothing
 ```
 
-Then with an Anthropic account:
+Before your first session, open `lab.yaml` and set `results_repository` to
+[a repository of yours](docs/guide.md#results-repository), or remove that block to keep results
+in the session only. Then:
 
 ```bash
-ant auth login                    # or: export ANTHROPIC_API_KEY=...
-npm run everloop -- provision                # free: creates the team and its memory in your account
-npm run everloop -- run --cap 5              # billed: one session, stopped at $5
-npm run everloop -- brief                    # what happened, even if it was cut off
-npm run everloop -- continue --wrap-up       # billed: let a session that was cut off finish up
+ant auth login                       # or put ANTHROPIC_API_KEY in your environment
+npm run everloop -- provision        # free: creates the team in your account
+npm run everloop -- run --cap 5      # billed: one session, stopped at $5
+npm run everloop -- brief            # what happened
 ```
 
-A topic's agents are created once and used by all its sessions. A new
-topic gets its own, because their instructions contain its goal.
+The first experiment also runs offline on your own computer, in about two minutes. It needs
+Python 3.10 or newer: `npm run setup:python`, then `npm run everloop -- demo`.
 
-## Steering the research
+## Watch them work
 
-| You want to | Command |
+**The office** is your team in 3D, in the browser. Agents walk over to each other to talk,
+the lamp is lit where someone works, and a click on a computer shows what is on it. You can
+write to the team, start work and change the limits from there.
+
+```bash
+npm --prefix office install          # once
+npm --prefix office start            # then open http://localhost:4310
+```
+
+| The building: every floor is a team | A computer: what the designer looks at |
 |---|---|
-| Focus the next sessions on something | `npm run everloop -- steer "Focus on noisy footage"` |
-| Correct the session that is running | `npm run everloop -- tell "Skip the GPU question"` (`--now` interrupts) |
-| Work on something else | `npm run everloop -- topic new battery-life --goal "Find out what drains laptop batteries"`, then `npm run everloop -- topic switch battery-life` |
-| Go back | `npm run everloop -- topic switch video-upscaling` (its memory was kept) |
-| Get suggestions for topics, starting from recent papers | `npm run everloop -- explore`, then `npm run everloop -- ideas` |
-| Say which ideas you like | `npm run everloop -- ideas IDEA-001 --like` or `--dislike`, with `--note "why"` |
-| Research a suggestion | `npm run everloop -- topic new --from IDEA-001` |
-| Go on with a session that stopped, up to 7 days later | `npm run everloop -- continue --add 10` |
-| Start although today's limit is used up | `npm run everloop -- run --ignore-daily` |
+| ![A brick building with three floors. Websites and Research are clocked in and their windows are lit, Marketing is clocked out](docs/images/building.jpg) | ![The designer's computer with five screenshots of a website as windows on a desktop](docs/images/computer.jpg) |
 
-Exploration is a separate topic with its own team. It starts from recent papers,
-only proposes and never starts research by itself. Set it up once with
-`npm run everloop -- provision exploration`.
+**The live screen** does the same in a terminal, with arrow keys only:
 
-## Build something
+![The live screen: time and cost of a research session, what the three agents are doing, their latest messages, and the menu](docs/images/live-screen.png)
 
-For work that is not research: a website, an app, a tool. In the live screen,
-choose "Start something", then "Build something":
+Closing either one does not stop a session.
 
-1. **You describe it**: type or paste your prompt, and optionally attach a folder
-   with a logo, texts or photos. Choose what it may cost at most.
-2. **The manager takes over.** It writes a plan with a checklist of what "done"
-   means, and gives each piece of work to the right role.
-3. **The team works**: researchers find out what is needed, a designer decides how
-   it looks, developers build it part by part, and a tester who did not build it
-   tries out every part, in a real browser for websites. Only then does it count
-   as done and is published.
-4. **You get** the code with instructions to start it, pictures and a brief, which
-   also lists what the manager decided for you. Say what should change, and the
-   team goes on.
+## What it costs
 
-It needs nothing from you in between. If you would rather see the plan first,
-choose "Show me the plan first" (`--ask-first`): the team then stops after
-planning, and builds only after your yes, for the amount you choose then.
+EverLoop is free. The agents use your Anthropic credits, at list price. These were the first
+real sessions, in December 2026:
 
-The code goes to `builds/<date>-<name>/` in the results repository, or to a
-repository of its own, which is better for work you hand over.
+| Session | Result | Time | Cost |
+|---|---|---|---|
+| Research | three experiments: one supported, two refuted | 76 min | $11.70, of which $1.15 to finish up |
+| Exploring | about 600 papers seen, 28 read closely, eleven ideas | 30 min | $20.03, stopped at its cap |
+| Building | a website, designed, built and tested | 199 min | $44.89 |
 
-Good to know:
-
-- Nothing is ever put online by the team. You publish the result yourself.
-- Unlike research, a build may open **any website**. Whatever the team can read
-  could in theory leak through a malicious page: your attached files and the
-  repository it publishes to. Attach nothing confidential, and give work for a
-  client its own repository.
-- iPhone and Mac apps can be written but not run there; test them on your Mac.
-- Settings and files stay in `builds/`, which Git ignores.
-
-The same as commands: `npm run everloop -- build --help`.
-
-### See the website
-
-"Preview it in the browser", in the menu of a build, puts the website on
-[Vercel](https://vercel.com) and gives you a link. It works as soon as the team has
-published a first part, also while it goes on building, and costs no credits.
-
-Anyone who has the link can open it, without an account. The website also gets a short
-address, `everloop-<build>.vercel.app`, which someone could guess. To close a preview to
-others, turn on Vercel Authentication for its project at Vercel, under Deployment
-Protection; EverLoop leaves it that way until you choose "Let anyone with the link open it".
-
-Once, before the first preview: create a key on
-[Vercel's token page](https://vercel.com/account/tokens) and put it into `.env` as
-`EVERLOOP_VERCEL_TOKEN=...`. The key stays on your computer; the team never gets it.
-Vercel's free plan is for personal use, paid client work needs its paid plan. It
-works for Next.js, Nuxt, Astro, SvelteKit, Gatsby, Vite and plain HTML.
-
-## Your rules for each role
-
-What a role must always or never do, such as which frameworks to use, stands in
-`rules/<role>.md`, one file each for the manager, researchers, designers,
-developers and testers. In the live screen, "Rules for the team" under "Team and
-settings" shows them, adds one, removes one or opens the file. As a command:
-
-```bash
-npm run everloop -- rules developer
-npm run everloop -- rules developer --add "No cookies without asking the visitor first"
-```
-
-- They hold for every topic and build. The manager also gets the rules of its
-  team, so that it plans with them.
-- They outrank the other instructions, except those about money, safety and honest
-  results. They are still instructions: a model can get one wrong, and is told to
-  say so when it cannot keep one.
-- New rules reach the team with its next update, which is free and offered before
-  the next session. A session that already started keeps the rules it began with.
-- The files are part of this repository. Rules you add are public if it is.
-
-## Results repository
-
-One private repository for all topics and builds, for example `ever-loop-results`:
-
-```
-README.md                          one row per topic
-topics/<topic>/README.md           where the topic stands, best results
-topics/<topic>/experiments/<id>/   code, data and write-up of work worth keeping
-topics/<topic>/dropped.md          what did not work, and why
-topics/<topic>/reports/            one brief per session
-ideas/                             shortlists from exploration
-builds/<date>-<name>/              something the team built, with a README
-```
-
-To connect it:
-
-1. Create a private GitHub repository **with a README** (an empty one has no
-   branch to push to).
-2. Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new?name=EverLoop+results&expires_in=90&contents=write)
-   (the link fills in the permission "Contents: Read and write"). Under
-   "Repository access" choose "Only select repositories" and pick **only that
-   repository**.
-3. Put the token in `.env` as `EVERLOOP_GITHUB_TOKEN=...`. Git ignores that
-   file.
-4. Set `results_repository` in `lab.yaml`, then run `npm run everloop -- doctor` and
-   `npm run everloop -- provision`, so the manager knows about the repository.
-
-The team commits there as "EverLoop", not under your name.
-
-Without it, everything still works: results stay in memory and in the session
-outputs, which `npm run everloop -- sync` downloads.
-
-## The office
-
-On trial: your building in 3D, in your browser. From outside you see every floor, with
-light in the windows of those that are clocked in, and what the whole building spends.
-Click the name of a floor beside the building to go there: it opens, and the team is there as little people. You see
-who works on what (the lamp on their desk is lit), they walk over to each other to talk,
-and a click on a person or a bubble shows everything they said. Write to the team in the
-bar at the bottom. All menus of the live screen are there too. Drag to turn the room,
-scroll to get closer.
-
-The building comes in four designs: Brick works, Timber house, Bronze tower and Stone
-hall. Choose one under "Team and settings", "Building design"; floors and teams stay as
-they are. The people on the plaza and the roof are only decoration, and
-are gone while a floor is open.
-
-The team comes in five styles: Animated film, Art toys, Oversized, Wooden figures and
-Clankers. Choose one under "Team and settings", "How the team looks".
-
-Click a computer to see what is on it: the pictures someone looked at, the files they
-wrote and the commands they ran. It changes while they work, and costs nothing.
-
-```bash
-npm --prefix office install   # once
-npm --prefix office start     # then open http://localhost:4310
-```
-
-Looking is free. Under "Read", "All sessions", you can watch any session of the last weeks
-again. The office only answers your own computer, uses the same limits as the
-CLI, and asks before it spends anything. Closing it does not stop a session.
-
-## Commands
-
-| | |
-|---|---|
-| `run`, `explore` | Start a session (`--cap`, `--ignore-daily`, `--dry-run`, `--no-watch`, `--no-repo`) |
-| `continue` | Finish up a stopped session, or give it more money |
-| `watch`, `tell`, `stop` | Follow a running session, send it a message, or stop it |
-| `topic`, `steer`, `ideas` | Choose what is researched |
-| `build` | Have something built: `new`, `plan`, `change`, `continue`, `approve` |
-| `preview` | See a build's website in the browser |
-| `floors`, `floor` | All floors; one floor and its team: `new`, `set`, `hire`, `change`, `dismiss`, `close`, `open` |
-| `models`, `limits` | What each model costs; how much all floors together may spend |
-| `rules` | Your own rules for each role |
-| `brief` | What one session did |
-| `report`, `status` | The whole topic; team, budget and recent sessions |
-| `experiments`, `results`, `memory` | Look at records and notes |
-| `sync` | Copy memory and session outputs to this computer |
-| `costs`, `schedule`, `pause`, `resume` | Spending and automatic sessions |
-| `init`, `login`, `doctor`, `provision`, `prompt`, `agents` | Setup |
-| `demo`, `providers`, `schema` | Offline demo, GPU catalog, record schema |
-
-Commands use the active topic unless you name one. `npm run everloop -- <command> --help`
-shows the details.
+The cap of a session is enforced by Anthropic, not by instructions, and can be passed by the
+requests already under way. Before every start, EverLoop also checks your ceilings for the day
+and the month. [Budget management](docs/budget-management.md) explains each limit, and what
+cannot be guaranteed.
 
 ## Safety
 
-- The per-session cap is enforced by Anthropic for the whole team, not by
-  instructions. EverLoop also checks your daily and monthly ceilings before
-  every manual start. What cannot be guaranteed is written down in
-  [docs/budget-management.md](docs/budget-management.md).
-- The team works only in Anthropic's sandbox, with no route to your computer. For
-  research the network is an allowlist; for builds it is open. The GitHub token never enters the sandbox and
-  reaches only the results repository.
-- Research subjects such as RePixel are read-only; changes are proposed as
-  patches.
-- Experiments are pre-registered, evidence levels are explicit, and the
-  manager reviews raw results before anything is published.
-- No paid GPU provider is enabled, and none will be without a provider-side
-  hard cap and your approval.
+- The team works only in Anthropic's sandbox, with no route to your computer.
+- Research may open only the websites on a list. Builds may open any website, so attach
+  nothing confidential.
+- The GitHub token never enters the sandbox and reaches only the results repository.
+- The team never puts anything online. It has no logins, and cannot post, send or buy.
+- What counts as success is written down before an experiment starts, and the manager
+  checks the raw results before anything is published.
+- No paid GPU provider is enabled.
+
+## Documentation
+
+- [Guide](docs/guide.md): floors, builds, previews, rules for each role, results, all commands
+- [Budget management](docs/budget-management.md): every limit and how it is enforced
+- [Agent lifecycle](docs/agent-lifecycle.md): what happens before, during and after a session
+- [Research methodology](docs/research-methodology.md): how experiments are set up and judged
+- [Infrastructure](docs/infrastructure.md): the sandbox, credentials and GPU options
+- [Architecture](ARCHITECTURE.md): how the code is organized, and why
+- [Roadmap](ROADMAP.md): what is done and what comes next
 
 ## Development
 
 ```bash
-npm run check            # typecheck, TypeScript tests, Python tests
+npm run setup:python                 # once
+npm run check                        # types, TypeScript tests, Python tests
+npm --prefix office run check        # the same for the office
 ```
 
-Docs: [architecture](ARCHITECTURE.md) ·
-[agent lifecycle](docs/agent-lifecycle.md) ·
-[budget management](docs/budget-management.md) ·
-[research methodology](docs/research-methodology.md) ·
-[infrastructure](docs/infrastructure.md).
+## License
+
+[Apache-2.0](LICENSE). EverLoop is an independent project and not made by Anthropic.

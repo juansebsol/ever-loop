@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="452" viewBox="16 12 480 452">
+  <title>EverLoop</title>
+  <!-- One of the team's robots. Its eyes are the endless loop. -->
+  <defs>
+    <linearGradient id="tin" x1="0" y1="0" x2=".35" y2="1">
+      <stop offset="0" stop-color="#FFC766"/><stop offset=".5" stop-color="#F58A1F"/><stop offset="1" stop-color="#D9480F"/>
+    </linearGradient>
+    <linearGradient id="side" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#E8701A"/><stop offset="1" stop-color="#A8320A"/>
+    </linearGradient>
+    <linearGradient id="visor" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2F2340"/><stop offset="1" stop-color="#17111F"/>
+    </linearGradient>
+    <linearGradient id="loop" gradientUnits="userSpaceOnUse" x1="130" y1="230" x2="382" y2="322">
+      <stop offset="0" stop-color="#FFF0D2"/><stop offset="1" stop-color="#FFB13D"/>
+    </linearGradient>
+  </defs>
+  <rect x="28" y="216" width="70" height="112" rx="26" fill="url(#side)"/>
+  <rect x="414" y="216" width="70" height="112" rx="26" fill="url(#side)"/>
+  <rect x="243" y="62" width="26" height="70" fill="url(#side)"/>
+  <circle cx="256" cy="54" r="34" fill="url(#tin)"/>
+  <rect x="60" y="112" width="392" height="340" rx="108" fill="url(#tin)"/>
+  <rect x="102" y="174" width="308" height="204" rx="86" fill="url(#visor)"/>
+  <path d="M256,276 C276,250 296,226 326,226 A50,50 0 0 1 326,326 C296,326 276,302 256,276 C236,250 216,226 186,226 A50,50 0 0 0 186,326 C216,326 236,302 256,276 Z" fill="none" stroke="url(#loop)" stroke-width="29" stroke-linejoin="round"/>
+</svg>

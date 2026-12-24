@@ -171,6 +171,14 @@ an estimate until the next session is measured, and like all instructions it is
 not a guarantee: the session cap is. Check it with `npm run everloop -- costs` and the
 session's page in the Console.
 
+The other kinds of work, measured in December 2026:
+
+| Session | Cost | Time | How it ended |
+|---|---|---|---|
+| Exploring, the first two | $5.24 and $6.11 | 12 and 15 min | by itself |
+| Exploring from papers | $20.03 | 30 min | at its $20 cap |
+| Building a website, with designer and tester | $44.89 | 199 min | by itself, below its $45.45 cap |
+
 If good sessions keep stopping at the cap, raise `session_usd` and `daily_usd`
 together, or give the manager less to do. Running developers on Sonnet 5.6
 halves their price per token: `npm run everloop -- floor change research developer --model sonnet-5.6`.

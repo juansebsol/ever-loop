@@ -226,7 +226,8 @@ research/exploration/            script that collects recent papers for explorat
 configs/                         trusted benchmark registry
 schemas/                         generated JSON Schema for experiment records
 tests/                           TypeScript tests (node:test)
-docs/                            methodology, infrastructure, budget, lifecycle
+docs/                            guide, methodology, infrastructure, budget, lifecycle,
+                                 pictures for the README
 .everloop/                       local state (git-ignored)
 ```
 

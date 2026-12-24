@@ -94,6 +94,8 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   `picture.ts` light and the finished picture, `fuse.ts` makes one mesh of all parts that
   never move. `server/screens.ts` keeps what was on the team's computers. `ui/` has the panels
   (`floors.tsx`: building, floors, agents, models, limits) and the opening (`Shutter.tsx`, `ClockIn.tsx`), `app/globals.css` all colors and sizes. `src/` knows nothing about it.
+- `README.md` is short, for visitors; how to use each part is in `docs/guide.md`. `docs/images/` has
+  the logo and the pictures.
 - `.everloop/` local state (git-ignored): `active-topic`,
   `topics/<name>/state.json` (resource ids, fingerprints, applied schedule),
   demo memory, mirror, outputs.
@@ -319,6 +321,11 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   screen, waits until the room is drawn, and shows when the server does not answer. Any key or
   click skips it, and with reduced motion there is none. It is the one loud thing in the office;
   what they write on their cards is in `ClockIn.tsx`.
+- README (December 2026, the owner: "needs to look professional", like RePixel's): logo, one line
+  on what it is, a picture, short features. The logo is a clanker with an infinity sign as eyes.
+  Pictures come from a practice office with a pretend account and made-up work, never from a real
+  build, which may be client work, and the README says so. Make new ones when the office changes
+  a lot. No badge for something that does not exist, such as CI or a release.
 - Computers in the office (same request as the previews): a click shows the pictures, files and commands
   of that person. They come from the steps that the office loads anyway: no model call,
   no live video. Only png, jpeg, gif and webp are served. Watched again, a computer
