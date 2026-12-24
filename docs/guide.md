@@ -21,8 +21,6 @@ lasts, what each agent is doing) and has menus for everything: move with the arr
 choose with Enter, go back with Esc. There is nothing to memorize. It asks before anything
 that lets a session spend more. Closing it does not stop a session.
 
-![The live screen in a terminal: time and cost of a research session, what the three agents are doing, their latest messages, and the menu](images/live-screen.png)
-
 ## The office
 
 Your building in 3D, in your browser. From outside you see every floor, with

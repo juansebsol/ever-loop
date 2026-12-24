@@ -325,7 +325,8 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   on what it is, a picture, short features. The logo is a clanker with an infinity sign as eyes.
   Pictures come from a practice office with a pretend account and made-up work, never from a real
   build, which may be client work, and the README says so. Make new ones when the office changes
-  a lot. No badge for something that does not exist, such as CI or a release.
+  a lot. The owner asked for a walkthrough GIF instead of a picture of the terminal: recorded in a
+  hidden Chrome, cut and captioned with `sharp`, kept under 10 MB (camera moves cost most of it). No badge for something that does not exist, such as CI or a release.
 - Computers in the office (same request as the previews): a click shows the pictures, files and commands
   of that person. They come from the steps that the office loads anyway: no model call,
   no live video. Only png, jpeg, gif and webp are served. Watched again, a computer

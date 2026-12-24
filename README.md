@@ -105,6 +105,10 @@ Python 3.10 or newer: `npm run setup:python`, then `npm run everloop -- demo`.
 the lamp is lit where someone works, and a click on a computer shows what is on it. You can
 write to the team, start work and change the limits from there.
 
+![Walkthrough of the office: the team clocks in, the building shows its floors, the tester walks to the manager to report, the designer's computer opens, a model is chosen, and a message goes to the team](docs/images/walkthrough.gif)
+
+<sub>34 seconds, with the waiting cut short.</sub>
+
 ```bash
 npm --prefix office install          # once
 npm --prefix office start            # then open http://localhost:4310
@@ -114,11 +118,8 @@ npm --prefix office start            # then open http://localhost:4310
 |---|---|
 | ![A brick building with three floors. Websites and Research are clocked in and their windows are lit, Marketing is clocked out](docs/images/building.jpg) | ![The designer's computer with five screenshots of a website as windows on a desktop](docs/images/computer.jpg) |
 
-**The live screen** does the same in a terminal, with arrow keys only:
-
-![The live screen: time and cost of a research session, what the three agents are doing, their latest messages, and the menu](docs/images/live-screen.png)
-
-Closing either one does not stop a session.
+**The live screen** (`npm start`) does the same in a terminal, with arrow keys only. Closing
+either one does not stop a session.
 
 ## What it costs
 
