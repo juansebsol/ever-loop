@@ -21,13 +21,10 @@ type Pair = [number, number];
 const HEIGHT: Record<Seat, number> = { chair: 0.53, sofa: 0.47, armchair: 0.47, beanbag: 0.36 };
 /** How many steps they make: long legs make fewer. */
 const paceOf = ({ hip }: Style) => Math.min(12.5, 6.7 / hip);
-/** How long a tin head is in the air. */
-const POP = 0.8;
 /** Where names are shown, above the head. */
 export const topOf = (a: Actor, style: Style): number => {
   const seat = seatOf(a);
-  const top = a.clanker && style.tin !== null ? Math.max(style.tall, style.eyes + 0.4 * style.tin) : style.tall;
-  return top + 0.1 - (seat ? style.hip - HEIGHT[seat] - style.sit : 0);
+  return style.tall + 0.1 - (seat ? style.hip - HEIGHT[seat] - style.sit : 0);
 };
 
 export function Person({ actor, style, chosen, still, onChoose, onHover }: { actor: Actor; style: Style; chosen: boolean; still: boolean; onChoose(): void; onHover(over: boolean): void }) {
@@ -35,8 +32,6 @@ export function Person({ actor, style, chosen, still, onChoose, onHover }: { act
   const figure = useMemo(() => style.build(lookOf(name, role), { role, color }), [style, name, role, color]);
   useEffect(() => figure.letGo, [figure]);
   const ring = useRef<Mesh>(null);
-  /** Seconds since the tin head came off. */
-  const bare = useRef(Infinity);
   const pace = paceOf(style);
   const offset = useMemo(() => actor.name.length * 1.7 + actor.name.charCodeAt(actor.name.length - 1), [actor.name]);
 
@@ -46,17 +41,6 @@ export function Person({ actor, style, chosen, still, onChoose, onHover }: { act
     const t = (still ? 0 : clock.elapsedTime) + offset;
     f.root.position.set(a.x, 0, a.z);
     f.root.rotation.y = a.face;
-    f.root.visible = a.queues <= 0;
-
-    // Off it goes: up, around and gone.
-    const off = (bare.current = a.clanker ? 0 : bare.current + delta);
-    if (f.tin) {
-      f.own.visible = !a.clanker;
-      f.tin.visible = off < POP;
-      f.tin.position.y = off * 3.1 - off * off * 3.4;
-      f.tin.rotation.set(-off * 5, off * 7, 0);
-      f.tin.scale.setScalar(Math.max(0.001, 1 - (off / POP) ** 4));
-    }
 
     const seat = seatOf(a);
     const breath = Math.sin(t * 1.7);
@@ -86,20 +70,7 @@ export function Person({ actor, style, chosen, still, onChoose, onHover }: { act
         if (seat === "armchair") [leg, knee] = [[-1.5, -1.78], style.dangles ? [0.3, 0.2] : [1.4, 1.2]];
       }
     }
-    const marches = a.clanker && a.pose === "walk";
-    switch (marches ? "march" : a.pose) {
-      case "march": {
-        // In step with the others, and in jerks, like a wind-up toy.
-        const beat = Math.floor(clock.elapsedTime * 13) * 0.82;
-        const swing = Math.sin(beat);
-        arm = [swing * 0.75, -swing * 0.75];
-        elbow = [-1.45, -1.45];
-        leg = [-swing * 0.72 - 0.1, swing * 0.72 - 0.1];
-        knee = [Math.max(0, Math.cos(beat)) * 0.9, Math.max(0, -Math.cos(beat)) * 0.9];
-        lift = Math.abs(Math.cos(beat)) * 0.05 - 0.02;
-        shake = Math.sign(Math.sin(beat * 0.25)) * 0.22;
-        break;
-      }
+    switch (a.pose) {
       case "walk":
         arm = [step * 0.5, -step * 0.5];
         elbow = [-0.35 - Math.max(0, -step) * 0.4, -0.35 - Math.max(0, step) * 0.4];
@@ -169,7 +140,7 @@ export function Person({ actor, style, chosen, still, onChoose, onHover }: { act
         break;
     }
 
-    const ease = still ? 1 : 1 - Math.exp(-delta * (marches ? 45 : a.pose === "walk" ? 16 : 9));
+    const ease = still ? 1 : 1 - Math.exp(-delta * (a.pose === "walk" ? 16 : 9));
     const to = (from: number, goal: number) => from + (goal - from) * ease;
     // Fingers on keys are quicker than the easing would let through.
     const quick = still ? 1 : a.pose === "type" || a.pose === "table tennis" ? 0.4 : ease;
@@ -184,7 +155,7 @@ export function Person({ actor, style, chosen, still, onChoose, onHover }: { act
     f.torso.rotation.set(to(f.torso.rotation.x, lean), to(f.torso.rotation.y, twist), 0);
     f.torso.scale.y = 1 + breath * 0.004;
     f.head.rotation.set(to(f.head.rotation.x, nod - lean * 0.7), to(f.head.rotation.y, shake - twist), -rock * 0.6);
-    f.face(t, { talks: a.pose === "talk", works: a.state === "working" || a.clanker });
+    f.face(t, { talks: a.pose === "talk", works: a.state === "working" });
     f.mug.visible = a.pose === "coffee";
     f.paddle.visible = a.pose === "table tennis";
     f.phone.visible = a.pose === "listen" && a.bubble?.owner === true;

@@ -126,13 +126,6 @@ export class Stage {
     return at;
   }
 
-  /** The working day begins: everyone clocks in. */
-  open(): void {
-    if (!this.shut) return;
-    this.shut = false;
-    this.world.clockIn();
-  }
-
   receive(state: OfficeState, now = Date.now()): void {
     const before = this.state;
     // A floor that was closed for good cannot be visited any more.

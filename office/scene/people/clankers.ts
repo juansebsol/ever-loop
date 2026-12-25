@@ -55,7 +55,6 @@ export const clankers: Style = {
   eyes: 1.18,
   tall: 1.5,
   portrait: 0.74,
-  tin: null,
   build(look, who) {
     const main = colorOf(who);
     const f = skeleton(BONES, look.size);
@@ -85,7 +84,7 @@ export const clankers: Style = {
     put(f.torso, turned([[0.001, 0.36], [0.07, 0.385], [0.052, 0.4], [0.062, 0.412], [0.05, 0.424], [0.06, 0.438], [0.05, 0.45], [0.001, 0.47]], 32), rubber);
     sign(f.torso, who, main);
 
-    const head = f.own;
+    const { head } = f;
     const { shape, glass, ears, front, top, apart = 0.062, high = 0.205, turned: aside = 0.26 } = HEADS[look.hair];
     put(head, once(`bot head ${look.hair}`, () => sculpt(cut(0.014, shape, grow(glass, 0.002)), [-0.26, -0.02, -0.22], [0.26, 0.45, 0.24], 0.0078)), shell);
     put(head, once(`bot glass ${look.hair}`, () => sculpt(keep(0.012, grow(glass, 0.014), grow(shape, -0.009)), [-0.24, 0, -0.1], [0.24, 0.44, 0.24], 0.0085)), glassy());
@@ -109,7 +108,7 @@ export const clankers: Style = {
     const mouth = moving(put(window, bar(0.056, 0.012, 0.012), amber, [0, -0.062, 0]));
     if (who.role === "researcher") put(head, once("monocle", () => new TorusGeometry(0.048, 0.0065, 12, 44)), brass(), [apart, high, front + 0.012 + deep], 1, [0, aside, 0]);
 
-    return finish(f, clankers, BONES, [0, -0.22, 0.04], main, (t, { talks, works }) => {
+    return finish(f, [0, -0.22, 0.04], (t, { talks, works }) => {
       const closed = blink(t);
       const glance = Math.round(Math.sin(t * 0.9) * 1.4) * 0.007;
       awake.forEach((e, i) => {

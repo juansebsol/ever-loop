@@ -30,8 +30,8 @@ function open(): typeof studio {
   }
 }
 
-/** What somebody does in a picture. When they clock in they wear their tin heads. */
-export type Doing = "works" | "rests" | "clocks in";
+/** What somebody does in a picture. */
+export type Doing = "works" | "rests";
 
 /** Null where 3D graphics do not work. */
 export function portraitOf(style: StyleId, name: string, { role, color }: Pick<Kind, "role" | "color">, doing: Doing = "rests"): HTMLCanvasElement | null {
@@ -39,16 +39,11 @@ export function portraitOf(style: StyleId, name: string, { role, color }: Pick<K
   if (taken.has(key)) return taken.get(key)!;
   if (studio === undefined) studio = open();
   if (!studio) return null;
-  const { eyes, portrait, tin, build } = PEOPLE[style];
+  const { eyes, portrait, build } = PEOPLE[style];
   const figure = build({ ...lookOf(name, role), size: 1 }, { role, color });
-  const covered = doing === "clocks in" && figure.tin !== null;
-  figure.own.visible = !covered;
-  if (figure.tin) figure.tin.visible = covered;
-  figure.face(1, { talks: false, works: doing !== "rests" });
-  // The tin head is bigger, so it is taken from further away.
-  const seen = covered ? Math.max(portrait, tin! * 0.98) : portrait;
-  const middle = new Vector3(0, eyes - (covered ? seen * 0.06 : 0), 0);
-  studio.camera.position.copy(FROM).multiplyScalar(seen * AWAY).add(middle);
+  figure.face(1, { talks: false, works: doing === "works" });
+  const middle = new Vector3(0, eyes, 0);
+  studio.camera.position.copy(FROM).multiplyScalar(portrait * AWAY).add(middle);
   studio.camera.lookAt(middle);
   studio.scene.add(figure.root);
   studio.gl.render(studio.scene, studio.camera);

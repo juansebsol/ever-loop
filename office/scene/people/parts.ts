@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { fuse, LIVE } from "../fuse.ts";
 import { dice, drawn, once, paint, type Vec } from "../kit.tsx";
 import { frontOf, type Shape } from "./sculpt.ts";
-import type { Figure, Style } from "./style.ts";
+import type { Figure } from "./style.ts";
 
 /** What people of every style are put together from. */
 
@@ -64,11 +64,11 @@ export function skeleton(b: Bones, size: number) {
   }) as [Group, Group];
   const elbows = arms.map((arm) => group(arm, 0, -b.upperArm)) as [Group, Group];
   const head = group(torso, 0, b.neck);
-  return { root, body, legs, knees, torso, arms, elbows, head, own: group(head) };
+  return { root, body, legs, knees, torso, arms, elbows, head };
 }
 
-/** What they hold now and then, the tin head, and fewer parts to draw. */
-export function finish(joints: ReturnType<typeof skeleton>, { eyes, tin }: Pick<Style, "eyes" | "tin">, bones: Bones, hand: Vec, color: string, face: Figure["face"]): Figure {
+/** What they hold now and then, and fewer parts to draw. */
+export function finish(joints: ReturnType<typeof skeleton>, hand: Vec, face: Figure["face"]): Figure {
   const [x, y, z] = hand;
   const [mug, paddle, phone] = [group(joints.elbows[1], x, y, z), group(joints.elbows[1], x, y - 0.08), group(joints.elbows[1], x, y - 0.02, z - 0.02)];
   const china = paint("#f3f0ea", "gloss");
@@ -77,31 +77,7 @@ export function finish(joints: ReturnType<typeof skeleton>, { eyes, tin }: Pick<
   put(paddle, once("p-paddle", () => new CylinderGeometry(0.08, 0.08, 0.014, 28)), paint("#a83a34"), [0, 0, 0], 1, [0, 0, Math.PI / 2]);
   put(phone, once("p-phone", () => new RoundedBoxGeometry(0.07, 0.145, 0.012, 4, 0.006)), paint(INK, "gloss"));
   mug.visible = paddle.visible = phone.visible = false;
-  let worn: Group | null = null;
-  if (tin !== null) {
-    const place = group(joints.head, 0, eyes - bones.hip - bones.neck + 0.02 * tin);
-    place.scale.setScalar(tin);
-    worn = tinHead(place, color);
-    worn.visible = false;
-  }
-  return { ...joints, mug, paddle, phone, tin: worn, face, letGo: fuse(joints.root, true) };
-}
-
-function tinHead(parent: Group, color: string): Group {
-  const tin = group(parent);
-  const box = (w: number, h: number, d: number, r = 0.012) => once(`tin ${w} ${h} ${d}`, () => new RoundedBoxGeometry(w, h, d, 4, r));
-  const [metal, dark, colored] = [paint("#c3cacf", "gloss"), paint(INK, "satin"), paint(color, "gloss")];
-  put(tin, box(0.4, 0.4, 0.38, 0.05), metal);
-  put(tin, disc(0.075, 0.075, 0.16), dark, [0, -0.24, 0]);
-  put(tin, box(0.32, 0.15, 0.03), paint(INK, "gloss"), [0, 0.055, 0.183]);
-  for (const s of [-1, 1]) {
-    put(tin, sphere(0.044), paint("#ffc94d", "matte", 1.7), [s * 0.078, 0.055, 0.194], [1, 1, 0.45]);
-    put(tin, once("tin ear", () => new CylinderGeometry(0.055, 0.055, 0.05, 24)), colored, [s * 0.215, 0.02, 0], 1, [0, 0, Math.PI / 2]);
-  }
-  for (const i of [-2, -1, 0, 1, 2]) put(tin, box(0.022, 0.062, 0.02, 0.008), dark, [i * 0.043, -0.108, 0.187]);
-  put(tin, once("antenna", () => new CylinderGeometry(0.009, 0.013, 0.13, 12)), dark, [0, 0.255, 0]);
-  put(tin, sphere(0.036), colored, [0, 0.335, 0]);
-  return tin;
+  return { ...joints, mug, paddle, phone, face, letGo: fuse(joints.root, true) };
 }
 
 export const sphere = (r = 1) => once(`p-ball ${r}`, () => new SphereGeometry(r, 36, 26));

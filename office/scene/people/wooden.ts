@@ -116,7 +116,6 @@ export const wooden: Style = {
   eyes: 1.24,
   tall: 1.5,
   portrait: 0.6,
-  tin: 0.98,
   build(look, who) {
     const main = colorOf(who);
     const f = skeleton(BONES, look.size);
@@ -140,7 +139,7 @@ export const wooden: Style = {
     }
     put(f.torso, lathe("body", [[0.001, 0.012], [0.158, 0.014], [0.16, 0.05], [0.112, 0.4], [0.07, 0.432], [0.001, 0.434]], 0.022), painted(outfit(who, main, look.trousers)));
 
-    const head = f.own;
+    const { head } = f;
     put(head, once("wooden neck", () => new CylinderGeometry(0.04, 0.046, 0.07, 32)), timber);
     put(head, sphere(), timber, [...SKULL[0]], [...SKULL[1]]);
     for (const s of [-1, 1]) put(head, sphere(0.026), timber, [s * 0.152, 0.158, 0], [0.55, 1.1, 0.9]);
@@ -152,7 +151,7 @@ export const wooden: Style = {
     if (look.glasses) glasses(head, [0.056, 0.184, 0.158], 0.04, 0.0048, 0.15, "#c99a45");
     if (who.role === "developer") headphones(head, [0.166, 0.165, 0], 0.358, 1.02);
 
-    return finish(f, wooden, BONES, [0, -0.22, 0.045], main, (t, { talks }) => {
+    return finish(f, [0, -0.22, 0.045], (t, { talks }) => {
       const closed = blink(t);
       for (const e of eyes) e.scale.y = 1.2 * (1 - closed * 0.85);
       smile.visible = !talks;

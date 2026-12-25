@@ -25,7 +25,6 @@ export const oversized: Style = {
   eyes: 1.69,
   tall: 1.92,
   portrait: 0.48,
-  tin: 0.74,
   build(look, who) {
     const main = colorOf(who);
     const f = skeleton(BONES, look.size);
@@ -50,7 +49,7 @@ export const oversized: Style = {
     }
     dress(f.torso, { key: "oversized", body: BODY, neck: 0.468, collar: 0.068, deep: 0.22, hem: -0.03, thick: 0.013, from: [-0.29, -0.13, -0.24], to: [0.29, 0.6, 0.22], cell: 0.0105, material: cloth, wool: knit }, who, main, look.trousers);
 
-    const head = f.own;
+    const { head } = f;
     put(head, once("oversized head", () => sculpt(HEAD, [-0.14, -0.1, -0.14], [0.14, 0.34, 0.16], 0.0082)), bare);
     put(head, once(`oversized hair ${look.hair}`, () => sculpt(fitted(haircut(look.hair, { thick: 0.13, soft: 0.08, big: 1.12 }), ...SKULL), [-0.2, -0.04, -0.24], [0.2, 0.46, 0.22], 0.0078)), hairy(look.hairColor));
     for (const s of [-1, 1]) {
@@ -65,6 +64,6 @@ export const oversized: Style = {
     if (look.glasses) glasses(head, [0.043, 0.202, 0.115], 0.036, 0.0052, 0.106);
     if (who.role === "developer") headphones(head, [0.113, 0.185, -0.004], 0.352, 0.92);
 
-    return finish(f, oversized, BONES, [0, -0.27, 0.05], main, (t, { talks }) => (mouth.scale.y = talks ? 1 + Math.abs(Math.sin(t * 9)) * 1.6 : 1));
+    return finish(f, [0, -0.27, 0.05], (t, { talks }) => (mouth.scale.y = talks ? 1 + Math.abs(Math.sin(t * 9)) * 1.6 : 1));
   },
 };

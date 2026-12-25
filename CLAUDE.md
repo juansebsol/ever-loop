@@ -98,7 +98,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   `Person.tsx` people, `portrait.ts` their pictures in the list, `Light.tsx` and
   `picture.ts` light and the finished picture, `fuse.ts` makes one mesh of all parts that
   never move. `server/screens.ts` keeps what was on the team's computers. `ui/` has the panels
-  (`floors.tsx`: building, floors, agents, models, limits; `Gpu.tsx`: GPU time) and the opening (`Shutter.tsx`, `ClockIn.tsx`), `app/globals.css` all colors and sizes. `src/` knows nothing about it.
+  (`floors.tsx`: building, floors, agents, models, limits; `Gpu.tsx`: GPU time) and the opening (`Opening.tsx`; its times are in `world/opening.ts`), `app/globals.css` all colors and sizes. `src/` knows nothing about it.
 - `README.md` is short, for visitors; how to use each part is in `docs/guide.md`. `docs/images/` has
   the logo and the pictures.
 - `.everloop/` local state (git-ignored): `active-topic`,
@@ -293,7 +293,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   `world/designs.ts`, one file per style in `scene/people/`, the pictures of the cards in
   `public/people/`. All styles have the same joints (`style.ts`), so `Person.tsx` moves them all.
   Bodies, clothes and hair are formulas melted together (`sculpt.ts`), shaped once in the browser
-  behind the clock-in door. Clankers are robots already, so they get no tin head.
+  while the office opens.
 - How the office looks (December 2026, after the owner called the first version "wack"
   and asked for "high end app"): a photographed architect's model with real materials.
   The light follows the owner's clock (a button switches it, a session watched again has
@@ -351,12 +351,13 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   first deployment of a project always counts as production, so
   `everloop-<build>.vercel.app` is open too. The state is in `.everloop/topics/<name>/preview.json`. Vercel's free
   plan forbids commercial use.
-- The office opens with "Clock in, clankers" (December 2026, asked for by the owner: "something
-  funny, very cool, stylistic"): a yellow roll-up door, everyone's time card is stamped, and the
-  team marches in with tin heads that pop off at their places. The door is also the loading
+- The office opens with the EverLoop sign (December 2026): it is drawn, the name comes out beside
+  it, and the sign becomes a window that one goes through into the office. The owner chose it
+  out of five on a temporary page. It replaced "Clock in, clankers", a joke with a yellow door and tin heads,
+  and two rounds of other jokes: the owner wants it "professional looking". The sheet is also the loading
   screen, waits until the room is drawn, and shows when the server does not answer. Any key or
-  click skips it, and with reduced motion there is none. It is the one loud thing in the office;
-  what they write on their cards is in `ClockIn.tsx`.
+  click skips it, and with reduced motion there is none. A script in `app/layout.tsx` sets day or
+  night before the first picture, so that the sheet does not change its color.
 - README (December 2026, the owner: "needs to look professional", like RePixel's): logo, one line
   on what it is, a picture, short features. The logo is a clanker with an infinity sign as eyes.
   Pictures come from a practice office with a pretend account and made-up work, never from a real
@@ -417,7 +418,7 @@ Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
 repository) and the live screen. `npm run check` runs 152 TypeScript and 45
-Python tests, `npm --prefix office run check` 44 more.
+Python tests, `npm --prefix office run check` 45 more.
 
 Floors, agents of your own, skills, several sessions at once and the building in the office
 (December 2026) are tested with a pretend account only. The instructions of the

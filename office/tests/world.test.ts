@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DOOR, LOUNGE, MAX_DESKS, planFor, STROLL, type Point, type Team } from "../world/plan.ts";
+import { ENDS, openingAt, SEEN } from "../world/opening.ts";
 import { Stage, teamOf } from "../world/stage.ts";
 import { World, type Wanted } from "../world/world.ts";
 import type { FeedItem, FloorInfo, Kind, OfficeState, Role, ScreenItem, SessionInfo } from "../server/types.ts";
@@ -67,34 +68,35 @@ test("a new person comes in through the door and sits down at a desk of their ro
   assert.deepEqual([dev.x, dev.z, dev.pose], [dev.desk!.sit.x, dev.desk!.sit.z, "type"]);
 });
 
-test("when the office opens, everyone clocks in: one after the other, with a tin head on until they are there", () => {
+test("nobody moves before the office opens", () => {
   const stage = new Stage(office());
   stage.shut = true;
   const session = { id: "sesn_1", mode: "build", running: true, people: [
     { ...ready("manager"), name: "Manager", joinedAt: "2026-01-01T10:00:00Z", state: "working" },
     { ...ready("developer"), name: "Developer", joinedAt: "2026-01-01T10:01:00Z", state: "working" },
-    { ...ready("tester"), name: "Tester", joinedAt: "2026-01-01T10:02:00Z", state: "done" },
   ] } as unknown as SessionInfo;
   stage.receive({ session, floor: "websites", building: null, loading: false, feed: [], screens: [] } as unknown as OfficeState);
-  const people = [...stage.world.actors.values()];
-  const places = people.map((a) => [a.x, a.z, a.pose]);
-  run(stage, 2);
-  assert.deepEqual(people.map((a) => [a.x, a.z, a.pose]), places, "nothing moves behind the closed door");
+  const manager = stage.world.actors.get("Manager")!;
+  const place = [manager.x, manager.z];
+  assert.deepEqual(place, [manager.desk!.sit.x, manager.desk!.sit.z], "they are at their desks already");
+  stage.world.say({ id: "1", from: "Manager", to: "Developer", text: "Build the page" });
+  run(stage, 3);
+  assert.deepEqual([manager.x, manager.z], place);
+  stage.shut = false;
+  run(stage, 3);
+  assert.notDeepEqual([manager.x, manager.z], place);
+});
 
-  stage.open();
-  assert.ok(people.every((a) => a.x === DOOR.outside.x && a.clanker && a.queues > 0));
-  const inside: string[] = [];
-  run(stage, 14, () => {
-    for (const a of people) {
-      if (a.x > DOOR.inside.x && !inside.includes(a.name)) inside.push(a.name);
-      if (a.pose === "walk") assert.ok(a.clanker);
-    }
-  });
-  assert.deepEqual(inside, people.map((a) => a.name));
-  assert.deepEqual(people.map((a) => [a.x, a.z, a.pose]), places);
-  assert.ok(people.every((a) => !a.clanker));
-  stage.open();
-  assert.deepEqual(people.map((a) => [a.x, a.z, a.pose]), places, "the office opens once");
+test("the office opens: the sign, its name, a window, and then nothing is in front of it", () => {
+  const all = Array.from({ length: Math.round(ENDS * 60) + 1 }, (_, i) => openingAt(i / 60));
+  const [first, last] = [all[0]!, all.at(-1)!];
+  assert.deepEqual([first.pen, first.name, first.window, first.zoom, first.near, first.sheet], [0, 0, 0, 1, 1, 1]);
+  assert.deepEqual([last.pen, last.name, last.window, last.near, last.sheet], [1, 0, 1, 0, 0]);
+  const named = all.filter((m) => m.name > 0);
+  assert.ok(named.every((m) => m.pen > 0.5 && m.name <= 1), "first the sign, then the name");
+  assert.ok(named.some((m) => m.name > 0.99), "the name can be read");
+  for (let i = 1; i < all.length; i++) for (const k of ["pen", "window", "zoom"] as const) assert.ok(all[i]![k] >= all[i - 1]![k], k);
+  assert.ok(openingAt(SEEN).window === 1 && openingAt(SEEN).sheet === 1);
 });
 
 test("the manager walks over, says it, and goes back to work", () => {

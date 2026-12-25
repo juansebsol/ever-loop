@@ -24,7 +24,6 @@ export const toys: Style = {
   eyes: 0.97,
   tall: 1.38,
   portrait: 1.04,
-  tin: 1.72,
   build(look, who) {
     const main = colorOf(who);
     const f = skeleton(BONES, look.size);
@@ -46,7 +45,7 @@ export const toys: Style = {
     }
     dress(f.torso, { key: "toys", body: BODY, neck: 0.372, collar: 0.092, deep: 0.18, hem: 0.03, thick: 0.011, from: [-0.24, -0.05, -0.26], to: [0.24, 0.48, 0.22], cell: 0.009, material: vinyl, wool: vinyl }, who, main, look.trousers);
 
-    const head = f.own;
+    const { head } = f;
     const cut = haircut(look.hair, { skull: pebble([0, 0, 0], [1, 1, 1], 2.5), thick: 0.075, soft: 0.09, big: 1.07 });
     put(head, once("toys head", () => sculpt(HEAD, [-0.38, -0.06, -0.32], [0.38, 0.58, 0.32], 0.018)), bare);
     put(head, once(`toys hair ${look.hair}`, () => sculpt(fitted(cut, ...SKULL), [-0.5, -0.24, -0.56], [0.5, 0.84, 0.52], 0.0165)), vinyl(look.hairColor));
@@ -61,7 +60,7 @@ export const toys: Style = {
     if (look.glasses) glasses(head, [0.122, 0.205, 0.288], 0.07, 0.0095, 0.31);
     if (who.role === "developer") headphones(head, [0.334, 0.23, 0], 0.612, 1.75);
 
-    return finish(f, toys, BONES, [0, -0.17, 0.045], main, (t, { talks }) => {
+    return finish(f, [0, -0.17, 0.045], (t, { talks }) => {
       const closed = blink(t);
       for (const e of eyes) e.scale.y = 1 - closed * 0.88;
       mouth.visible = talks;

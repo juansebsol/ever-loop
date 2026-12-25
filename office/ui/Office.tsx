@@ -13,15 +13,17 @@ import { Stage, teamOf, type Replay, type Seen } from "../world/stage.ts";
 import { readState, readStory, send } from "./api.ts";
 import { clock, day, Item, minutes, Portrait, usd, usdShort } from "./bits.tsx";
 import { jobOn } from "./builds.tsx";
-import { ClockIn } from "./ClockIn.tsx";
 import { OfficeProvider, useOffice, type OfficeTools, type View } from "./context.ts";
 import { BuildingSide, Elevator, reached, Sign, Storey } from "./floors.tsx";
+import { Opening } from "./Opening.tsx";
 import { Panel, titleOf } from "./Panel.tsx";
 
 const ASK_EVERY_MS = 3_000;
 /** How much room the sheets at the sides take, with the space around them. */
 const SIDE = 312;
 const PANEL = 456;
+/** Until it is known which time the owner set. */
+const HERE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 /** The names of the floors stand beside the building. */
 const NAMES = 216;
 
@@ -92,11 +94,16 @@ export function Office() {
   const small = useMedia("(max-width: 820px)");
   const narrow = useMedia("(max-width: 1180px)");
   const still = useMedia("(prefers-reduced-motion: reduce)");
-  const [entrance, setEntrance] = useState(true);
+  /** The office opens: first it is behind a sheet, then it can be seen through it, then the sheet is gone. */
+  const [opening, setOpening] = useState<"behind" | "seen" | null>("behind");
+  const near = useRef(1);
   const [drawn, setDrawn] = useState(false);
   const ready = useCallback(() => setDrawn(true), []);
-  const enter = useCallback(() => (still ? void (stage.shut = false) : stage.open()), [stage, still]);
-  const entered = useCallback(() => setEntrance(false), []);
+  const seen = useCallback(() => {
+    stage.shut = false;
+    setOpening("seen");
+  }, [stage]);
+  const opened = useCallback(() => setOpening(null), []);
   const ask = useRef<() => Promise<void>>(async () => {});
   /** Which of several sessions at work on this floor to show. Null: the newest. */
   const pick = useRef<string | null>(null);
@@ -219,7 +226,7 @@ export function Office() {
     setStyle(to);
     if (small) setViews([]);
   };
-  const { light, daylight, dark, turn } = useLight(stage.replay?.at ?? Date.now(), state?.timeZone ?? "UTC");
+  const { light, daylight, dark, turn } = useLight(stage.replay?.at ?? Date.now(), state?.timeZone ?? HERE);
   const measure = useCallback((el: HTMLElement | null) => heightOf(el, setDock), []);
   const measureTop = useCallback((el: HTMLElement | null) => heightOf(el, setTop), []);
   /** The whole building is shown. */
@@ -230,12 +237,12 @@ export function Office() {
   }, [small, narrow, view !== null, dock, top, outside]);
 
   // At the same place in both, so that it goes on when the office appears behind it.
-  const door = entrance && <ClockIn style={style} people={state && !state.loading ? stage.people : null} timeZone={state?.timeZone} drawn={drawn} still={still} problem={state ? null : offline} onOpen={enter} onDone={entered} />;
+  const sheet = opening && <Opening known={state !== null && !state.loading} drawn={drawn} still={still} problem={state ? null : offline} near={near} onOpen={seen} onDone={opened} />;
   if (!state) {
     return (
       <>
         {null}
-        {door}
+        {sheet}
       </>
     );
   }
@@ -286,7 +293,7 @@ export function Office() {
   return (
     <>
       <OfficeProvider value={tools}>
-        <main className="office" data-panel={view !== null} data-outside={outside} style={{ "--dock": `${outside ? 0 : dock}px`, "--top": `${top}px` } as CSSProperties}>
+        <main className="office" data-panel={view !== null} data-outside={outside} data-behind={opening === "behind"} style={{ "--dock": `${outside ? 0 : dock}px`, "--top": `${top}px` } as CSSProperties}>
           <NoPicture>
             <Scene
               stage={stage}
@@ -297,6 +304,7 @@ export function Office() {
               style={style}
               chosen={visited}
               still={still}
+              near={near}
               things={things}
               home={home}
               onMoved={setMoved}
@@ -417,7 +425,7 @@ export function Office() {
           )}
         </main>
       </OfficeProvider>
-      {door}
+      {sheet}
     </>
   );
 }

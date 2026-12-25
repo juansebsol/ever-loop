@@ -38,6 +38,8 @@ export interface SceneProps {
   chosen: string | null;
   /** Fewer movements, for people who asked their computer for that. */
   still: boolean;
+  /** While the office opens: how near the camera still is, from 1 to 0. */
+  near: RefObject<number>;
   things: Record<Thing, string>;
   /** Counts up when the whole office should be shown again. */
   home: number;
@@ -82,7 +84,7 @@ export function Scene(props: SceneProps) {
   /** People and things can only be pointed at once the floor is open. */
   const inside = stage.lid === 1;
   const outside = stage.going === null && stage.lid === 0;
-  const people = inside ? [...world.actors.values()].filter((a) => a.queues <= 0) : [];
+  const people = inside ? [...world.actors.values()] : [];
   const computers = new Map(
     [...stage.computers()].map(([id, name]) => {
       const picture = stage.pictures.get(name);
@@ -329,15 +331,13 @@ function wholeOf(stage: Stage, design: DesignId, width: number, height: number):
 const OUTSIDE = new Vector3().setFromSphericalCoords(1, 1.2, 0.66);
 
 /** The camera: shows the whole office or building, or goes to someone who was chosen. */
-function Rig({ stage, design, insets, chosen, still, home, onMoved }: Pick<SceneProps, "stage" | "design" | "insets" | "chosen" | "still" | "home" | "onMoved">) {
+function Rig({ stage, design, insets, chosen, still, near, home, onMoved }: Pick<SceneProps, "stage" | "design" | "insets" | "chosen" | "still" | "near" | "home" | "onMoved">) {
   const { gl, size } = useThree();
   const camera = useThree((s) => s.camera) as PerspectiveCamera;
   const controls = useRef<OrbitControls | null>(null);
   const goal = useRef<{ name: string | null } | null>({ name: null });
   const offset = useRef({ x: (insets.right - insets.left) / 2, y: (insets.bottom - insets.top) / 2 });
   const first = useRef(true);
-  /** Goes from 1 to 0 while the camera comes in. */
-  const opening = useRef(0);
   const level = useRef(stage.level);
   const { going } = stage;
 
@@ -355,7 +355,6 @@ function Rig({ stage, design, insets, chosen, still, home, onMoved }: Pick<Scene
     c.minAzimuthAngle = -0.35;
     c.maxAzimuthAngle = Math.PI / 2 + 0.2;
     camera.position.copy(direction(size.width, size.height)).multiplyScalar(40).add(MIDDLE);
-    if (!still) opening.current = 1;
     // The owner looks around. A click alone does not count.
     const el = gl.domElement;
     let down: { x: number; y: number } | null = null;
@@ -403,7 +402,9 @@ function Rig({ stage, design, insets, chosen, still, home, onMoved }: Pick<Scene
     const o = offset.current;
     o.x += ((insets.right - insets.left) / 2 - o.x) * ease;
     o.y += ((insets.bottom - insets.top) / 2 - o.y) * ease;
-    camera.setViewOffset(size.width, size.height, o.x, o.y, size.width, size.height);
+    // While the office opens, its middle is in the middle of the sign.
+    const opening = still ? 0 : near.current;
+    camera.setViewOffset(size.width, size.height, o.x * (1 - opening), o.y * (1 - opening), size.width, size.height);
     if (goal.current) {
       const a = goal.current.name === null ? undefined : stage.world.actors.get(goal.current.name);
       const whole = wholeOf(stage, design, size.width, size.height);
@@ -417,12 +418,10 @@ function Rig({ stage, design, insets, chosen, still, home, onMoved }: Pick<Scene
       camera.position.copy(c.target).add(from);
     }
     first.current = false;
-    if (opening.current > 0) {
-      if (!stage.shut) opening.current = Math.max(0, opening.current - Math.min(delta, 0.05) / 2.2);
-      const far = opening.current ** 3;
+    if (opening > 0) {
       const whole = wholeOf(stage, design, size.width, size.height);
       const to = fit(whole, size.width - insets.right - insets.left, size.height - insets.top - insets.bottom, size.height, camera.fov);
-      camera.position.copy(whole.from).applyAxisAngle(UP, -0.5 * far).multiplyScalar(to.distance * (1 + far * 0.35)).add(to.middle);
+      camera.position.copy(whole.from).multiplyScalar(to.distance * (1 - opening * 0.16)).add(to.middle);
     }
     c.update();
   });

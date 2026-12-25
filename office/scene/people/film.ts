@@ -44,7 +44,6 @@ export const film: Style = {
   eyes: 1.46,
   tall: 1.76,
   portrait: 0.66,
-  tin: 1.16,
   build(look, who) {
     const main = colorOf(who);
     const f = skeleton(BONES, look.size);
@@ -68,7 +67,7 @@ export const film: Style = {
     }
     dress(f.torso, { key: "film", body: BODY, neck: 0.432, collar: 0.064, deep: 0.24, hem: -0.045, thick: 0.0085, from: [-0.24, -0.12, -0.19], to: [0.24, 0.53, 0.2], cell: 0.0085, material: cloth, wool: knit }, who, main, look.trousers);
 
-    const head = f.own;
+    const { head } = f;
     put(head, once("film head", () => sculpt(HEAD, [-0.24, -0.06, -0.22], [0.24, 0.46, 0.23], 0.0115)), bare);
     put(head, once(`film hair ${look.hair}`, () => sculpt(fitted(haircut(look.hair, { thick: 0.075, soft: 0.08, big: 1 }), ...SKULL), [-0.3, -0.11, -0.34], [0.3, 0.58, 0.29], 0.0105)), hairy(look.hairColor));
     const lids = [-1, 1].map((s) => {
@@ -88,7 +87,7 @@ export const film: Style = {
     if (look.glasses) glasses(head, [0.066, 0.228, 0.172], 0.054, 0.0056, 0.176);
     if (who.role === "developer") headphones(head, [0.188, 0.21, -0.008], 0.458, 1.2, INK);
 
-    return finish(f, film, BONES, [0, -0.24, 0.05], main, (t, { talks, works }) => {
+    return finish(f, [0, -0.24, 0.05], (t, { talks, works }) => {
       const closed = blink(t);
       // They look down a little at their screens.
       for (const lid of lids) lid.rotation.x = (works ? -0.74 : -0.86) + closed * 2.35;

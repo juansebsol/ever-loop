@@ -107,7 +107,7 @@ Python 3.10 or newer: `npm run setup:python`, then `npm run everloop -- demo`.
 the lamp is lit where someone works, and a click on a computer shows what is on it. You can
 write to the team, start work and change the limits from there.
 
-![Walkthrough of the office: the team clocks in, the building shows its floors, the tester walks to the manager to report, the designer's computer opens, a model is chosen, and a message goes to the team](docs/images/walkthrough.gif)
+![Walkthrough of the office: the EverLoop sign opens into the room, the building shows its floors, the tester walks to the manager to report, the designer's computer opens, a model is chosen, and a message goes to the team](docs/images/walkthrough.gif)
 
 <sub>34 seconds, with the waiting cut short.</sub>
 

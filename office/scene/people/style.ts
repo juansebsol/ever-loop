@@ -25,10 +25,6 @@ export interface Figure {
   mug: Group;
   paddle: Group;
   phone: Group;
-  /** Everything on the neck. It is away while the tin head is on. */
-  own: Group;
-  /** A tin head to wear when they clock in. */
-  tin: Group | null;
   /** Moves the face. `t` in seconds. */
   face(t: number, mood: Mood): void;
   /** Frees the memory of the graphics chip. */
@@ -49,7 +45,5 @@ export interface Style {
   tall: number;
   /** How many meters of them a portrait shows. */
   portrait: number;
-  /** The size of the tin head. Without one they come as they are. */
-  tin: number | null;
   build(look: Look, who: Who): Figure;
 }
