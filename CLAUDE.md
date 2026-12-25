@@ -53,7 +53,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 - `src/` TypeScript CLI (`src/cli/main.ts` entry, `commands.ts` all commands,
   `live/` the live screen: `app.ts` state, menus and actions, `floors.ts` the menus about
   floors, `menu.ts` where each command is in the menus, `view.ts` pure drawing, `activity.ts` events to
-  clock, log and steps, `terminal.ts`).
+  clock, log and steps, `gpu.ts` the menu for GPU time, `terminal.ts`).
   `floors.ts` (floors, their agents, the ready-made `TEAMS`), `building.ts` (limits and
   spend of all floors, `moneyLeft`), `topics.ts` (active topic, direction, ideas), `builds.ts` (new builds, their
   files, `approvalOf`), `rules.ts` (the owner's rules), `skills.ts` (skills of single agents), `github.ts` (repo check),
@@ -61,7 +61,9 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   Modules: `config` (schema, YAML loading, cron math), `budget` (policy,
   preflight, spend ledger), `anthropic` (client, provision, sessions,
   deployments, prompt rendering, `roster.ts` (the team as the manager reads it), upload of
-  the harness or of a build's files (`attachment.ts`), pricing (also what the browser shows)), `memory` (remote
+  the harness or of a build's files (`attachment.ts`), pricing (also what the browser shows)),
+  `colab` (the owner's Google plan: `plans.ts` plans and rates, also for the browser, `google.ts` every call
+  to Google, `connection.ts` the steps of connecting and the vault, `machines.ts` use, limit and stopping), `memory` (remote
   and local backends, layout), `experiments` (record schema, ledger audit),
   `providers` (GPU interface, catalog, local simulation, trusted registry),
   `reports`.
@@ -96,7 +98,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   `Person.tsx` people, `portrait.ts` their pictures in the list, `Light.tsx` and
   `picture.ts` light and the finished picture, `fuse.ts` makes one mesh of all parts that
   never move. `server/screens.ts` keeps what was on the team's computers. `ui/` has the panels
-  (`floors.tsx`: building, floors, agents, models, limits) and the opening (`Shutter.tsx`, `ClockIn.tsx`), `app/globals.css` all colors and sizes. `src/` knows nothing about it.
+  (`floors.tsx`: building, floors, agents, models, limits; `Gpu.tsx`: GPU time) and the opening (`Shutter.tsx`, `ClockIn.tsx`), `app/globals.css` all colors and sizes. `src/` knows nothing about it.
 - `README.md` is short, for visitors; how to use each part is in `docs/guide.md`. `docs/images/` has
   the logo and the pictures.
 - `.everloop/` local state (git-ignored): `active-topic`,
@@ -137,7 +139,8 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   stays as it was when the page opened.
 - Tests: `npm run check` (tsc, node:test, pytest). The TS suite also runs
   the Python harness and validates its records against the zod schema.
-  `tests/fake-client.ts` stands in for the API; it does not validate requests.
+  `tests/fake-client.ts` stands in for the API; it does not validate requests. `tests/fake-google.ts`
+  stands in for Google; everything that asks Google takes a `fetcher` for it.
 
 ## Managed Agents facts this code relies on
 
@@ -184,6 +187,14 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   `{type: "anthropic", skill_id: "xlsx"}`, not used here); on update the list replaces the old one, and leaving it
   out keeps it, so `[]` is sent. It needs the `read` tool. Up to 500 per session. The whole
   workspace can see them.
+- MCP: an agent lists `mcp_servers` and an `mcp_toolset` with the allowed tools; the environment needs
+  `allow_mcp_servers`. The sign-in is a credential of type `mcp_oauth` in a vault (`client.beta.vaults`), given to a
+  session as `vault_ids`; Anthropic renews it, and agents never see it. Steps are `agent.mcp_tool_use`
+  and `agent.mcp_tool_result`.
+- Google Colab API, `colaboratory.googleapis.com/v1beta` with its MCP server at `/mcp`: `subscription`
+  names only free, Pro or Pro+; there is no balance and no price. A "Personal mode" key from Google works
+  only for the account that made it, and only once Colab is turned on for its project. That files of
+  a machine are at `*.colab.dev` is from Google's own code, not seen live.
 - Deployments: 5-field cron + IANA timezone, jitter up to 9 minutes, no
   backfill, errors auto-pause. Omitting `schedule` makes it manual-only.
 
@@ -384,7 +395,20 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   preflight (with reservation for scheduled runs still to come) > prompt.
 - The agent cannot see its session id; it uses a UTC label
   (`date -u +%Y%m%d-%H%M`) for journal files and records.
-- GPU: only `local-sim` implemented. Modal and Salad are refused by config
+- GPU time (December 2026, asked for by the owner: use the GPU hours of a Google subscription that
+  "are already included and going to waste"). It must work for anybody with any plan, from the
+  app, so nothing is about the owner's plan (Google AI Pro): the app reads the tier from Google and asks
+  for the exact plan, because Google does not name it. One place in the office and one in the live
+  screen, "GPU time" for the whole building, in four steps that go on by themselves. Everybody makes
+  a key of their own at Google; one of EverLoop's own would need Google's review. It is allowed although it is
+  no `gpu_monthly_usd`, because Google stops when the units are used up. The owner's monthly limit is softer:
+  `watchMachines()` checks it before a session and once a minute while something is open (every 15
+  seconds on its page), stops machines of ended sessions and tells the team once. So automatic
+  sessions get no GPU. Only machines named `everloop-` are stopped. Use is counted from the steps of
+  sessions with measured rates, and the app says that it is an estimate. A session starts also when
+  Google does not answer; the team is told that it has none. Without a connection, the
+  instructions and requests are the same as before (compared).
+- Other GPU providers: only `local-sim` implemented. Modal and Salad are refused by config
   validation until implemented with provider-side hard caps.
 
 ## Progress
@@ -392,14 +416,17 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 136 TypeScript and 45
-Python tests, `npm --prefix office run check` 43 more.
+repository) and the live screen. `npm run check` runs 152 TypeScript and 45
+Python tests, `npm --prefix office run check` 44 more.
 
 Floors, agents of your own, skills, several sessions at once and the building in the office
 (December 2026) are tested with a pretend account only. The instructions of the
 existing agents are word for word the same as before (compared). The research and exploration
 teams still wait for an update because of earlier changes to rules and prompts. No agent of
 the owner's own and no job has been through a real session yet.
+
+GPU time (December 2026) is tested with a pretend Google and a pretend account only: nobody has
+signed in yet, and no agent has used a real machine. The first real try is "Try whether it works".
 
 The video-upscaling team was provisioned on 2026-12-21 and read back to verify
 it (provision, status, memory and agents work live). The owner started the

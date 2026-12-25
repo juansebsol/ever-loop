@@ -194,6 +194,8 @@ export const projectConfigSchema = z
         cpu_enabled: z.boolean().default(true),
         gpu_enabled: z.boolean().default(false),
         providers: z.array(z.enum(GPU_PROVIDER_IDS)).default(["local-sim"]),
+        /** The team has the tools for GPUs in Google Colab. Not a setting: it is filled in from the connection to Google. */
+        colab: z.boolean().default(false),
       })
       .strict()
       .prefault({}),

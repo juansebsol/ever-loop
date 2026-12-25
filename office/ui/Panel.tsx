@@ -1,6 +1,6 @@
 import {
   Activity, BookMarked, Bot, Building2, CalendarClock, CalendarCheck, CircleDollarSign, CirclePause, CirclePlay, ClipboardCheck, Compass, Cpu, DollarSign, DoorClosed, Download, Eye, FileText, FlaskConical, FolderOpen, Gauge, HeartPulse, History, KeyRound, Lightbulb, ListChecks,
-  MapPin, MessageCircle, NotebookText, Monitor, MonitorPlay, OctagonX, PackageCheck, Palette, PersonStanding, Plus, RefreshCw, RotateCw, ScrollText, Search, Signpost, SquarePen, TrendingUp, Users, Wrench,
+  MapPin, MessageCircle, NotebookText, Monitor, MonitorPlay, OctagonX, PackageCheck, Palette, PersonStanding, Plus, RefreshCw, RotateCw, ScrollText, Search, Server, Signpost, SquarePen, TrendingUp, Users, Wrench,
 } from "lucide-react";
 import { useState } from "react";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
@@ -13,6 +13,7 @@ import { Answer, BuildView, Builds, jobOn, NewBuild, StartOn } from "./builds.ts
 import { AddFloor, AgentSettings, BuildingDesign, CloseFloor, FloorLimit, Floors, FloorTeam, HireAgent, HouseRules, Limits, Models, priceOf, ROLE_JOBS, TeamStyle, thinks } from "./floors.tsx";
 import { Choices, Confirm, SendButton, Spend, TextField } from "./forms.tsx";
 import { doingOf } from "./Office.tsx";
+import { Gpu } from "./Gpu.tsx";
 import { Picture } from "./Picture.tsx";
 import { Preview } from "./Preview.tsx";
 import { ScreenView } from "./Screen.tsx";
@@ -52,6 +53,7 @@ const TITLES: Partial<Record<View["at"], string>> = {
   "add-floor": PLACES.floor.label,
   models: PLACES.models.label,
   limits: PLACES.limits.label,
+  gpu: PLACES.gpu.label,
   crew: "Agents and their models",
   hire: "Add an agent",
   "house-rules": "Name and house rules",
@@ -232,6 +234,7 @@ export function Panel({ view }: { view: View }) {
               { label: "How the team looks", hint: STYLES[style].name, icon: PersonStanding, about: "Film characters, art toys, wooden figures or robots, on every floor.", onChoose: () => go({ at: "style" }) },
               { label: PLACES.rules.label, icon: ListChecks, about: "What each role must always do on every floor, such as which frameworks to use.", onChoose: () => go({ at: "rules" }) },
               { label: PLACES.limits.label, hint: state.building ? `${usdShort(state.building.dailyUsd)} a day` : undefined, icon: Gauge, about: "What all floors together may spend in a day and in a month, and the most for one session.", onChoose: () => go({ at: "limits" }) },
+              { label: PLACES.gpu.label, hint: state.gpu ? "Connected" : "Off", icon: Cpu, about: "The graphics cards that your Google plan includes, for the team's experiments.", onChoose: () => go({ at: "gpu" }) },
               { label: PLACES.costs.label, icon: DollarSign, about: "Against your daily and monthly limits.", onChoose: () => go({ at: "costs" }) },
               topic !== undefined && { label: MENUS.automatic, icon: CalendarClock, about: "Research that starts without you. Off unless you turn it on.", onChoose: () => go({ at: "automatic" }) },
               { label: PLACES.doctor.label, icon: HeartPulse, about: "Tools, sign-in, settings, results repository.", onChoose: page(PLACES.doctor.label, { name: "doctor" }) },
@@ -252,6 +255,8 @@ export function Panel({ view }: { view: View }) {
       return <Models />;
     case "limits":
       return state.building ? <Limits /> : nowhere;
+    case "gpu":
+      return <Gpu />;
     case "crew":
       return floor ? <FloorTeam floor={floor} /> : nowhere;
     case "agent":
@@ -298,7 +303,7 @@ export function Panel({ view }: { view: View }) {
             { label: PLACES.login.label, icon: KeyRound, about: "How it works, and whether it does.", onChoose: page(PLACES.login.label, { name: "login" }) },
             { label: PLACES.init.label, icon: FolderOpen, about: "Folders and topics on this computer.", onChoose: page(PLACES.init.label, { name: "init" }) },
             about !== undefined && { label: PLACES.sync.label, icon: Download, about: `The notes, and the files sessions produced, of ${nameOf(about)}. This can take a minute.`, onChoose: () => void act({ action: "sync", topic: about }, "stay") },
-            { label: PLACES.providers.label, icon: Cpu, about: "For later: rented GPUs are switched off.", onChoose: page(PLACES.providers.label, { name: "providers" }) },
+            { label: PLACES.providers.label, icon: Server, about: "For later: rented GPUs are switched off.", onChoose: page(PLACES.providers.label, { name: "providers" }) },
             { label: "Try the GPU queue", icon: Search, about: "Simulated, free.", onChoose: page("GPU queue, simulated", { name: "gpu-try" }) },
             { label: PLACES.schema.label, icon: SquarePen, about: "For developers: what an experiment record contains.", onChoose: () => void act({ action: "schema" }, "stay") },
           ]}

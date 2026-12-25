@@ -24,7 +24,10 @@ import { activeTopic, addDirection, EXPLORATION_TOPIC, FEEDBACK_PATH, IDEAS_PATH
 import { capture, err, out } from "../ui.ts";
 import { previewOptions, requireTopic, resultsToken, writeBrief } from "../commands.ts";
 import { Activity, SESSION_EVENTS, THREAD_EVENTS } from "./activity.ts";
+import { isReady } from "../../colab/connection.ts";
+import { SessionReader, watchMachines, worthWatching } from "../../colab/machines.ts";
 import { floorsMenu, limitsMenu, type Asking } from "./floors.ts";
+import { gpuMenu } from "./gpu.ts";
 import { inMenu, MENUS, PLACES, type Command } from "./menu.ts";
 import type { Key, Terminal } from "./terminal.ts";
 import { clean, firstLine, fold, markdown, wrap } from "./text.ts";
@@ -76,6 +79,8 @@ export interface LiveOptions {
   command(argv: string[]): Promise<number>;
   /** Show a folder in the computer's file manager, or open a file in its usual app. */
   openPath(path: string): void;
+  /** For tests: what answers for Google. */
+  fetcher?: typeof fetch;
 }
 
 export function parseUsd(text: string): number | null {
@@ -99,6 +104,7 @@ export class LiveScreen {
   /** Per team member: where its list of steps continues, and when it was read up to there. */
   #steps = new Map<string, { page: string | null; readAt: string }>();
   #loadingSteps = false;
+  readonly #machines = new SessionReader();
   #brief: { key: string; markdown: string } | null = null;
 
   /** The menus on the way to the one on screen. */
@@ -230,6 +236,13 @@ export class LiveScreen {
             ? `This topic is paused, so it starts no sessions. You can resume it under "${PLACES.resume.menu}".`
             : null;
     this.#budgetAt = Date.now();
+    // Nothing waits for it. What goes wrong is said where the owner uses it.
+    if (worthWatching(paths, this.#sessions)) void watchMachines({ ...this.#colab(), sessions: this.#sessions, timeZone: readLimits(paths).timeZone, reader: this.#machines }).catch(() => {});
+  }
+
+  #colab() {
+    const { client, paths, fetcher } = this.#o;
+    return { client, paths, fetcher };
   }
 
   /** Every session that is running now, the newest first. */
@@ -830,6 +843,7 @@ export class LiveScreen {
       entry("rules", "What each role must always do, such as which frameworks to use.", () => this.#rules()),
       ...(this.#project ? [entry("provision", "Free. If something changed, it is also offered before a session starts.", () => this.#provision())] : []),
       { ...entry("limits", "What all floors together may spend in a day and in a month, and the most for one session.", () => limitsMenu(this.#asking())), hint: `${usdText(readLimits(this.#o.paths).dailyUsd)} a day`, gap: true },
+      { ...entry("gpu", "The graphics cards that your Google plan includes, for the team's experiments.", () => gpuMenu(this.#askingGoogle())), hint: isReady(this.#o.paths) ? "Connected" : "Off" },
       ...(this.#project ? [entry("costs", "Against your daily and monthly limits.", () => this.#output("Spending", ["costs", this.#name()]))] : []),
       ...(this.#topic ? [this.#submenu("automatic", "Sessions that start without you. Off unless you turn them on.", () => this.#automaticMenu(), this.#topic.config.name)] : []),
       { ...entry("doctor", "Tools, sign-in, settings, results repository.", () => this.#output("Health check", ["doctor", ...(this.#project ? [this.#name()] : [])])), gap: true },
@@ -857,6 +871,24 @@ export class LiveScreen {
         this.#budgetAt = 0; // the team and the limits are read again
       },
       show: (id) => void this.#showSession(id),
+    };
+  }
+
+  #askingGoogle() {
+    return {
+      ...this.#asking(),
+      colab: this.#colab(),
+      askValid: (title: string, hint: string, problem: (value: string) => string | null) => this.#askValid(title, hint, problem),
+      open: (url: string) => this.#o.openPath(url),
+      send: <T>(text: string, change: () => Promise<T>) => this.#send(text, change),
+      wait: async (title: string, again: { label: string; run(): void }, done: Promise<unknown>) => {
+        const through = done.then(() => true);
+        for (;;) {
+          const choice = await Promise.race([through, this.#choose(title, [{ label: again.label }, { label: "Cancel" }])]).finally(() => (this.#prompt = null));
+          if (choice !== 0) return choice === true;
+          again.run();
+        }
+      },
     };
   }
 

@@ -58,7 +58,7 @@ Write both for someone who does not know the field: no file paths, experiment id
 - You cannot see the platform's session id. At the start, set a session label from the UTC time (`date -u +%Y%m%d-%H%M`) and use it wherever a session id is asked for: journal file names, experiment records (`--session-id`), reports.
 - Files in `/mnt/session/outputs/` are kept, and the owner can download them.
 - A single bash call is limited to about 5 minutes. Give anything longer to a developer.
-- There is no GPU. {{compute_section}}
+- {{compute_section}}
 {{harness_section}}
 {{web_section}}
 

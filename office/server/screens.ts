@@ -17,6 +17,9 @@ const MAX_TEXT = 200_000;
 /** Of what a command printed, the end says how it went. */
 const MAX_OUTPUT = 8_000;
 
+/** Tools that run something, and where in their input it is. The second one runs on a GPU machine. */
+const COMMANDS: Record<string, string | undefined> = { bash: "command", execute_code: "code" };
+
 interface Step {
   tool: string;
   input: Record<string, unknown>;
@@ -37,8 +40,9 @@ export class Screens {
 
   add(events: readonly Event[], who: string): void {
     for (const e of events) {
-      if (e.type === "agent.tool_use" && !this.#seen.has(e.id)) this.#begin(e.id, { tool: e.name, input: e.input, at: e.processed_at, who });
+      if ((e.type === "agent.tool_use" || e.type === "agent.mcp_tool_use") && !this.#seen.has(e.id)) this.#begin(e.id, { tool: e.name, input: e.input, at: e.processed_at, who });
       else if (e.type === "agent.tool_result") this.#finish(e.tool_use_id, e.content ?? [], e.is_error === true);
+      else if (e.type === "agent.mcp_tool_result") this.#finish(e.mcp_tool_use_id, e.content ?? [], e.is_error === true);
     }
   }
 
@@ -46,14 +50,15 @@ export class Screens {
     this.#seen.add(id);
     this.#open.set(id, step);
     // Shown at once, because a command can take minutes. What it prints comes later.
-    if (step.tool === "bash") this.#show(id, step, "command", str(step, "command"), { text: cut(str(step, "command")) });
+    const command = COMMANDS[step.tool];
+    if (command) this.#show(id, step, "command", str(step, command), { text: cut(str(step, command)) });
   }
 
   #finish(id: string, content: ReadonlyArray<{ type: string }>, failed: boolean): void {
     const step = this.#open.get(id);
     if (!step) return;
     this.#open.delete(id);
-    if (step.tool === "bash") {
+    if (COMMANDS[step.tool]) {
       const said = clean(content.map((b) => (b.type === "text" ? (b as { type: "text"; text: string }).text : "")).join("\n")).trimEnd();
       Object.assign(this.#texts.get(id)!, { output: said.length > MAX_OUTPUT ? `…\n${said.slice(-MAX_OUTPUT)}` : said, failed });
     }

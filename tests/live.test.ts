@@ -24,6 +24,7 @@ import { listRules } from "../src/rules.ts";
 import { readState, writeState } from "../src/state.ts";
 import { createTopic, setActiveTopic } from "../src/topics.ts";
 import { fakeClient, fakeSession } from "./fake-client.ts";
+import { comeBack, fakeGoogle, KEY_FILE } from "./fake-google.ts";
 import { copyWorkspace, writeSkill } from "./helpers.ts";
 
 const MINE = { managed_by: "everloop", everloop_topic: "video-upscaling" };
@@ -77,7 +78,7 @@ class FakeTerminal implements Terminal {
 }
 
 /** The live screen on a provisioned topic, with one session that is running or has stopped. */
-async function screen(t: TestContext, status: "running" | "idle", prepare: (p: Paths, f: ReturnType<typeof fakeClient>) => Promise<void> = async () => {}) {
+async function screen(t: TestContext, status: "running" | "idle", prepare: (p: Paths, f: ReturnType<typeof fakeClient>) => Promise<void> = async () => {}, fetcher?: typeof fetch) {
   const p = paths(copyWorkspace({ harness: false }));
   // A place where it is not just past midnight: the session of half an hour ago has to count for today.
   const lab = join(p.root, "lab.yaml");
@@ -114,7 +115,7 @@ async function screen(t: TestContext, status: "running" | "idle", prepare: (p: P
     return code;
   };
   const opened: string[] = [];
-  const app = new LiveScreen({ client: f.client, paths: p, terminal, command, openPath: (path) => opened.push(path) });
+  const app = new LiveScreen({ client: f.client, paths: p, terminal, command, openPath: (path) => opened.push(path), fetcher });
   const over = app.run();
   t.after(async () => {
     app.close();
@@ -1001,4 +1002,49 @@ test("a preview that is closed to others is opened to anyone only after a yes", 
   await terminal.choose("Let anyone with the link open it");
   await terminal.sees(/Opened https:\/\/bakery-1/);
   assert.deepEqual([isPublic, opened.length], [true, 2]);
+});
+
+test("Google is connected step by step from the menu, and tried out", async (t) => {
+  const g = fakeGoogle();
+  const { terminal, opened, p } = await screen(t, "idle", undefined, g.fetcher);
+  await terminal.choose(MENUS.team);
+  await terminal.choose("GPU time");
+  await terminal.sees(/Step 1 of 4/);
+  await terminal.choose("Open Google's page");
+  assert.match(opened.at(-1)!, /^https:\/\/console\.cloud\.google\.com\/auth\/overview\/personal$/);
+  await terminal.choose("I have the file");
+  const file = join(p.root, "client_secret_1.json");
+  terminal.type(join(p.root, "nothing.json"));
+  terminal.press("return");
+  await terminal.sees(/There is no such file/);
+  terminal.press("escape");
+  writeFileSync(file, KEY_FILE);
+  g.account.colabOn = false;
+  await terminal.choose("I have the file");
+  terminal.type(file);
+  terminal.press("return");
+  await terminal.sees(/This goes on by itself/);
+  await comeBack(opened.at(-1)!);
+  await terminal.sees(/Step 3 of 4/);
+  await terminal.choose("It is on now");
+  await terminal.sees(/not turned on for your key yet/);
+  g.account.colabOn = true;
+  await terminal.choose("It is on now");
+  await terminal.sees(/Your plan is Pro\. Google does not name/);
+  await terminal.choose("Choose your plan");
+  await terminal.choose("Google AI Pro");
+  await terminal.sees(/173 hours on T4/);
+  await terminal.choose("100 units");
+  await terminal.sees(/Connected\. The team gets it/);
+  await terminal.sees(/about 0 of 100 units/);
+  await terminal.choose("Try it");
+  await terminal.choose("Yes, try it");
+  await terminal.sees(/It works: Tesla T4 with 15 GB/);
+  await terminal.choose("Which floors may use it");
+  await terminal.choose("Websites");
+  await terminal.sees(/Websites +On/);
+  terminal.press("escape");
+  await terminal.choose("Disconnect Google");
+  await terminal.choose("Yes, disconnect it");
+  await terminal.sees(/Step 1 of 4/);
 });

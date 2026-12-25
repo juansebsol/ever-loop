@@ -1495,7 +1495,7 @@ input[type="radio"]:checked::before {
   font-variant-numeric: tabular-nums;
 }
 
-.player input {
+:is(.player, .share) input {
   appearance: none;
   flex: 1;
   min-width: 60px;
@@ -1505,19 +1505,19 @@ input[type="radio"]:checked::before {
   cursor: pointer;
 }
 
-.player input::-webkit-slider-runnable-track {
+:is(.player, .share) input::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 2px;
   background: linear-gradient(to right, var(--ink) var(--done), var(--fill-more) var(--done));
 }
 
-.player input::-moz-range-track {
+:is(.player, .share) input::-moz-range-track {
   height: 4px;
   border-radius: 2px;
   background: linear-gradient(to right, var(--ink) var(--done), var(--fill-more) var(--done));
 }
 
-.player input::-webkit-slider-thumb {
+:is(.player, .share) input::-webkit-slider-thumb {
   appearance: none;
   width: 16px;
   height: 16px;
@@ -1526,7 +1526,7 @@ input[type="radio"]:checked::before {
   background: var(--ink);
 }
 
-.player input::-moz-range-thumb {
+:is(.player, .share) input::-moz-range-thumb {
   width: 16px;
   height: 16px;
   border: 0;
@@ -2297,6 +2297,321 @@ img[data-known="false"] {
 .preview code {
   font: 13px ui-monospace, "SF Mono", Menlo, monospace;
   overflow-wrap: anywhere;
+}
+
+/* ---- GPU time ---- */
+
+.gpu,
+.gpu section,
+.stages > li > div {
+  display: grid;
+  gap: 14px;
+}
+
+.gpu {
+  gap: 22px;
+}
+
+.gpu :is(section, .stages > li > div) > button:not(.link),
+.gpu a.wide {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 8px 17px 9px;
+  border-radius: 12px;
+  background: var(--fill-more);
+  font-weight: 560;
+  line-height: 1.25;
+  text-decoration: none;
+}
+
+.gpu :is(section, .stages > li > div) > button:not(.link):hover,
+.gpu a.wide:hover {
+  background: color-mix(in srgb, var(--ink) 17%, transparent);
+}
+
+.gpu button.link {
+  justify-self: start;
+}
+
+.gpu .facts {
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.graphics-card {
+  --body: #3b434f;
+  --deep: #1b2028;
+  width: 100%;
+  height: auto;
+  margin-bottom: -4px;
+  overflow: visible;
+}
+
+:root[data-light="night"] .graphics-card {
+  --body: #4d5768;
+  --deep: #161b25;
+}
+
+.graphics-card .shroud {
+  fill: var(--body);
+}
+
+/* The lower half lies in the shade. */
+.graphics-card .shade {
+  fill: rgb(0 0 0 / 0.17);
+}
+
+.graphics-card .hub {
+  fill: var(--deep);
+  stroke: color-mix(in srgb, var(--body) 60%, white);
+  stroke-width: 1.5;
+}
+
+.graphics-card .well {
+  fill: var(--deep);
+  stroke: rgb(255 255 255 / 0.16);
+  stroke-width: 1.5;
+}
+
+.graphics-card .blades {
+  fill: color-mix(in srgb, var(--body) 84%, white);
+}
+
+.graphics-card .board {
+  fill: #2f6b52;
+}
+
+.graphics-card .contacts {
+  fill: #cfa75c;
+}
+
+.graphics-card :is(.edge, .vents, .bracket, .light, .ground) {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.graphics-card .edge {
+  stroke: rgb(255 255 255 / 0.3);
+  stroke-width: 1.5;
+}
+
+.graphics-card .vents {
+  stroke: var(--deep);
+  stroke-width: 3.5;
+}
+
+.graphics-card .bracket {
+  stroke: color-mix(in srgb, var(--soft) 70%, transparent);
+  stroke-width: 4;
+}
+
+.graphics-card .light {
+  stroke: rgb(255 255 255 / 0.12);
+  stroke-width: 3;
+}
+
+.graphics-card[data-on="true"] .light {
+  stroke: #ffb766;
+}
+
+.graphics-card .slot {
+  fill: #12161d;
+  stroke: rgb(255 255 255 / 0.18);
+}
+
+.graphics-card .ground {
+  stroke: var(--line);
+  stroke-width: 1.5;
+}
+
+.stages {
+  display: grid;
+}
+
+.stages > li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 26px 1fr;
+  gap: 14px;
+  padding-bottom: 20px;
+}
+
+.stages > li:last-child {
+  padding: 0;
+}
+
+/* The way from one step to the next. */
+.stages > li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  inset: 32px auto 6px 12px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--line);
+}
+
+.stages > li[data-state="done"]::before {
+  background: var(--soft);
+}
+
+.stages > li > i {
+  display: grid;
+  place-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--fill-more);
+  color: var(--soft);
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 620;
+}
+
+.stages > li:not([data-state="later"]) > i {
+  background: var(--ink);
+  color: var(--space);
+}
+
+.stages h3 {
+  padding-top: 2px;
+}
+
+.stages > [data-state="later"] h3 {
+  color: var(--soft);
+  font-weight: 480;
+}
+
+.stages > [data-state="done"] > div {
+  gap: 1px;
+}
+
+.to-do {
+  display: grid;
+  gap: 5px;
+  padding-left: 18px;
+  list-style: disc;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.drop {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 15px 16px 16px;
+  border: 1.5px dashed color-mix(in srgb, var(--soft) 60%, transparent);
+  border-radius: 14px;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+.drop:hover,
+.drop[data-over="true"] {
+  border-color: var(--ink);
+  background: var(--fill);
+}
+
+.drop svg {
+  flex: none;
+  color: var(--soft);
+}
+
+.drop :is(b, small) {
+  display: block;
+}
+
+.drop b {
+  font-weight: 560;
+}
+
+.drop input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.drop:has(:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.waiting,
+.works {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.waiting i {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin: 6px 3px 0 2px;
+  border-radius: 50%;
+  background: var(--lamp);
+}
+
+.works svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.hours {
+  display: grid;
+}
+
+.hours div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0 8px;
+  border-top: 1px solid var(--line);
+}
+
+.hours dd {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.gpu .choices + .facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin-top: 10px;
+}
+
+.share {
+  display: grid;
+  gap: 10px;
+}
+
+.share label {
+  display: grid;
+  gap: 2px;
+  font-weight: 580;
+}
+
+.share label b {
+  font-size: 21px;
+  font-weight: 600;
+  font-stretch: 108%;
+  letter-spacing: -0.02em;
+}
+
+.machines li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 /* ---- Buttons and forms ---- */
@@ -3114,6 +3429,33 @@ div.models .price-head {
 
   .bar i {
     transition: width 0.8s;
+  }
+
+  .graphics-card .card {
+    transition: transform 0.7s cubic-bezier(0.3, 1.3, 0.5, 1);
+  }
+
+  .graphics-card .light {
+    transition: stroke 0.5s 0.6s;
+  }
+
+  .graphics-card[data-busy="true"] .blades {
+    animation: run 0.9s linear infinite;
+  }
+
+  /* Like a computer that is switched on. */
+  .graphics-card[data-fresh="true"]:not([data-busy="true"]) .blades {
+    animation: run 2.6s 0.6s cubic-bezier(0.2, 0.6, 0.2, 1);
+  }
+
+  .waiting i {
+    animation: glow 1.6s ease-in-out infinite alternate;
+  }
+
+  @keyframes glow {
+    from {
+      opacity: 0.3;
+    }
   }
 
   .panel {

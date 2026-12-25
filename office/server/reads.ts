@@ -168,6 +168,7 @@ const LISTS = {
     };
   },
 
+  gpu: async (o: Office) => o.gpu(),
   preview: async (o: Office, q: Query) => o.preview(need(q, "name")),
   screen: async (o: Office, q: Query) => (await o.screens(need(q, "session"))).text(need(q, "id")),
 

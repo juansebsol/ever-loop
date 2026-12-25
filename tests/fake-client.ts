@@ -72,6 +72,14 @@ export function fakeClient() {
       },
     },
     beta: {
+      vaults: {
+        create: async (p: any) => (log("vaults.create", p), { id: `vlt_${++n}` }),
+        delete: async (id: string) => log(`vaults.delete ${id}`, null),
+        credentials: {
+          create: async (id: string, p: any) => (log(`vaults.credentials.create ${id}`, p), { id: `vcrd_${++n}` }),
+          delete: async (id: string, p: any) => log(`vaults.credentials.delete ${id}`, p),
+        },
+      },
       environments: {
         create: async (p: any) => (log("environments.create", p), { id: "env_1" }),
         update: async (_id: string, p: any) => (log("environments.update", p), { id: "env_1" }),

@@ -9,13 +9,15 @@ import { preflight, usdToCents, type PreflightResult } from "../budget/policy.ts
 import { remainingFires } from "../config/cron.ts";
 import { CONTINUE_WITHIN_DAYS, CONTINUED_KEY, formatContinued, isActive, listLabSessions, readExternalSpend, runningReserve, summarizeSpend, type SessionSpend } from "../budget/ledger.ts";
 import { RemoteMemoryBackend } from "../memory/backend.ts";
+import { readConnection } from "../colab/connection.ts";
+import { gpuForSession, gpuProblem } from "../colab/machines.ts";
 import { APPROVAL_PATH, DIRECTION_PATH, renderSessionContext } from "../memory/layout.ts";
 import { approvalOf, approvePlan, readApproval } from "../builds.ts";
 import { otherTopics, readDirection } from "../topics.ts";
 import { attachmentOf } from "./attachment.ts";
 import { renderBuildAnswer, renderKickoff, renderWrapUp } from "./prompt.ts";
 import { staleResources } from "./provision.ts";
-import { buildSessionParams, namesFor, redact } from "./resources.ts";
+import { buildSessionParams, namesFor, redact, trustedGpu } from "./resources.ts";
 
 /** A session could not be started; the message is meant for the user. */
 export class StartError extends Error {}
@@ -40,6 +42,8 @@ export interface StartOptions {
   capUsd?: number;
   /** Start even if it goes over today's ceiling. */
   ignoreDaily?: boolean;
+  /** For tests: what answers for Google. */
+  fetcher?: typeof fetch;
 }
 
 export interface StartResult {
@@ -49,6 +53,8 @@ export interface StartResult {
   /** False when spend could not be read (dry run before provisioning). */
   spendKnown: boolean;
   capUsd: number;
+  /** Why this session has no GPU although its team could use one. */
+  noGpu: string | null;
 }
 
 export { isActive };
@@ -117,8 +123,10 @@ export async function startSession(opts: StartOptions): Promise<StartResult> {
   // Budget preflight from authoritative platform usage, across all topics.
   let pf: PreflightResult;
   let spendKnown = false;
+  let sessions: SessionSpend[] = [];
   if (provisioned && client) {
-    pf = checkMoney(paths, project, await listLabSessions(client, paths), { paused: state.paused, capUsd, ignoreDaily: opts.ignoreDaily });
+    sessions = await listLabSessions(client, paths);
+    pf = checkMoney(paths, project, sessions, { paused: state.paused, capUsd, ignoreDaily: opts.ignoreDaily });
     spendKnown = true;
   } else {
     pf = preflight(c, { todayUsd: 0, monthUsd: 0, gpuMonthUsd: 0 }, { paused: state.paused, capUsd });
@@ -132,7 +140,11 @@ export async function startSession(opts: StartOptions): Promise<StartResult> {
   ].filter(Boolean);
   const kickoff = renderKickoff(paths.prompts, c, { trigger: "manual", extra: notes.join("\n\n") || undefined, capUsd, otherTopics: otherTopics(paths, c.name), approval: approvalOf(project) });
   const attached = attachmentOf(paths, project);
+  const timeZone = c.schedule.timezone;
+  const gpu = c.compute.colab && client && pf.allowed && !opts.dryRun ? await gpuForSession({ client, paths, sessions, timeZone, fetcher: opts.fetcher }) : null;
+  const noGpu = gpu ? gpu.problem : c.compute.colab ? gpuProblem(paths, timeZone) : null;
   const request = buildSessionParams(c, {
+    gpuVaultId: gpu ? (gpu.vaultId ?? undefined) : c.compute.colab && !noGpu ? readConnection(paths).vault_id : undefined,
     agentId: state.agent_id ?? "<agent id, after provision>",
     agentVersion: state.agent_version,
     environmentId: state.environment_id ?? "<environment id, after provision>",
@@ -145,7 +157,7 @@ export async function startSession(opts: StartOptions): Promise<StartResult> {
     trigger: "manual",
   });
 
-  if (opts.dryRun) return { sessionId: null, request: redact(request), preflight: pf, spendKnown, capUsd };
+  if (opts.dryRun) return { sessionId: null, request: redact(request), preflight: pf, spendKnown, capUsd, noGpu };
   if (!pf.allowed) throw new PreflightError(pf);
   if (!client) throw new StartError("no API client");
 
@@ -161,15 +173,14 @@ export async function startSession(opts: StartOptions): Promise<StartResult> {
       remainingMonthUsd: pf.remainingMonthUsd,
       maxExperiments: c.mode === "build" ? null : c.limits.max_experiments_per_session,
       maxMinutes: c.limits.max_session_minutes,
-      gpuEnabled: c.compute.gpu_enabled,
-      gpuProviders: c.compute.providers,
+      gpu: gpu ? gpu.says : trustedGpu(c),
       generatedAt: new Date().toISOString(),
       trigger: "manual",
     }),
   );
 
   const session = await client.beta.sessions.create(request);
-  return { sessionId: session.id, request: redact(request), preflight: pf, spendKnown, capUsd };
+  return { sessionId: session.id, request: redact(request), preflight: pf, spendKnown, capUsd, noGpu };
 }
 
 /** What finishing a stopped session may cost unless the owner says otherwise. */
@@ -189,6 +200,8 @@ export interface ContinueOptions {
   /** The whole message to the manager, instead of the usual one with the note. */
   message?: string;
   ignoreDaily?: boolean;
+  /** For tests: what answers for Google. */
+  fetcher?: typeof fetch;
 }
 
 /**
@@ -225,10 +238,12 @@ export async function continueSession(opts: ContinueOptions): Promise<{ sessionI
     budget: { type: "limit", max_list_cost: { amount: usdToCents(capUsd), currency: "USD" } },
     metadata: { [CONTINUED_KEY]: formatContinued([...s.continued, { at: new Date().toISOString(), spentUsd: s.listCostUsd }]) },
   });
+  // Its sign-in to Google cannot be taken away any more, so the team is told what is left.
+  const gpu = s.gpu ? await gpuForSession({ client, paths, sessions, timeZone: c.schedule.timezone, fetcher: opts.fetcher }) : null;
   const text = opts.wrapUp
     ? renderWrapUp(paths.prompts, c, { leftUsd: addUsd, note: opts.note })
     : opts.message ?? `The session may spend up to $${addUsd.toFixed(2)} more. Continue where you stopped.${opts.note ? ` ${opts.note}` : ""}`;
-  await messageSession(client, s.id, text);
+  await messageSession(client, s.id, gpu ? `${text}\n\nGPU: ${gpu.says}.` : text);
   return { sessionId: s.id, spentUsd: s.listCostUsd, capUsd, earlierEvents };
 }
 

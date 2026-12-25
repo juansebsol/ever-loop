@@ -1,5 +1,7 @@
 /** What the server tells the browser. The browser only imports the types of this file. */
 
+import type { Step } from "../../src/colab/connection.ts";
+import type { PlanId, Tier } from "../../src/colab/plans.ts";
 import type { Ability, AgentSettings, Work } from "../../src/config/schema.ts";
 import type { Role } from "../../src/anthropic/resources.ts";
 
@@ -169,6 +171,8 @@ export interface BuildingInfo {
 
 export interface OfficeState {
   timeZone: string;
+  /** Whether the teams can use the GPU time of the owner's Google plan. */
+  gpu: boolean;
   /** Null when the settings of the building cannot be read; `problem` says why. */
   building: BuildingInfo | null;
   /** The id of the floor shown. */
@@ -264,6 +268,37 @@ export interface PreviewInfo {
   outdated: boolean;
   /** Whether anyone with the link can open it. Null when that is not known. */
   open: boolean | null;
+}
+
+/** The GPU time of the owner's Google plan. */
+export interface GpuInfo {
+  /** What the owner has to do next. */
+  step: Step;
+  /** Connected before, but Google has ended the sign-in. */
+  ended: boolean;
+  /** The project at Google that the key belongs to. */
+  project: string | null;
+  /** Where to turn on Colab for that key. */
+  colabPage: string | null;
+  /** Google's page is open somewhere, and the owner has not answered there yet. */
+  signingIn: boolean;
+  /** What went wrong last, such as a sign-in that the owner declined. */
+  problem: string | null;
+  /** The plan as far as Google says. */
+  tier: Tier | null;
+  /** The cards this account may use, the cheapest first. */
+  cards: string[];
+  plan: PlanId | null;
+  units: number | null;
+  /** How much of it the teams may use in a month, and an estimate of what they did. */
+  limit: number | null;
+  used: number;
+  floors: Array<{ id: string; name: string; on: boolean }>;
+  /** `by` is the topic or build. Null: the owner tries it out. */
+  running: Array<{ id: string; card: string; since: string; by: string | null }>;
+  /** A small machine is being tried out, or was. */
+  trying: boolean;
+  tried: string | null;
 }
 
 /** What has to be true before a session can start. */

@@ -42,13 +42,10 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
     "form-action 'none'",
   ].join("; ");
 
-  let last: Promise<unknown> = Promise.resolve();
   /** Actions run one after the other, so that a second click finds the session the first one started. */
-  const inTurn = <T>(run: () => Promise<T>): Promise<T> => {
-    const result = last.then(run);
-    last = result.catch(() => {});
-    return result;
-  };
+  const inTurn = queue();
+  /** Google has nothing to do with sessions, so stopping one never waits for it. */
+  const withGoogle = queue();
 
   return (req, res) => {
     if (!isOwnHost(req.headers.host, port())) return void res.writeHead(403).end("Open the office at its own address");
@@ -73,6 +70,8 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
       if (!parsed.success) throw new Error(parsed.error.issues.map((i) => i.message).join("; "));
       // Uploading takes a while and has nothing to do with sessions, so stopping one never waits for it.
       if (parsed.data.action === "preview" || parsed.data.action === "open-preview") return send(res, 200, { said: await act(office, parsed.data) });
+      if (parsed.data.action === "gpu-try") return send(res, 200, { said: await act(office, parsed.data) });
+      if (parsed.data.action.startsWith("gpu-")) return send(res, 200, { said: await withGoogle(() => act(office, parsed.data)) });
       const said = await inTurn(async () => {
         try {
           return await act(office, parsed.data);
@@ -97,10 +96,23 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
         return send(res, 200, await readPage(office, q));
       case "/api/list":
         return send(res, 200, await readList(office, q));
+      case "/api/google":
+        // A link, because browsers block tabs that a page opens later. Only a click in the office counts.
+        if (req.headers["sec-fetch-site"] !== "same-origin") return send(res, 403, { error: "Only the office itself may do that" });
+        return void res.writeHead(302, { Location: await withGoogle(() => office.signIn()), "Cache-Control": "no-store" }).end();
       default:
         return send(res, 404, { error: "There is nothing here" });
     }
   }
+}
+
+function queue() {
+  let last: Promise<unknown> = Promise.resolve();
+  return <T>(run: () => Promise<T>): Promise<T> => {
+    const result = last.then(run);
+    last = result.catch(() => {});
+    return result;
+  };
 }
 
 function send(res: ServerResponse, status: number, value: unknown): void {

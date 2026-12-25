@@ -218,6 +218,56 @@ npm run everloop -- floor change websites designer --skills design-taste-fronten
 [skills/README.md](../skills/README.md) says whose they are, what was changed in them, and how
 to add one.
 
+## GPU time
+
+Anthropic's cloud has no graphics cards. Google's AI plans and Colab plans include time on
+them, and a team can use yours for experiments. You connect it once, in the office or the live
+screen: "Team and settings", "GPU time". It goes through four steps:
+
+1. **Get a key from Google.** It is free and takes about two minutes on
+   [Google's page](https://console.cloud.google.com/auth/overview/personal). Use the Google
+   account that has your plan, because a key works only for the account that made it.
+2. **Sign in at Google.** It asks whether EverLoop may use Colab, and nothing else.
+3. **Turn on Colab** for that key, on a page that EverLoop opens.
+4. **Say what the team may use.** EverLoop reads your plan from Google. Google tells only
+   "Pro" or "Pro+", so you choose the exact one, and how much of it is for the team.
+
+"Try whether it works" then starts a small machine for about two minutes.
+
+| Plan | Units a month | T4, 16 GB | L4, 24 GB | RTX PRO 6000, 96 GB |
+|---|---|---|---|---|
+| Google AI Plus | 50 | 43 hours | 25 hours | 4.5 hours |
+| Google AI Pro | 200 | 173 hours | 103 hours | 19 hours |
+| Google AI Ultra 5x | 1,000 | 869 hours | 515 hours | 99 hours |
+| Colab Pro | 100 | 86 hours | 51 hours | 9.5 hours |
+
+The hours are for one kind of card alone, and approximate: Google publishes no fixed rates.
+If your plan has another number of units, enter it.
+
+- **It costs nothing extra.** When the units are used up, Google stops the machines and does not
+  bill you. The Anthropic session around it costs what it always does.
+- **You choose the floors** that may use it; at first that is Research. Their teams get it with
+  their next update, which is free and offered before the next session.
+- **Your limit is checked** before every session, and about once a minute while the office or the
+  live screen is open. In between, only the plan itself stops the team. Machines that a session
+  left behind are stopped the next time EverLoop looks.
+- **The numbers are estimates.** EverLoop adds up how long machines existed. Colab shows the
+  exact balance under Settings, Subscription.
+- **Automatic sessions** get no graphics cards, because nobody checks the limit before they start.
+- **The sign-in** is kept in `.everloop/google.json` on your computer, and in a vault of your own
+  Anthropic account, which adds it to the calls of your team. The agents never see it.
+  "Disconnect Google" removes it in both places and at Google.
+- The machines are open to the internet, so the team is told to put nothing confidential there.
+
+As commands:
+
+```bash
+npm run everloop -- gpu                                  # what is used, and what is running
+npm run everloop -- gpu connect ~/Downloads/client_secret_....json
+npm run everloop -- gpu plan ai-pro --limit 150          # the plan, and how much the team may use
+npm run everloop -- gpu stop                             # stops all machines of the team
+```
+
 ## Results repository
 
 One private repository for all topics and builds, for example `ever-loop-results`:
@@ -264,6 +314,7 @@ outputs, which `npm run everloop -- sync` downloads.
 | `models`, `limits` | What each model costs; how much all floors together may spend |
 | `rules` | Your own rules for each role |
 | `skills` | All skills, and who has them |
+| `gpu` | GPU time from your Google plan: `connect`, `plan`, `floors`, `try`, `stop`, `disconnect` |
 | `brief` | What one session did |
 | `report`, `status` | The whole topic; team, budget and recent sessions |
 | `experiments`, `results`, `memory` | Look at records and notes |

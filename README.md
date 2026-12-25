@@ -36,6 +36,7 @@ to a GitHub repository of yours, and remember what they learned for the next ses
 - **Your own teams:** add a floor for marketing or anything else, and describe the agents you want on it.
 - **A model for each agent:** from Haiku 5.5 to Fable 5.2, with the prices beside the choice.
 - **Skills:** turn on know-how from specialists for each agent. 25 are included, for design, code, testing, marketing and research.
+- **GPU time from your Google plan:** connect Google AI or Colab, and experiments run on the graphics cards it includes.
 - **Hard limits:** a cap for every session, and ceilings for the day and the month.
 - **Two ways to use it:** an office in your browser, or a screen in your terminal.
 - **Nothing to host:** between sessions nothing runs and nothing is charged.
@@ -147,11 +148,12 @@ cannot be guaranteed.
 - The team never puts anything online. It has no logins, and cannot post, send or buy.
 - What counts as success is written down before an experiment starts, and the manager
   checks the raw results before anything is published.
-- No paid GPU provider is enabled.
+- Graphics cards are off until you connect your own Google plan. They use the hours that are
+  included in it, up to a limit you set, and Google stops when those are used up.
 
 ## Documentation
 
-- [Guide](docs/guide.md): floors, builds, previews, rules and skills, results, all commands
+- [Guide](docs/guide.md): floors, builds, previews, rules and skills, GPU time, results, all commands
 - [Budget management](docs/budget-management.md): every limit and how it is enforced
 - [Agent lifecycle](docs/agent-lifecycle.md): what happens before, during and after a session
 - [Research methodology](docs/research-methodology.md): how experiments are set up and judged

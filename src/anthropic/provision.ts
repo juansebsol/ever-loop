@@ -282,6 +282,7 @@ export async function provision(opts: ProvisionOptions): Promise<{ state: Projec
       model: params.model,
       system: params.system ?? null,
       tools: params.tools ?? [],
+      mcp_servers: params.mcp_servers ?? [],
       skills: params.skills ?? [],
       ...(params.multiagent ? { multiagent: params.multiagent } : {}),
       metadata: params.metadata ?? {},

@@ -18,6 +18,10 @@ import { ABILITIES, EFFORT_LEVELS, READY_MADE, type Ability, type AgentSettings 
 import { addAgent, addFloor, changeAgent, changeFloor, openFloor, readFloor, removeAgent, TEAMS, whoHas, WORK_TEXT, type AgentChanges, type Floor, type TeamKind } from "../floors.ts";
 import { listSkills, readSkill, SKILL_GROUPS } from "../skills.ts";
 import { approvalOf, codePlace, createBuild, pathFromInput } from "../builds.ts";
+import { choosePlan, chooseFloors, disconnect, planTitle, readConnection, readPlan, saveKey, startSignIn, stepOf } from "../colab/connection.ts";
+import { colabPage, GoogleError } from "../colab/google.ts";
+import { allowance, cardsOf, runningNow, stopAll, tryOut, watchMachines, type WatchOptions } from "../colab/machines.ts";
+import { CARDS, COLAB_API, hoursOn, hoursText, KEY_PAGE, KEY_STEPS, PLAN_IDS, PLANS, plansFor, TIER_TEXT, unitsText, type PlanId } from "../colab/plans.ts";
 import { checkResultsRepository } from "../github.ts";
 import { checkVercel, makePreview, openToAnyone, PreviewError, readPreview, vercelSettings, waitForPreview, type PreviewOptions } from "../previews.ts";
 import { addRule, listRules, removeRule, ROLE_PLURAL, rulesFile } from "../rules.ts";
@@ -50,7 +54,7 @@ import { buildSessionBrief, readStory } from "../reports/brief.ts";
 import { buildProjectReport } from "../reports/render.ts";
 import { createLocalSim, describeProviders, selectHardware } from "../providers/registry.ts";
 import type { GpuJobSpec } from "../providers/types.ts";
-import { c, confirm, duration, err, heading, kv, mark, money, out, statusText, table, typed, UserError } from "./ui.ts";
+import { c, confirm, duration, err, heading, kv, mark, money, openPath, out, statusText, table, typed, UserError } from "./ui.ts";
 
 export interface Flags {
   [key: string]: string | boolean | undefined;
@@ -764,6 +768,121 @@ export async function cmdLimits(ctx: Ctx): Promise<void> {
   out(c.dim("  The limit you set in the Claude Console is separate, and stops everything when it is reached."));
 }
 
+// ---------------------------------------------------------------------------
+// GPU time from the owner's Google plan
+
+export const GPU_USAGE = `gpu | gpu connect [KEY.json] | gpu plan ${PLAN_IDS.join("|")} [--units N] [--limit N] | gpu floors [ID ...] | gpu try [--yes] | gpu stop | gpu disconnect [--yes]`;
+
+function numberFlag(ctx: Ctx, name: "units" | "limit"): number | undefined {
+  const raw = textFlag(ctx, name);
+  if (raw !== undefined && !Number.isFinite(Number(raw))) throw new UserError(`--${name} needs a number, got "${raw}"`);
+  return raw === undefined ? undefined : Number(raw);
+}
+
+export async function cmdGpu(ctx: Ctx): Promise<void> {
+  const { paths } = ctx;
+  const [sub, ...rest] = ctx.args;
+  const all = async (): Promise<WatchOptions> => ({ client: client(), paths, sessions: await listLabSessions(client(), paths), timeZone: readLimits(paths).timeZone });
+  if (sub === "connect" && rest.length <= 1) {
+    if (rest[0]) saveKey(paths, readFileSync(pathFromInput(rest[0]), "utf8"));
+    return connectGoogle(ctx);
+  }
+  if (sub === "plan" && rest.length === 1) {
+    const plan = rest[0] as PlanId;
+    if (!PLAN_IDS.includes(plan)) throw new UserError(`there is no plan "${plan}" (plans: ${PLAN_IDS.join(", ")})`);
+    const units = numberFlag(ctx, "units") ?? PLANS[plan].units;
+    if (units === null) throw new UserError("say how many units you have a month, with --units N");
+    await choosePlan({ client: client(), paths }, { plan, units, limit: numberFlag(ctx, "limit") ?? units });
+    return printGpu(paths);
+  }
+  if (sub === "floors") {
+    for (const id of rest) readFloor(paths, id);
+    chooseFloors(paths, rest);
+    return printGpu(paths);
+  }
+  if (rest.length) throw new UserError(`usage: everloop ${GPU_USAGE}`);
+  switch (sub) {
+    case undefined:
+      if (stepOf(readConnection(paths)) === "ready") await watchMachines(await all());
+      return printGpu(paths);
+    case "try": {
+      if (!ctx.flags.yes && !(await confirm("Start a small machine at Google for about two minutes? It uses less than one unit of your plan."))) throw new UserError("cancelled; nothing was started");
+      out("Asking Google for a machine. That takes a minute or two.");
+      const r = await tryOut(await all());
+      return out(`${mark.ok()} It works: ${r.card} with ${r.memoryGb} GB, after ${duration(r.seconds)}. The machine is stopped again.`);
+    }
+    case "stop": {
+      const n = await stopAll({ paths });
+      return out(n ? `${mark.ok()} stopped ${n} ${n === 1 ? "machine" : "machines"}` : "No machine of the team is running.");
+    }
+    case "disconnect":
+      if (!ctx.flags.yes && !(await confirm("Disconnect Google? The team can use no graphics cards then."))) throw new UserError("cancelled; nothing changed");
+      await disconnect({ client: client(), paths });
+      return out(`${mark.ok()} disconnected. Google and Anthropic have forgotten the sign-in. The key itself is still at Google; you can delete it there.`);
+    default:
+      throw new UserError(`usage: everloop ${GPU_USAGE}`);
+  }
+}
+
+/** Go on with connecting, as far as it goes without the owner. */
+async function connectGoogle({ paths }: Ctx): Promise<void> {
+  const o = { client: client(), paths };
+  const step = () => stepOf(readConnection(paths));
+  if (step() === "key") {
+    heading("Get a key from Google");
+    out(`  Open ${KEY_PAGE}`);
+    KEY_STEPS.forEach((text, i) => out(`  ${i + 1}. ${text}`));
+    out("Then: everloop gpu connect <the file>");
+    return;
+  }
+  if (step() === "sign-in") {
+    const way = await startSignIn(o);
+    out("Sign in on Google's page, which opens in your browser. If it does not, open this:");
+    out(`  ${way.url}`);
+    openPath(way.url);
+    await way.done;
+    out(`${mark.ok()} signed in`);
+  }
+  if (step() === "colab") {
+    try {
+      await readPlan(o);
+    } catch (e) {
+      if (!(e instanceof GoogleError) || e.problem !== "colab-off") throw e;
+      out(`One switch is left at Google. Open this page, make sure it says ${COLAB_API}, and choose Enable:`);
+      out(`  ${colabPage(readConnection(paths).key!.project)}`);
+      out("Then: everloop gpu connect");
+      return;
+    }
+  }
+  if (step() === "ready") return printGpu(paths);
+  const { tier } = readConnection(paths);
+  const { likely, others } = plansFor(tier);
+  heading("Which plan do you have?");
+  out(tier ? `  Google says: ${TIER_TEXT[tier]}. It does not name the exact plan.` : "  Google does not say.");
+  table(["PLAN", "", "UNITS A MONTH"], [...likely, ...others].map((id) => [id, PLANS[id].title, PLANS[id].units ?? "you say how many"]));
+  out(`Then: everloop gpu plan ${likely[0] ?? "ai-pro"} --limit 100${c.dim("   what the team may use of it in a month")}`);
+}
+
+function printGpu(paths: Paths): void {
+  const g = readConnection(paths);
+  const step = stepOf(g);
+  heading("GPU time from your Google plan");
+  if (step !== "ready") {
+    out(g.ended ? "  Google has ended the sign-in. Sign in again: everloop gpu connect" : "  Not connected. Google's AI plans and Colab plans include time on graphics cards. To use it: everloop gpu connect");
+    return;
+  }
+  const { used, limit, left } = allowance(paths, readLimits(paths).timeZone);
+  const running = runningNow(paths);
+  kv([
+    ["plan", `${planTitle(g)}, ${unitsText(g.units!)} units a month`],
+    ["the team", `used about ${unitsText(used)} of ${unitsText(limit)} units this month`],
+    ["left for it", cardsOf(g.cards).map((id) => `${hoursText(hoursOn(id, left))} on ${CARDS[id]!.title}`).join(", or ") || "Google offers no graphics cards right now"],
+    ["floors", g.floors.join(", ") || "none"],
+    ["running now", running.map((m) => `${m.card} (${m.id})`).join(", ") || "nothing"],
+  ]);
+  out(c.dim("  Counted from how long machines ran. Colab shows the exact balance under Settings, Subscription."));
+}
+
 export async function cmdAgents(_ctx: Ctx): Promise<void> {
   const rows: string[][] = [];
   for await (const a of client().beta.agents.list()) {
@@ -883,6 +1002,7 @@ async function runSession(ctx: Ctx, project: LoadedProject, note: string | undef
     ["session cap", `${money(result.capUsd)} for the whole team`],
     ["left today", result.spendKnown ? `${money(pf.remainingTodayUsd)} of ${money(cfg.budget.daily_usd)}` : c.dim("unknown until the team is created")],
     ["left this month", result.spendKnown ? `${money(pf.remainingMonthUsd)} of ${money(cfg.budget.monthly_usd)}` : c.dim("unknown until the team is created")],
+    ...(result.noGpu ? [["GPU", c.yellow(`none: ${result.noGpu}`)] as [string, string]] : []),
     ["budget check", pf.allowed ? c.green("ok") : c.red(pf.reasons.join("; "))],
   ]);
   if (dryRun) {

@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 import type Anthropic from "@anthropic-ai/sdk";
 import { AGENT_TOOLS, READY_MADE, type Ability, type AgentSettings, type ProjectConfig, type ReadyMade } from "../config/schema.ts";
 import type { ProjectState } from "../state.ts";
+import { GPU_KEY } from "../budget/ledger.ts";
 import { usdToCents } from "../budget/policy.ts";
+import { COLAB_MCP } from "../colab/google.ts";
 
 /**
  * Pure functions that translate a topic's configuration into Managed Agents
@@ -82,6 +84,22 @@ export function runsPrograms(a: Pick<AgentSettings, "like" | "can"> | null): boo
   return a === null || (a.like ? ROLE_TOOLS[a.like].includes("bash") : (a.can ?? []).includes("programs"));
 }
 
+/** The endpoint for GPUs, as agents know it. */
+const COLAB = "colab";
+
+/**
+ * What somebody can do with GPU machines in Google Colab. Whoever runs code can start one. The
+ * manager can only stop them, in case somebody was cut off. Nobody can list the
+ * machines of the account, because some may be the owner's own.
+ */
+export function colabTools(c: ProjectConfig, id: string): string[] {
+  if (!c.compute.colab) return [];
+  if (id === MANAGER) return teamIds(c).some((x) => colabTools(c, x).length) ? ["delete_runtime"] : [];
+  const role = roleOf(c, id);
+  return role ? (role === "developer" ? COLAB_ALL : []) : runsPrograms(member(c, id)) ? COLAB_ALL : [];
+}
+const COLAB_ALL = ["create_runtime", "get_runtime", "execute_code", "delete_runtime"];
+
 /** The skills of somebody, by their ids. */
 export function skillsOf(c: ProjectConfig, id: string): string[] {
   return (id === MANAGER ? c.team.manager.skills : member(c, id).skills) ?? [];
@@ -142,6 +160,8 @@ export function stableStringify(value: unknown): string {
   return JSON.stringify(value);
 }
 
+const COLAB_HOSTS = ["*.colab.dev", "*.prod.colab.dev"];
+
 export function buildEnvironmentParams(c: ProjectConfig): EnvironmentCreate {
   const env = c.environment;
   const packages = Object.fromEntries(Object.entries(env.packages).filter(([, list]) => list.length > 0));
@@ -156,9 +176,10 @@ export function buildEnvironmentParams(c: ProjectConfig): EnvironmentCreate {
           ? { type: "unrestricted" }
           : {
               type: "limited",
-              allowed_hosts: env.allowed_hosts,
+              // Files go directly between the sandbox and a GPU machine.
+              allowed_hosts: c.compute.colab ? [...env.allowed_hosts, ...COLAB_HOSTS] : env.allowed_hosts,
               allow_package_managers: env.allow_package_managers,
-              allow_mcp_servers: false,
+              allow_mcp_servers: c.compute.colab,
             },
       ...(hasPackages ? { packages: { type: "packages", ...packages } } : {}),
     },
@@ -194,6 +215,17 @@ export function buildToolset(c: ProjectConfig, id: string): Anthropic.Beta.Agent
     default_config: { enabled: false, permission_policy: { type: c.approvals.default_policy } },
     configs,
   } as Anthropic.Beta.Agents.BetaManagedAgentsAgentToolset20260401Params;
+}
+
+/** The tools for GPUs, where somebody has any. */
+function buildColab(c: ProjectConfig, id: string): { mcp_servers: NonNullable<AgentCreate["mcp_servers"]>; toolset: Anthropic.Beta.Agents.BetaManagedAgentsMCPToolsetParams } | null {
+  const tools = colabTools(c, id);
+  if (!tools.length) return null;
+  const permission_policy = { type: c.approvals.default_policy };
+  return {
+    mcp_servers: [{ type: "url", name: COLAB, url: COLAB_MCP }],
+    toolset: { type: "mcp_toolset", mcp_server_name: COLAB, default_config: { enabled: false, permission_policy }, configs: tools.map((name) => ({ name, enabled: true, permission_policy })) },
+  };
 }
 
 const BUILD_DESCRIPTIONS: Record<Role, (c: ProjectConfig) => string> = {
@@ -233,12 +265,14 @@ function describe(c: ProjectConfig, id: string): string {
 
 export function buildAgentParams(c: ProjectConfig, id: string, systemPrompt: string, team: ProjectState["team"] = {}, skills: NonNullable<AgentCreate["skills"]> = []): AgentCreate {
   const { model, effort } = modelOf(c, id);
+  const colab = buildColab(c, id);
   return {
     name: agentName(c, id),
     description: describe(c, id).slice(0, 2048),
     model: { id: model, effort },
     system: systemPrompt,
-    tools: [buildToolset(c, id)],
+    tools: [buildToolset(c, id), ...(colab ? [colab.toolset] : [])],
+    ...(colab ? { mcp_servers: colab.mcp_servers } : {}),
     ...(skills.length ? { skills } : {}),
     ...(id === MANAGER ? { multiagent: buildTeam(c, team) } : {}),
     metadata: { [METADATA_KEYS.topic]: c.name, [METADATA_KEYS.role]: id, [METADATA_KEYS.managedBy]: "everloop" },
@@ -277,6 +311,8 @@ export interface SessionInputs {
   /** The uploaded harness, or the files of a build. */
   attachmentId?: string;
   resultsToken?: string;
+  /** Where the owner's sign-in to Google is, if the team may use its GPUs in this session. */
+  gpuVaultId?: string;
   /** Overrides budget.session_usd for one session. */
   capUsd?: number;
   kickoff: string;
@@ -318,12 +354,13 @@ export function buildSessionParams(c: ProjectConfig, s: SessionInputs): SessionC
     budget: { type: "limit", max_list_cost: { amount: usdToCents(s.capUsd ?? c.budget.session_usd), currency: "USD" } },
     ...(c.agent.async_tools ? { async_tools: { type: "enabled" as const } } : {}),
     resources: buildResources(c, s),
-    metadata: { [METADATA_KEYS.topic]: c.name, trigger: s.trigger, [METADATA_KEYS.managedBy]: "everloop" },
+    ...(s.gpuVaultId ? { vault_ids: [s.gpuVaultId] } : {}),
+    metadata: { [METADATA_KEYS.topic]: c.name, trigger: s.trigger, [METADATA_KEYS.managedBy]: "everloop", ...(s.gpuVaultId ? { [GPU_KEY]: "colab" } : {}) },
     initial_events: [{ type: "user.message", content: [{ type: "text", text: s.kickoff }] }],
   };
 }
 
-export function buildDeploymentParams(c: ProjectConfig, s: Omit<SessionInputs, "title" | "trigger" | "capUsd">): DeploymentCreate {
+export function buildDeploymentParams(c: ProjectConfig, s: Omit<SessionInputs, "title" | "trigger" | "capUsd" | "gpuVaultId">): DeploymentCreate {
   return {
     name: `${resourceName(c)}-schedule`,
     description: `Scheduled research sessions for ${c.name}. Each run is capped at $${c.budget.session_usd}.`,
@@ -338,6 +375,9 @@ export function buildDeploymentParams(c: ProjectConfig, s: Omit<SessionInputs, "
     metadata: { [METADATA_KEYS.topic]: c.name, trigger: "scheduled", [METADATA_KEYS.managedBy]: "everloop" },
   };
 }
+
+/** GPU jobs for trusted benchmarks only, which is another way than Google Colab. */
+export const trustedGpu = (c: ProjectConfig): string | null => (c.compute.gpu_enabled ? `enabled (${c.compute.providers.join(", ")})` : null);
 
 /** Remove secrets from a request before printing it (dry runs, logs). */
 export function redact<T>(params: T): T {

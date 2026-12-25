@@ -12,11 +12,12 @@ import { readFloor } from "../../src/floors.ts";
 import { addRule, listRules } from "../../src/rules.ts";
 import { setActiveTopic } from "../../src/topics.ts";
 import { fakeClient, fakeSession } from "../../tests/fake-client.ts";
+import { comeBack, fakeGoogle, KEY_FILE } from "../../tests/fake-google.ts";
 import { copyWorkspace, writeSkill } from "../../tests/helpers.ts";
 import { handler } from "../server/http.ts";
 import { Office } from "../server/office.ts";
 import type { Action } from "../server/actions.ts";
-import type { OfficeState } from "../server/types.ts";
+import type { GpuInfo, OfficeState } from "../server/types.ts";
 
 const MINE = { managed_by: "everloop", everloop_topic: "video-upscaling" };
 const now = () => new Date().toISOString();
@@ -36,7 +37,8 @@ async function office(t: TestContext) {
   setActiveTopic(p, "video-upscaling");
   f.calls.length = 0;
   const commands: string[][] = [];
-  const o = new Office({ client: f.client, paths: p, command: async (argv) => void commands.push(argv), openPath: () => {} });
+  const g = fakeGoogle();
+  const o = new Office({ client: f.client, paths: p, command: async (argv) => void commands.push(argv), openPath: () => {}, fetcher: g.fetcher });
   const server = createServer();
   const port = () => (server.address() as AddressInfo).port;
   server.on("request", handler({ office: o, port, page: (_, res) => res.end("the page") }));
@@ -63,7 +65,7 @@ async function office(t: TestContext) {
     f.history.push({ id: "a", type: "session.status_running", processed_at: now() }, { id: "b", type: "agent.message", content: say("Noise \x1b[2Jcomes first.\n\nThen compression."), processed_at: now() });
     return s;
   };
-  return { p, f, o, own, ask, act, state, session, commands };
+  return { p, f, g, o, own, ask, act, state, session, commands };
 }
 
 test("only the office itself gets in", async (t) => {
@@ -299,6 +301,50 @@ test("going over today's limit needs its own yes", async (t) => {
   assert.ok(!f.ops().some((op) => op.startsWith("sessions.update")));
   assert.equal((await act({ ...raise, overDaily: true })).body.said, "The session may now spend up to $15.00.");
   assert.equal(f.calls.find((c) => c.op === "sessions.update sesn_1")!.params.budget.max_list_cost.amount, "1500");
+});
+
+test("Google is connected step by step, and only a click in the office opens its sign-in page", async (t) => {
+  const { ask, act, state, f, g } = await office(t);
+  const gpu = async () => (await ask("/api/list?name=gpu")).body as GpuInfo;
+  assert.equal((await gpu()).step, "key");
+  assert.equal((await state()).gpu, false);
+  assert.match((await act({ action: "gpu-key", file: "not a key" })).body.error, /not the file from Google/);
+  await act({ action: "gpu-key", file: KEY_FILE });
+  assert.equal((await gpu()).project, "personal-mode-app-1");
+  for (const site of [undefined, "cross-site", "none"]) assert.equal((await ask("/api/google", { headers: site ? { "Sec-Fetch-Site": site } : {} })).status, 403);
+
+  g.account.colabOn = false;
+  const click = async () => (await ask("/api/google", { headers: { "Sec-Fetch-Site": "same-origin" } })) as { status: number; headers: { location?: string } };
+  const old = await click();
+  assert.match(old.headers.location!, /^https:\/\/accounts\.google\.com\//);
+  const { status, headers } = await click();
+  assert.equal(status, 302);
+  await assert.rejects(comeBack(old.headers.location!), "a page that was opened before leads nowhere");
+  assert.deepEqual([(await gpu()).signingIn, (await gpu()).problem], [true, null]);
+  assert.match(await comeBack(headers.location!, { error: "access_denied" }), /Nothing was shared/);
+  assert.match((await gpu()).problem!, /did not allow it/);
+  await comeBack((await click()).headers.location!);
+  const off = await gpu();
+  assert.deepEqual([off.step, off.problem, off.signingIn], ["colab", null, false]);
+  assert.match(off.colabPage!, /colaboratory\.googleapis\.com\?project=personal-mode-app-1$/);
+
+  g.account.colabOn = true;
+  await new Promise((r) => setTimeout(r, 3100)); // it does not ask Google more often than that
+  const on = await gpu();
+  assert.deepEqual([on.step, on.tier, on.cards], ["plan", "pro", ["T4", "L4", "G4"]]);
+  assert.match((await act({ action: "gpu-plan", plan: "ai-pro", units: 200, limit: 500 })).body.error, /between 1 and 200/);
+  await act({ action: "gpu-plan", plan: "ai-pro", units: 200, limit: 150 });
+  assert.equal((await gpu()).step, "ready");
+  assert.equal((await state()).gpu, true);
+
+  assert.match((await act({ action: "gpu-try" })).body.said, /It works: Tesla T4 with 15 GB/);
+  assert.equal(g.machines.size, 0);
+  await act({ action: "gpu-floors", floors: ["websites"] });
+  assert.deepEqual((await gpu()).floors.filter((x) => x.on).map((x) => x.id), ["websites"]);
+  assert.doesNotMatch(JSON.stringify(await gpu()), /lasting-|pass-|secret-of/, "the sign-in never reaches the browser");
+  await act({ action: "gpu-disconnect" });
+  assert.equal((await gpu()).step, "key");
+  assert.ok(f.ops().some((op) => op.startsWith("vaults.delete")));
 });
 
 test("messages go only to the session that was on the screen", async (t) => {

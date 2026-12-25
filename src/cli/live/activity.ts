@@ -17,6 +17,7 @@ export const SESSION_EVENTS: EventType[] = [
   "user.interrupt",
   "agent.message",
   "agent.tool_use",
+  "agent.mcp_tool_use",
   "agent.thread_message_sent",
   "agent.thread_message_received",
   "session.thread_created",
@@ -25,7 +26,7 @@ export const SESSION_EVENTS: EventType[] = [
   "session.status_terminated",
   "session.error",
 ];
-export const THREAD_EVENTS: ReadonlySet<string> = new Set<EventType>(["agent.tool_use", "agent.message"]);
+export const THREAD_EVENTS: ReadonlySet<string> = new Set<EventType>(["agent.tool_use", "agent.mcp_tool_use", "agent.message"]);
 
 export interface LogEntry {
   /** The id of its event. */
@@ -142,6 +143,7 @@ export class Activity {
         entry(by, textOf(e.content));
         break;
       case "agent.tool_use":
+      case "agent.mcp_tool_use":
         entry(by, e.evaluated_permission === "ask" ? `waits for your approval: ${describeStep(e.name, e.input)}` : describeStep(e.name, e.input), { step: true });
         break;
       case "session.thread_created":
@@ -240,6 +242,16 @@ export function describeStep(tool: string, input: unknown): string {
       return `searches the web: ${str("query")}`;
     case "web_fetch":
       return `opens ${str("url").replace(/^https?:\/\//, "")}`;
+    case "create_runtime": {
+      const card = (i.runtime as { runtimeSpec?: { key?: { accelerator?: unknown } } } | undefined)?.runtimeSpec?.key?.accelerator;
+      return `starts a GPU machine${typeof card === "string" ? ` (${card})` : ""}`;
+    }
+    case "get_runtime":
+      return "connects to the GPU machine";
+    case "execute_code":
+      return `runs on the GPU: ${str("code").split("\n").find((l) => l.trim() && !/^\s*(#|import\b|from\b)/.test(l))?.trim() ?? "code"}`;
+    case "delete_runtime":
+      return "stops the GPU machine";
     default:
       return `uses ${tool}`;
   }

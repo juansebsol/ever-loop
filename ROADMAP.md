@@ -43,6 +43,8 @@ As of 24 December 2026.
 
 ## Phase 3: GPU providers
 
+- Done, and tested with a pretend Google only: GPU time from the owner's Google plan, in Colab.
+  Next is the first real experiment there.
 - Modal (T4/L4) and SaladCloud (4-8 GB consumer GPUs) behind the provider
   interface, each enabled only with a verified provider-side hard cap.
 - Trusted GPU benchmarks: real RePixel or reference implementations,

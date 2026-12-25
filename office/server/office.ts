@@ -9,6 +9,9 @@ import { canContinue, downloadOutputs, isActive } from "../../src/anthropic/sess
 import { listLabSessions, sessionsOn, type SessionSpend } from "../../src/budget/ledger.ts";
 import { buildingStatus, moneyLeft, type BuildingStatus, type FloorStatus } from "../../src/building.ts";
 import { approvalOf } from "../../src/builds.ts";
+import { disconnect, isReady, readConnection, readPlan, startSignIn, stepOf, type ColabOptions } from "../../src/colab/connection.ts";
+import { colabPage, GoogleError, type SigningIn } from "../../src/colab/google.ts";
+import { allowance, cardsOf, runningNow, SessionReader, tryOut, watchMachines, worthWatching } from "../../src/colab/machines.ts";
 import { previewOptions, resultsToken, writeBrief } from "../../src/cli/commands.ts";
 import { Activity, SESSION_EVENTS, THREAD_EVENTS } from "../../src/cli/live/activity.ts";
 import { inShort } from "../../src/cli/live/app.ts";
@@ -19,14 +22,14 @@ import { moneyLastsMs } from "../../src/cli/live/view.ts";
 import { capture } from "../../src/cli/ui.ts";
 import { floorIdOf, listProjects, listTopics, loadProject, type LoadedProject } from "../../src/config/load.ts";
 import type { ProjectConfig } from "../../src/config/schema.ts";
-import type { Floor } from "../../src/floors.ts";
+import { allFloors, type Floor } from "../../src/floors.ts";
 import { RemoteMemoryBackend } from "../../src/memory/backend.ts";
 import { isBuild, projectStateDir, type Paths } from "../../src/paths.ts";
 import { makePreview, openToAnyone, readPreview, VERCEL_KEY, VERCEL_KEY_PAGE } from "../../src/previews.ts";
 import { readState } from "../../src/state.ts";
 import { activeTopic, EXPLORATION_TOPIC } from "../../src/topics.ts";
 import { Screens } from "./screens.ts";
-import type { AgentInfo, BuildingInfo, FeedItem, FloorInfo, Kind, Money, OfficeState, Person, PreviewInfo, Ready, SessionInfo, SessionRow, Story } from "./types.ts";
+import type { AgentInfo, BuildingInfo, FeedItem, FloorInfo, GpuInfo, Kind, Money, OfficeState, Person, PreviewInfo, Ready, SessionInfo, SessionRow, Story } from "./types.ts";
 
 /**
  * What the teams are doing, for the browser. It reads the same things at the
@@ -37,6 +40,8 @@ import type { AgentInfo, BuildingInfo, FeedItem, FloorInfo, Kind, Money, OfficeS
 
 const SESSION_EVERY_MS = 3_000;
 const OVERVIEW_EVERY_MS = 30_000;
+/** How often the GPU machines of the teams are looked after. */
+const MACHINES_EVERY_MS = 60_000;
 /** How long an answer waits for a session that is read for the first time. */
 const PATIENCE_MS = 1_500;
 /** Sessions kept in memory. Each can hold a hundred megabytes of pictures. */
@@ -51,6 +56,8 @@ export interface OfficeOptions {
   command?(argv: string[]): Promise<void>;
   /** Show a folder or file on this computer. */
   openPath(path: string): void;
+  /** For tests: what answers for Google. */
+  fetcher?: typeof fetch;
 }
 
 const isRole = (id: string): id is Role => (ROLES as readonly string[]).includes(id);
@@ -203,6 +210,14 @@ export class Office {
   readonly #recordings = new Map<string, Recording>();
   /** Builds that are on their way to Vercel. */
   readonly #uploading = new Map<string, Promise<void>>();
+  /** The way to Google's sign-in page that is open, and what went wrong on it or after it. */
+  #signingIn: SigningIn | null = null;
+  #gpuProblem: string | null = null;
+  #trying: Promise<unknown> | null = null;
+  #tried: string | null = null;
+  readonly #machines = new SessionReader();
+  #machinesAt = 0;
+  #colabAt = 0;
   #building: { at: number; status: BuildingStatus; info: BuildingInfo } | null = null;
   #problem: string | null = null;
   #overviewAt = 0;
@@ -248,6 +263,7 @@ export class Office {
     const project = floor ? this.#projectOn(floor, spend) : null;
     return {
       timeZone: this.timeZone,
+      gpu: isReady(this.paths),
       building: building && this.#status().info,
       floor: floor?.floor.id ?? "",
       topic: topic ? { name: topic.name, title: topic.title, paused: Boolean(readState(this.paths, topic.name).paused) } : null,
@@ -292,6 +308,7 @@ export class Office {
     this.sessions = await listLabSessions(this.client, paths);
     this.#overviewAt = Date.now();
     this.#building = null;
+    if (worthWatching(paths, this.sessions)) void this.#watchMachines();
   }
 
   /** Read a session again when it is time to. */
@@ -315,6 +332,101 @@ export class Office {
       this.#overviewAt = 0;
       void downloadOutputs(this.client, this.paths, r.spend.topic!, r.spend.id).catch(() => {});
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // GPU time from the owner's Google plan
+
+  get colab(): ColabOptions {
+    return { client: this.client, paths: this.paths, fetcher: this.#o.fetcher };
+  }
+
+  get #watching() {
+    return { ...this.colab, sessions: this.sessions, timeZone: this.timeZone, reader: this.#machines };
+  }
+
+  async #watchMachines(every = MACHINES_EVERY_MS): Promise<void> {
+    if (Date.now() - this.#machinesAt < every) return;
+    this.#machinesAt = Date.now();
+    await watchMachines(this.#watching).then(() => (this.#gpuProblem = null), (e: unknown) => (this.#gpuProblem = describeApiError(e)));
+  }
+
+  /** While something has to change at Google, such as Colab being turned on, this notices it. */
+  async gpu(): Promise<GpuInfo> {
+    const { paths } = this;
+    let g = readConnection(paths);
+    const every = stepOf(g) === "colab" ? 3000 : stepOf(g) === "plan" && !g.cards.length ? 30_000 : Infinity;
+    if (Date.now() - this.#colabAt >= every) {
+      this.#colabAt = Date.now();
+      try {
+        g = await readPlan(this.colab);
+        this.#gpuProblem = null;
+      } catch (e) {
+        this.#gpuProblem = e instanceof GoogleError && e.problem === "colab-off" ? null : describeApiError(e);
+        g = readConnection(paths); // the sign-in may have ended
+      }
+    }
+    const step = stepOf(g);
+    if (step === "ready") void this.#watchMachines(15_000); // somebody is looking
+    return {
+      step,
+      ended: Boolean(g.ended),
+      project: g.key?.project ?? null,
+      colabPage: g.key ? colabPage(g.key.project) : null,
+      signingIn: this.#signingIn !== null,
+      problem: this.#gpuProblem,
+      tier: g.tier ?? null,
+      cards: cardsOf(g.cards),
+      plan: g.plan ?? null,
+      units: g.units ?? null,
+      limit: g.limit ?? null,
+      used: allowance(paths, this.timeZone).used,
+      floors: allFloors(paths).filter((f) => !f.closed).map((f) => ({ id: f.id, name: f.name, on: g.floors.includes(f.id) })),
+      running: runningNow(paths).map(({ session, ...m }) => ({ ...m, by: this.sessions.find((s) => s.id === session)?.topic ?? null })),
+      trying: this.#trying !== null,
+      tried: this.#tried,
+    };
+  }
+
+  /** The address of Google's sign-in page. A page that was opened before does not count any more. */
+  async signIn(): Promise<string> {
+    this.#cancelSignIn();
+    const way = (this.#signingIn = await startSignIn(this.colab));
+    way.done
+      .catch((e: unknown) => {
+        if (this.#signingIn === way) this.#gpuProblem = describeApiError(e);
+      })
+      .finally(() => {
+        if (this.#signingIn === way) this.#signingIn = null;
+      });
+    return way.url;
+  }
+
+  async tryGpu(): Promise<string> {
+    if (this.#trying) throw new Error("Google is starting a machine already");
+    this.#tried = null;
+    const trying = tryOut(this.#watching);
+    this.#trying = trying;
+    try {
+      const r = await trying;
+      return (this.#tried = `It works: ${r.card} with ${r.memoryGb} GB, after ${r.seconds} seconds. The machine is stopped again.`);
+    } finally {
+      this.#trying = null;
+    }
+  }
+
+  async disconnectGoogle(): Promise<void> {
+    this.#cancelSignIn();
+    await disconnect(this.colab);
+    this.#tried = null;
+  }
+
+  /** What becomes of the old way does not matter any more. */
+  #cancelSignIn(): void {
+    const way = this.#signingIn;
+    this.#signingIn = null;
+    this.#gpuProblem = null;
+    way?.cancel();
   }
 
   // -------------------------------------------------------------------------

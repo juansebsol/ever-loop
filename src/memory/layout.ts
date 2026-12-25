@@ -270,8 +270,8 @@ export interface SessionContext {
   /** Null for a build. */
   maxExperiments: number | null;
   maxMinutes: number;
-  gpuEnabled: boolean;
-  gpuProviders: string[];
+  /** What there is instead of a CPU only. Null: nothing. */
+  gpu: string | null;
   generatedAt: string;
   trigger: "manual" | "scheduled";
 }
@@ -288,7 +288,7 @@ Generated ${ctx.generatedAt} for a ${ctx.trigger} session.
 | Budget remaining today, before this session | ${money(ctx.remainingTodayUsd)} |
 | Budget remaining this month, before this session | ${money(ctx.remainingMonthUsd)} |
 ${ctx.maxExperiments === null ? "" : `| Maximum experiments this session | ${ctx.maxExperiments} |\n`}| Time box | ${ctx.maxMinutes} minutes |
-| GPU execution | ${ctx.gpuEnabled ? `enabled (${ctx.gpuProviders.join(", ")})` : "disabled: CPU only"} |
+| GPU execution | ${ctx.gpu ?? "disabled: CPU only"} |
 
 When the session cap is reached the platform pauses every agent mid-step. Save
 progress to memory early and often, and finish the session report before

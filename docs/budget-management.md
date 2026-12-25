@@ -11,7 +11,7 @@ be guaranteed.
 | One session, whole team | `session_usd` | $20 (`run --cap 5` lowers it for one session) |
 | One day, all floors | `daily_usd` | $20 |
 | One month, all floors | `monthly_usd` | $250 |
-| GPU | `gpu_monthly_usd` | $10 maximum, $0 today: no paid provider is enabled |
+| GPU | `gpu_monthly_usd` | $10 maximum, $0 today: no paid provider is enabled. GPU time from a [Google plan](guide.md#gpu-time) is not counted here, because it costs nothing extra |
 | Monthly credits | `anthropic_monthly_credits_usd` | $500 (informational) |
 
 $250 a month at $20 a session is 12 sessions that use their whole cap, so
@@ -121,7 +121,10 @@ The team size, experiments per session, the time target and the wind-down at
 - **Scheduled runs start on their own** once applied. The schedule math bounds
   them, and `npm run everloop -- pause` or `npm run everloop -- topic switch` stops them.
 - **Daily ceilings** use the schedule's timezone; the Console limit is monthly.
-- **GPU providers.** None is enabled. Each will need a provider-side hard cap
+- **GPU time from your Google plan** cannot cost money: without units, Google stops. The limit you
+  set for the team is checked before a session and about once a minute while EverLoop is open. A
+  team that works while everything is closed can pass it, up to what your plan has.
+- **Paid GPU providers.** None is enabled. Each will need a provider-side hard cap
   first; until then the configuration check refuses it.
 
 ## Cost estimate

@@ -9,7 +9,7 @@ environment. The whole team shares it. Facts from the Managed Agents documentati
 |---|---|
 | OS and CPU | Ubuntu 24.04, x86_64. Core count is not documented; the harness records it per run. |
 | Memory and disk | Up to 8 GB RAM, 10 GB disk. |
-| GPU | None. |
+| GPU | None. With a Google plan connected, the team can use machines in [Google Colab](#google-colab-your-own-plan). |
 | Preinstalled | Python 3.10-3.13 with numpy, Node 22 and 24, Rust and cargo, Go, Java 21, Ruby, PHP, PostgreSQL, Redis, ffmpeg, git, Playwright with Chromium. |
 | Persistence | None on disk. Memory stores (`/mnt/memory/`) and outputs (`/mnt/session/outputs/`) persist. |
 | Tool limits | One bash call runs about 5 minutes at most. Background processes can be stopped if the sandbox receives no tool calls for a few minutes, so the agent polls long jobs. Tool output over 100k characters is moved to a file. |
@@ -40,9 +40,30 @@ public HTTPS endpoint. If notifications become important, the lightest
 option is a small serverless function receiving Managed Agents webhooks;
 that is a later, optional addition.
 
-## GPU providers (researched, not enabled)
+## Google Colab (your own plan)
 
-GPU work is behind a common provider interface (`src/providers/types.ts`):
+The agents reach Colab through Google's own MCP server
+(`https://colaboratory.googleapis.com/mcp`), so nothing of yours has to run. How to connect it is
+in the [guide](guide.md#gpu-time). It is tested with a pretend Google so far, not with a real
+session.
+
+- **Which plan:** the Colab API (`v1beta`) names a tier (free, Pro, Pro+), the cards an account may
+  use and the machines that exist. It gives neither the exact plan nor a balance.
+- **How fast units are used up:** Google publishes no fixed rates. EverLoop uses measured ones: 1.15 an hour
+  for a T4, 1.94 for an L4 and 10.05 for an RTX PRO 6000. It counts any other card as 20 an hour.
+  Plans and rates are in `src/colab/plans.ts`.
+- **A hard limit exists:** without units, Google stops. That is why this is allowed, while the
+  providers below are not.
+- **What agents may do:** start, use and stop machines, from a fixed list of tools. All of their
+  machines are named `everloop-...`, and EverLoop stops only those.
+- **Network:** a floor with GPU time may also reach `*.colab.dev`, where files of a machine are.
+  The machines themselves can open any website. They hold no credentials.
+- **No 4, 6 or 8 GB cards.** How much memory something needs can be measured there, but not how fast
+  it is on such a card.
+
+## Other GPU providers (researched, not enabled)
+
+GPU work there is behind a common provider interface (`src/providers/types.ts`):
 `checkAvailability`, `listHardware`, `estimateCost`, `submit`, `status`,
 `results`, `cancel`, `release`, with timeouts and a maximum cost per job.
 Only `local-sim` is implemented; it simulates the queue, timeouts and cost
@@ -118,4 +139,6 @@ The validation in step 3 is implemented and tested now
   is passed to the session's git proxy and never enters the sandbox. With a
   schedule, Anthropic stores it with the deployment.
 - EverLoop reads only `EVERLOOP_*` names from `.env`.
+- Google (optional): the key and the sign-in for Colab, in `.everloop/google.json` (git-ignored,
+  readable only by you) and in a vault of your Anthropic account, which keeps the sign-in fresh.
 - Nothing else is needed.

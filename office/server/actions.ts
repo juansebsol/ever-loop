@@ -2,6 +2,9 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { answerBuild, continueSession, downloadOutputs, isActive, messageSession, raiseCap, startSession, stopSession, wrapUpRunning, WRAP_UP_USD } from "../../src/anthropic/sessions.ts";
+import { choosePlan, chooseFloors, saveKey } from "../../src/colab/connection.ts";
+import { stopAll } from "../../src/colab/machines.ts";
+import { PLAN_IDS, type PlanId } from "../../src/colab/plans.ts";
 import { createBuild, filesDir, nameProblem } from "../../src/builds.ts";
 import { requireTopic, resultsToken } from "../../src/cli/commands.ts";
 import type { LoadedProject } from "../../src/config/load.ts";
@@ -68,6 +71,12 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("open-build-files"), build: name }),
   z.object({ action: z.literal("preview"), build: name }),
   z.object({ action: z.literal("open-preview"), build: name }),
+  z.object({ action: z.literal("gpu-key"), file: z.string().max(20_000, "that is not the file from Google") }),
+  z.object({ action: z.literal("gpu-plan"), plan: z.enum(PLAN_IDS as [PlanId, ...PlanId[]]), units: z.number(), limit: z.number() }),
+  z.object({ action: z.literal("gpu-floors"), floors: z.array(name).max(50) }),
+  z.object({ action: z.literal("gpu-try") }),
+  z.object({ action: z.literal("gpu-stop") }),
+  z.object({ action: z.literal("gpu-disconnect") }),
   z.object({ action: z.literal("open-results"), topic: name }),
   z.object({ action: z.literal("schedule-on"), topic: name }),
   z.object({ action: z.literal("pause"), topic: name, paused: z.boolean() }),
@@ -106,8 +115,8 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
 
     case "start": {
       const project = await getReady(o, a.topic, a.withoutPublishing);
-      await startSession({ client, paths, project, note: a.note || undefined, resultsToken: resultsToken(project), capUsd: a.usd, ignoreDaily: a.overDaily });
-      return "Started. It runs in Anthropic's cloud, so you can close this page at any time.";
+      const { noGpu } = await startSession({ client, paths, project, fetcher: o.colab.fetcher, note: a.note || undefined, resultsToken: resultsToken(project), capUsd: a.usd, ignoreDaily: a.overDaily });
+      return `Started. It runs in Anthropic's cloud, so you can close this page at any time.${noGpu ? ` It has no graphics cards: ${noGpu}.` : ""}`;
     }
 
     case "continue": {
@@ -116,7 +125,7 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       if (!o.isBeside(s.topic) && s.topic !== activeTopic(paths)) await o.run(["topic", "switch", s.topic, "--yes"]);
       else await wake(o, s.topic);
       const addUsd = a.wrapUp ? WRAP_UP_USD : a.usd;
-      await continueSession({ client, paths, project: requireTopic(s.topic, paths), sessionId: s.id, addUsd, wrapUp: a.wrapUp, note: a.note || undefined, ignoreDaily: a.overDaily });
+      await continueSession({ client, paths, fetcher: o.colab.fetcher, project: requireTopic(s.topic, paths), sessionId: s.id, addUsd, wrapUp: a.wrapUp, note: a.note || undefined, ignoreDaily: a.overDaily });
       return `The session is running again, with up to ${usd(addUsd)} more.`;
     }
 
@@ -232,6 +241,29 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
     case "open-preview":
       await o.openPreview(a.build);
       return "Anyone who has the link can open it now.";
+
+    case "gpu-key":
+      saveKey(paths, a.file);
+      return "The key is saved on this computer.";
+
+    case "gpu-plan":
+      await choosePlan(o.colab, { plan: a.plan, units: Math.round(a.units), limit: Math.round(a.limit) });
+      return `Saved. ${LATER}`;
+
+    case "gpu-floors":
+      for (const id of a.floors) readFloor(paths, id);
+      chooseFloors(paths, a.floors);
+      return `Saved. ${LATER}`;
+
+    case "gpu-try":
+      return o.tryGpu();
+
+    case "gpu-stop":
+      return (await stopAll(o.colab)) ? "Stopped." : "No machine of the team is running.";
+
+    case "gpu-disconnect":
+      await o.disconnectGoogle();
+      return "Disconnected. Google and Anthropic have forgotten the sign-in.";
 
     case "open-results":
       for (const s of o.sessions.filter((x) => x.topic === a.topic)) {

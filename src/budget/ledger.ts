@@ -35,6 +35,8 @@ export interface SessionSpend {
   deploymentId: string | null;
   /** When `everloop continue` raised the cap, and what the session had cost by then. */
   continued: Array<{ at: string; spentUsd: number }>;
+  /** Its team can start GPU machines on the owner's Google plan. */
+  gpu?: boolean;
 }
 
 const ACTIVE = new Set(["running", "rescheduling"]);
@@ -55,6 +57,7 @@ export function runningReserve(sessions: SessionSpend[]): number {
 
 /** Session metadata key: `<ISO time>=<cents spent by then>`, separated by `;`. */
 export const CONTINUED_KEY = "everloop_continued";
+export const GPU_KEY = "everloop_gpu";
 
 export function parseContinued(value: string | undefined): SessionSpend["continued"] {
   return (value ?? "").split(";").flatMap((entry) => {
@@ -104,6 +107,7 @@ export async function listLabSessions(client: Anthropic, paths: Paths, sinceDays
       budgetUsd: s.budget ? Number(s.budget.max_list_cost.amount) / 100 : null,
       deploymentId: s.deployment_id ?? null,
       continued: parseContinued(s.metadata?.[CONTINUED_KEY]),
+      gpu: s.metadata?.[GPU_KEY] === "colab",
     });
   }
   return out.sort((a, b) => b.createdAt.localeCompare(a.createdAt));

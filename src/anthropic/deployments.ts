@@ -8,7 +8,7 @@ import { DIRECTION_PATH, renderSessionContext } from "../memory/layout.ts";
 import { otherTopics, readDirection, TopicError } from "../topics.ts";
 import { renderKickoff } from "./prompt.ts";
 import { staleResources } from "./provision.ts";
-import { buildDeploymentParams, fingerprint, redact } from "./resources.ts";
+import { buildDeploymentParams, fingerprint, redact, trustedGpu } from "./resources.ts";
 
 /**
  * Native scheduled deployments: Anthropic fires a session on the cron
@@ -81,8 +81,8 @@ export async function applySchedule(client: Anthropic, paths: Paths, project: Lo
       remainingMonthUsd: null,
       maxExperiments: c.limits.max_experiments_per_session,
       maxMinutes: c.limits.max_session_minutes,
-      gpuEnabled: c.compute.gpu_enabled,
-      gpuProviders: c.compute.providers,
+      // Nobody checks the owner's limit for GPU time when a session starts by itself.
+      gpu: c.compute.colab ? "none in automatic sessions. Do not try the colab tools; plan with the CPU only" : trustedGpu(c),
       generatedAt: new Date().toISOString(),
       trigger: "scheduled",
     }),

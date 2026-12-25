@@ -10,7 +10,7 @@ Research subjects (read-only references):
 
 # The sandbox
 
-- Linux container (Ubuntu, x86_64, CPU only, up to about 8 GB RAM and 10 GB disk), shared with the manager and other developers. Python 3.10-3.13 with numpy, Rust with cargo, git and ffmpeg are available. There is no GPU.
+- Linux container (Ubuntu, x86_64, CPU only, up to about 8 GB RAM and 10 GB disk), shared with the manager and other developers. Python 3.10-3.13 with numpy, Rust with cargo, git and ffmpeg are available. {{no_gpu}}
 - Work only in the directory the task names, normally `/workspace/exp/<EXP-id>/`. Put full results in `/mnt/session/outputs/<EXP-id>/`.
 - A single bash call is limited to about 5 minutes. Run anything longer in the background (`nohup ... > run.log 2>&1 &`) and split it into steps that save to disk. Wait for it with one command of up to 4 minutes at a time that returns as soon as the run finishes or fails, for example `for i in $(seq 48); do grep -qE 'DONE|Error' run.log && break; sleep 5; done; tail -3 run.log`. Do not leave longer gaps between commands: the sandbox may stop background work, and your whole context is then paid for again.
 - Anything that measures time or memory must have the machine to itself. Run it through the shared lock: `flock /workspace/bench.lock <command>`. Building and testing do not need the lock, but do not start heavy builds while someone else holds it.

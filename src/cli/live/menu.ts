@@ -56,6 +56,7 @@ export const PLACES = {
   /** In the menu of each agent. */
   skills: { menu: `${FLOORS} › an agent`, label: "Skills" },
   limits: { menu: MENUS.team, label: "Spending limits" },
+  gpu: { menu: MENUS.team, label: "GPU time" },
   rules: { menu: MENUS.team, label: "Rules for the team" },
   provision: { menu: MENUS.team, label: "Set up or update the team" },
   costs: { menu: MENUS.team, label: "Spending per session" },

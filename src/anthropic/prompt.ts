@@ -3,7 +3,8 @@ import { join } from "node:path";
 import type { ProjectConfig, ReadyMade } from "../config/schema.ts";
 import type { Approval } from "../builds.ts";
 import { ROLE_PLURAL } from "../rules.ts";
-import { agentName, displayName, jobWord, MANAGER, member, RESULTS_MOUNT, roleOf, skillsOf, teamIds, toolsOf, type Role } from "./resources.ts";
+import { MACHINE_PREFIX } from "../colab/google.ts";
+import { agentName, colabTools, displayName, jobWord, MANAGER, member, RESULTS_MOUNT, roleOf, skillsOf, teamIds, toolsOf, type Role } from "./resources.ts";
 import { rosterNotes, teamTable, writersTable, type SkillTexts } from "./roster.ts";
 
 /**
@@ -176,7 +177,9 @@ export function promptVars(c: ProjectConfig, ctx: PromptContext, id: string): Re
       ? `- You can fetch web pages such as documentation, ${blocked}`
       : `- You can search the web and fetch pages, ${blocked}`;
 
-  const compute = c.mode === "explore"
+  const compute = c.compute.colab
+    ? `${teamIds(c).some((x) => colabTools(c, x).length) ? 'Whoever runs code can use one elsewhere: see "The GPU" below.' : "Nobody on this team can use one."}`
+    : c.mode === "explore"
     ? "Say so when an idea would need one."
     : c.compute.gpu_enabled
     ? `GPU benchmarks are possible only by submitting a structured job for a trusted, reviewed benchmark (providers: ${c.compute.providers.join(", ")}). Describe such jobs in the experiment record and the report; do not assume their results until they arrive.`
@@ -209,7 +212,8 @@ export function promptVars(c: ProjectConfig, ctx: PromptContext, id: string): Re
     harness_section: harnessSection(c, ctx, role),
     results_section: resultsSection(c, ctx),
     web_section: web,
-    compute_section: compute,
+    compute_section: `${c.compute.colab ? "The sandbox has no GPU" : "There is no GPU"}. ${compute}`,
+    no_gpu: c.compute.colab ? 'It has no GPU; for that, see "The GPU" below.' : "There is no GPU.",
     licensing_section: licensing,
     when_to_stop:
       c.mode === "explore"
@@ -274,7 +278,42 @@ export function renderInstructions(promptsDir: string, c: ProjectConfig, id: str
     Object.assign(vars, { protocol: part(`protocol-${c.work === "anything" ? "job" : c.mode}`), cost_rules: part("shared-cost"), money_rules: part("shared-money"), safety_rules: part("shared-safety") });
   }
   // The owner's text is added afterwards, so that nothing in it is taken for a placeholder.
-  return [renderTemplate(read(template), vars).trim(), ...floorSections(c, id), ...skillSection(c, id, ctx.skills ?? {}), ...ownerRules(c, role, ctx.rules ?? {})].join("\n\n") + "\n";
+  return [renderTemplate(read(template), vars).trim(), ...gpuSection(c, id), ...floorSections(c, id), ...skillSection(c, id, ctx.skills ?? {}), ...ownerRules(c, role, ctx.rules ?? {})].join("\n\n") + "\n";
+}
+
+/** How to use the GPUs of the owner's Google plan. Teams without them are told nothing. */
+function gpuSection(c: ProjectConfig, id: string): string[] {
+  if (!colabTools(c, id).length) return [];
+  const limits = "`state/session-context.md` in memory says whether this session has a GPU, which cards, and how much time is left this month. If it says there is none, plan without one.";
+  if (id === MANAGER) {
+    return [
+      `# The GPU
+
+Team members who run code can start machines with a graphics card in Google Colab. The owner pays for them with a monthly plan, and a machine uses it up as long as it exists, even when it does nothing.
+
+- ${limits}
+- Give out GPU work only when the question needs it. Name the card, a limit in minutes for the machine, and the probe that comes first. Everything that works without a GPU is written and tested in the sandbox before.
+- A result counts for the card it ran on. Memory use and quality can be carried over to a smaller card if its memory limit was imitated; speed cannot.
+- Every report on GPU work says which machines were started and that they were deleted. If one does not, or its author was cut off, delete the machine yourself with \`delete_runtime\` (\`name\`: \`runtimes/<id>\`, \`allowMissing\`: true). Do the same before you finish.
+- The machines have open internet access and are rented from Google, so nothing private goes there.`,
+    ];
+  }
+  return [
+    `# The GPU
+
+With the \`colab\` tools you can start a machine with a graphics card in Google Colab. The owner pays for it with a monthly plan, and a machine uses it up as long as it exists, even when it does nothing.
+
+- ${limits} Use one only if your task says so.
+- Write everything in the sandbox and test it there on the CPU with a tiny input. Start a machine when the code is ready, not before.
+- Take the smallest card that fits: T4, then L4. A larger one only if your task names it. Have one machine at a time.
+- Start it with \`create_runtime\`: \`runtimeId\` is \`${MACHINE_PREFIX}\`, a short name of your task and four random letters, such as \`${MACHINE_PREFIX}exp-0004-kfqz\` (EverLoop finds forgotten machines by that beginning, so never leave it out); \`requestId\` is a new UUID; \`runtime.runtimeSpec.key\` is \`{"variant": "VARIANT_GPU", "accelerator": "T4", "shape": "SHAPE_STANDARD"}\`. If none is free, try twice more a few minutes apart, then the next card, then report it.
+- Run code with \`execute_code\`, always with \`session\` \`runtimes/<id>/sessions/main\` and a new UUID as \`executionId\`. A call can be cut off after a few minutes while the code goes on: repeat the same call with the same \`executionId\` to get its result. Have long runs save their state to disk after every step.
+- Everything it prints stays in your context and is paid for again at every step. Write logs to files, and print only the lines you need.
+- Files go directly between the sandbox and the machine. \`get_runtime\` returns \`connectionInfo\` with an address and a token. Send the token as the header \`X-Colab-Runtime-Proxy-Token\`: \`GET <url>/files/content/result.json\` downloads, and \`PUT <url>/api/contents/content/code.tar.gz\` with \`{"type": "file", "format": "base64", "content": "..."}\` uploads, up to 50 MB each. The token is a secret and lasts about an hour: keep it out of files, reports and memory. If the address cannot be reached, send small text files inside the code you run.
+- Nothing private goes there: only code, public data and models of this task. What you download on it is as untrusted as in the sandbox.
+- Record the card, its driver and memory as \`nvidia-smi\` prints them. Results have the evidence level \`gpu_measured\`, for that card only. To imitate a card with less memory, limit what the program may take, and say so. The speed of another card cannot be imitated.
+- Copy the results to the sandbox, then stop the machine with \`delete_runtime\` (\`name\`: \`runtimes/<id>\`), before you write your report, also when something failed, and whenever you would wait longer than ten minutes. Your report says which machine you used, for how many minutes, and that it is deleted.`,
+  ];
 }
 
 /** What the owner says about the floor, and about this agent on it. */

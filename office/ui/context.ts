@@ -11,7 +11,7 @@ export type View =
   | { at: "message"; id: string }
   | { at: "start" | "new-build" | "continue" | "read" | "updates" | "log" | "sessions" | "session" | "raise" | "wrap-up" | "stop" }
   | { at: "builds" | "research" | "ideas" | "topics" | "new-topic" | "team" | "costs" | "rules" | "automatic" | "tools" | "instructions" }
-  | { at: "floors" | "add-floor" | "models" | "limits" | "crew" | "hire" | "house-rules" | "floor-limit" | "close-floor" | "design" | "style" }
+  | { at: "floors" | "add-floor" | "models" | "limits" | "crew" | "hire" | "house-rules" | "floor-limit" | "close-floor" | "design" | "style" | "gpu" }
   | { at: "agent"; agent: string }
   | { at: "start-on"; topic: string }
   | { at: "continue-one"; session: string }
