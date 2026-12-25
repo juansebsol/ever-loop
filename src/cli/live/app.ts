@@ -24,7 +24,7 @@ import { activeTopic, addDirection, EXPLORATION_TOPIC, FEEDBACK_PATH, IDEAS_PATH
 import { capture, err, out } from "../ui.ts";
 import { previewOptions, requireTopic, resultsToken, writeBrief } from "../commands.ts";
 import { Activity, SESSION_EVENTS, THREAD_EVENTS } from "./activity.ts";
-import { floorsMenu, limitsMenu, skillsMenu, type Asking } from "./floors.ts";
+import { floorsMenu, limitsMenu, type Asking } from "./floors.ts";
 import { inMenu, MENUS, PLACES, type Command } from "./menu.ts";
 import type { Key, Terminal } from "./terminal.ts";
 import { clean, firstLine, fold, markdown, wrap } from "./text.ts";
@@ -828,7 +828,6 @@ export class LiveScreen {
     return [
       this.#floorsEntry(),
       entry("rules", "What each role must always do, such as which frameworks to use.", () => this.#rules()),
-      entry("skills", "Know-how that single agents look up when they need it, such as a house style with examples.", () => skillsMenu(this.#asking())),
       ...(this.#project ? [entry("provision", "Free. If something changed, it is also offered before a session starts.", () => this.#provision())] : []),
       { ...entry("limits", "What all floors together may spend in a day and in a month, and the most for one session.", () => limitsMenu(this.#asking())), hint: `${usdText(readLimits(this.#o.paths).dailyUsd)} a day`, gap: true },
       ...(this.#project ? [entry("costs", "Against your daily and monthly limits.", () => this.#output("Spending", ["costs", this.#name()]))] : []),
@@ -858,7 +857,6 @@ export class LiveScreen {
         this.#budgetAt = 0; // the team and the limits are read again
       },
       show: (id) => void this.#showSession(id),
-      open: (path) => this.#o.openPath(path),
     };
   }
 

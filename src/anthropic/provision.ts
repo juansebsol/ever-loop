@@ -10,7 +10,7 @@ import { syncLayout } from "../memory/layout.ts";
 import { readApproval } from "../builds.ts";
 import { readRules } from "../rules.ts";
 import { readDirection } from "../topics.ts";
-import { contentsOf, isReady, readSkill, requireSkill } from "../skills.ts";
+import { contentsOf, readSkill, requireSkill } from "../skills.ts";
 import { renderInstructions } from "./prompt.ts";
 import { attachmentOf, contentHash, pack, upload } from "./attachment.ts";
 import {
@@ -69,11 +69,11 @@ const allSkills = (c: LoadedProject["config"]) => [...new Set(agentIds(c).flatMa
 
 type SkillRef = Anthropic.Beta.Agents.BetaManagedAgentsSkillParams;
 
-/** The hash of what is in the folder of a skill of the owner now, or null if it is gone. */
+/** The hash of what is in the folder of a skill now, or null if it is gone. */
 const skillHash = (paths: Paths, id: string) => (readSkill(paths, id) ? contentHash(contentsOf(paths, id)) : null);
 
 /**
- * The skills of a team as the platform wants them, by their id here. Those of the owner are
+ * The skills of a team as the platform wants them, by their id here. They are
  * pinned to the version uploaded last, so an agent never changes without an update of its
  * team. One that has changed since gets a text no agent was made with, which makes the
  * agents that have it out of date.
@@ -81,7 +81,6 @@ const skillHash = (paths: Paths, id: string) => (readSkill(paths, id) ? contentH
 function skillRefs(paths: Paths, c: LoadedProject["config"], uploads: SkillUploads): Map<string, SkillRef> {
   return new Map(
     allSkills(c).map((id): [string, SkillRef] => {
-      if (isReady(id)) return [id, { type: "anthropic", skill_id: id }];
       const known = uploads[id];
       const current = known && known.sha256 === skillHash(paths, id);
       return [id, { type: "custom", skill_id: known?.skill_id ?? `<${id}, after upload>`, version: current ? known.version : "<new version, after upload>" }];
@@ -89,7 +88,7 @@ function skillRefs(paths: Paths, c: LoadedProject["config"], uploads: SkillUploa
   );
 }
 
-/** Send a skill of the owner to their account, as a new one or a new version of it. */
+/** Send a skill to the owner's account, as a new one or a new version of it. */
 async function uploadSkill(client: Anthropic, paths: Paths, id: string, known: SkillUploads[string] | undefined): Promise<{ skill_id: string; version: string }> {
   const { files } = requireSkill(paths, id);
   const { dir } = contentsOf(paths, id);
@@ -231,10 +230,9 @@ export async function provision(opts: ProvisionOptions): Promise<{ state: Projec
     }
   }
 
-  // 5. The owner's skills that somebody on the team has. All topics share them, so one may be there already.
+  // 5. The skills that somebody on the team has. All topics share them, so one may be there already.
   const uploads = readSkillUploads(paths);
   for (const id of allSkills(c)) {
-    if (isReady(id)) continue;
     requireSkill(paths, id);
     const resource = `skill ${id}`;
     const sha = skillHash(paths, id)!;

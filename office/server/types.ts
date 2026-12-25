@@ -109,10 +109,11 @@ export interface AgentInfo extends Kind {
 export interface SkillInfo {
   id: string;
   title: string;
-  /** When to use it. */
-  about: string;
-  /** Made by Anthropic. */
-  ready: boolean;
+  /** One of the groups that come with the list. */
+  group: string;
+  /** What it gives an agent, for the owner. */
+  what: string;
+  source: { by: string; url: string } | null;
   /** Whether it brings programs, which not everybody can run. */
   programs: boolean;
   /** Why it cannot be used, or null. */

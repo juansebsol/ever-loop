@@ -12,7 +12,7 @@ import { readFloor } from "../../src/floors.ts";
 import { addRule, listRules } from "../../src/rules.ts";
 import { setActiveTopic } from "../../src/topics.ts";
 import { fakeClient, fakeSession } from "../../tests/fake-client.ts";
-import { copyWorkspace } from "../../tests/helpers.ts";
+import { copyWorkspace, writeSkill } from "../../tests/helpers.ts";
 import { handler } from "../server/http.ts";
 import { Office } from "../server/office.ts";
 import type { Action } from "../server/actions.ts";
@@ -250,28 +250,24 @@ test("floors, agents and limits can be changed, and that sends nothing to Anthro
   assert.deepEqual(f.ops().filter((op) => /create|update|send/.test(op)), []);
 });
 
-test("skills are written, opened and given to agents, and that sends nothing to Anthropic", async (t) => {
+test("skills are turned on for an agent, and that sends nothing to Anthropic", async (t) => {
   const { act, ask, state, f, p } = await office(t);
   f.calls.length = 0;
-  const list = async () => (await ask("/api/list?name=skills")).body;
   const agent = async (id: string) => (await state()).building!.floors.find((x) => x.id === "websites")!.agents.find((a) => a.agent === id)!;
-  assert.deepEqual((await list()).skills.map((s: { id: string }) => s.id), ["xlsx", "docx", "pptx", "pdf"]);
-  assert.deepEqual((await list()).readers, ["researcher"]);
-  assert.match((await act({ action: "new-skill", name: "House style", about: "Texts", text: "" })).body.error, /when an agent should use it/);
-  const made = await act({ action: "new-skill", name: "House style", about: "Whenever you write a text that customers will read", text: "Short sentences." });
-  assert.equal(made.body.said, "The skill house-style is saved. Choose who should have it.");
-  assert.match(readFileSync(join(p.skills, "house-style", "SKILL.md"), "utf8"), /Short sentences\./);
-  assert.match((await act({ action: "new-skill", name: "House style", about: "Whenever you write a text", text: "" })).body.error, /already/);
+  assert.deepEqual((await ask("/api/list?name=skills")).body.skills, []);
+  writeSkill(p.root, "house-style", "Whenever you write a text that customers will read");
+  writeSkill(p.root, "charts", "Whenever numbers become a picture", { "draw.py": "print(1)" });
+  const { skills, groups, suits, readers } = (await ask("/api/list?name=skills")).body;
+  assert.deepEqual(skills.map((s: { id: string; programs: boolean }) => [s.id, s.programs]), [["charts", true], ["house-style", false]]);
+  assert.ok(Object.values(suits).every((id) => id === null || groups.some((g: { id: string }) => g.id === id)));
+  assert.deepEqual(readers, ["researcher"]);
 
   assert.deepEqual((await agent("designer")).skills, []);
-  assert.equal((await act({ action: "change-agent", floor: "websites", agent: "designer", skills: ["house-style", "pdf"] })).status, 200);
+  assert.equal((await act({ action: "change-agent", floor: "websites", agent: "designer", skills: ["house-style", "charts"] })).status, 200);
   assert.equal((await act({ action: "change-agent", floor: "websites", agent: "manager", skills: ["house-style"] })).status, 200);
-  assert.deepEqual([(await agent("designer")).skills, (await agent("manager")).skills], [["house-style", "pdf"], ["house-style"]]);
+  assert.deepEqual([(await agent("designer")).skills, (await agent("manager")).skills], [["charts", "house-style"], ["house-style"]]);
   assert.match((await act({ action: "change-agent", floor: "websites", agent: "tester", skills: ["nothing"] })).body.error, /there is no skill/i);
   assert.equal((await act({ action: "change-agent", floor: "websites", agent: "tester", skills: ["../rules"] })).status, 400);
-  assert.equal((await act({ action: "open-skill", skill: "../.env" })).status, 400);
-  assert.match((await act({ action: "open-skill", skill: "gone" })).body.error, /folder of this skill is gone/);
-  assert.equal((await act({ action: "open-skill", skill: "house-style" })).status, 200);
   await act({ action: "change-agent", floor: "websites", agent: "designer", skills: [] });
   assert.deepEqual((await agent("designer")).skills, []);
   assert.deepEqual(f.ops().filter((op) => /create|update|send/.test(op)), []);
@@ -338,7 +334,7 @@ test("errors name places in the menus, not commands to type", async (t) => {
 });
 
 test("everything the CLI can do has its place here", () => {
-  const code = ["Panel.tsx", "builds.tsx", "floors.tsx"].map((file) => readFileSync(join(import.meta.dirname, "../ui", file), "utf8")).join("");
+  const code = ["Panel.tsx", "builds.tsx", "floors.tsx", "skills.tsx"].map((file) => readFileSync(join(import.meta.dirname, "../ui", file), "utf8")).join("");
   // `build` is the menu itself, `results` shows the experiments, and the offline demo needs no office.
   const elsewhere = ["build", "results", "demo"];
   assert.deepEqual(Object.keys(PLACES).filter((key) => !elsewhere.includes(key) && !code.includes(`PLACES.${key}.`) && !code.includes(`PLACES["${key}"]`)), []);

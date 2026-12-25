@@ -24,7 +24,7 @@ import { listRules } from "../src/rules.ts";
 import { readState, writeState } from "../src/state.ts";
 import { createTopic, setActiveTopic } from "../src/topics.ts";
 import { fakeClient, fakeSession } from "./fake-client.ts";
-import { copyWorkspace } from "./helpers.ts";
+import { copyWorkspace, writeSkill } from "./helpers.ts";
 
 const MINE = { managed_by: "everloop", everloop_topic: "video-upscaling" };
 const say = (text: string) => [{ type: "text", text }];
@@ -145,6 +145,12 @@ test("every command is in the menus", async (t) => {
   for (const { terminal } of Object.values(screens)) await visit(terminal, []);
   writeState(screens.idle.p, "video-upscaling", { ...readState(screens.idle.p, "video-upscaling"), paused: true });
   await visit(screens.idle.terminal, []);
+  // Each agent has its own menu.
+  const { terminal: agent } = await screen(t, "idle");
+  for (const step of [MENUS.team, "Floors", "Research", "Its team", "Researcher"]) await agent.choose(step);
+  await agent.sees(/Thinking/);
+  seen[PLACES.skills.menu] = agent.text;
+
   // What can be done with one build is in the menu of that build.
   const { terminal: build } = await screen(t, "idle", plannedBuild);
   await build.choose(MENUS.builds);
@@ -678,41 +684,30 @@ test("floors: add one, hire somebody with a model and its price, and see who is 
   assert.ok(!f.ops().some((op) => /create|update|send/.test(op)), "nothing of this reaches the account");
 });
 
-test("skills: write one, give it to an agent and take it away again", async (t) => {
-  const { p, f, terminal, opened } = await screen(t, "idle");
+test("skills are turned on and off for one agent, in its own menu", async (t) => {
+  const { p, f, terminal } = await screen(t, "idle", async ({ root }) => {
+    writeSkill(root, "house-style", "Whenever you write a text that customers will read");
+    writeSkill(root, "charts", "Whenever numbers become a picture", { "draw.py": "print(1)" });
+  });
   await terminal.choose("Team and settings");
-  await terminal.choose("Skills");
-  await terminal.sees(/Excel +nobody has it/);
-  await terminal.choose("Write a new one");
-  await terminal.sees(/What is the skill called/);
-  terminal.type("House style");
-  terminal.press("return");
-  await terminal.sees(/When should an agent use it/);
-  terminal.type("Whenever you write a text that customers will read");
-  terminal.press("return");
-  await terminal.sees(/What does it say/);
-  terminal.press("return");
-  await terminal.sees(/house-style is there\. Choose who should have it/);
-  assert.deepEqual(opened, [join(p.skills, "house-style")], "an empty one is opened to be written");
-  await terminal.choose("Websites: Designer");
-  await terminal.sees(/Designer has the skill House style\. /);
-  assert.deepEqual(readFloor(p, "websites").agents.designer!.skills, ["house-style"]);
-  await terminal.sees(/Who has it +Designer \(Websites\)/);
-  await terminal.choose("Websites: Designer");
-  await terminal.sees(/Designer no longer has the skill House style/);
-  assert.equal(readFloor(p, "websites").agents.designer!.skills, undefined);
-
-  terminal.press("escape");
-  await terminal.sees(/House style +nobody has it/);
-  terminal.press("escape");
+  assert.doesNotMatch(terminal.text, /Skills/, "there is one place for them");
   await terminal.choose("Floors");
   await terminal.choose("Research");
   await terminal.choose("Its team");
   await terminal.choose("Researcher");
   await terminal.choose("Skills");
-  await terminal.choose("Excel");
-  await terminal.sees(/Researcher has the skill Excel, but cannot run the programs it brings/);
-  assert.deepEqual(readFloor(p, "research").agents.researcher!.skills, ["xlsx"]);
+  await terminal.sees(/Skills for Researcher/);
+  await terminal.choose("House style");
+  await terminal.sees(/House style is on for Researcher\. /);
+  await terminal.sees(/House style +on/);
+  assert.deepEqual(readFloor(p, "research").agents.researcher!.skills, ["house-style"]);
+  await terminal.choose("House style");
+  await terminal.sees(/House style is off for Researcher/);
+  assert.equal(readFloor(p, "research").agents.researcher!.skills, undefined);
+  await terminal.choose("Charts");
+  await terminal.sees(/On for +Researcher \(Research\)[\s\S]*this agent cannot run any/);
+  terminal.press("escape");
+  await terminal.sees(/Skills +1 on/);
   assert.ok(!f.ops().some((op) => /create|update|send/.test(op)), "nothing of this reaches the account");
 });
 

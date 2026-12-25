@@ -35,7 +35,7 @@ to a GitHub repository of yours, and remember what they learned for the next ses
 - **Building:** a website, an app or a tool from your description, tested by an agent that did not build it.
 - **Your own teams:** add a floor for marketing or anything else, and describe the agents you want on it.
 - **A model for each agent:** from Haiku 5.5 to Fable 5.2, with the prices beside the choice.
-- **Skills:** give an agent know-how of yours, such as a house style, or Anthropic's skills for Excel, Word, PowerPoint and PDF.
+- **Skills:** turn on know-how from specialists for each agent. 25 are included, for design, code, testing, marketing and research.
 - **Hard limits:** a cap for every session, and ceilings for the day and the month.
 - **Two ways to use it:** an office in your browser, or a screen in your terminal.
 - **Nothing to host:** between sessions nothing runs and nothing is charged.

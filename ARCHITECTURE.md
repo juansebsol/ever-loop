@@ -206,7 +206,7 @@ src/
   builds.ts                      new builds, their files, how far the team may go
   previews.ts                    a build's website on Vercel, to look at
   rules.ts                       the owner's rules for each role
-  skills.ts                      know-how for single agents: reading, checking, writing
+  skills.ts                      know-how for single agents: reading and checking
   github.ts                      read-only check of the results repository
   config/                        lab.yaml + everloop.yaml schema, loading, cron math
   budget/                        budget policy, preflight, spend ledger
@@ -221,7 +221,7 @@ floors/<floor>.yaml              one floor: its team, models and session limit
 office/                          the building in 3D in a browser, on trial
 prompts/                         instructions per role, session protocols, kickoff messages
 rules/<role>.md                  the owner's own rules, added to the instructions
-skills/<skill>/SKILL.md          know-how for single agents (there once the first is written)
+skills/<skill>/SKILL.md          know-how for single agents, copied from others (catalog.yaml: from whom)
 lab.yaml                         settings shared by all topics
 topics/<name>/everloop.yaml      one topic
 topics/<name>/memory-seed/       initial memory (backlog, literature, state)

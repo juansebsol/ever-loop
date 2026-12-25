@@ -19,7 +19,7 @@ As of 24 December 2026.
 | Designer and tester for builds, and your own rules for each role | done, used in the first build |
 | Previews: a build's website on Vercel, with a link | done, used for the first build |
 | Floors: teams of your own, a model per agent, several sessions at once | done, tried with a pretend account; not yet run against the API |
-| Skills for single agents: your own, or Anthropic's for Office files and PDF | done, tried with a pretend account; not yet run against the API |
+| Skills for single agents, 25 from public collections included | done, tried with a pretend account; not yet run against the API |
 | Results repository, published by the manager | done, used in the first session |
 | Persistent memory (store, layout, seed, local mirror) | done, used in the first session |
 | Manual session execution with native budget cap | done, used in the first session |

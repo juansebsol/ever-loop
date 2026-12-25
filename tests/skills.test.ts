@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { provision, renderAgentPrompt, staleResources, type Step } from "../src/anthropic/provision.ts";
 import { ROLES, runsPrograms } from "../src/anthropic/resources.ts";
@@ -8,10 +8,10 @@ import { createBuild } from "../src/builds.ts";
 import { loadProject } from "../src/config/load.ts";
 import { addAgent, addFloor, changeAgent, readFloor, whoHas } from "../src/floors.ts";
 import { paths, type Paths } from "../src/paths.ts";
-import { createSkill, listSkills, readSkill, requireSkill, SkillError, skillFolder } from "../src/skills.ts";
+import { listSkills, readSkill, requireSkill, SkillError, skillFolder } from "../src/skills.ts";
 import { readSkillUploads } from "../src/state.ts";
 import { fakeClient } from "./fake-client.ts";
-import { copyWorkspace, ROOT } from "./helpers.ts";
+import { copyWorkspace, ROOT, writeSkill } from "./helpers.ts";
 
 const ABOUT = "Whenever you write a text that customers read: how we sound";
 
@@ -24,43 +24,44 @@ function workspace(): { p: Paths; floor: string } {
   return { p, floor };
 }
 
-const put = (p: Paths, id: string, file: string, text: string) => {
-  mkdirSync(join(skillFolder(p, id), file, ".."), { recursive: true });
-  writeFileSync(join(skillFolder(p, id), file), text);
-};
+const CATALOG = `house-style:
+  title: House style
+  group: writing
+  what: How the bakery sounds
+  by: Somebody
+  url: https://github.com/somebody/skills/tree/0123456/house-style
+  license: MIT
+`;
 
-test("a skill written by the owner becomes a folder that the platform accepts", () => {
+test("a skill says what it gives and whose work it is, and the catalog puts them in order", () => {
   const { p } = workspace();
-  const s = createSkill(p, { name: "Häuser: our style", about: `${ABOUT}: "warm"\nand short`, text: "Say it in one sentence." });
-  assert.deepEqual([s.id, s.title, s.problem, s.programs], ["hauser-our-style", "Hauser our style", null, false]);
-  assert.equal(s.about, `${ABOUT}: "warm" and short`, "a colon and quotes survive");
-  assert.match(readFileSync(join(skillFolder(p, s.id), "SKILL.md"), "utf8"), /^---\nname: hauser-our-style\ndescription: .*\n---\n\n# Häuser: our style\n\nSay it in one sentence\.\n$/);
-  assert.throws(() => createSkill(p, { name: "hauser our STYLE", about: ABOUT }), /already a skill/);
-  assert.throws(() => createSkill(p, { name: "PDF", about: ABOUT }), /already a skill/);
-  assert.throws(() => createSkill(p, { name: "Claude tricks", about: ABOUT }), /cannot contain/);
-  assert.throws(() => createSkill(p, { name: "!!", about: ABOUT }), SkillError);
-  assert.throws(() => createSkill(p, { name: "Short", about: "texts" }), /say in a sentence/);
-  assert.throws(() => createSkill(p, { name: "Tags", about: "Use it for <b>every</b> text" }), /angle brackets/);
-  assert.equal(existsSync(skillFolder(p, "tags")), false, "nothing is left behind");
-  createSkill(p, { name: "Later", about: ABOUT });
-  assert.deepEqual(listSkills(p).map((x) => x.id), ["xlsx", "docx", "pptx", "pdf", "hauser-our-style", "later"]);
+  assert.deepEqual(listSkills(p), [], "there may be no folder at all");
+  writeSkill(p.root, "house-style", `${ABOUT}: "warm"\nand short`);
+  writeSkill(p.root, "another-one", "Something else");
+  writeFileSync(join(p.skills, "catalog.yaml"), CATALOG);
+  const [s, other] = listSkills(p);
+  assert.deepEqual([s!.id, s!.title, s!.group, s!.what, s!.source!.by, s!.programs, s!.problem], ["house-style", "House style", "writing", "How the bakery sounds", "Somebody", false, null]);
+  assert.equal(s!.about, `${ABOUT}: "warm" and short`, "agents decide by its own words");
+  assert.deepEqual([other!.title, other!.group, other!.what, other!.source], ["Another one", "other", "Something else", null], "a folder that is not in the catalog works too");
+  writeFileSync(join(p.skills, "catalog.yaml"), CATALOG.replace("writing", "cooking"));
+  assert.throws(() => listSkills(p), SkillError);
 });
 
 test("a folder that cannot be used says why, and is not given to anybody", () => {
   const { p, floor } = workspace();
-  const why = (id: string, text: string) => (put(p, id, "SKILL.md", text), readSkill(p, id)!.problem);
-  const head = (name: string, about = ABOUT) => `---\nname: ${name}\ndescription: ${about}\n---\nText\n`;
-  assert.equal(why("good", head("good", "Short words")), null);
-  assert.equal(why("windows", head("windows", "Short words").replaceAll("\n", "\r\n")), null);
-  assert.match(why("other", head("another", "Short words"))!, /calls it "another", but its folder "other"/);
+  const why = (id: string, text: string) => (writeSkill(p.root, id, "", { "SKILL.md": text }), readSkill(p, id)!.problem);
+  const head = (name: string, about = "Short words") => `---\nname: ${name}\ndescription: ${about}\n---\nText\n`;
+  assert.equal(why("good", head("good")), null);
+  assert.equal(why("windows", head("windows").replaceAll("\n", "\r\n")), null);
+  assert.match(why("other", head("another"))!, /calls it "another", but its folder "other"/);
   assert.match(why("plain", "# Only a text\n")!, /begin with a name and a description/);
   assert.match(why("colon", head("colon", "Use: it: often"))!, /needs quotes/);
   assert.match(why("long", head("long", "word ".repeat(300)))!, /1024 are allowed/);
-  put(p, "empty", "notes.md", "Text");
+  assert.match(why("tags", head("tags", "Use it for <b>every</b> text"))!, /angle brackets/);
+  mkdirSync(join(p.skills, "Claude tricks"));
+  assert.match(listSkills(p).find((s) => s.id === "Claude tricks")!.problem!, /name that is not allowed/);
+  rmSync(join(writeSkill(p.root, "empty", ABOUT, { "notes.md": "Text" }), "SKILL.md"));
   assert.match(readSkill(p, "empty")!.problem!, /no file SKILL\.md/);
-  put(p, "pdf", "SKILL.md", head("pdf"));
-  assert.equal(readSkill(p, "pdf")!.ready, true, "the ready-made one keeps its name");
-  assert.match(listSkills(p).find((s) => s.id === "pdf" && !s.ready)!.problem!, /another name/);
   assert.equal(readSkill(p, "../rules"), null);
 
   assert.throws(() => changeAgent(p, floor, "copywriter", { skills: ["other"] }), /cannot be used/);
@@ -70,10 +71,9 @@ test("a folder that cannot be used says why, and is not given to anybody", () =>
 
 test("only what belongs to a skill is uploaded, and programs are noticed", () => {
   const { p } = workspace();
-  createSkill(p, { name: "Charts", about: "Whenever numbers become a picture" });
+  writeSkill(p.root, "charts", "Whenever numbers become a picture");
   assert.equal(requireSkill(p, "charts").programs, false);
-  put(p, "charts", "scripts/draw.py", "print(1)");
-  for (const secret of [".env", "key.pem", ".DS_Store", "node_modules/x/index.js"]) put(p, "charts", secret, "secret");
+  writeSkill(p.root, "charts", "Whenever numbers become a picture", Object.fromEntries(["scripts/draw.py", ".env", "key.pem", ".DS_Store", "node_modules/x/index.js"].map((f) => [f, "secret"])));
   const s = requireSkill(p, "charts");
   assert.deepEqual([s.files, s.programs], [["SKILL.md", "scripts/draw.py"], true]);
   assert.deepEqual(ROLES.filter((r) => r !== "manager" && !runsPrograms({ like: r })), ["researcher"]);
@@ -95,9 +95,9 @@ test("an agent gets its skills with the update of its team, pinned to what was u
   await update();
   assert.equal("skills" in sent("copywriter"), false, "an agent without skills is made as before");
 
-  createSkill(p, { name: "House style", about: ABOUT, text: "Short sentences." });
-  put(p, "house-style", "examples/post.md", "Fresh bread at seven.");
-  changeAgent(p, floor, "copywriter", { skills: ["xlsx", "house-style", "xlsx"] });
+  const post = (text: string) => writeSkill(p.root, "house-style", ABOUT, { "examples/post.md": text });
+  post("Fresh bread at seven.");
+  changeAgent(p, floor, "copywriter", { skills: ["house-style", "house-style"] });
   assert.deepEqual(whoHas(p, "house-style"), [{ floor: "Social media", names: ["Copywriter"] }]);
   assert.deepEqual(staleResources(p, project()), ["manager", "copywriter"]);
   assert.deepEqual(await update(), ["upload skill house-style", "update copywriter", "update manager"]);
@@ -105,11 +105,11 @@ test("an agent gets its skills with the update of its team, pinned to what was u
   assert.deepEqual(Object.keys(upload), ["house-style/SKILL.md", "house-style/examples/post.md"], "all below one folder with its name");
   assert.match(upload["house-style/SKILL.md"], /Short sentences/);
   const first = readSkillUploads(p)["house-style"]!;
-  assert.deepEqual(sent("copywriter").skills, [{ type: "custom", skill_id: first.skill_id, version: first.version }, { type: "anthropic", skill_id: "xlsx" }]);
+  assert.deepEqual(sent("copywriter").skills, [{ type: "custom", skill_id: first.skill_id, version: first.version }]);
   assert.deepEqual(sent("manager").skills, []);
   assert.deepEqual(await update(), []);
 
-  put(p, "house-style", "examples/post.md", "Fresh bread at six.");
+  post("Fresh bread at six.");
   assert.deepEqual(staleResources(p, project()), ["copywriter"], "a change of one file reaches it too");
   f.calls.length = 0;
   await provision({ client: f.client, paths: p, project: project(), dryRun: true });
@@ -121,7 +121,7 @@ test("an agent gets its skills with the update of its team, pinned to what was u
   assert.equal(sent("copywriter").skills[0].version, second.version);
 
   f.versions.delete(second.skill_id); // deleted in the account
-  put(p, "house-style", "examples/post.md", "Fresh bread at five.");
+  post("Fresh bread at five.");
   await update();
   assert.notEqual(readSkillUploads(p)["house-style"]!.skill_id, first.skill_id);
 
@@ -134,7 +134,7 @@ test("an agent gets its skills with the update of its team, pinned to what was u
 test("another team that has the same skill gets the copy that is there", async () => {
   const { p, floor } = workspace();
   createBuild(p, { name: "summer-posts", goal: "Write a week of posts for a bakery that opens in July", floor });
-  createSkill(p, { name: "House style", about: ABOUT });
+  writeSkill(p.root, "house-style", ABOUT);
   changeAgent(p, floor, "manager", { skills: ["house-style"] });
   assert.equal(readFloor(p, floor).manager.model, "claude-opus-5-6");
   changeAgent(p, floor, "manager", { effort: "medium" });
@@ -146,7 +146,7 @@ test("another team that has the same skill gets the copy that is there", async (
 
 test("a skill whose folder is gone stops the update, but not the owner", async () => {
   const { p, floor } = workspace();
-  createSkill(p, { name: "House style", about: ABOUT });
+  writeSkill(p.root, "house-style", ABOUT);
   changeAgent(p, floor, "copywriter", { skills: ["house-style"] });
   const f = fakeClient();
   await provision({ client: f.client, paths: p, project: loadProject(p, "spring-posts") });
@@ -165,9 +165,9 @@ test("instructions say that skills count, and nobody else's change", () => {
   const text = (id: string) => renderAgentPrompt(p, loadProject(p, "spring-posts"), id);
   const before = [text("manager"), text("copywriter")];
   assert.doesNotMatch(before.join(), /# Your skills|Skills:/);
-  createSkill(p, { name: "House style", about: `${ABOUT} | always` });
+  writeSkill(p.root, "house-style", `${ABOUT} | always`);
   changeAgent(p, floor, "copywriter", { skills: ["house-style"] });
-  assert.match(text("copywriter"), /# Your skills[\s\S]*- `house-style`: Whenever you write[\s\S]*except those about money, safety and honest results[\s\S]*You cannot run the programs/);
+  assert.match(text("copywriter"), /# Your skills[\s\S]*- `house-style`: Whenever you write[\s\S]*the owner's rules and what[\s\S]* win over a skill[\s\S]*Nobody answers questions here[\s\S]*You cannot run the programs/);
   assert.match(text("manager"), /Skills: `house-style` \(Whenever you write a text that customers read: how we sound \/ always\)\. \|/, "one cell of the table");
   assert.match(text("manager"), /Give work that fits a skill to somebody who has it/);
   assert.doesNotMatch(text("manager"), /# Your skills/);
@@ -175,6 +175,13 @@ test("instructions say that skills count, and nobody else's change", () => {
   assert.deepEqual([text("manager"), text("copywriter")], before);
 });
 
-test("the skills in this repository can be used", () => {
-  for (const s of listSkills(paths(ROOT))) assert.equal(s.problem, null, s.id);
+test("every skill in this repository can be used, and says whose work it is", () => {
+  const all = listSkills(paths(ROOT));
+  assert.ok(all.length > 10);
+  for (const s of all) {
+    assert.equal(s.problem, null, s.id);
+    assert.match(s.source?.url ?? "", /^https:\/\/github\.com\/[^/]+\/[^/]+\/tree\/[0-9a-f]{40}\//, `${s.id}: it is a copy of one fixed version`);
+    assert.ok(s.files.some((f) => /^LICENSE/.test(f)), `${s.id}: its license belongs to it`);
+    assert.ok(s.what.length < 140, `${s.id}: one short sentence`);
+  }
 });

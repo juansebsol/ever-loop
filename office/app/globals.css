@@ -2605,6 +2605,65 @@ fieldset legend {
   line-height: 1.4;
 }
 
+/* The groups of skills. Those that suit an agent are open. */
+.skills {
+  gap: 0;
+}
+
+.skills > p {
+  margin-bottom: 12px;
+}
+
+.skills details {
+  border-top: 1px solid var(--line);
+}
+
+.skills summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 13px 0;
+  cursor: pointer;
+  list-style: none;
+}
+
+.skills summary::-webkit-details-marker {
+  display: none;
+}
+
+.skills summary small {
+  margin-left: auto;
+  color: var(--soft);
+  font-size: 13px;
+}
+
+.skills summary svg {
+  color: var(--soft);
+}
+
+.skills details[open] summary svg {
+  transform: rotate(180deg);
+}
+
+.skills details[open] {
+  padding-bottom: 15px;
+}
+
+.skills details label + label {
+  margin-top: 14px;
+}
+
+.skills label > span {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+}
+
+.skills label a {
+  color: var(--soft);
+  font-size: 13px;
+}
+
 .dollars {
   position: relative;
   display: block;

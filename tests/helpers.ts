@@ -1,4 +1,4 @@
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "yaml";
@@ -32,6 +32,16 @@ export function copyWorkspace(opts: { harness?: boolean } = {}): string {
     writeFileSync(topic, readFileSync(topic, "utf8").replace(/^harness:\n(  .*\n)+/m, ""));
   }
   return root;
+}
+
+/** A skill of your own, with other files if there are any. Returns its folder. */
+export function writeSkill(root: string, id: string, about: string, files: Record<string, string> = {}): string {
+  const dir = join(root, "skills", id);
+  for (const [file, text] of Object.entries({ "SKILL.md": `---\nname: ${id}\ndescription: ${JSON.stringify(about)}\n---\n\nShort sentences.\n`, ...files })) {
+    mkdirSync(join(dir, file, ".."), { recursive: true });
+    writeFileSync(join(dir, file), text);
+  }
+  return dir;
 }
 
 /** A real topic merged with its starter floor and lab.yaml, optionally modified. */

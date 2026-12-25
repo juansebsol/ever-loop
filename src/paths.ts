@@ -30,7 +30,7 @@ export interface Paths {
   prompts: string;
   /** The owner's own rules for each role. */
   rules: string;
-  /** The owner's own skills, one folder each. */
+  /** What agents can look up: one folder per skill, and whose they are. */
   skills: string;
   /** Local, git-ignored state: resource IDs, ledgers, local memory mirrors. */
   state: string;

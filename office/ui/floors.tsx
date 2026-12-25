@@ -452,7 +452,10 @@ export function FloorTeam({ floor }: { floor: FloorInfo }) {
                   {a.name}
                   {a.count > 1 && ` × ${a.count}`}
                 </b>
-                <small>{thinks(a)}</small>
+                <small>
+                  {thinks(a)}
+                  {a.skills.length > 0 && `, ${a.skills.length} skill${a.skills.length === 1 ? "" : "s"}`}
+                </small>
               </span>
               <Price model={a.model} />
             </button>

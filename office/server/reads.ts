@@ -10,7 +10,7 @@ import { isActive } from "../../src/anthropic/sessions.ts";
 import { agentIds, displayName, roleOf, ROLES, runsPrograms } from "../../src/anthropic/resources.ts";
 import { TEAMS } from "../../src/floors.ts";
 import { listRules, ROLE_PLURAL } from "../../src/rules.ts";
-import { listSkills } from "../../src/skills.ts";
+import { listSkills, SKILL_GROUPS, SUITS } from "../../src/skills.ts";
 import { readState } from "../../src/state.ts";
 import { activeTopic, EXPLORATION_TOPIC, FEEDBACK_PATH, IDEAS_PATH, orderIdeas, parseIdeas, parseMarks, readDirection } from "../../src/topics.ts";
 import type { Office } from "./office.ts";
@@ -173,9 +173,11 @@ const LISTS = {
 
   rules: async (o: Office) => ROLES.map((role) => ({ role, who: ROLE_PLURAL[role], rules: listRules(o.paths, role) })),
 
-  /** `readers`: the ready-made roles that cannot run programs. */
+  /** `suits`: the group that fits a role best. `readers`: the ready-made roles that cannot run programs. */
   skills: async (o: Office) => ({
-    skills: listSkills(o.paths).map(({ files: _, ...s }): SkillInfo => ({ ...s, about: clean(s.about), problem: s.problem && clean(s.problem) })),
+    skills: listSkills(o.paths).map(({ files: _, about: __, ...s }): SkillInfo => ({ ...s, what: clean(s.what), problem: s.problem && clean(s.problem) })),
+    groups: Object.entries(SKILL_GROUPS).map(([id, title]) => ({ id, title })),
+    suits: SUITS,
     readers: ROLES.filter((role) => role !== "manager" && !runsPrograms({ like: role })),
   }),
 

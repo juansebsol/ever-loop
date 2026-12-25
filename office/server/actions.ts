@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { answerBuild, continueSession, downloadOutputs, isActive, messageSession, raiseCap, startSession, stopSession, wrapUpRunning, WRAP_UP_USD } from "../../src/anthropic/sessions.ts";
@@ -12,7 +12,6 @@ import { changeLimits, closeFloorSafely } from "../../src/building.ts";
 import { ABILITIES, EFFORT_LEVELS, MODEL_IDS, READY_MADE, skillId } from "../../src/config/schema.ts";
 import { addAgent, addFloor, changeAgent, changeFloor, openFloor, readFloor, removeAgent, TEAMS, type TeamKind } from "../../src/floors.ts";
 import { addRule, ensureRules, listRules, removeRule } from "../../src/rules.ts";
-import { createSkill, skillFolder } from "../../src/skills.ts";
 import { ROLES } from "../../src/anthropic/resources.ts";
 import { readState } from "../../src/state.ts";
 import { activeTopic, addDirection, EXPLORATION_TOPIC, IDEAS_PATH, markIdea, parseIdeas } from "../../src/topics.ts";
@@ -66,8 +65,6 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("add-rule"), role: z.enum(ROLES), text: text(2000).min(1) }),
   z.object({ action: z.literal("remove-rule"), role: z.enum(ROLES), index: z.number().int().min(0), rule: z.string() }),
   z.object({ action: z.literal("open-rules"), role: z.enum(ROLES) }),
-  z.object({ action: z.literal("new-skill"), name: text(64).min(2, "give it a name first"), about: text(1024).min(10, "say in a sentence when an agent should use it"), text: text(100_000) }),
-  z.object({ action: z.literal("open-skill"), skill: skillId }),
   z.object({ action: z.literal("open-build-files"), build: name }),
   z.object({ action: z.literal("preview"), build: name }),
   z.object({ action: z.literal("open-preview"), build: name }),
@@ -219,18 +216,6 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       const file = ensureRules(paths, a.role);
       o.open(file);
       return `Opened ${file}`;
-    }
-
-    case "new-skill": {
-      const skill = createSkill(paths, { name: a.name, about: a.about, text: a.text });
-      return `The skill ${skill.id} is saved. Choose who should have it.`;
-    }
-
-    case "open-skill": {
-      const folder = skillFolder(paths, a.skill);
-      if (!existsSync(folder)) throw new Error("the folder of this skill is gone");
-      o.open(folder);
-      return `Opened ${folder}`;
     }
 
     case "open-build-files": {

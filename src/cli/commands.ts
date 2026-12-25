@@ -16,7 +16,7 @@ import { findModel, MODEL_NOTES, MODEL_PRICES, modelTitle } from "../anthropic/p
 import { buildingStatus, changeLimits, closeFloorSafely, readLimits, type FloorStatus } from "../building.ts";
 import { ABILITIES, EFFORT_LEVELS, READY_MADE, type Ability, type AgentSettings } from "../config/schema.ts";
 import { addAgent, addFloor, changeAgent, changeFloor, openFloor, readFloor, removeAgent, TEAMS, whoHas, WORK_TEXT, type AgentChanges, type Floor, type TeamKind } from "../floors.ts";
-import { createSkill, listSkills, readSkill, skillFolder } from "../skills.ts";
+import { listSkills, readSkill, SKILL_GROUPS } from "../skills.ts";
 import { approvalOf, codePlace, createBuild, pathFromInput } from "../builds.ts";
 import { checkResultsRepository } from "../github.ts";
 import { checkVercel, makePreview, openToAnyone, PreviewError, readPreview, vercelSettings, waitForPreview, type PreviewOptions } from "../previews.ts";
@@ -717,31 +717,23 @@ export async function cmdFloor(ctx: Ctx): Promise<void> {
   }
 }
 
-const SKILLS_USAGE = 'everloop skills | everloop skills new "NAME" --about "WHEN TO USE IT" [--text "WHAT IT SAYS"]';
-
 export async function cmdSkills(ctx: Ctx): Promise<void> {
-  const [sub, name, ...rest] = ctx.args;
-  if (sub === "new") {
-    const about = textFlag(ctx, "about");
-    if (!name || !about || rest.length) throw new UserError(`usage: ${SKILLS_USAGE}`);
-    const s = createSkill(ctx.paths, { name, about, text: textFlag(ctx, "text") });
-    out(`${mark.ok()} made the skill ${c.bold(s.id)}. Everything in ${skillFolder(ctx.paths, s.id)} belongs to it`);
-    out("Nobody has it yet. Give it to an agent, with all the skills it should have:");
-    return out(`  everloop floor change <floor> <agent> --skills ${s.id}`);
-  }
-  if (sub) throw new UserError(`usage: ${SKILLS_USAGE}`);
+  if (ctx.args.length) throw new UserError("usage: everloop skills");
   const all = listSkills(ctx.paths);
-  for (const [title, skills] of [["Your skills", all.filter((s) => !s.ready)], ["Ready-made by Anthropic", all.filter((s) => s.ready)]] as const) {
+  for (const [group, title] of Object.entries(SKILL_GROUPS)) {
+    const skills = all.filter((s) => s.group === group);
+    if (!skills.length) continue;
     heading(title);
     for (const s of skills) {
       const who = whoHas(ctx.paths, s.id).map((w) => `${w.names.join(", ")} (${w.floor})`);
-      out(`  ${c.bold(s.id)}  ${s.problem ? c.yellow(`cannot be used: ${s.problem}`) : s.about}`);
-      out(c.dim(`    ${who.length ? `${who.join("; ")}` : "nobody has it"}`));
+      out(`  ${c.bold(s.id)}  ${s.problem ? c.yellow(`cannot be used: ${s.problem}`) : s.what}`);
+      out(c.dim(`    ${[s.source && `by ${s.source.by}, ${s.source.url}`, who.length ? `on for ${who.join("; ")}` : ""].filter(Boolean).join(". ")}`));
     }
-    if (!skills.length) out(c.dim(`  none yet. Make one: everloop skills new "NAME" --about "WHEN TO USE IT"`));
     out();
   }
-  out(c.dim(`Yours are folders in ${ctx.paths.skills}. An agent works by what a skill says and can run its programs, so use only ones you wrote or have read.`));
+  if (!all.length) return out(`There are no skills in ${ctx.paths.skills}`);
+  out("Turn skills on for an agent, naming all it should have:");
+  out(`  everloop floor change <floor> <agent> --skills ${all[0]!.id}`);
 }
 
 export async function cmdModels(_ctx: Ctx): Promise<void> {

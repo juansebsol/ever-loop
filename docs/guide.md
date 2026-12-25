@@ -188,36 +188,35 @@ npm run everloop -- rules developer --add "No cookies without asking the visitor
 
 ## Skills
 
-A skill is know-how for single agents: how you write, how a launch is checked, how your
-reports look. Rules are always in an agent's mind, so they have to be short. A skill is
-opened only when a task needs it, so it can be long and bring examples, templates and
-programs.
+A skill is know-how from specialists that an agent looks up when a task needs it, such as
+how a design studio builds a page, with the programs to check it. Rules are always in an
+agent's mind, so they have to be short. A skill is opened only when it fits, so it can be long.
 
-- **Ready-made by Anthropic:** Excel, Word, PowerPoint and PDF.
-- **Your own:** a folder `skills/<name>/` with a `SKILL.md`, and any other files it needs.
+25 are included, for design, code, testing, writing and marketing, and research. They come
+from public collections on GitHub and work like the skills of Claude Code. You turn them on
+in one place, for each agent:
 
-In the office and in the live screen, "Skills" under "Team and settings" shows them all,
-writes a new one, and says who has it. You can also choose them on an agent's own page. As
-commands:
+- In the office: "Team and settings", "Agents and their models", then the agent.
+- In the live screen: "Team and settings", "Floors", the floor, "Its team", the agent, "Skills".
+
+Those that suit its job come first. As commands:
 
 ```bash
 npm run everloop -- skills                                       # all skills, and who has them
-npm run everloop -- skills new "House style" --about "Whenever you write a text that customers will read"
-npm run everloop -- floor change websites designer --skills house-style,pdf     # all it should have, or none
+npm run everloop -- floor change websites designer --skills design-taste-frontend,apple-design     # all it should have, or none
 ```
 
-- **The description decides.** Agents see only the name and the description until they open a
-  skill, so say when to use it. The manager sees who has which skill, and gives out the work
-  accordingly.
-- Skills outrank the other instructions, except those about money, safety and honest results.
-- They reach the team with its next update, which is free and offered before the next
-  session. So does every change to a file of a skill.
-- **Use only skills you wrote or have read.** An agent works by what a skill says and can run
-  its programs. Agents that cannot run programs, such as researchers, get nothing from the
-  ready-made ones; EverLoop says so when you choose one.
-- Your skills are uploaded to your Anthropic account, where everybody in the workspace can
-  see them. The folder is part of this repository, so put nothing secret in it. Deleting the
-  folder does not delete the copy in your account.
+- **Turn on only what fits.** Two skills that both lead a design, such as Taste and UI/UX Pro
+  Max, can contradict each other, so choose one of them.
+- The manager sees who has which skill, and gives out the work accordingly.
+- Your task, your rules and everything about money, safety and honest results win over a skill.
+- They reach the team with its next update, which is free and offered before the next session.
+- Agents that cannot run programs, such as researchers, can only read what a skill says.
+- A skill that is on is uploaded to your Anthropic account, where everybody in the workspace
+  can see it.
+
+[skills/README.md](../skills/README.md) says whose they are, what was changed in them, and how
+to add one.
 
 ## Results repository
 
@@ -264,7 +263,7 @@ outputs, which `npm run everloop -- sync` downloads.
 | `floors`, `floor` | All floors; one floor and its team: `new`, `set`, `hire`, `change`, `dismiss`, `close`, `open` |
 | `models`, `limits` | What each model costs; how much all floors together may spend |
 | `rules` | Your own rules for each role |
-| `skills` | Know-how for single agents: all of them, or `new` |
+| `skills` | All skills, and who has them |
 | `brief` | What one session did |
 | `report`, `status` | The whole topic; team, budget and recent sessions |
 | `experiments`, `results`, `memory` | Look at records and notes |

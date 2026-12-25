@@ -38,15 +38,6 @@ export type Work = (typeof WORK)[number];
 /** In the office. The ready-made ones have their own. */
 export const AGENT_COLORS = ["teal", "pink", "indigo", "olive", "rust", "slate"] as const;
 
-/** Skills made by Anthropic, by their id there. Their programs do the work. */
-export const READY_SKILLS = {
-  xlsx: { title: "Excel", about: "Reads, makes and changes spreadsheets" },
-  docx: { title: "Word", about: "Reads, makes and changes Word documents" },
-  pptx: { title: "PowerPoint", about: "Reads, makes and changes presentations" },
-  pdf: { title: "PDF", about: "Reads, makes, fills in and joins PDF files" },
-} as const;
-export type ReadySkill = keyof typeof READY_SKILLS;
-
 /** A floor has a desk for each of them, and the platform runs at most 25 at once. */
 export const MAX_PEOPLE = 12;
 
@@ -64,7 +55,7 @@ const hostname = z
 
 const thinks = { model: z.enum(MODEL_IDS), effort: z.enum(EFFORT_LEVELS) };
 
-/** One of `READY_SKILLS`, or the name of a folder in `skills/`. The platform allows no other names. */
+/** The name of a folder in `skills/`. The platform allows no other names. */
 export const skillId = z
   .string()
   .max(64)
