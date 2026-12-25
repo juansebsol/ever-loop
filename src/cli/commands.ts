@@ -11,11 +11,12 @@ import { createClient, credentialHint, describeApiError, sessionUrl } from "../a
 import { provision, renderAgentPrompt, seedMemory, staleResources } from "../anthropic/provision.ts";
 import { answerBuild, checkMoney, continueSession, downloadOutputs, isActive, messageSession, StartError, startSession, stopSession, watchSession, WRAP_UP_USD } from "../anthropic/sessions.ts";
 import { applySchedule, planSchedule, setPaused } from "../anthropic/deployments.ts";
-import { agentIds, displayName, member, modelOf, namesFor, redact, ROLES, teamIds, type Role } from "../anthropic/resources.ts";
+import { agentIds, displayName, member, modelOf, namesFor, redact, ROLES, runsPrograms, teamIds, type Role } from "../anthropic/resources.ts";
 import { findModel, MODEL_NOTES, MODEL_PRICES, modelTitle } from "../anthropic/pricing.ts";
 import { buildingStatus, changeLimits, closeFloorSafely, readLimits, type FloorStatus } from "../building.ts";
 import { ABILITIES, EFFORT_LEVELS, READY_MADE, type Ability, type AgentSettings } from "../config/schema.ts";
-import { addAgent, addFloor, changeAgent, changeFloor, openFloor, readFloor, removeAgent, TEAMS, WORK_TEXT, type AgentChanges, type Floor, type TeamKind } from "../floors.ts";
+import { addAgent, addFloor, changeAgent, changeFloor, openFloor, readFloor, removeAgent, TEAMS, whoHas, WORK_TEXT, type AgentChanges, type Floor, type TeamKind } from "../floors.ts";
+import { createSkill, listSkills, readSkill, skillFolder } from "../skills.ts";
 import { approvalOf, codePlace, createBuild, pathFromInput } from "../builds.ts";
 import { checkResultsRepository } from "../github.ts";
 import { checkVercel, makePreview, openToAnyone, PreviewError, readPreview, vercelSettings, waitForPreview, type PreviewOptions } from "../previews.ts";
@@ -597,8 +598,8 @@ export const FLOOR_USAGE = [
   'everloop floor set <id> [--name "NAME"] [--cap USD|none] [--about "WHAT EVERYBODY THERE MUST KNOW"]',
   "everloop floor close <id>",
   "everloop floor open <id>",
-  `everloop floor hire <id> "NAME" --job "WHAT IT DOES" [--can ${ABILITIES.join(",")}] | --role ${READY_MADE.join("|")}  [--model MODEL] [--effort LEVEL] [--count N]`,
-  'everloop floor change <id> <agent> [--model MODEL] [--effort LEVEL] [--count N] [--name "NAME"] [--job "TEXT"] [--can LIST]',
+  `everloop floor hire <id> "NAME" --job "WHAT IT DOES" [--can ${ABILITIES.join(",")}] | --role ${READY_MADE.join("|")}  [--model MODEL] [--effort LEVEL] [--count N] [--skills LIST]`,
+  'everloop floor change <id> <agent> [--model MODEL] [--effort LEVEL] [--count N] [--name "NAME"] [--job "TEXT"] [--can LIST] [--skills LIST|none]',
   "everloop floor dismiss <id> <agent>",
 ];
 
@@ -612,6 +613,7 @@ function agentFlags(ctx: Ctx): AgentChanges {
   const odd = can?.find((x) => !(ABILITIES as readonly string[]).includes(x));
   if (odd) throw new UserError(`--can takes ${ABILITIES.join(", ")}, separated by commas, or none; not "${odd}"`);
   const count = textFlag(ctx, "count");
+  const skills = textFlag(ctx, "skills")?.split(/[\s,]+/).filter((x) => x && x !== "none");
   const changes: AgentChanges = {
     name: textFlag(ctx, "name"),
     job: textFlag(ctx, "job"),
@@ -619,6 +621,7 @@ function agentFlags(ctx: Ctx): AgentChanges {
     effort: effort as AgentSettings["effort"] | undefined,
     can: can as Ability[] | undefined,
     count: count === undefined ? undefined : Number(count),
+    skills,
   };
   return Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined));
 }
@@ -640,6 +643,7 @@ function printFloor(f: Floor): void {
     ],
     { maxWidth: [16, 20, 5, 12, 8, 14, 60] },
   );
+  for (const a of [{ name: "Manager", ...f.manager }, ...Object.values(f.agents)]) if (a.skills?.length) out(`  Skills of ${a.name}: ${a.skills.join(", ")}`);
   out(c.dim("  Prices are for a million tokens, about 750,000 words. All models: everloop models"));
 }
 
@@ -650,6 +654,10 @@ export async function cmdFloor(ctx: Ctx): Promise<void> {
   };
   const p = ctx.paths;
   const later = () => out(c.dim("The team gets it with its next update, which is free and offered before its next session."));
+  const unused = (a: Pick<AgentSettings, "name" | "like" | "can" | "skills">) => {
+    const idle = (a.skills ?? []).filter((s) => readSkill(p, s)?.programs);
+    if (idle.length && !runsPrograms(a)) out(`${mark.warn()} ${idle.join(", ")} ${idle.length > 1 ? "bring" : "brings"} programs, and ${a.name} cannot run any`);
+  };
   switch (sub) {
     case undefined:
       throw new UserError(`usage:\n  ${FLOOR_USAGE.join("\n  ")}`);
@@ -688,13 +696,16 @@ export async function cmdFloor(ctx: Ctx): Promise<void> {
       const { name: _, ...flags } = agentFlags(ctx);
       const { floor, id: added } = addAgent(p, id!, { model: "claude-sonnet-5-6", effort: "medium", ...flags, name: agent!, like });
       out(`${mark.ok()} ${floor.agents[added]!.name} works on ${floor.name} now`);
+      unused(floor.agents[added]!);
       return later();
     }
-    case "change":
+    case "change": {
       wants(2);
-      changeAgent(p, id!, agent!, agentFlags(ctx));
+      const changed = changeAgent(p, id!, agent!, agentFlags(ctx)).agents[agent!];
       out(`${mark.ok()} saved`);
+      if (changed) unused(changed);
       return later();
+    }
     case "dismiss":
       wants(2);
       removeAgent(p, id!, agent!);
@@ -704,6 +715,33 @@ export async function cmdFloor(ctx: Ctx): Promise<void> {
       if (id) throw new UserError(`usage:\n  ${FLOOR_USAGE.join("\n  ")}`);
       return printFloor(readFloor(p, sub));
   }
+}
+
+const SKILLS_USAGE = 'everloop skills | everloop skills new "NAME" --about "WHEN TO USE IT" [--text "WHAT IT SAYS"]';
+
+export async function cmdSkills(ctx: Ctx): Promise<void> {
+  const [sub, name, ...rest] = ctx.args;
+  if (sub === "new") {
+    const about = textFlag(ctx, "about");
+    if (!name || !about || rest.length) throw new UserError(`usage: ${SKILLS_USAGE}`);
+    const s = createSkill(ctx.paths, { name, about, text: textFlag(ctx, "text") });
+    out(`${mark.ok()} made the skill ${c.bold(s.id)}. Everything in ${skillFolder(ctx.paths, s.id)} belongs to it`);
+    out("Nobody has it yet. Give it to an agent, with all the skills it should have:");
+    return out(`  everloop floor change <floor> <agent> --skills ${s.id}`);
+  }
+  if (sub) throw new UserError(`usage: ${SKILLS_USAGE}`);
+  const all = listSkills(ctx.paths);
+  for (const [title, skills] of [["Your skills", all.filter((s) => !s.ready)], ["Ready-made by Anthropic", all.filter((s) => s.ready)]] as const) {
+    heading(title);
+    for (const s of skills) {
+      const who = whoHas(ctx.paths, s.id).map((w) => `${w.names.join(", ")} (${w.floor})`);
+      out(`  ${c.bold(s.id)}  ${s.problem ? c.yellow(`cannot be used: ${s.problem}`) : s.about}`);
+      out(c.dim(`    ${who.length ? `${who.join("; ")}` : "nobody has it"}`));
+    }
+    if (!skills.length) out(c.dim(`  none yet. Make one: everloop skills new "NAME" --about "WHEN TO USE IT"`));
+    out();
+  }
+  out(c.dim(`Yours are folders in ${ctx.paths.skills}. An agent works by what a skill says and can run its programs, so use only ones you wrote or have read.`));
 }
 
 export async function cmdModels(_ctx: Ctx): Promise<void> {

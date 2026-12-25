@@ -77,6 +77,16 @@ export function toolsOf(c: ProjectConfig, id: string): ReadonlySet<string> {
   return new Set(role ? ROLE_TOOLS[role] : ["read", "glob", "grep", ...(member(c, id).can ?? []).flatMap((a) => ABILITY_TOOLS[a])]);
 }
 
+/** Whether an agent could use the programs of a skill. */
+export function runsPrograms(a: Pick<AgentSettings, "like" | "can"> | null): boolean {
+  return a === null || (a.like ? ROLE_TOOLS[a.like].includes("bash") : (a.can ?? []).includes("programs"));
+}
+
+/** The skills of somebody, by their ids. */
+export function skillsOf(c: ProjectConfig, id: string): string[] {
+  return (id === MANAGER ? c.team.manager.skills : member(c, id).skills) ?? [];
+}
+
 /** What the owner gives to a floor: a build where software is made, a job everywhere else. */
 export function jobWord(c: Pick<ProjectConfig, "work">): "build" | "job" {
   return c.work === "anything" ? "job" : "build";
@@ -221,7 +231,7 @@ function describe(c: ProjectConfig, id: string): string {
   return own.slice(0, 1200) + ((c.mode === "build" ? undefined : DESCRIPTIONS[role]) ?? BUILD_DESCRIPTIONS[role])(c);
 }
 
-export function buildAgentParams(c: ProjectConfig, id: string, systemPrompt: string, team: ProjectState["team"] = {}): AgentCreate {
+export function buildAgentParams(c: ProjectConfig, id: string, systemPrompt: string, team: ProjectState["team"] = {}, skills: NonNullable<AgentCreate["skills"]> = []): AgentCreate {
   const { model, effort } = modelOf(c, id);
   return {
     name: agentName(c, id),
@@ -229,6 +239,7 @@ export function buildAgentParams(c: ProjectConfig, id: string, systemPrompt: str
     model: { id: model, effort },
     system: systemPrompt,
     tools: [buildToolset(c, id)],
+    ...(skills.length ? { skills } : {}),
     ...(id === MANAGER ? { multiagent: buildTeam(c, team) } : {}),
     metadata: { [METADATA_KEYS.topic]: c.name, [METADATA_KEYS.role]: id, [METADATA_KEYS.managedBy]: "everloop" },
   };

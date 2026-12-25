@@ -9,6 +9,7 @@ How to use EverLoop, part by part. New here? Start with the
 - [Steering the research](#steering-the-research)
 - [Build something](#build-something), and [see the website](#see-the-website)
 - [Your rules for each role](#your-rules-for-each-role)
+- [Skills](#skills)
 - [Results repository](#results-repository)
 - [Commands](#commands)
 
@@ -185,6 +186,39 @@ npm run everloop -- rules developer --add "No cookies without asking the visitor
   the next session. A session that already started keeps the rules it began with.
 - The files are part of this repository. Rules you add are public if it is.
 
+## Skills
+
+A skill is know-how for single agents: how you write, how a launch is checked, how your
+reports look. Rules are always in an agent's mind, so they have to be short. A skill is
+opened only when a task needs it, so it can be long and bring examples, templates and
+programs.
+
+- **Ready-made by Anthropic:** Excel, Word, PowerPoint and PDF.
+- **Your own:** a folder `skills/<name>/` with a `SKILL.md`, and any other files it needs.
+
+In the office and in the live screen, "Skills" under "Team and settings" shows them all,
+writes a new one, and says who has it. You can also choose them on an agent's own page. As
+commands:
+
+```bash
+npm run everloop -- skills                                       # all skills, and who has them
+npm run everloop -- skills new "House style" --about "Whenever you write a text that customers will read"
+npm run everloop -- floor change websites designer --skills house-style,pdf     # all it should have, or none
+```
+
+- **The description decides.** Agents see only the name and the description until they open a
+  skill, so say when to use it. The manager sees who has which skill, and gives out the work
+  accordingly.
+- Skills outrank the other instructions, except those about money, safety and honest results.
+- They reach the team with its next update, which is free and offered before the next
+  session. So does every change to a file of a skill.
+- **Use only skills you wrote or have read.** An agent works by what a skill says and can run
+  its programs. Agents that cannot run programs, such as researchers, get nothing from the
+  ready-made ones; EverLoop says so when you choose one.
+- Your skills are uploaded to your Anthropic account, where everybody in the workspace can
+  see them. The folder is part of this repository, so put nothing secret in it. Deleting the
+  folder does not delete the copy in your account.
+
 ## Results repository
 
 One private repository for all topics and builds, for example `ever-loop-results`:
@@ -230,6 +264,7 @@ outputs, which `npm run everloop -- sync` downloads.
 | `floors`, `floor` | All floors; one floor and its team: `new`, `set`, `hire`, `change`, `dismiss`, `close`, `open` |
 | `models`, `limits` | What each model costs; how much all floors together may spend |
 | `rules` | Your own rules for each role |
+| `skills` | Know-how for single agents: all of them, or `new` |
 | `brief` | What one session did |
 | `report`, `status` | The whole topic; team, budget and recent sessions |
 | `experiments`, `results`, `memory` | Look at records and notes |

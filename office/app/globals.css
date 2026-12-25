@@ -2572,7 +2572,37 @@ fieldset legend {
   align-items: center;
   gap: 11px;
   width: max-content;
+  max-width: 100%;
   cursor: pointer;
+}
+
+.checks legend + label {
+  margin-top: 8px;
+}
+
+/* A long description wraps instead of making the panel wider. */
+.checks label:has(small) {
+  align-items: flex-start;
+  width: auto;
+}
+
+.checks label:has(small) input {
+  flex: none;
+  margin-top: 3px;
+}
+
+.checks label:has(:disabled) {
+  cursor: default;
+}
+
+.checks label small {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  color: var(--soft);
+  font-size: 13px;
+  line-height: 1.4;
 }
 
 .dollars {

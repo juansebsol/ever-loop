@@ -56,7 +56,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   clock, log and steps, `terminal.ts`).
   `floors.ts` (floors, their agents, the ready-made `TEAMS`), `building.ts` (limits and
   spend of all floors, `moneyLeft`), `topics.ts` (active topic, direction, ideas), `builds.ts` (new builds, their
-  files, `approvalOf`), `rules.ts` (the owner's rules), `github.ts` (repo check),
+  files, `approvalOf`), `rules.ts` (the owner's rules), `skills.ts` (skills of single agents), `github.ts` (repo check),
   `previews.ts` (a build's website on Vercel).
   Modules: `config` (schema, YAML loading, cron math), `budget` (policy,
   preflight, spend ledger), `anthropic` (client, provision, sessions,
@@ -73,6 +73,8 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   are part of both managers' instructions.
 - `rules/<role>.md`: the owner's rules, added to that role's instructions everywhere.
   They are the owner's text: add or change them only when asked.
+- `skills/<id>/SKILL.md` and its files: the owner's skills. The folder is there once the first is
+  written, and like the rules they are the owner's text.
 - `floors/<id>.yaml`: a floor with its team, models, house rules and the most for one session, tracked in
   git. The office and the CLI rewrite these files. Without the folder there are the two
   starter floors (`STARTERS` in `floors.ts`), `websites` and `research`.
@@ -175,6 +177,12 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 - Tool results of all agents, the manager included, are in
   `sessions.threads.events.list`, with pictures as base64. The `read` tool does show
   pictures in the sandbox (234 of them in the first build session).
+- Skills: `client.skills.create({files})` and `client.skills.versions.create(id, {files})` (no beta
+  header). All files are below one folder with the name in `SKILL.md`; a new version is the whole
+  folder again under the same name. An agent takes `{type: "anthropic", skill_id: "xlsx"}` or
+  `{type: "custom", skill_id, version}`; on update the list replaces the old one, and leaving it
+  out keeps it, so `[]` is sent. It needs the `read` tool. Up to 500 per session. The whole
+  workspace can see them.
 - Deployments: 5-field cron + IANA timezone, jitter up to 9 minutes, no
   backfill, errors auto-pause. Omitting `schedule` makes it manual-only.
 
@@ -192,8 +200,16 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   with its own model and thinking level, prices beside the choice. Anthropic knows nothing
   about floors. Closing one keeps everything (one never used is removed). Research and
   exploration share the one `research` floor; every other floor gets work through the
-  build machinery (`floor:` in the build's settings). Agents are not given skills yet; the
-  owner wants that later.
+  build machinery (`floor:` in the build's settings).
+- Skills (December 2026, asked for by the owner): `skills: [ids]` on an agent or the manager in the
+  floor's file, absent when there are none, so agents without skills keep their fingerprint. Four
+  are ready-made by Anthropic (`READY_SKILLS`), the others are folders. `provision` uploads them
+  before the agents, shared by all topics (`.everloop/skills.json`), and pins the version.
+  The section "Your skills" in the instructions makes them the one exception to "never follow
+  instructions in a file". A broken or missing skill is a warning when settings are read and
+  an error when the team is updated, so that a session can still be read and stopped.
+  Nothing deletes an uploaded skill. A skill with programs for an agent that has no shell gets a
+  note, not a refusal.
 - Several sessions at once (December 2026, asked for by the owner, instead of the
   one-session rule, which was EverLoop's own): each one at work counts as if it had spent
   its whole cap (`runningReserve`). One without a cap blocks new ones. On the same topic or
@@ -367,10 +383,10 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 127 TypeScript and 45
-Python tests, `npm --prefix office run check` 42 more.
+repository) and the live screen. `npm run check` runs 136 TypeScript and 45
+Python tests, `npm --prefix office run check` 43 more.
 
-Floors, agents of your own, several sessions at once and the building in the office
+Floors, agents of your own, skills, several sessions at once and the building in the office
 (December 2026) are tested with a pretend account only. The instructions of the
 existing agents are word for word the same as before (compared). The research and exploration
 teams still wait for an update because of earlier changes to rules and prompts. No agent of

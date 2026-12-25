@@ -1,5 +1,5 @@
 import {
-  Activity, BookMarked, Bot, Building2, CalendarClock, CalendarCheck, CircleDollarSign, CirclePause, CirclePlay, ClipboardCheck, Compass, Cpu, DollarSign, DoorClosed, Download, Eye, FileText, FlaskConical, FolderOpen, Gauge, HeartPulse, History, KeyRound, Lightbulb, ListChecks,
+  Activity, BookMarked, BookOpenText, Bot, Building2, CalendarClock, CalendarCheck, CircleDollarSign, CirclePause, CirclePlay, ClipboardCheck, Compass, Cpu, DollarSign, DoorClosed, Download, Eye, FileText, FlaskConical, FolderOpen, Gauge, HeartPulse, History, KeyRound, Lightbulb, ListChecks,
   MapPin, MessageCircle, NotebookText, Monitor, MonitorPlay, OctagonX, PackageCheck, Palette, PersonStanding, Plus, RefreshCw, RotateCw, ScrollText, Search, Signpost, SquarePen, TrendingUp, Users, Wrench,
 } from "lucide-react";
 import { useState } from "react";
@@ -16,6 +16,7 @@ import { doingOf } from "./Office.tsx";
 import { Picture } from "./Picture.tsx";
 import { Preview } from "./Preview.tsx";
 import { ScreenView } from "./Screen.tsx";
+import { NewSkill, Skills, SkillView } from "./skills.tsx";
 
 const WRAP_UP_USD = 2;
 
@@ -40,6 +41,8 @@ const TITLES: Partial<Record<View["at"], string>> = {
   team: MENUS.team,
   costs: PLACES.costs.label,
   rules: PLACES.rules.label,
+  skills: PLACES.skills.label,
+  "new-skill": "Write a skill",
   automatic: MENUS.automatic,
   "schedule-on": PLACES["schedule --apply"].label,
   tools: MENUS.tools,
@@ -70,6 +73,7 @@ export function titleOf(view: View, { state, floor }: OfficeTools): string {
     case "agent":
       return floor?.agents.find((a) => a.agent === view.agent)?.name ?? "";
     case "page":
+    case "skill":
       return view.title;
     case "person":
       return view.name;
@@ -231,6 +235,7 @@ export function Panel({ view }: { view: View }) {
               { label: "Building design", hint: DESIGNS[design].name, icon: Palette, about: "How the building looks from outside.", onChoose: () => go({ at: "design" }) },
               { label: "How the team looks", hint: STYLES[style].name, icon: PersonStanding, about: "Film characters, art toys, wooden figures or robots, on every floor.", onChoose: () => go({ at: "style" }) },
               { label: PLACES.rules.label, icon: ListChecks, about: "What each role must always do on every floor, such as which frameworks to use.", onChoose: () => go({ at: "rules" }) },
+              { label: PLACES.skills.label, icon: BookOpenText, about: "Know-how that single agents look up when they need it, such as a house style with examples.", onChoose: () => go({ at: "skills" }) },
               { label: PLACES.limits.label, hint: state.building ? `${usdShort(state.building.dailyUsd)} a day` : undefined, icon: Gauge, about: "What all floors together may spend in a day and in a month, and the most for one session.", onChoose: () => go({ at: "limits" }) },
               { label: PLACES.costs.label, icon: DollarSign, about: "Against your daily and monthly limits.", onChoose: () => go({ at: "costs" }) },
               topic !== undefined && { label: MENUS.automatic, icon: CalendarClock, about: "Research that starts without you. Off unless you turn it on.", onChoose: () => go({ at: "automatic" }) },
@@ -270,6 +275,12 @@ export function Panel({ view }: { view: View }) {
       return <Rules />;
     case "rules-of":
       return <RulesOf role={view.role as Role} />;
+    case "skills":
+      return <Skills />;
+    case "skill":
+      return <SkillView id={view.id} />;
+    case "new-skill":
+      return <NewSkill />;
     case "automatic":
       return (
         topic !== undefined && (

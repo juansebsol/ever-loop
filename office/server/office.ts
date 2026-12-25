@@ -343,8 +343,8 @@ export class Office {
 
   #floorInfo({ floor, projects, atWork, spend }: FloorStatus): FloorInfo {
     const agents: AgentInfo[] = [
-      { agent: MANAGER, role: MANAGER, color: null, name: "Manager", job: null, can: [], count: 1, ...floor.manager },
-      ...Object.entries(floor.agents).map(([id, a]) => ({ ...kindOf(floor, id), name: a.name, job: a.job ?? null, can: a.can ?? [], count: a.count, model: a.model, effort: a.effort })),
+      { agent: MANAGER, role: MANAGER, color: null, name: "Manager", job: null, can: [], count: 1, ...floor.manager, skills: floor.manager.skills ?? [] },
+      ...Object.entries(floor.agents).map(([id, a]) => ({ ...kindOf(floor, id), name: a.name, job: a.job ?? null, can: a.can ?? [], count: a.count, model: a.model, effort: a.effort, skills: a.skills ?? [] })),
     ];
     return {
       id: floor.id,

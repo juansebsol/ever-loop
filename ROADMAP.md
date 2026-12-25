@@ -19,6 +19,7 @@ As of 24 December 2026.
 | Designer and tester for builds, and your own rules for each role | done, used in the first build |
 | Previews: a build's website on Vercel, with a link | done, used for the first build |
 | Floors: teams of your own, a model per agent, several sessions at once | done, tried with a pretend account; not yet run against the API |
+| Skills for single agents: your own, or Anthropic's for Office files and PDF | done, tried with a pretend account; not yet run against the API |
 | Results repository, published by the manager | done, used in the first session |
 | Persistent memory (store, layout, seed, local mirror) | done, used in the first session |
 | Manual session execution with native budget cap | done, used in the first session |
@@ -57,7 +58,6 @@ As of 24 December 2026.
 
 ## Phase 5: more for the floors
 
-- Skills for single agents, such as a house style for the copywriter.
 - Floors that hand work to each other: research writes a brief, marketing uses it.
 - Notifications through a serverless webhook receiver if polling stops being
   enough.

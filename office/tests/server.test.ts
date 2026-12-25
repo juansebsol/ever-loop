@@ -250,6 +250,33 @@ test("floors, agents and limits can be changed, and that sends nothing to Anthro
   assert.deepEqual(f.ops().filter((op) => /create|update|send/.test(op)), []);
 });
 
+test("skills are written, opened and given to agents, and that sends nothing to Anthropic", async (t) => {
+  const { act, ask, state, f, p } = await office(t);
+  f.calls.length = 0;
+  const list = async () => (await ask("/api/list?name=skills")).body;
+  const agent = async (id: string) => (await state()).building!.floors.find((x) => x.id === "websites")!.agents.find((a) => a.agent === id)!;
+  assert.deepEqual((await list()).skills.map((s: { id: string }) => s.id), ["xlsx", "docx", "pptx", "pdf"]);
+  assert.deepEqual((await list()).readers, ["researcher"]);
+  assert.match((await act({ action: "new-skill", name: "House style", about: "Texts", text: "" })).body.error, /when an agent should use it/);
+  const made = await act({ action: "new-skill", name: "House style", about: "Whenever you write a text that customers will read", text: "Short sentences." });
+  assert.equal(made.body.said, "The skill house-style is saved. Choose who should have it.");
+  assert.match(readFileSync(join(p.skills, "house-style", "SKILL.md"), "utf8"), /Short sentences\./);
+  assert.match((await act({ action: "new-skill", name: "House style", about: "Whenever you write a text", text: "" })).body.error, /already/);
+
+  assert.deepEqual((await agent("designer")).skills, []);
+  assert.equal((await act({ action: "change-agent", floor: "websites", agent: "designer", skills: ["house-style", "pdf"] })).status, 200);
+  assert.equal((await act({ action: "change-agent", floor: "websites", agent: "manager", skills: ["house-style"] })).status, 200);
+  assert.deepEqual([(await agent("designer")).skills, (await agent("manager")).skills], [["house-style", "pdf"], ["house-style"]]);
+  assert.match((await act({ action: "change-agent", floor: "websites", agent: "tester", skills: ["nothing"] })).body.error, /there is no skill/i);
+  assert.equal((await act({ action: "change-agent", floor: "websites", agent: "tester", skills: ["../rules"] })).status, 400);
+  assert.equal((await act({ action: "open-skill", skill: "../.env" })).status, 400);
+  assert.match((await act({ action: "open-skill", skill: "gone" })).body.error, /folder of this skill is gone/);
+  assert.equal((await act({ action: "open-skill", skill: "house-style" })).status, 200);
+  await act({ action: "change-agent", floor: "websites", agent: "designer", skills: [] });
+  assert.deepEqual((await agent("designer")).skills, []);
+  assert.deepEqual(f.ops().filter((op) => /create|update|send/.test(op)), []);
+});
+
 test("a floor with work on it is closed, not removed, and never while somebody is there", async (t) => {
   const { act, state, f, o } = await office(t);
   await act({ action: "new-build", name: "bakery", goal: "A small website for a bakery.", askFirst: false });

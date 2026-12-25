@@ -1,6 +1,9 @@
 import type { ProjectConfig, ReadyMade } from "../config/schema.ts";
 import { MODEL_PRICES, modelTitle } from "./pricing.ts";
-import { agentName, displayName, member, roleOf, teamIds, toolsOf } from "./resources.ts";
+import { agentName, displayName, member, roleOf, skillsOf, teamIds, toolsOf } from "./resources.ts";
+
+/** What each skill is for, by its id. */
+export type SkillTexts = Record<string, string>;
 
 /**
  * The parts of the manager's instructions that depend on who is on the floor:
@@ -50,12 +53,18 @@ function whatFor(c: ProjectConfig, id: string): string {
   return `${job ? `${clipped(cell(job), 400)} ` : ""}${(c.mode === "build" ? FOR_BUILDS : FOR_RESEARCH)[role]}${cost}`;
 }
 
-export function teamTable(c: ProjectConfig): string {
+/** So that the manager gives a task to somebody who knows how. */
+function knows(c: ProjectConfig, id: string, about: SkillTexts): string {
+  const skills = skillsOf(c, id).map((s) => `\`${s}\`${about[s] ? ` (${clipped(cell(about[s]), 200).replace(/\.$/, "")})` : ""}`);
+  return skills.length ? ` Skills: ${skills.join("; ")}.` : "";
+}
+
+export function teamTable(c: ProjectConfig, about: SkillTexts = {}): string {
   const ids = teamIds(c);
   if (!ids.length) return "You work alone: there is nobody to call. Where these instructions give work to others, do it yourself, one piece after the other. Be as strict with your own work as you would be with somebody else's.";
   return `| Agent to call | At most at once | For |
 |---|---|---|
-${ids.map((id) => `| \`${agentName(c, id)}\` | ${member(c, id).count} | ${whatFor(c, id)} |`).join("\n")}`;
+${ids.map((id) => `| \`${agentName(c, id)}\` | ${member(c, id).count} | ${whatFor(c, id)}${knows(c, id, about)} |`).join("\n")}`;
 }
 
 export function writersTable(c: ProjectConfig, dir: string): string {
@@ -111,5 +120,6 @@ export function rosterNotes(c: ProjectConfig): string {
   }
   const twice = [...new Set(ids.map((id) => roleOf(c, id)).filter((r, i, all) => r && all.indexOf(r) !== i))];
   if (twice.length) notes.push(`There is more than one kind of ${twice.join(" and ")}. Give the simple parts to the cheaper one, and what is hard or cannot go wrong to the other.`);
+  if (ids.some((id) => skillsOf(c, id).length)) notes.push("A skill is know-how the owner gave to an agent. Give work that fits a skill to somebody who has it. They look it up themselves, so do not explain it in the task; only name it when they could overlook it.");
   return notes.map((n) => `\n- ${n}`).join("");
 }

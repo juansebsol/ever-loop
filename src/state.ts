@@ -58,6 +58,24 @@ export function writeState(p: Paths, project: string, state: ProjectState): void
   renameSync(tmp, file);
 }
 
+const uploadsSchema = z.record(z.string(), z.object({ skill_id: z.string(), version: z.string(), sha256: z.string(), uploaded_at: z.string() }));
+
+/** The skills in the owner's account, by their folder in `skills/`. All topics share them. */
+export type SkillUploads = z.infer<typeof uploadsSchema>;
+
+const uploadsPath = (p: Paths) => join(p.state, "skills.json");
+
+export function readSkillUploads(p: Paths): SkillUploads {
+  return existsSync(uploadsPath(p)) ? uploadsSchema.parse(JSON.parse(readFileSync(uploadsPath(p), "utf8"))) : {};
+}
+
+export function writeSkillUploads(p: Paths, uploads: SkillUploads): void {
+  mkdirSync(p.state, { recursive: true });
+  const tmp = `${uploadsPath(p)}.tmp`;
+  writeFileSync(tmp, JSON.stringify(uploads, null, 2) + "\n");
+  renameSync(tmp, uploadsPath(p));
+}
+
 /** State of every topic that has any, including topics whose folder was removed. */
 export function readAllStates(p: Paths): Array<{ topic: string; state: ProjectState }> {
   const dir = join(p.state, "topics");

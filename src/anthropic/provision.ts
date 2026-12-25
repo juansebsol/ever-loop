@@ -1,14 +1,16 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
+import { NotFoundError, toFile } from "@anthropic-ai/sdk";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { LoadedProject } from "../config/load.ts";
 import type { Paths } from "../paths.ts";
-import { readState, writeState, type ProjectState } from "../state.ts";
+import { readSkillUploads, readState, writeSkillUploads, writeState, type ProjectState, type SkillUploads } from "../state.ts";
 import { RemoteMemoryBackend, type MemoryBackend } from "../memory/backend.ts";
 import { syncLayout } from "../memory/layout.ts";
 import { readApproval } from "../builds.ts";
 import { readRules } from "../rules.ts";
 import { readDirection } from "../topics.ts";
+import { contentsOf, isReady, readSkill, requireSkill } from "../skills.ts";
 import { renderInstructions } from "./prompt.ts";
 import { attachmentOf, contentHash, pack, upload } from "./attachment.ts";
 import {
@@ -21,6 +23,7 @@ import {
   MANAGER,
   RESULTS_MOUNT,
   ROLES,
+  skillsOf,
   teamIds,
 } from "./resources.ts";
 
@@ -57,7 +60,50 @@ export function renderAgentPrompt(paths: Paths, project: LoadedProject, id: stri
     attachmentPath: attachmentOf(paths, project) ? `/mnt/session/uploads${attachmentMount(c)}` : null,
     resultsMountPath: c.results_repository ? RESULTS_MOUNT : null,
     rules: Object.fromEntries(ROLES.map((r) => [r, readRules(paths, r)])),
+    skills: Object.fromEntries(allSkills(c).map((s) => [s, readSkill(paths, s)?.about ?? ""])),
   });
+}
+
+/** Everything somebody on the team has. */
+const allSkills = (c: LoadedProject["config"]) => [...new Set(agentIds(c).flatMap((id) => skillsOf(c, id)))].sort();
+
+type SkillRef = Anthropic.Beta.Agents.BetaManagedAgentsSkillParams;
+
+/** The hash of what is in the folder of a skill of the owner now, or null if it is gone. */
+const skillHash = (paths: Paths, id: string) => (readSkill(paths, id) ? contentHash(contentsOf(paths, id)) : null);
+
+/**
+ * The skills of a team as the platform wants them, by their id here. Those of the owner are
+ * pinned to the version uploaded last, so an agent never changes without an update of its
+ * team. One that has changed since gets a text no agent was made with, which makes the
+ * agents that have it out of date.
+ */
+function skillRefs(paths: Paths, c: LoadedProject["config"], uploads: SkillUploads): Map<string, SkillRef> {
+  return new Map(
+    allSkills(c).map((id): [string, SkillRef] => {
+      if (isReady(id)) return [id, { type: "anthropic", skill_id: id }];
+      const known = uploads[id];
+      const current = known && known.sha256 === skillHash(paths, id);
+      return [id, { type: "custom", skill_id: known?.skill_id ?? `<${id}, after upload>`, version: current ? known.version : "<new version, after upload>" }];
+    }),
+  );
+}
+
+/** Send a skill of the owner to their account, as a new one or a new version of it. */
+async function uploadSkill(client: Anthropic, paths: Paths, id: string, known: SkillUploads[string] | undefined): Promise<{ skill_id: string; version: string }> {
+  const { files } = requireSkill(paths, id);
+  const { dir } = contentsOf(paths, id);
+  // The platform tells the files apart by their path, which has to begin with one folder for all.
+  const body = { files: await Promise.all(files.map((f) => toFile(readFileSync(join(dir, f)), `${id}/${f}`))) };
+  if (known) {
+    try {
+      return { skill_id: known.skill_id, version: (await client.skills.versions.create(known.skill_id, body)).id };
+    } catch (e) {
+      if (!(e instanceof NotFoundError)) throw e; // it was deleted in the account, so it is made again
+    }
+  }
+  const skill = await client.skills.create(body);
+  return { skill_id: skill.id, version: skill.latest_version_id };
 }
 
 /** Files under topics/<name>/memory-seed/ are copied into memory once (never overwritten). */
@@ -102,8 +148,10 @@ export function staleResources(paths: Paths, project: LoadedProject): string[] {
   if (state.pushed.environment !== fingerprint(buildEnvironmentParams(c))) stale.push("environment");
   const attached = attachmentOf(paths, project);
   if (attached && state.harness?.sha256 !== contentHash(attached)) stale.push(attached.kind);
+  const refs = skillRefs(paths, c, readSkillUploads(paths));
   for (const id of agentIds(c)) {
-    if (state.pushed[id] !== fingerprint(buildAgentParams(c, id, renderAgentPrompt(paths, project, id), state.team))) stale.push(id);
+    const skills = skillsOf(c, id).map((s) => refs.get(s)!);
+    if (state.pushed[id] !== fingerprint(buildAgentParams(c, id, renderAgentPrompt(paths, project, id), state.team, skills))) stale.push(id);
   }
   return stale;
 }
@@ -183,11 +231,29 @@ export async function provision(opts: ProvisionOptions): Promise<{ state: Projec
     }
   }
 
-  // 5. The team first, then the manager, whose definition pins the team's versions.
+  // 5. The owner's skills that somebody on the team has. All topics share them, so one may be there already.
+  const uploads = readSkillUploads(paths);
+  for (const id of allSkills(c)) {
+    if (isReady(id)) continue;
+    requireSkill(paths, id);
+    const resource = `skill ${id}`;
+    const sha = skillHash(paths, id)!;
+    const known = uploads[id];
+    if (known?.sha256 === sha) step({ resource, action: "unchanged", id: known.skill_id });
+    else if (opts.dryRun) step({ resource, action: "upload", detail: `content ${sha.slice(0, 12)}` });
+    else {
+      uploads[id] = { ...(await uploadSkill(client, paths, id, known)), sha256: sha, uploaded_at: new Date().toISOString() };
+      writeSkillUploads(paths, uploads);
+      step({ resource, action: "upload", id: uploads[id].skill_id, detail: known ? "new version" : undefined });
+    }
+  }
+  const refs = skillRefs(paths, c, uploads);
+
+  // 6. The team first, then the manager, whose definition pins the team's versions.
   // Agents are versioned: an update creates a new version, so changing a team
   // member also updates the manager.
   const syncAgent = async (id: string, current: { id: string; version: number } | undefined): Promise<{ id: string; version: number } | undefined> => {
-    const params = buildAgentParams(c, id, renderAgentPrompt(paths, project, id), state.team);
+    const params = buildAgentParams(c, id, renderAgentPrompt(paths, project, id), state.team, skillsOf(c, id).map((s) => refs.get(s)!));
     const fp = fingerprint(params);
     const model = params.model as { id: string; effort?: unknown };
     const about = `${model.id}, effort ${String(model.effort)}`;
@@ -218,6 +284,7 @@ export async function provision(opts: ProvisionOptions): Promise<{ state: Projec
       model: params.model,
       system: params.system ?? null,
       tools: params.tools ?? [],
+      skills: params.skills ?? [],
       ...(params.multiagent ? { multiagent: params.multiagent } : {}),
       metadata: params.metadata ?? {},
     });

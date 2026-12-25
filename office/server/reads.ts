@@ -7,13 +7,14 @@ import { floorIdOf, listBuilds, listTopics, loadProject } from "../../src/config
 import { loadLedger } from "../../src/experiments/ledger.ts";
 import { layoutFor, PLAN_PATH } from "../../src/memory/layout.ts";
 import { isActive } from "../../src/anthropic/sessions.ts";
-import { agentIds, displayName, roleOf, ROLES } from "../../src/anthropic/resources.ts";
+import { agentIds, displayName, roleOf, ROLES, runsPrograms } from "../../src/anthropic/resources.ts";
 import { TEAMS } from "../../src/floors.ts";
 import { listRules, ROLE_PLURAL } from "../../src/rules.ts";
+import { listSkills } from "../../src/skills.ts";
 import { readState } from "../../src/state.ts";
 import { activeTopic, EXPLORATION_TOPIC, FEEDBACK_PATH, IDEAS_PATH, orderIdeas, parseIdeas, parseMarks, readDirection } from "../../src/topics.ts";
 import type { Office } from "./office.ts";
-import type { BuildInfo, BuildRow, IdeaRow, Page } from "./types.ts";
+import type { BuildInfo, BuildRow, IdeaRow, Page, SkillInfo } from "./types.ts";
 
 /** What the panels of the office show. Nothing here changes anything. */
 
@@ -171,6 +172,12 @@ const LISTS = {
   screen: async (o: Office, q: Query) => (await o.screens(need(q, "session"))).text(need(q, "id")),
 
   rules: async (o: Office) => ROLES.map((role) => ({ role, who: ROLE_PLURAL[role], rules: listRules(o.paths, role) })),
+
+  /** `readers`: the ready-made roles that cannot run programs. */
+  skills: async (o: Office) => ({
+    skills: listSkills(o.paths).map(({ files: _, ...s }): SkillInfo => ({ ...s, about: clean(s.about), problem: s.problem && clean(s.problem) })),
+    readers: ROLES.filter((role) => role !== "manager" && !runsPrograms({ like: role })),
+  }),
 
   topics: async (o: Office) => {
     const active = activeTopic(o.paths);

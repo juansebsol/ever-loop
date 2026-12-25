@@ -74,7 +74,7 @@ export function pack(a: Attachment): Packed {
 }
 
 /** Hash of the paths and contents. Of the archive it would differ between tar implementations. */
-export function contentHash(a: Attachment): string {
+export function contentHash(a: Pick<Attachment, "dir" | "excludes">): string {
   const h = createHash("sha256");
   for (const name of listFiles(a.dir, a.excludes)) {
     h.update(name + "\0");

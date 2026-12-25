@@ -19,6 +19,8 @@ export type View =
   | { at: "build" | "preview"; name: string }
   | { at: "answer"; name: string; kind: "approve" | "change" | "more"; approved: boolean }
   | { at: "rules-of"; role: string }
+  | { at: "skills" | "new-skill" }
+  | { at: "skill"; id: string; title: string }
   | { at: "page"; title: string; query: Record<string, string> };
 
 export interface OfficeTools {

@@ -678,6 +678,44 @@ test("floors: add one, hire somebody with a model and its price, and see who is 
   assert.ok(!f.ops().some((op) => /create|update|send/.test(op)), "nothing of this reaches the account");
 });
 
+test("skills: write one, give it to an agent and take it away again", async (t) => {
+  const { p, f, terminal, opened } = await screen(t, "idle");
+  await terminal.choose("Team and settings");
+  await terminal.choose("Skills");
+  await terminal.sees(/Excel +nobody has it/);
+  await terminal.choose("Write a new one");
+  await terminal.sees(/What is the skill called/);
+  terminal.type("House style");
+  terminal.press("return");
+  await terminal.sees(/When should an agent use it/);
+  terminal.type("Whenever you write a text that customers will read");
+  terminal.press("return");
+  await terminal.sees(/What does it say/);
+  terminal.press("return");
+  await terminal.sees(/house-style is there\. Choose who should have it/);
+  assert.deepEqual(opened, [join(p.skills, "house-style")], "an empty one is opened to be written");
+  await terminal.choose("Websites: Designer");
+  await terminal.sees(/Designer has the skill House style\. /);
+  assert.deepEqual(readFloor(p, "websites").agents.designer!.skills, ["house-style"]);
+  await terminal.sees(/Who has it +Designer \(Websites\)/);
+  await terminal.choose("Websites: Designer");
+  await terminal.sees(/Designer no longer has the skill House style/);
+  assert.equal(readFloor(p, "websites").agents.designer!.skills, undefined);
+
+  terminal.press("escape");
+  await terminal.sees(/House style +nobody has it/);
+  terminal.press("escape");
+  await terminal.choose("Floors");
+  await terminal.choose("Research");
+  await terminal.choose("Its team");
+  await terminal.choose("Researcher");
+  await terminal.choose("Skills");
+  await terminal.choose("Excel");
+  await terminal.sees(/Researcher has the skill Excel, but cannot run the programs it brings/);
+  assert.deepEqual(readFloor(p, "research").agents.researcher!.skills, ["xlsx"]);
+  assert.ok(!f.ops().some((op) => /create|update|send/.test(op)), "nothing of this reaches the account");
+});
+
 test("the daily limit is set in one place, asks before it goes up, and is named when it is reached", async (t) => {
   const { p, terminal } = await screen(t, "idle");
   const now = () => [readLimits(p).dailyUsd, readLimits(p).sessionUsd];

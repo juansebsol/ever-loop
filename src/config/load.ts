@@ -6,6 +6,7 @@ import { projectConfigSchema, type ProjectConfig } from "./schema.ts";
 import { checkBudgetConfig, type Finding } from "../budget/policy.ts";
 import { floorAsConfig, FloorError, readFloor, starterFloor, type Floor } from "../floors.ts";
 import { CONFIG_FILE, projectDir, type Paths } from "../paths.ts";
+import { skillProblems } from "../skills.ts";
 
 export class ConfigError extends Error {
   readonly issues: string[];
@@ -106,7 +107,10 @@ export function parseProjectConfig(p: Paths, text: string, source = CONFIG_FILE,
   const result = projectConfigSchema.safeParse(mergeAll(labText === undefined ? undefined : parseYamlFile(labText, "lab.yaml"), floor, topic));
   if (!result.success) throw new ConfigError(`${source} (merged with its floor and lab.yaml): invalid configuration`, formatZodIssues(result.error));
   const config = result.data;
-  const findings = [...checkBudgetConfig(config), ...checkCapabilities(config)];
+  const used = new Set([config.team.manager, ...Object.values(config.team.agents)].flatMap((a) => a.skills ?? []));
+  // Only a warning, because a session can still be read and stopped. An update of the team refuses it.
+  const skills = skillProblems(p, [...used]).map((message): Finding => ({ severity: "warning", code: "skills.unusable", message }));
+  const findings = [...checkBudgetConfig(config), ...checkCapabilities(config), ...skills];
   return { config, floor, findings };
 }
 

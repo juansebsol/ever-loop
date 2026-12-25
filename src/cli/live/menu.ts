@@ -55,6 +55,7 @@ export const PLACES = {
   models: { menu: FLOORS, label: "Models and prices" },
   limits: { menu: MENUS.team, label: "Spending limits" },
   rules: { menu: MENUS.team, label: "Rules for the team" },
+  skills: { menu: MENUS.team, label: "Skills" },
   provision: { menu: MENUS.team, label: "Set up or update the team" },
   costs: { menu: MENUS.team, label: "Spending per session" },
   doctor: { menu: MENUS.team, label: "Check that everything works" },

@@ -8,6 +8,7 @@ import { DESIGNS, STYLES } from "../world/designs.ts";
 import { readList } from "./api.ts";
 import { Item, Loaded, Menu, Portrait, usd, usdShort, useLoaded } from "./bits.tsx";
 import { useOffice } from "./context.ts";
+import { SkillsField } from "./skills.tsx";
 import { Amounts, Choices, Confirm, dollars, Field, LEAST, SendButton, TextField, useAmount } from "./forms.tsx";
 
 /** The building: its floors, who works there, what they cost, and all their settings. */
@@ -539,6 +540,7 @@ export function HireAgent({ floor }: { floor: FloorInfo }) {
   const [model, setModel] = useState<Model>("claude-sonnet-5-6");
   const [effort, setEffort] = useState<Effort>("medium");
   const [count, setCount] = useState(1);
+  const [skills, setSkills] = useState<string[]>([]);
   const own = like === "own";
   const missing = !name.trim() ? "Give it a name first" : own && job.trim().length < 10 ? "Describe its job first" : null;
   const choose = (next: ReadyMade | "own") => {
@@ -551,7 +553,7 @@ export function HireAgent({ floor }: { floor: FloorInfo }) {
       className="form"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!missing) void act({ action: "hire", floor: floor.id, name, model, effort, count, ...(own ? { job, can } : { like, job: job.trim() || undefined }) });
+        if (!missing) void act({ action: "hire", floor: floor.id, name, model, effort, count, skills, ...(own ? { job, can } : { like, job: job.trim() || undefined }) });
       }}
     >
       <Choices
@@ -566,6 +568,7 @@ export function HireAgent({ floor }: { floor: FloorInfo }) {
       <TextField label="Its name" placeholder="Fact checker" value={name} onChange={setName} />
       <TextField label={own ? "What does it do?" : "Anything special about its job here?"} hint={own ? JOB_HINT : "Leave it empty if there is nothing to add."} long={own ? 5 : 3} value={job} onChange={setJob} />
       {own && <CanField value={can} onChange={setCan} />}
+      <SkillsField value={skills} onChange={setSkills} role={own ? null : like} can={can} />
       <ModelField value={model} onChange={setModel} />
       <EffortField value={effort} onChange={setEffort} />
       <CountField value={count} onChange={setCount} />
@@ -590,6 +593,7 @@ function ChangeAgent({ floor, agent: a }: { floor: FloorInfo; agent: AgentInfo }
   const [model, setModel] = useState(a.model as Model);
   const [effort, setEffort] = useState(a.effort as Effort);
   const [count, setCount] = useState(a.count);
+  const [skills, setSkills] = useState(a.skills);
   const [leaving, setLeaving] = useState(false);
   const boss = a.role === "manager";
   const changes = {
@@ -599,6 +603,7 @@ function ChangeAgent({ floor, agent: a }: { floor: FloorInfo; agent: AgentInfo }
     ...(model !== a.model && { model }),
     ...(effort !== a.effort && { effort }),
     ...(count !== a.count && { count }),
+    ...([...skills].sort().join() !== [...a.skills].sort().join() && { skills }),
   };
   const missing = !name.trim() ? "Give it a name first" : !a.role && job.trim().length < 10 ? "Describe its job first" : Object.keys(changes).length ? null : "Nothing changed yet";
   if (leaving) {
@@ -626,6 +631,7 @@ function ChangeAgent({ floor, agent: a }: { floor: FloorInfo; agent: AgentInfo }
           <TextField label="Its name" value={name} onChange={setName} />
         </>
       )}
+      <SkillsField value={skills} onChange={setSkills} role={a.role} can={can} />
       {floor.atWork.length > 0 && <p>{LATER}</p>}
       <SendButton label="Save" missing={missing} />
       {!boss && (

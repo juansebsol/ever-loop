@@ -10,7 +10,7 @@ research runs.
 flowchart LR
   subgraph Mac["Your Mac (only while you use it)"]
     CLI["everloop CLI (TypeScript)"]
-    CFG["lab.yaml, floors/*, topics/*, prompts/, research/*"]
+    CFG["lab.yaml, floors/*, topics/*, prompts/, rules/, skills/, research/*"]
     LOCAL[".everloop/ (git-ignored): resource ids, memory mirror, session outputs"]
   end
   subgraph Anthropic["Anthropic: Claude Managed Agents (runs while the Mac is off)"]
@@ -61,6 +61,10 @@ git-ignored `.everloop/` directory holding resource ids and downloads.
   a new version, and sessions pin the version they ran with. Prompts are rendered
   from `prompts/`, the owner's rules in `rules/`, the floor and the topic's settings, and an
   agent is updated only when its fingerprint changes.
+- **Skill**: a folder with a `SKILL.md`. The agent is told its name and description, and
+  opens it when a task fits. EverLoop uploads the ones an agent on the team has, once for all
+  topics, and again when a file changes. Each agent gets the exact version, so a changed skill
+  reaches it only with an update of the team. What was uploaded is in `.everloop/skills.json`.
 - **Multi-agent session**: the manager is the session's main agent and may
   start copies of the others, listed by exact version. Each gets its own
   conversation, model and tools; all share the sandbox disk, the memory mount
@@ -202,6 +206,7 @@ src/
   builds.ts                      new builds, their files, how far the team may go
   previews.ts                    a build's website on Vercel, to look at
   rules.ts                       the owner's rules for each role
+  skills.ts                      know-how for single agents: reading, checking, writing
   github.ts                      read-only check of the results repository
   config/                        lab.yaml + everloop.yaml schema, loading, cron math
   budget/                        budget policy, preflight, spend ledger
@@ -216,6 +221,7 @@ floors/<floor>.yaml              one floor: its team, models and session limit
 office/                          the building in 3D in a browser, on trial
 prompts/                         instructions per role, session protocols, kickoff messages
 rules/<role>.md                  the owner's own rules, added to the instructions
+skills/<skill>/SKILL.md          know-how for single agents (there once the first is written)
 lab.yaml                         settings shared by all topics
 topics/<name>/everloop.yaml      one topic
 topics/<name>/memory-seed/       initial memory (backlog, literature, state)
@@ -245,6 +251,7 @@ docs/                            guide, methodology, infrastructure, budget, lif
 | Researchers and testers on Sonnet, the others on Opus | Reading and trying things out is the bulk of the tokens and the easier part; judgment, design and code are not. Configurable per role. |
 | A tester who did not build it | Whoever built something knows how it is meant and overlooks what is wrong. It also keeps screenshots and logs out of the manager's context, which is paid for again at every step. |
 | The owner's rules in files of their own | They hold for every topic and build, survive changes to the prompts, and need no knowledge of them. |
+| Skills listed with the agent, and pinned to a version | Everything about an agent stands in one place, and nothing changes in the middle of a job. |
 | Agents set up per floor, not per topic | The owner thinks in teams ("my marketing people"), and a team outlives its jobs. |
 | Floors only in EverLoop, not at Anthropic | A floor only groups work. Which one a session belongs to follows from its topic, so there is nothing to create or to keep in step. |
 | Several sessions at once, each counted with its whole cap | Limits hold even if every session uses up its cap, and nothing has to watch them. |

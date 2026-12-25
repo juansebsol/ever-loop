@@ -4,6 +4,7 @@ import { parse, stringify } from "yaml";
 import { z } from "zod";
 import { AGENT_COLORS, agentsSchema, houseRules, managerSchema, RESERVED_IDS, WORK, type AgentSettings, type Work } from "./config/schema.ts";
 import type { Paths } from "./paths.ts";
+import { requireSkill } from "./skills.ts";
 
 /**
  * Floors: each has a team of its own, with a manager and the agents the owner
@@ -273,14 +274,20 @@ export function openFloor(p: Paths, id: string): Floor {
   return write(p, { ...f, order: Math.max(0, ...listFloors(p).map((x) => x.order)) + 1 });
 }
 
-export type AgentChanges = Partial<Pick<AgentSettings, "name" | "job" | "can" | "count" | "model" | "effort">>;
+export type AgentChanges = Partial<Pick<AgentSettings, "name" | "job" | "can" | "count" | "model" | "effort" | "skills">>;
 
-/** Change an agent, or the manager, who has only a model and a thinking level. */
+/** Those it had already may stay, even if one cannot be used any more. */
+function chosenSkills(p: Paths, wanted: string[], had: string[] = []): string[] | undefined {
+  for (const id of wanted) if (!had.includes(id)) requireSkill(p, id);
+  return wanted.length ? [...new Set(wanted)].sort() : undefined;
+}
+
+/** Change an agent, or the manager, who has only a model, a thinking level and skills. */
 export function changeAgent(p: Paths, floorId: string, id: string, c: AgentChanges): Floor {
   const f = readFloor(p, floorId);
   if (id === "manager") {
-    if (c.name !== undefined || c.job !== undefined || c.can !== undefined || c.count !== undefined) throw new FloorError("only the model and the thinking level of a manager can be changed. What it must do is in its rules");
-    f.manager = { model: c.model ?? f.manager.model, effort: c.effort ?? f.manager.effort };
+    if (c.name !== undefined || c.job !== undefined || c.can !== undefined || c.count !== undefined) throw new FloorError("only the model, the thinking level and the skills of a manager can be changed. What it must do is in its rules");
+    f.manager = { model: c.model ?? f.manager.model, effort: c.effort ?? f.manager.effort, skills: c.skills ? chosenSkills(p, c.skills, f.manager.skills) : f.manager.skills };
     return write(p, f);
   }
   const before = f.agents[id];
@@ -288,11 +295,12 @@ export function changeAgent(p: Paths, floorId: string, id: string, c: AgentChang
   const next = { ...before, ...Object.fromEntries(Object.entries(c).filter(([, v]) => v !== undefined)) };
   if (next.like) delete next.can; // its tools come with its role
   if (!next.job) delete next.job;
+  if (c.skills) next.skills = chosenSkills(p, c.skills, before.skills);
   f.agents[id] = next;
   return write(p, f);
 }
 
-export type NewAgent = Pick<AgentSettings, "name" | "model" | "effort"> & Partial<Pick<AgentSettings, "like" | "job" | "can" | "count">>;
+export type NewAgent = Pick<AgentSettings, "name" | "model" | "effort"> & Partial<Pick<AgentSettings, "like" | "job" | "can" | "count" | "skills">>;
 
 export function addAgent(p: Paths, floorId: string, a: NewAgent): { floor: Floor; id: string } {
   const f = readFloor(p, floorId);
@@ -307,6 +315,7 @@ export function addAgent(p: Paths, floorId: string, a: NewAgent): { floor: Floor
     count: a.count ?? 1,
     model: a.model,
     effort: a.effort,
+    skills: chosenSkills(p, a.skills ?? []),
   };
   return { floor: write(p, f), id };
 }
@@ -321,3 +330,11 @@ export function removeAgent(p: Paths, floorId: string, id: string): Floor {
 }
 
 export const WORK_TEXT: Record<Work, string> = { software: "Websites, apps and tools", research: "Research topics and experiments", anything: "Any job you describe" };
+
+/** Who has a skill, on the floors that are open. */
+export function whoHas(p: Paths, skill: string): Array<{ floor: string; names: string[] }> {
+  return listFloors(p).flatMap((f) => {
+    const names = [{ name: "Manager", ...f.manager }, ...Object.values(f.agents)].filter((a) => a.skills?.includes(skill)).map((a) => a.name);
+    return names.length ? [{ floor: f.name, names }] : [];
+  });
+}

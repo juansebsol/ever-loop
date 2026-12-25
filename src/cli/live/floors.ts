@@ -2,8 +2,10 @@ import { EFFORT_NOTES, MODEL_NOTES, MODEL_PRICES, modelTitle } from "../../anthr
 import type { SessionSpend } from "../../budget/ledger.ts";
 import { buildingStatus, changeLimits, closeFloorSafely, readLimits, type FloorStatus } from "../../building.ts";
 import { ABILITIES, EFFORT_LEVELS, MODEL_IDS, READY_MADE, type Ability, type AgentSettings, type ReadyMade } from "../../config/schema.ts";
-import { addAgent, addFloor, changeAgent, changeFloor, openFloor, readFloor, removeAgent, TEAMS, WORK_TEXT, type Floor, type TeamKind } from "../../floors.ts";
+import { runsPrograms } from "../../anthropic/resources.ts";
+import { addAgent, addFloor, changeAgent, changeFloor, listFloors, openFloor, readFloor, removeAgent, TEAMS, whoHas, WORK_TEXT, type Floor, type TeamKind } from "../../floors.ts";
 import type { Paths } from "../../paths.ts";
+import { createSkill, listSkills, readSkill, skillFolder } from "../../skills.ts";
 import type { Entry } from "./app.ts";
 import { MENUS, PLACES } from "./menu.ts";
 import type { Detail, ListItem } from "./view.ts";
@@ -22,6 +24,8 @@ export interface Asking {
   done(text: string): void;
   /** Put a session at work on the first screen. */
   show(sessionId: string): void;
+  /** Open a file or folder on this computer. */
+  open(path: string): void;
 }
 
 const LATER = "Its teams get it in a free update, offered before the next session.";
@@ -231,12 +235,13 @@ function teamMenu(s: Asking, floorId: string): void {
   const floor = () => readFloor(s.paths, floorId);
   const detail = (id: string): Detail => {
     const f = floor();
-    if (id === "manager") return { title: "Manager", facts: thinks(f.manager), sections: [["Job", "Leads the team: plans, gives out the work, checks it and publishes"]] };
+    const has = (a: { skills?: string[] }) => (a.skills?.length ? [["Skills", a.skills.join(", ")] as const] : []);
+    if (id === "manager") return { title: "Manager", facts: thinks(f.manager), sections: [["Job", "Leads the team: plans, gives out the work, checks it and publishes"], ...has(f.manager)] };
     const a = f.agents[id]!;
     return {
       title: `${a.name}${a.count > 1 ? `, up to ${a.count} at once` : ""}`,
       facts: thinks(a),
-      sections: [["Job", a.like ? READY_JOBS[a.like] : a.job!], ...(a.like && a.job ? [["Here", a.job] as const] : []), ...(a.like ? [] : [["May", list((a.can ?? []).map((x) => CAN[x])) || "only read and answer"] as const])],
+      sections: [["Job", a.like ? READY_JOBS[a.like] : a.job!], ...(a.like && a.job ? [["Here", a.job] as const] : []), ...(a.like ? [] : [["May", list((a.can ?? []).map((x) => CAN[x])) || "only read and answer"] as const]), ...has(a)],
     };
   };
   s.enter(
@@ -270,6 +275,7 @@ function personMenu(s: Asking, floorId: string, id: string, detail: (id: string)
           const effort = await askEffort(s, thinking().effort);
           if (effort) change({ effort });
         } },
+        { id: "skills", label: PLACES.skills.label, about: "Know-how it looks up when a task needs it. You choose from a list.", hint: thinking().skills?.join(", "), run: () => personSkills(s, floorId, id) },
         ...(a
           ? [
               { id: "count", label: "How many at once", about: "They share the budget, so more of them spend it faster.", run: async () => {
@@ -300,4 +306,120 @@ function personMenu(s: Asking, floorId: string, id: string, detail: (id: string)
     },
     { detail: () => detail(id) },
   );
+}
+
+// ---------------------------------------------------------------------------
+// Skills
+
+/** The entry for a new skill. No skill can have this name. */
+const NEW = "new skill";
+
+const ABOUT_SKILLS: Detail = {
+  title: "Skills",
+  facts: "Know-how that single agents look up when a task needs it",
+  sections: [
+    ["Rules or skills", "Rules are always in an agent's mind. A skill can be long and bring examples, templates and programs, because it is only opened when it fits."],
+    ["Take care", "An agent works by what a skill says and can run its programs, so use only ones you wrote or have read."],
+  ],
+};
+
+function skillDetail(s: Asking, id: string): Detail {
+  const skill = readSkill(s.paths, id);
+  if (!skill) return { title: id, facts: `Its folder skills/${id} is gone`, sections: [["What to do", "Put the folder back, or take the skill away from whoever has it."]] };
+  const who = whoHas(s.paths, skill.id).map((w) => `${w.names.join(", ")} (${w.floor})`);
+  return {
+    title: skill.title,
+    facts: skill.ready ? "Ready-made by Anthropic" : `Yours, ${skill.files.length} file${skill.files.length === 1 ? "" : "s"} in skills/${skill.id}`,
+    sections: [
+      ...(skill.problem ? [["Cannot be used", skill.problem] as const] : []),
+      ...(skill.about ? [["For", skill.about] as const] : []),
+      ["Who has it", who.join("; ") || "Nobody yet"],
+      ...(skill.programs ? [["Good to know", "It brings programs, so its agent has to be able to run them."] as const] : []),
+    ],
+  };
+}
+
+/** Give a skill to somebody, or take it away. */
+function toggle(s: Asking, floorId: string, id: string, skill: string): void {
+  const f = readFloor(s.paths, floorId);
+  const a = id === "manager" ? { name: "The manager", ...f.manager } : f.agents[id]!;
+  const had = a.skills ?? [];
+  const has = !had.includes(skill);
+  changeAgent(s.paths, floorId, id, { skills: has ? [...had, skill] : had.filter((x) => x !== skill) });
+  const known = readSkill(s.paths, skill);
+  const idle = has && known?.programs && !runsPrograms(id === "manager" ? null : f.agents[id]!);
+  s.done(`${a.name} ${has ? "has" : "no longer has"} the skill ${known?.title ?? skill}${idle ? ", but cannot run the programs it brings" : ""}. ${LATER}`);
+}
+
+/** All skills there are, for one agent. */
+function personSkills(s: Asking, floorId: string, id: string): void {
+  const had = () => (id === "manager" ? readFloor(s.paths, floorId).manager : readFloor(s.paths, floorId).agents[id])?.skills ?? [];
+  s.enter(
+    "Which skills should it have?",
+    () => {
+      const all = listSkills(s.paths);
+      const gone = had().filter((x) => !all.some((k) => k.id === x));
+      return [
+        ...all.map((k) => ({ id: k.id, label: k.title, hint: had().includes(k.id) ? "has it" : k.problem ? "cannot be used" : undefined, run: () => toggle(s, floorId, id, k.id) })),
+        ...gone.map((x) => ({ id: x, label: x, hint: "has it, but its folder is gone", run: () => toggle(s, floorId, id, x) })),
+        { id: NEW, label: "Write a new one", gap: true, run: () => newSkill(s) },
+      ];
+    },
+    { detail: (x) => (x === NEW ? ABOUT_SKILLS : skillDetail(s, x)) },
+  );
+}
+
+/** All skills there are, and who has them. */
+export function skillsMenu(s: Asking): void {
+  s.enter(
+    PLACES.skills.label,
+    () => [
+      ...listSkills(s.paths)
+        .sort((a, b) => Number(a.ready) - Number(b.ready))
+        .map((k) => {
+          const who = whoHas(s.paths, k.id).flatMap((w) => w.names);
+          return { id: k.id, label: k.title, hint: k.problem ? "cannot be used" : who.length ? [...new Set(who)].join(", ") : "nobody has it", run: () => skillMenu(s, k.id) };
+        }),
+      { id: NEW, label: "Write a new one", gap: true, run: () => newSkill(s) },
+    ],
+    { detail: (id) => (id === NEW ? ABOUT_SKILLS : skillDetail(s, id)) },
+  );
+}
+
+/** Who has it. */
+function skillMenu(s: Asking, id: string): void {
+  const { ready, title } = readSkill(s.paths, id)!;
+  s.enter(
+    title,
+    () => [
+      ...listFloors(s.paths).flatMap((f) =>
+        [["manager", { name: "Manager", ...f.manager }] as const, ...Object.entries(f.agents)].map(([who, a]) => ({
+          id: `${f.id} ${who}`,
+          label: `${f.name}: ${a.name}`,
+          hint: a.skills?.includes(id) ? "has it" : undefined,
+          run: () => toggle(s, f.id, who, id),
+        })),
+      ),
+      ...(ready
+        ? []
+        : [{ id: "open", label: "Open its folder", gap: true, run: () => {
+            s.open(skillFolder(s.paths, id));
+            s.done(`Opened skills/${id}. Everything in it belongs to the skill, and SKILL.md is what an agent reads first.`);
+          } }]),
+    ],
+    { detail: () => skillDetail(s, id) },
+  );
+}
+
+async function newSkill(s: Asking): Promise<void> {
+  const name = await s.ask("What is the skill called?", { hint: "Such as House style, or Launch checklist." });
+  if (!name) return;
+  const about = await s.ask("When should an agent use it?", { hint: "Such as: whenever you write or change a text that customers will read. Agents decide by this sentence." });
+  if (!about) return;
+  const text = await s.ask("What does it say?", { hint: "How it is done, step by step, with examples. Leave it empty to write it in the file.", long: true });
+  if (text === null) return;
+  const skill = createSkill(s.paths, { name, about, text });
+  if (!text) s.open(skillFolder(s.paths, skill.id));
+  skillMenu(s, skill.id);
+  s.done(`${skill.id} is there. Choose who should have it.`);
 }

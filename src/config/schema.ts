@@ -38,6 +38,15 @@ export type Work = (typeof WORK)[number];
 /** In the office. The ready-made ones have their own. */
 export const AGENT_COLORS = ["teal", "pink", "indigo", "olive", "rust", "slate"] as const;
 
+/** Skills made by Anthropic, by their id there. Their programs do the work. */
+export const READY_SKILLS = {
+  xlsx: { title: "Excel", about: "Reads, makes and changes spreadsheets" },
+  docx: { title: "Word", about: "Reads, makes and changes Word documents" },
+  pptx: { title: "PowerPoint", about: "Reads, makes and changes presentations" },
+  pdf: { title: "PDF", about: "Reads, makes, fills in and joins PDF files" },
+} as const;
+export type ReadySkill = keyof typeof READY_SKILLS;
+
 /** A floor has a desk for each of them, and the platform runs at most 25 at once. */
 export const MAX_PEOPLE = 12;
 
@@ -55,7 +64,17 @@ const hostname = z
 
 const thinks = { model: z.enum(MODEL_IDS), effort: z.enum(EFFORT_LEVELS) };
 
-export const managerSchema = z.object(thinks).strict();
+/** One of `READY_SKILLS`, or the name of a folder in `skills/`. The platform allows no other names. */
+export const skillId = z
+  .string()
+  .max(64)
+  .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "use lowercase letters, digits and single dashes")
+  .refine((s) => !/claude|anthropic/.test(s), 'a name cannot contain "claude" or "anthropic"');
+
+/** What somebody can look up when a task needs it. Every skill takes room in each conversation, so there is a limit. */
+const skills = z.array(skillId).max(20, "20 skills are the most one agent can have").optional();
+
+export const managerSchema = z.object({ ...thinks, skills }).strict();
 
 export const agentSchema = z
   .object({
@@ -70,6 +89,7 @@ export const agentSchema = z
     /** How many of it may work at once. Soft: the manager is told, the session budget is the hard stop. */
     count: z.number().int().min(1).max(5).default(1),
     ...thinks,
+    skills,
     color: z.enum(AGENT_COLORS).optional(),
   })
   .strict()

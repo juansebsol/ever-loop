@@ -1,5 +1,6 @@
 import { ConfigError } from "../config/load.ts";
 import { FloorError } from "../floors.ts";
+import { SkillError } from "../skills.ts";
 import { TopicError } from "../topics.ts";
 import { describeApiError } from "../anthropic/client.ts";
 import { createClient } from "../anthropic/client.ts";
@@ -34,6 +35,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
   floors: { run: cmd.cmdFloors, usage: "floors", summary: "The whole building: who is at work, and what every floor spent", group: "Floors" },
   floor: { run: cmd.cmdFloor, usage: cmd.FLOOR_USAGE.map((u) => u.replace("everloop ", "")).join(" | "), summary: "One floor and its team: add, change or remove agents, choose their models", group: "Floors" },
   models: { run: cmd.cmdModels, usage: "models", summary: "The models you can choose, with their prices", group: "Floors" },
+  skills: { run: cmd.cmdSkills, usage: 'skills | skills new "NAME" --about "WHEN TO USE IT" [--text "WHAT IT SAYS"]', summary: "Know-how you can give to agents, such as a house style", group: "Floors" },
   limits: { run: cmd.cmdLimits, usage: "limits [--session USD] [--daily USD] [--monthly USD] [--yes]", summary: "How much all floors together may spend", group: "Money and schedule" },
 
   topic: { run: cmd.cmdTopic, usage: 'topic [list] | topic new <name> --goal "TEXT" [--title T] [--question Q] | topic new [name] --from IDEA-ID | topic switch <name> [--yes]', summary: "List, create or switch research topics", group: "Topics" },
@@ -85,7 +87,7 @@ function help(): void {
 export function parseArgv(argv: string[]): { args: string[]; flags: cmd.Flags } {
   const args: string[] = [];
   const flags: cmd.Flags = {};
-  const valueFlags = new Set(["note", "title", "out", "frames", "goal", "question", "from", "about", "cap", "add", "must", "style", "files", "repo", "remove", "floor", "team", "name", "job", "can", "role", "model", "effort", "count", "monthly", "session", "daily"]);
+  const valueFlags = new Set(["note", "title", "out", "frames", "goal", "question", "from", "about", "cap", "add", "must", "style", "files", "repo", "remove", "floor", "team", "name", "job", "can", "role", "model", "effort", "count", "monthly", "session", "daily", "skills", "text"]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === "--") {
@@ -144,7 +146,7 @@ async function main(argv: string[]): Promise<number> {
     await spec.run({ paths, args, flags });
     return 0;
   } catch (e) {
-    if (e instanceof UserError || e instanceof TopicError || e instanceof FloorError) {
+    if (e instanceof UserError || e instanceof TopicError || e instanceof FloorError || e instanceof SkillError) {
       err(`${c.red("error")} ${e.message}`);
       return 1;
     }

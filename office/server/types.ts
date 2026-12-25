@@ -102,6 +102,21 @@ export interface AgentInfo extends Kind {
   count: number;
   model: string;
   effort: string;
+  /** By their ids. */
+  skills: string[];
+}
+
+export interface SkillInfo {
+  id: string;
+  title: string;
+  /** When to use it. */
+  about: string;
+  /** Made by Anthropic. */
+  ready: boolean;
+  /** Whether it brings programs, which not everybody can run. */
+  programs: boolean;
+  /** Why it cannot be used, or null. */
+  problem: string | null;
 }
 
 /** A session that can spend money right now. */

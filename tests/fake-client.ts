@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { NotFoundError } from "@anthropic-ai/sdk";
 import type Anthropic from "@anthropic-ai/sdk";
 
 /**
@@ -47,11 +48,29 @@ export function fakeClient() {
   const threads: any[] = [];
   const threadEvents = new Map<string, any[]>();
   const versions = new Map<string, number>();
+  /** What was uploaded for a skill: its files by their path, with their text. */
+  const upload = async (op: string, p: any) => log(op, Object.fromEntries(await Promise.all(p.files.map(async (f: File) => [f.name, await f.text()]))));
   let n = 0;
   const log = (op: string, params: any) => calls.push({ op, params: structuredClone(params) });
 
   const client = {
     files: { upload: async () => ({ id: "file_1" }) },
+    skills: {
+      create: async (p: any) => {
+        await upload("skills.create", p);
+        const id = `skill_${++n}`;
+        versions.set(id, 1);
+        return { id, latest_version_id: `skver_${id}_1` };
+      },
+      versions: {
+        create: async (id: string, p: any) => {
+          await upload(`skills.versions.create ${id}`, p);
+          if (!versions.has(id)) throw new NotFoundError(404, undefined, "there is no such skill", new Headers());
+          versions.set(id, versions.get(id)! + 1);
+          return { id: `skver_${id}_${versions.get(id)}`, skill_id: id };
+        },
+      },
+    },
     beta: {
       environments: {
         create: async (p: any) => (log("environments.create", p), { id: "env_1" }),
@@ -118,5 +137,5 @@ export function fakeClient() {
       },
     },
   };
-  return { client: client as unknown as Anthropic, calls, sessions, memories, history, streams, files, threads, threadEvents, ops: () => calls.map((c) => c.op) };
+  return { client: client as unknown as Anthropic, versions, calls, sessions, memories, history, streams, files, threads, threadEvents, ops: () => calls.map((c) => c.op) };
 }
