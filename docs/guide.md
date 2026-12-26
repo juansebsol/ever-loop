@@ -42,10 +42,18 @@ are gone while a floor is open.
 The team comes in five styles: Animated film, Art toys, Oversized, Wooden figures and
 Clankers. Choose one under "Team and settings", "How the team looks".
 
-Click a computer to see what is on it: the pictures someone looked at, the files they
-wrote and the commands they ran. It changes while they work, and costs nothing.
+Click a computer to open it. It is a small desktop with four programs: the pictures someone
+looked at, the files they wrote, the commands they ran and the pages they opened. It changes
+while they work, and costs nothing.
 
-![The designer's computer, open in the office: five screenshots of a website as windows on a desktop](images/computer.jpg)
+- Click a picture in the list to see it, or go through them with the left and right arrow keys.
+- Double-click one to give it a window of its own. "Side by side" puts all windows next to
+  each other.
+- Move a window by its bar and pull at its edges to change its size. The three buttons close
+  it, put it away at the bottom and make it as large as the desktop.
+- The arrows above a file go through its earlier versions.
+
+![The designer's computer, open in the office: a window with all pictures, and one of them in a window of its own](images/computer.jpg)
 
 ```bash
 npm --prefix office install   # once

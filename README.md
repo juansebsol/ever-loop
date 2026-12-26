@@ -104,12 +104,13 @@ Python 3.10 or newer: `npm run setup:python`, then `npm run everloop -- demo`.
 ## Watch them work
 
 **The office** is your team in 3D, in the browser. Agents walk over to each other to talk,
-the lamp is lit where someone works, and a click on a computer shows what is on it. You can
-write to the team, start work and change the limits from there.
+the lamp is lit where someone works, and a click on a computer opens it: a small desktop with
+the pictures, files, commands and pages of that agent. You can write to the team, start work
+and change the limits from there.
 
-![Walkthrough of the office: the EverLoop sign opens into the room, the building shows its floors, the tester walks to the manager to report, the designer's computer opens, a model is chosen, and a message goes to the team](docs/images/walkthrough.gif)
+![Walkthrough of the office: the EverLoop sign opens into the room, the building shows its floors, the tester walks to the manager to report, pictures on the designer's computer are opened and put side by side, a model is chosen, and a message goes to the team](docs/images/walkthrough.gif)
 
-<sub>34 seconds, with the waiting cut short.</sub>
+<sub>36 seconds, with the waiting cut short.</sub>
 
 ```bash
 npm --prefix office install          # once
@@ -118,7 +119,7 @@ npm --prefix office start            # then open http://localhost:4310
 
 | The building: every floor is a team | A computer: what the designer looks at |
 |---|---|
-| ![A brick building with three floors. Websites and Research are clocked in and their windows are lit, Marketing is clocked out](docs/images/building.jpg) | ![The designer's computer with five screenshots of a website as windows on a desktop](docs/images/computer.jpg) |
+| ![A brick building with three floors. Websites and Research are clocked in and their windows are lit, Marketing is clocked out](docs/images/building.jpg) | ![The designer's computer: a window with all pictures, and one of them in a window of its own](docs/images/computer.jpg) |
 
 **The live screen** (`npm start`) does the same in a terminal, with arrow keys only. Closing
 either one does not stop a session.

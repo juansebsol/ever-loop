@@ -11,12 +11,12 @@ import { clock, day, Loaded, Menu, minutes, nameOf, Portrait, Prose, Sections, u
 import { useOffice, type OfficeTools, type View } from "./context.ts";
 import { Answer, BuildView, Builds, jobOn, NewBuild, StartOn } from "./builds.tsx";
 import { AddFloor, AgentSettings, BuildingDesign, CloseFloor, FloorLimit, Floors, FloorTeam, HireAgent, HouseRules, Limits, Models, priceOf, ROLE_JOBS, TeamStyle, thinks } from "./floors.tsx";
+import { Computer } from "./Computer.tsx";
 import { Choices, Confirm, SendButton, Spend, TextField } from "./forms.tsx";
 import { doingOf } from "./Office.tsx";
 import { Gpu } from "./Gpu.tsx";
 import { Picture } from "./Picture.tsx";
 import { Preview } from "./Preview.tsx";
-import { ScreenView } from "./Screen.tsx";
 
 const WRAP_UP_USD = 2;
 
@@ -102,7 +102,7 @@ export function Panel({ view }: { view: View }) {
     case "person":
       return <PersonView name={view.name} />;
     case "screen":
-      return <ScreenView name={view.name} />;
+      return <Computer name={view.name} />;
     case "message":
       return <Message item={stage.history.find((f) => f.id === view.id) ?? stage.feed.find((f) => f.id === view.id)} />;
     case "page":
@@ -346,7 +346,7 @@ function PersonView({ name }: { name: string }) {
           {picture && <Picture key={picture.id} as="desktop" src={pictureAt(stage.session!.id, picture.id)} alt="" />}
           <span>
             <Monitor size={18} strokeWidth={1.7} aria-hidden />
-            See what is on the screen
+            Open this computer
           </span>
         </button>
       )}

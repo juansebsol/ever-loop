@@ -364,13 +364,20 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   build, which may be client work, and the README says so. Make new ones when the office changes
   a lot. The owner asked for a walkthrough GIF instead of a picture of the terminal: recorded in a
   hidden Chrome, cut and captioned with `sharp`, kept under 10 MB (camera moves cost most of it). No badge for something that does not exist, such as CI or a release.
-- Computers in the office (same request as the previews): a click shows the pictures, files and commands
-  of that person. They come from the steps that the office loads anyway: no model call,
+- Computers in the office (same request as the previews): a click shows the pictures, files, commands
+  and pages of that person. They come from the steps that the office loads anyway: no model call,
   no live video. Only png, jpeg, gif and webp are served. Watched again, a computer
   shows only what was there at that moment.
+  It is a small desktop that can be used (December 2026; the owner found it "a wack ux" to scroll
+  down for a picture: "a real mini computer", minimize one and open another): four programs in a
+  dock, windows that move, change their size, are put away and lie side by side. `world/computer.ts` has
+  the rules for windows (tested), `ui/Computer.tsx` draws them, `ui/programs.tsx` is what is in them.
+  Every button there does something: no menus for show. How a computer was left is kept until the page
+  is loaded again. Below 560 px there is one window at a time.
   They look like a real desktop (the owner: "like a realistic computer background"): a photo,
-  a menu bar, programs, and what they look at in windows. `scene/desktop.ts` draws it, in the room
-  and in the panel. The team often puts many screenshots on one pure red or magenta sheet to
+  a menu bar, programs, and what they look at in windows. `scene/desktop.ts` draws it in the room
+  and as the small picture on a person's page, with the same dock and menus as the real one.
+  The team often puts many screenshots on one pure red or magenta sheet to
   compare them (134 of 234 pictures in the first build session); `world/sheet.ts` cuts those
   apart, one window each, and "Full size" still opens the sheet. `public/desktop.jpg` was made
   with own code: do not replace it with a wallpaper of Apple or others, the repository is open source.
@@ -418,7 +425,7 @@ Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
 repository) and the live screen. `npm run check` runs 152 TypeScript and 45
-Python tests, `npm --prefix office run check` 45 more.
+Python tests, `npm --prefix office run check` 55 more.
 
 Floors, agents of your own, skills, several sessions at once and the building in the office
 (December 2026) are tested with a pretend account only. The instructions of the

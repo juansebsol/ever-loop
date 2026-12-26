@@ -1,5 +1,5 @@
 import { BookOpen, ChevronRight, Coffee, Globe, Hourglass, PenLine, Search, SquareTerminal, type LucideIcon } from "lucide-react";
-import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState, type CSSProperties, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
 import type { Kind } from "../server/types.ts";
@@ -139,6 +139,20 @@ export interface Loading<T> {
   value: T | null;
   error: string | null;
   again(): void;
+}
+
+/** How large something is on the page, also after it changed. */
+export function useSize(el: HTMLElement | null): { w: number; h: number } | null {
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!el) return;
+    const measure = () => setSize((before) => (before?.w === el.clientWidth && before.h === el.clientHeight ? before : { w: el.clientWidth, h: el.clientHeight }));
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [el]);
+  return size;
 }
 
 /** Load something for a panel. `key` says what it is: another key loads something else. */

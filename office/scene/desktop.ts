@@ -1,3 +1,5 @@
+import { PROGRAMS } from "../world/computer.ts";
+import { LOOP } from "../world/opening.ts";
 import { arrange, partsOf, whole, type Part } from "../world/sheet.ts";
 import { once } from "./kit.tsx";
 
@@ -37,8 +39,8 @@ export function painted(width: number, height: number, draw: (c: CanvasRendering
   return canvas;
 }
 
-const MENUS = ["Browser", "File", "Edit", "View", "History", "Window", "Help"];
-const APPS = [["#6fc3ff", "#1f6fe0"], ["#ffffff", "#d5dae2"], ["#ffd166", "#f08a24"], ["#8ee39a", "#28a55a"], ["#565d6b", "#23272f"], ["#ff9aa8", "#dd3e5c"], ["#c7a6ff", "#7b4fd6"], ["#7fe3dc", "#1c9aa0"]] as const;
+/** The same as on the computer that the owner can open, see `ui/Computer.tsx`. */
+const MENUS = ["Pictures", "Side by side", "Hide all"];
 
 /** `parts` of the picture, each in a window of its own. */
 export function drawDesktop(c: CanvasRenderingContext2D, photo: HTMLImageElement | null, { image, parts }: { image: CanvasImageSource; parts: Part[] }): void {
@@ -62,9 +64,20 @@ export function drawDesktop(c: CanvasRenderingContext2D, photo: HTMLImageElement
   // The bar at the top: menus on the left, the battery and the connection on the right.
   block(0, 0, width, 4.6 * u, 0, "rgba(24,20,38,.42)");
   const middle = 2.35 * u;
-  block(2.2 * u, middle - 0.9 * u, 1.8 * u, 1.8 * u, 0.9 * u, "#ffffff");
+  const line = (path: string, x: number, y: number, size: number, thick: number) => {
+    c.save();
+    c.translate(x, y);
+    c.scale(size, size);
+    c.strokeStyle = "#ffffff";
+    c.lineWidth = thick;
+    c.lineCap = c.lineJoin = "round";
+    c.stroke(new Path2D(path));
+    c.restore();
+  };
+  line(LOOP, 4 * u, middle, 0.016 * u, 26);
   c.textBaseline = "middle";
-  let x = 6 * u;
+  c.fillStyle = "#ffffff";
+  let x = 7.6 * u;
   for (const [i, word] of MENUS.entries()) {
     c.font = `${i ? 450 : 700} ${2.15 * u}px system-ui, sans-serif`;
     c.fillText(word, x, middle);
@@ -111,18 +124,15 @@ export function drawDesktop(c: CanvasRenderingContext2D, photo: HTMLImageElement
 
   // The programs at the bottom.
   const [icon, gap] = [6.2 * u, 1.3 * u];
-  const long = APPS.length * (icon + gap) + gap;
+  const long = PROGRAMS.length * (icon + gap) + gap;
   const from = (width - long) / 2;
   block(from, height - 10.2 * u, long, icon + gap * 2, 2.4 * u, "rgba(236,232,246,.34)");
-  for (const [i, [light, dark]] of APPS.entries()) {
+  for (const [i, { light, dark, mark }] of PROGRAMS.entries()) {
     const at = { x: from + gap + i * (icon + gap), y: height - 10.2 * u + gap };
     const shade = c.createLinearGradient(0, at.y, 0, at.y + icon);
     shade.addColorStop(0, light);
     shade.addColorStop(1, dark);
     block(at.x, at.y, icon, icon, 1.5 * u, shade);
-    // Something round on some and square on others, so that they are not all the same.
-    const mark = i === 1 ? "#5b84c9" : "rgba(255,255,255,.88)";
-    if (i % 2) block(at.x + icon * 0.28, at.y + icon * 0.28, icon * 0.44, icon * 0.44, icon * 0.22, mark);
-    else for (const row of [0.3, 0.46, 0.62]) block(at.x + icon * 0.24, at.y + icon * row, icon * (row === 0.62 ? 0.3 : 0.52), icon * 0.09, icon * 0.05, mark);
+    line(mark, at.x, at.y, icon / 24, 1.7);
   }
 }

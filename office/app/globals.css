@@ -1417,7 +1417,7 @@ input[type="radio"]:checked::before {
 }
 
 /* What the CLI prints has long lines. */
-.panel:has(.body > :is(pre, .screen)) {
+.panel:has(.body > pre) {
   z-index: 3;
   width: min(940px, calc(100% - var(--gap) * 2));
 }
@@ -1799,113 +1799,476 @@ li::marker {
 
 /* ---- What is on a computer ---- */
 
-.screen {
-  display: grid;
-  gap: 20px;
+/* Wide enough to work on, with the list of the team still beside it. */
+.panel:has(.computer) {
+  z-index: 3;
+  width: max(min(940px, calc(100% - var(--gap) * 2)), min(1240px, calc(100% - 326px - var(--gap))));
 }
 
-.tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-left: -13px;
-}
-
-.tabs button {
-  padding: 6px 13px 7px;
-  border-radius: 99px;
-  color: var(--soft);
-  font-size: 14px;
-  font-weight: 540;
-}
-
-.tabs button:hover {
-  background: var(--fill);
-  color: var(--ink);
-}
-
-.tabs button[aria-pressed="true"] {
-  background: var(--fill-more);
-  color: var(--ink);
-}
-
-.tabs small {
-  margin-left: 2px;
-  font-variant-numeric: tabular-nums;
-}
-
-.screen figure {
-  display: grid;
-  gap: 9px;
-  min-width: 0;
-  margin: 0;
-}
-
-.screen figcaption {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 14px;
-  font-size: 14px;
-  overflow-wrap: anywhere;
-}
-
-.screen time,
-.screen figcaption a {
-  color: var(--soft);
-  font-size: 13.5px;
-}
-
-.screen figcaption a[href^="/api"] {
-  margin-left: auto;
-}
-
-/* What they look at is in windows on their desktop. */
-.desk,
-.desktop {
-  display: block;
-  border-radius: 12px;
-  background: #4b4766 url("/desktop.jpg") center / cover;
-  box-shadow: 0 0 0 1px var(--line);
-}
-
-.desktop {
-  width: 100%;
-}
-
-.desk {
-  display: grid;
-  place-items: center;
-  min-height: 300px;
-  padding: 24px 28px 32px;
-}
-
-.window {
-  display: grid;
-  max-width: 100%;
-  border-radius: 10px;
-  background: #eceef1;
-  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.35), 0 16px 40px rgb(8 5 20 / 0.5);
+.body:has(> .computer) {
+  padding: 0 14px 14px;
   overflow: hidden;
 }
 
-.window::before {
-  height: 26px;
-  background: radial-gradient(circle at 15px 13px, #f2635a 4.5px, transparent 5.2px), radial-gradient(circle at 31px 13px, #f3bc45 4.5px, transparent 5.2px), radial-gradient(circle at 47px 13px, #57c454 4.5px, transparent 5.2px);
-  content: "";
+/* It has colors of its own, by day and by night. */
+.computer {
+  --ink: #fff;
+  --soft: rgb(255 255 255 / 0.68);
+  --fill: rgb(255 255 255 / 0.1);
+  --fill-more: rgb(255 255 255 / 0.2);
+  --line: rgb(255 255 255 / 0.13);
+  --code: rgb(17 15 26 / 0.8);
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-radius: 13px;
+  background: #4b4766 url("/desktop.jpg") center / cover;
+  color: var(--ink);
+  font-size: 13.5px;
+  line-height: 1.4;
+  user-select: none;
+  /* Not even a key can move the whole desktop. */
+  overflow: clip;
+  isolation: isolate;
 }
 
-/* Long pages scroll inside. */
-.window > div {
-  min-width: 64px;
-  max-height: 56vh;
+.computer :focus-visible {
+  outline-color: #fff;
+}
+
+.menus {
+  z-index: 2;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 31px;
+  padding: 0 14px;
+  background: rgb(24 20 38 / 0.42);
+  backdrop-filter: blur(20px);
+  white-space: nowrap;
+}
+
+.menus > svg {
+  width: 27px;
+  margin-right: 8px;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 25;
+}
+
+.menus b {
+  margin-right: 8px;
+  font-weight: 680;
+}
+
+.menus button {
+  padding: 2px 9px 3px;
+  border-radius: 6px;
+}
+
+.menus button:hover:enabled {
+  background: var(--fill-more);
+}
+
+.menus button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.menus span {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin-left: auto;
+}
+
+.computer time,
+.computer small {
+  color: var(--soft);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.menus time {
+  color: inherit;
+  font-size: inherit;
+}
+
+.area {
+  position: relative;
+  z-index: 0;
+  flex: 1;
+  min-height: 0;
+}
+
+.computer .empty {
+  display: grid;
+  place-content: center;
+  height: 100%;
+  padding: 24px 24px 60px;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.area > .empty {
+  max-width: 420px;
+  margin: 0 auto;
+  font-size: 15px;
+  text-shadow: 0 1px 12px rgb(20 14 34 / 0.6);
+}
+
+.window {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  background: rgb(48 40 70 / 0.72);
+  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.5), inset 0 0 0 1px rgb(255 255 255 / 0.12), 0 10px 28px rgb(8 5 20 / 0.35);
+  backdrop-filter: blur(26px) saturate(1.5);
+}
+
+.window[hidden] {
+  display: none;
+}
+
+.window[data-front="true"] {
+  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.5), inset 0 0 0 1px rgb(255 255 255 / 0.16), 0 24px 60px rgb(8 5 20 / 0.6);
+}
+
+.window[data-full="true"] {
+  border-radius: 0 0 12px 12px;
+}
+
+.window > header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+  padding: 0 8px 0 13px;
+  cursor: default;
+  touch-action: none;
+}
+
+.computer .window h3 {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font: inherit;
+  font-weight: 620;
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.window h3 small {
+  margin-left: 7px;
+  font-weight: 420;
+}
+
+.window:not([data-front="true"]) :is(h3, .tools) {
+  opacity: 0.65;
+}
+
+/* The buttons are larger than they look. */
+.lights {
+  display: flex;
+  margin: 0 2px 0 -5px;
+}
+
+.lights button {
+  position: relative;
+  width: 20px;
+  height: 28px;
+  background: radial-gradient(circle, var(--color) 5.7px, transparent 6.3px);
+}
+
+.lights button:nth-child(1) {
+  --color: #f2635a;
+}
+
+.lights button:nth-child(2) {
+  --color: #f3bc45;
+}
+
+.lights button:nth-child(3) {
+  --color: #57c454;
+}
+
+.window:not([data-front="true"]) .lights:not(:hover) button {
+  --color: rgb(255 255 255 / 0.3);
+}
+
+.lights button::after {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  color: rgb(0 0 0 / 0.62);
+  font: 700 11px/1 system-ui, sans-serif;
+  opacity: 0;
+}
+
+.lights:is(:hover, :focus-within) button::after {
+  opacity: 1;
+}
+
+.lights button:nth-child(1)::after {
+  content: "×";
+}
+
+.lights button:nth-child(2)::after {
+  content: "–";
+}
+
+.lights button:nth-child(3)::after {
+  content: "+";
+}
+
+.window[data-full="true"] .lights button:nth-child(3)::after {
+  content: "–";
+  rotate: 90deg;
+}
+
+.tools {
+  flex: none;
+  display: flex;
+  gap: 2px;
+}
+
+.tools :is(button, a) {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 27px;
+  border-radius: 7px;
+}
+
+.tools :is(button:enabled, a):hover {
+  background: var(--fill-more);
+}
+
+.tools button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.inside {
+  flex: 1;
+  display: grid;
+  min-height: 0;
+  border-radius: 0 0 11px 11px;
+  overflow: hidden;
+  container-type: size;
+}
+
+/* Edges and corners to pull at. */
+.window > i {
+  position: absolute;
+  inset: -4px;
+  touch-action: none;
+}
+
+.window > i[data-edge="n"] {
+  bottom: auto;
+  height: 8px;
+  cursor: ns-resize;
+}
+
+.window > i[data-edge="s"] {
+  top: auto;
+  height: 8px;
+  cursor: ns-resize;
+}
+
+.window > i[data-edge="e"] {
+  left: auto;
+  width: 8px;
+  cursor: ew-resize;
+}
+
+.window > i[data-edge="w"] {
+  right: auto;
+  width: 8px;
+  cursor: ew-resize;
+}
+
+.window > i:is([data-edge="ne"], [data-edge="se"], [data-edge="sw"], [data-edge="nw"]) {
+  width: 17px;
+  height: 17px;
+}
+
+.window > i[data-edge="ne"] {
+  left: auto;
+  cursor: nesw-resize;
+}
+
+.window > i[data-edge="se"] {
+  top: auto;
+  left: auto;
+  cursor: nwse-resize;
+}
+
+.window > i[data-edge="sw"] {
+  top: auto;
+  cursor: nesw-resize;
+}
+
+.window > i[data-edge="nw"] {
+  cursor: nwse-resize;
+}
+
+/* A list on the left, and on the right what was chosen. */
+.split {
+  display: grid;
+  grid-template-columns: 158px minmax(0, 1fr);
+  min-height: 0;
+}
+
+.split:has(> .listing) {
+  grid-template-columns: minmax(170px, 27%) minmax(0, 1fr);
+}
+
+.split > ol {
+  min-height: 0;
+  padding: 2px 8px 10px;
   overflow: auto;
+  overscroll-behavior: contain;
 }
 
-.window img {
+.split > ol button {
+  width: 100%;
+  border-radius: 9px;
+}
+
+.split > ol button:hover {
+  background: var(--fill);
+}
+
+.split > ol button[aria-pressed="true"] {
+  background: var(--fill-more);
+}
+
+.strip button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  padding: 6px 6px 7px;
+}
+
+.strip :is(img, .desktop) {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: 6px;
+  background: #1c1830;
+  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.4), 0 3px 10px rgb(8 5 20 / 0.3);
+  object-fit: cover;
+  object-position: top;
+}
+
+.strip span {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.strip b {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 540;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.strip time {
+  flex: none;
+  font-size: 11.5px;
+}
+
+.listing button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 8px;
+  align-items: baseline;
+  padding: 6px 10px 7px;
+}
+
+.listing b {
+  overflow-wrap: anywhere;
+  font-weight: 560;
+}
+
+.listing time {
+  grid-area: 1 / 2;
+}
+
+.listing small {
+  grid-area: 2 / 1 / 3 / 3;
+  overflow-wrap: anywhere;
+}
+
+/* A long page scrolls. */
+.page {
+  min-height: 0;
+  background: rgb(17 15 26 / 0.28);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.page > :is(img, .cut) {
   display: block;
   max-width: 100%;
   margin: 0 auto;
+}
+
+.page > img[data-known="false"] {
+  position: absolute;
+}
+
+/* One that is smaller than its window is in the middle of it. */
+.page:has(> img) {
+  display: grid;
+  align-items: safe center;
+}
+
+.cut {
+  display: block;
+  background-repeat: no-repeat;
+}
+
+/* The pictures of a sheet, next to each other. */
+.table {
+  position: relative;
+  margin: 0 6px 8px;
+  min-height: 0;
+}
+
+.split > .table {
+  margin-left: 0;
+}
+
+.table button {
+  position: absolute;
+  border-radius: 6px;
+  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.4), 0 7px 20px rgb(8 5 20 / 0.42);
+  overflow: hidden;
+  cursor: zoom-in;
+}
+
+.table button:hover {
+  z-index: 1;
+  box-shadow: 0 0 0 2px #fff, 0 12px 30px rgb(8 5 20 / 0.6);
+}
+
+.table .cut {
+  width: 100%;
+  height: 100%;
 }
 
 /* Not before it is known whether it is a sheet of many. */
@@ -1913,148 +2276,297 @@ img[data-known="false"] {
   opacity: 0;
 }
 
-.office .screen pre {
+.written {
+  display: grid;
+  min-height: 0;
+  background: var(--code);
+}
+
+.computer .loading {
+  padding: 12px 16px;
+}
+
+.computer .wrong {
+  margin: 12px;
+}
+
+.body .computer pre {
   position: relative;
-  max-height: 56vh;
+  min-height: 0;
+  max-height: none;
   margin: 0;
-  padding: 14px 16px 16px;
-  border-radius: 12px;
-  background: #171c26;
-  box-shadow: 0 0 0 1px var(--line);
-  color: #dde3ee;
+  padding: 10px 16px 18px;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: #dfe4f0;
   font: 12.5px/1.6 ui-monospace, "SF Mono", Menlo, monospace;
   tab-size: 2;
   overflow: auto;
+  overscroll-behavior: contain;
+  user-select: text;
 }
 
-/* Beside others, each of them takes less. */
-.office .screen figure:not(:only-of-type) > pre {
-  max-height: 34vh;
-}
-
-.office .screen pre.typed {
-  max-height: 24vh;
-  margin-bottom: -9px;
-  padding-bottom: 12px;
-  border-radius: 12px 12px 0 0;
-  background: #202735;
-  color: #fff;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-
-.office .screen pre.typed + pre {
-  max-height: 36vh;
-  border-radius: 0 0 12px 12px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.office .screen pre[data-quiet="true"] {
-  color: #9aa5b8;
-}
-
-.office .screen pre[data-failed="true"] {
-  color: #ffb3a8;
-}
-
-.office .screen pre :is(mark, ins, del) {
+.computer pre :is(mark, ins, del) {
   display: inline-block;
   min-width: 100%;
   color: inherit;
   text-decoration: none;
 }
 
-.office .screen pre :is(mark, ins) {
-  background: rgb(96 200 140 / 0.17);
+.computer pre :is(mark, ins) {
+  background: rgb(96 200 140 / 0.2);
 }
 
-.office .screen pre del {
-  background: rgb(240 110 95 / 0.17);
+.computer pre del {
+  background: rgb(240 110 95 / 0.2);
 }
 
-.thumbs {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 16px 12px;
+.terminal {
+  padding: 6px 0 12px;
+  background: var(--code);
+  font: 12.5px/1.6 ui-monospace, "SF Mono", Menlo, monospace;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 
-.thumbs button {
-  display: grid;
-  gap: 5px;
+.terminal button {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
   width: 100%;
-  border-radius: 9px;
+  padding: 3px 14px 3px 11px;
 }
 
-.thumbs img {
+.terminal button:hover {
+  background: var(--fill);
+}
+
+.terminal button:focus-visible {
+  outline-offset: -2px;
+}
+
+.terminal button svg {
+  flex: none;
+  align-self: center;
+  color: #8fe0a4;
+}
+
+.terminal button[aria-expanded="true"] svg {
+  rotate: 90deg;
+}
+
+.terminal button span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.terminal button[aria-expanded="true"] span {
+  color: #fff;
+  font-weight: 650;
+}
+
+.terminal time {
+  font: 420 12px/1 "Mona Sans Variable", system-ui, sans-serif;
+}
+
+.body .computer .terminal pre {
+  padding: 2px 16px 10px 32px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.computer .terminal pre.typed {
+  color: #fff;
+}
+
+.computer .terminal pre[data-quiet="true"] {
+  color: rgb(255 255 255 / 0.55);
+}
+
+.computer .terminal pre[data-failed="true"] {
+  color: #ffb3a8;
+}
+
+.history {
+  padding: 2px 8px 10px;
+  background: rgb(17 15 26 / 0.28);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.history :is(a, p) {
+  display: flex;
+  gap: 11px;
+  align-items: baseline;
+  padding: 7px 10px 8px;
+  border-radius: 8px;
+  text-decoration: none;
+}
+
+.history a:hover {
+  background: var(--fill);
+}
+
+.history svg {
+  flex: none;
+  align-self: center;
+  color: var(--soft);
+}
+
+.history span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The programs, and the windows that were put away. */
+.dock {
+  position: absolute;
+  z-index: 1;
+  bottom: 9px;
+  left: 50%;
+  display: flex;
+  gap: 9px;
+  padding: 8px 9px;
+  border-radius: 19px;
+  background: rgb(236 232 246 / 0.3);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.16);
+  backdrop-filter: blur(20px);
+  translate: -50%;
+}
+
+.dock button {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+}
+
+.dock svg {
+  display: block;
   width: 100%;
-  aspect-ratio: 16 / 10;
-  border-radius: 9px;
-  background: #12161e;
-  box-shadow: 0 0 0 1px var(--line);
+  height: 100%;
+  border-radius: 11px;
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.3), 0 2px 7px rgb(8 5 20 / 0.3);
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.dock button:hover > :is(svg, img, .desktop) {
+  filter: brightness(1.12);
+}
+
+/* A dot below a program that is open. */
+.dock button[data-open="true"]::after {
+  position: absolute;
+  bottom: -6px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #fff;
+  content: "";
+  translate: -50%;
+}
+
+.dock span:last-child {
+  position: absolute;
+  bottom: calc(100% + 15px);
+  left: 50%;
+  max-width: 230px;
+  padding: 4px 11px 5px;
+  border-radius: 8px;
+  background: rgb(28 23 42 / 0.86);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  translate: -50%;
+}
+
+.dock button:is(:hover, :focus-visible) span:last-child {
+  opacity: 1;
+}
+
+.dock hr {
+  width: 1px;
+  height: auto;
+  margin: 3px 1px;
+  border: 0;
+  background: rgb(255 255 255 / 0.35);
+}
+
+.dock .away {
+  width: 60px;
+  border-radius: 8px;
+  background: #1c1830;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.4);
+}
+
+.dock .away :is(img, .desktop) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
   object-fit: cover;
   object-position: top;
 }
 
-.thumbs .desktop {
-  border-radius: 9px;
-}
-
-.thumbs button:hover :is(img, .desktop) {
-  box-shadow: 0 0 0 2px var(--soft);
-}
-
-.thumbs button[aria-pressed="true"] :is(img, .desktop) {
-  box-shadow: 0 0 0 2.5px var(--ink);
-}
-
-.versions {
-  margin: 0 -12px;
-}
-
-.versions li > :is(a, span) {
-  display: block;
-  padding: 7px 12px 8px;
-}
-
-.versions button {
-  display: flex;
-  justify-content: space-between;
-  gap: 18px;
+/* Its upper end, when it is tall. */
+.dock .away .cut {
   width: 100%;
-  padding: 7px 12px 8px;
-  border-radius: 10px;
+  clip-path: inset(0 0 calc(100% - 44px) round 8px);
 }
 
-.versions :is(span, a) {
-  min-width: 0;
-  font-size: 14px;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
+.dock .away svg {
+  background: var(--code);
 }
 
-.versions b {
-  font-weight: 560;
+/* Their desktop as a picture. */
+.desktop {
+  display: block;
+  width: 100%;
+  background: #4b4766 url("/desktop.jpg") center / cover;
 }
 
-.versions time {
-  flex: none;
-}
+/* In a narrow window the pictures are below. */
+@container (width < 520px) {
+  .split.split {
+    grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+  }
 
-.versions button:hover {
-  background: var(--fill);
-}
+  .split > ol {
+    grid-row: 2;
+    display: flex;
+    gap: 2px;
+    padding: 6px;
+  }
 
-.versions button[aria-pressed="true"] {
-  background: var(--fill-more);
-}
+  .split > .strip li {
+    flex: none;
+    width: 92px;
+  }
 
-.screen .more {
-  justify-self: start;
-  padding: 8px 17px 9px;
-  border-radius: 12px;
-  background: var(--fill-more);
-  font-weight: 560;
+  .strip span {
+    display: none;
+  }
+
+  .split > .listing {
+    flex-direction: column;
+    max-height: 34cqh;
+  }
+
+  .split > .table {
+    margin: 0 6px;
+  }
 }
 
 .peek {
@@ -2071,10 +2583,6 @@ img[data-known="false"] {
   background: #12161e;
   object-fit: cover;
   object-position: top;
-}
-
-.peek .desktop {
-  border-radius: 0;
 }
 
 .peek span {
@@ -3229,7 +3737,8 @@ div.models .price-head {
   }
 
   .panel,
-  .panel:has(.body > :is(pre, .screen)) {
+  .panel:has(.body > pre),
+  .panel:has(.computer) {
     inset: 38% 0 0;
     z-index: 4;
     width: 100%;
