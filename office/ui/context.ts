@@ -12,6 +12,9 @@ export type View =
   | { at: "start" | "new-build" | "continue" | "read" | "updates" | "log" | "sessions" | "session" | "raise" | "wrap-up" | "stop" }
   | { at: "builds" | "research" | "ideas" | "topics" | "new-topic" | "team" | "costs" | "rules" | "automatic" | "tools" | "instructions" }
   | { at: "floors" | "add-floor" | "models" | "limits" | "crew" | "hire" | "house-rules" | "floor-limit" | "close-floor" | "design" | "style" | "gpu" }
+  | { at: "phone" }
+  | { at: "voices" }
+  | { at: "chat" | "call"; name: string }
   | { at: "agent"; agent: string }
   | { at: "start-on"; topic: string }
   | { at: "continue-one"; session: string }
@@ -35,6 +38,9 @@ export interface OfficeTools {
   /** Instead of what is open now. */
   open(view: View): void;
   back(): void;
+  /** There is something to go back to. */
+  deep: boolean;
+  close(): void;
   /** Send an action and show what happened. Resolves to false when it failed. */
   act(action: Action, after?: "close" | "stay" | "back"): Promise<boolean>;
   busy: boolean;

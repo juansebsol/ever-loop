@@ -312,3 +312,65 @@ export interface Ready {
   /** Automatic sessions start again with this topic: up to this much each. */
   scheduledUsd: number | null;
 }
+
+/** One message on the owner's phone, texted or said in a call. */
+export interface PhoneMessage {
+  id: string;
+  at: string;
+  /** The name of the one the owner talks to. */
+  with: string;
+  from: "owner" | "them";
+  text: string;
+  /** The call it was said in. */
+  call?: string;
+  /** From the computer of the one who answers. */
+  picture?: { session: string; id: string; title: string };
+  /** What the manager should know, if the owner wants to pass it on. */
+  passOn?: string;
+  /** When the owner did, what was sent, and whether the manager got it at once or gets it in the next session. */
+  passedOn?: { at: string; text: string; to: "manager" | "next session" };
+}
+
+/** Whose voices are heard in calls. */
+export type VoiceEngine = "elevenlabs" | "free";
+
+export interface VoiceInfo {
+  id: string;
+  name: string;
+  about: string;
+}
+
+export interface VoicesInfo {
+  /** What calls use now. Null: neither is there yet, so calls are not possible. */
+  engine: VoiceEngine | null;
+  elevenlabs: {
+    /** The plan and what is left of its credits. Null when it is not connected. */
+    account: { plan: string; used: number; limit: number; resetsAt: string | null } | null;
+    connected: boolean;
+    problem: string | null;
+  };
+  free: {
+    state: "missing" | "loading" | "ready";
+    /** Megabytes. */
+    size: number;
+    done: number;
+    problem: string | null;
+  };
+  /** Of the engine in use. */
+  voices: VoiceInfo[];
+  /** What the owner chose, by name of the person on this floor. The others have the one that fits their look. */
+  chosen: Record<string, string>;
+}
+
+export interface PhoneInfo {
+  messages: PhoneMessage[];
+  /** What the phone may still spend today, and what it did. */
+  leftUsd: number;
+  todayUsd: number;
+  mayAddUsd: number;
+  /** The least that has to be left for one more answer. */
+  leastUsd: number;
+}
+
+/** What comes back while somebody answers, one line each. */
+export type PhoneReply = { said: string } | { message: PhoneMessage } | { problem: string; money?: true };

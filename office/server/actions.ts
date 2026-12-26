@@ -11,13 +11,14 @@ import type { LoadedProject } from "../../src/config/load.ts";
 import { checkResultsRepository } from "../../src/github.ts";
 import { DIRECTION_PATH } from "../../src/memory/layout.ts";
 import { projectStateDir } from "../../src/paths.ts";
-import { changeLimits, closeFloorSafely } from "../../src/building.ts";
+import { allowPhone } from "../../src/budget/phone.ts";
+import { changeLimits, closeFloorSafely, phoneMoney } from "../../src/building.ts";
 import { ABILITIES, EFFORT_LEVELS, MODEL_IDS, READY_MADE, skillId } from "../../src/config/schema.ts";
 import { addAgent, addFloor, changeAgent, changeFloor, openFloor, readFloor, removeAgent, TEAMS, type TeamKind } from "../../src/floors.ts";
 import { addRule, ensureRules, listRules, removeRule } from "../../src/rules.ts";
 import { ROLES } from "../../src/anthropic/resources.ts";
 import { readState } from "../../src/state.ts";
-import { activeTopic, addDirection, EXPLORATION_TOPIC, IDEAS_PATH, markIdea, parseIdeas } from "../../src/topics.ts";
+import { activeTopic, addDirection, EXPLORATION_TOPIC, extendDirection, IDEAS_PATH, markIdea, parseIdeas } from "../../src/topics.ts";
 import type { Office } from "./office.ts";
 
 /**
@@ -77,6 +78,12 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("gpu-try") }),
   z.object({ action: z.literal("gpu-stop") }),
   z.object({ action: z.literal("gpu-disconnect") }),
+  z.object({ action: z.literal("phone-pass"), floor: name, message: z.string(), session: z.string(), text: text(4000).min(1, "say what the manager should know") }),
+  z.object({ action: z.literal("phone-money"), usd: z.number().min(0.5).max(20) }),
+  z.object({ action: z.literal("voice-key"), key: text(200).min(8, "paste the key from ElevenLabs first").regex(/^[\w-]+$/, "that is not a key from ElevenLabs") }),
+  z.object({ action: z.literal("voice-forget") }),
+  z.object({ action: z.literal("voice-free") }),
+  z.object({ action: z.literal("voice-choose"), floor: name, who: text(80), voice: text(100) }),
   z.object({ action: z.literal("open-results"), topic: name }),
   z.object({ action: z.literal("schedule-on"), topic: name }),
   z.object({ action: z.literal("pause"), topic: name, paused: z.boolean() }),
@@ -206,11 +213,44 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       return `The topic is now ${a.topic}.${before && before !== a.topic ? ` ${before} is paused and keeps everything it learned.` : ""}`;
     }
 
-    case "steer": {
-      const direction = addDirection(requireTopic(a.topic, paths).dir, a.text);
-      if (readState(paths, a.topic).memory_store_id) await o.memory(a.topic).write(DIRECTION_PATH, direction);
+    case "steer":
+      await steer(o, a.topic, a.text);
       return "Saved. It applies from the next session on, until you change it.";
+
+    case "phone-pass": {
+      const m = o.phone.message(a.floor, a.message);
+      if (m.passedOn) throw new Error("that was passed on already");
+      const s = o.sessions.find((x) => x.id === a.session);
+      if (!s?.topic || o.floorOf(s.topic) !== a.floor) throw new Error("there is no work on this floor that it could belong to");
+      const said = `${a.text}\n\n(Decided on the phone with ${m.with}.)`;
+      const to = isActive(s) ? "manager" : "next session";
+      if (to === "manager") await messageSession(client, s.id, said, { now: false });
+      else await steer(o, s.topic, said, extendDirection);
+      o.phone.passedOn(a.floor, m.id, { at: new Date().toISOString(), text: a.text, to });
+      return to === "manager" ? "Passed on. The manager reads it at the next step." : `Saved. The team reads it first in the next session on ${s.topic}.`;
     }
+
+    case "phone-money": {
+      await o.known();
+      if (a.usd > phoneMoney(paths, o.sessions).mayAddUsd) throw new Error("that would go over your limit for the month");
+      allowPhone(paths, a.usd, o.timeZone);
+      return `The phone may use ${usd(a.usd)} more today.`;
+    }
+
+    case "voice-key":
+      return o.voices.connect(a.key);
+
+    case "voice-forget":
+      o.voices.disconnect();
+      return "The key is deleted from this computer.";
+
+    case "voice-free":
+      o.voices.free.download();
+      return "The voices are being downloaded.";
+
+    case "voice-choose":
+      o.voices.choose(o.floorInfo(a.floor), a.who, a.voice);
+      return "Saved.";
 
     case "add-rule":
       addRule(paths, a.role, a.text);
@@ -290,6 +330,12 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
     case "schema":
       return o.run(["schema"]);
   }
+}
+
+/** What the owner wants from the next session on. */
+async function steer(o: Office, topic: string, text: string, write = addDirection): Promise<void> {
+  const direction = write(requireTopic(topic, o.paths).dir, text);
+  if (readState(o.paths, topic).memory_store_id) await o.memory(topic).write(DIRECTION_PATH, direction);
 }
 
 /** The page may show a session that has ended meanwhile, or another one. */

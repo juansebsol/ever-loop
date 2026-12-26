@@ -100,7 +100,7 @@ test("a continued session counts on the days it spent the money", async () => {
   );
   const [s] = await listLabSessions(f.client, p);
   const at = (iso: string) => {
-    const r = summarizeSpend([s!], [], "UTC", new Date(iso));
+    const r = summarizeSpend([s!], { gpu: [], phone: [] }, "UTC", new Date(iso));
     return [r.todayUsd, r.monthUsd, r.sessionsToday];
   };
   assert.deepEqual(at("2026-12-30T23:00:00Z"), [10, 12, 1]);

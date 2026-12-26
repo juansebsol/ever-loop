@@ -1,8 +1,8 @@
 import {
   Activity, BookMarked, Bot, Building2, CalendarClock, CalendarCheck, CircleDollarSign, CirclePause, CirclePlay, ClipboardCheck, Compass, Cpu, DollarSign, DoorClosed, Download, Eye, FileText, FlaskConical, FolderOpen, Gauge, HeartPulse, History, KeyRound, Lightbulb, ListChecks,
-  MapPin, MessageCircle, NotebookText, Monitor, MonitorPlay, OctagonX, PackageCheck, Palette, PersonStanding, Plus, RefreshCw, RotateCw, ScrollText, Search, Server, Signpost, SquarePen, TrendingUp, Users, Wrench,
+  MapPin, MessageCircle, Phone as Handset, NotebookText, Monitor, MonitorPlay, OctagonX, PackageCheck, Palette, PersonStanding, Plus, RefreshCw, RotateCw, ScrollText, Search, Server, Signpost, SquarePen, TrendingUp, Users, Wrench,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
 import type { FeedItem, Role } from "../server/types.ts";
 import { DESIGNS, STYLES } from "../world/designs.ts";
@@ -15,8 +15,11 @@ import { Computer } from "./Computer.tsx";
 import { Choices, Confirm, SendButton, Spend, TextField } from "./forms.tsx";
 import { doingOf } from "./Office.tsx";
 import { Gpu } from "./Gpu.tsx";
+import { useLine } from "./line.ts";
+import { Phone, useRing } from "./Phone.tsx";
 import { Picture } from "./Picture.tsx";
 import { Preview } from "./Preview.tsx";
+import { Voices } from "./Voices.tsx";
 
 const WRAP_UP_USD = 2;
 
@@ -54,6 +57,8 @@ const TITLES: Partial<Record<View["at"], string>> = {
   models: PLACES.models.label,
   limits: PLACES.limits.label,
   gpu: PLACES.gpu.label,
+  phone: "Phone",
+  voices: "Voices for calls",
   crew: "Agents and their models",
   hire: "Add an agent",
   "house-rules": "Name and house rules",
@@ -74,6 +79,8 @@ export function titleOf(view: View, { state, floor }: OfficeTools): string {
     case "page":
       return view.title;
     case "person":
+    case "chat":
+    case "call":
       return view.name;
     case "screen":
       return `${view.name}'s computer`;
@@ -103,6 +110,12 @@ export function Panel({ view }: { view: View }) {
       return <PersonView name={view.name} />;
     case "screen":
       return <Computer name={view.name} />;
+    case "phone":
+    case "chat":
+    case "call":
+      return <Phone view={view} />;
+    case "voices":
+      return floor ? <Voices floor={floor} /> : nowhere;
     case "message":
       return <Message item={stage.history.find((f) => f.id === view.id) ?? stage.feed.find((f) => f.id === view.id)} />;
     case "page":
@@ -221,6 +234,7 @@ export function Panel({ view }: { view: View }) {
                   { label: "Name and house rules", icon: BookMarked, about: "What everybody on this floor has to know.", onChoose: () => go({ at: "house-rules" }) },
                   { label: "Most for one session", hint: state.building ? usdShort(floor.sessionUsd ?? state.building.sessionUsd) : undefined, icon: CircleDollarSign, about: "Up to this you choose the amount each time you start something here.", onChoose: () => go({ at: "floor-limit" }) },
                   about !== undefined && { label: PLACES.provision.label, icon: RefreshCw, about: "Free. If something changed, it is also offered before a session starts.", onChoose: () => void act({ action: "update-team", topic: about }, "stay") },
+                  { label: "Voices for calls", icon: Handset, about: "How the team sounds on the phone: from your ElevenLabs account, or free.", onChoose: () => go({ at: "voices" }) },
                   floor.work !== "research" && { label: "Close this floor", icon: DoorClosed, about: floor.used ? "Nothing starts there any more. Its work is kept." : "It never had any work, so it is removed.", onChoose: () => go({ at: "close-floor" }) },
                 ]}
               />
@@ -319,7 +333,10 @@ export function Panel({ view }: { view: View }) {
 
 function PersonView({ name }: { name: string }) {
   const { stage, state, floor, session, go, compose } = useOffice();
+  const line = useLine();
+  const ring = useRing();
   const p = stage.people.find((x) => x.name === name);
+  useEffect(() => void (floor && line.readVoices(floor.id).catch(() => {})), [floor?.id]);
   if (!p) return <p>{name} is not here at this moment.</p>;
   const mine = stage.history.filter((f) => f.who === name || f.to === name);
   const messages = mine.filter((f) => f.headline).toReversed();
@@ -340,6 +357,18 @@ function PersonView({ name }: { name: string }) {
           {p.seconds !== null && `${minutes(p.seconds * 1000)} of work`}
           {p.costUsd !== null && `, ${usd(p.costUsd)} so far`}
         </p>
+      )}
+      {!stage.replay && (
+        <div className="reach">
+          <button type="button" onClick={() => go({ at: "chat", name })}>
+            <MessageCircle size={18} strokeWidth={1.8} aria-hidden />
+            Text
+          </button>
+          <button type="button" onClick={() => ring(name)}>
+            <Handset size={18} strokeWidth={1.8} aria-hidden />
+            Call
+          </button>
+        </div>
       )}
       {stage.screenOf(name).length > 0 && (
         <button type="button" className="peek" onClick={() => go({ at: "screen", name })}>
@@ -827,9 +856,13 @@ function Costs() {
   const { state, floor, go } = useOffice();
   const { building: b } = state;
   const rows = useLoaded(() => readList("sessions", floor ? { floor: floor.id } : {}), `costs ${floor?.id}`);
+  const line = useLine();
+  const phone = floor && line.info.get(floor.id);
+  useEffect(() => void (floor && line.read(floor.id).catch(() => {})), [floor?.id]);
   const lines: Array<[string, number, number | null]> = [
     ...(floor ? ([[`${floor.name} today`, floor.todayUsd, null], [`${floor.name} this month`, floor.monthUsd, null]] as Array<[string, number, number | null]>) : []),
     ...(b ? ([["The building today", b.todayUsd, b.dailyUsd], ["The building this month", b.monthUsd, b.monthlyUsd]] as Array<[string, number, number]>) : []),
+    ...(phone?.todayUsd ? ([["Of today, the phone", phone.todayUsd, null]] as Array<[string, number, null]>) : []),
   ];
   return (
     <>

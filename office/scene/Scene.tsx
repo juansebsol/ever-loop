@@ -1,6 +1,7 @@
 "use client";
 
 import { Canvas, events, useFrame, useThree } from "@react-three/fiber";
+import { PhoneCall } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { PCFShadowMap, PerspectiveCamera, Vector3, type Group } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -60,6 +61,9 @@ export interface SceneProps {
   onChange(): void;
   /** The room is drawn, and runs smoothly from here on. */
   onReady(): void;
+  /** Who is on the phone with the owner, and what they say right now. */
+  call: { who: string; caption: string | null } | null;
+  onCall(): void;
 }
 
 /** On a narrow screen the whole building is only seen from far away. */
@@ -137,7 +141,7 @@ export function Scene(props: SceneProps) {
             onDesk={setDesk}
           />
           {[...world.actors.values()].map((a) => (
-            <Person key={a.name} actor={a} style={PEOPLE[props.style]} chosen={a.name === chosen} still={props.still} onChoose={() => onChoose(a.name)} onHover={(over) => setHovered(over ? a.name : null)} />
+            <Person key={a.name} actor={a} style={PEOPLE[props.style]} chosen={a.name === chosen} call={props.call?.who !== a.name ? null : props.call.caption === null ? "listens" : "speaks"} still={props.still} onChoose={() => onChoose(a.name)} onHover={(over) => setHovered(over ? a.name : null)} />
           ))}
         </Inside>
       </Canvas>
@@ -158,8 +162,22 @@ export function Scene(props: SceneProps) {
           </div>
         )}
         {people.map((a) => (
-          <div key={a.name} ref={label(a.name)} className="label" data-front={hovered === a.name || a.name === chosen || a.bubble !== null} data-quiet={a.state === "done" && world.actors.size > CROWD}>
-            {a.bubble ? (
+          <div key={a.name} ref={label(a.name)} className="label" data-front={hovered === a.name || a.name === chosen || a.bubble !== null || props.call?.who === a.name} data-wide={a.bubble !== null || props.call?.who === a.name} data-quiet={a.state === "done" && world.actors.size > CROWD}>
+            {props.call?.who === a.name ? (
+              <button type="button" className={props.call.caption === null ? "tag" : "bubble"} style={{ "--role": colorOf(a) } as React.CSSProperties} onClick={props.onCall}>
+                {props.call.caption === null ? (
+                  <>
+                    {a.name}
+                    <PhoneCall size={12} strokeWidth={2.2} aria-label="On the phone with you" />
+                  </>
+                ) : (
+                  <>
+                    <strong>{a.name}</strong>
+                    {props.call.caption}
+                  </>
+                )}
+              </button>
+            ) : a.bubble ? (
               <button type="button" className="bubble" data-owner={a.bubble.owner} onClick={() => onMessage(a.bubble!.id)}>
                 <strong style={{ "--role": colorOf(a) } as React.CSSProperties}>{a.bubble.owner ? "You" : a.name}</strong>
                 {a.bubble.text}
@@ -259,7 +277,7 @@ function Loop({ stage, style, insets, still, labels, onRedraw, onChange, onReady
       let x = (at.x * 0.5 + 0.5) * size.width;
       let y = (0.5 - at.y * 0.5) * size.height;
       // What is said stays readable at the edges.
-      if (a?.bubble) {
+      if (el.dataset.wide === "true") {
         x = Math.min(Math.max(x, w / 2 + 8), size.width - insets.right - w / 2 - 8);
         y = Math.max(y, insets.top + h);
       }

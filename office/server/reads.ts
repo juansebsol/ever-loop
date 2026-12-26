@@ -169,6 +169,18 @@ const LISTS = {
   },
 
   gpu: async (o: Office) => o.gpu(),
+
+  phone: async (o: Office, q: Query) => {
+    await o.known();
+    return o.phone.info(o.floorInfo(need(q, "floor")).id);
+  },
+  voices: async (o: Office, q: Query) => o.voices.info(o.floorInfo(need(q, "floor"))),
+  /** Before a call: they read their notes, and the voices are loaded. */
+  "phone-ready": async (o: Office, q: Query) => {
+    await o.known();
+    await Promise.all([o.voices.warm(), o.phone.ready(o.floorInfo(need(q, "floor")).id, q.get("session"), need(q, "who"))]);
+    return { ready: true };
+  },
   preview: async (o: Office, q: Query) => o.preview(need(q, "name")),
   screen: async (o: Office, q: Query) => (await o.screens(need(q, "session"))).text(need(q, "id")),
 

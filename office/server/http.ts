@@ -1,8 +1,11 @@
 import type { IncomingMessage, RequestListener, ServerResponse } from "node:http";
+import { z } from "zod";
 import { describeApiError } from "../../src/anthropic/client.ts";
 import { act, actionSchema } from "./actions.ts";
 import type { Office } from "./office.ts";
+import { NoMoney } from "./phone/phone.ts";
 import { readList, readPage } from "./reads.ts";
+import type { PhoneReply } from "./types.ts";
 
 /**
  * The office can spend money and shows private work, so it only answers this
@@ -11,6 +14,8 @@ import { readList, readPage } from "./reads.ts";
  */
 
 const MAX_BODY = 100_000;
+/** Two minutes of speech. */
+const MAX_SPEECH = 4_000_000;
 
 export function isOwnHost(host: string | undefined, port: number): boolean {
   return host === `localhost:${port}` || host === `127.0.0.1:${port}`;
@@ -71,6 +76,7 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
       // Uploading takes a while and has nothing to do with sessions, so stopping one never waits for it.
       if (parsed.data.action === "preview" || parsed.data.action === "open-preview") return send(res, 200, { said: await act(office, parsed.data) });
       if (parsed.data.action === "gpu-try") return send(res, 200, { said: await act(office, parsed.data) });
+      if (ON_THEIR_OWN.has(parsed.data.action)) return send(res, 200, { said: await act(office, parsed.data) });
       if (parsed.data.action.startsWith("gpu-")) return send(res, 200, { said: await withGoogle(() => act(office, parsed.data)) });
       const said = await inTurn(async () => {
         try {
@@ -80,6 +86,10 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
         }
       });
       return send(res, 200, { said });
+    }
+    if (req.method === "POST" && url.pathname.startsWith("/api/phone/")) {
+      if (!isOwnPage(req)) return send(res, 403, { error: "Only the office itself may do that" });
+      return phone(req, res, url.pathname.slice("/api/phone/".length));
     }
     if (req.method !== "GET") return send(res, 405, { error: "Not possible" });
     switch (url.pathname) {
@@ -104,7 +114,43 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
         return send(res, 404, { error: "There is nothing here" });
     }
   }
+
+  /** Talking to one of the team. It is no action: nothing changes by it, and several can answer at once. */
+  async function phone(req: IncomingMessage, res: ServerResponse, what: string): Promise<void> {
+    switch (what) {
+      case "ask": {
+        const q = askSchema.parse(JSON.parse(await body(req)));
+        await office.known();
+        res.writeHead(200, { "Content-Type": "application/x-ndjson", "Cache-Control": "no-store" });
+        const line = (r: PhoneReply) => void (res.writableEnded || res.write(`${JSON.stringify(r)}\n`));
+        try {
+          line({ message: await office.phone.ask(q, (said) => line({ said })) });
+        } catch (e) {
+          const text = office.say(describeApiError(e));
+          line({ problem: text.charAt(0).toUpperCase() + text.slice(1), ...(e instanceof NoMoney ? { money: true } : {}) });
+        }
+        return void res.end();
+      }
+      case "speak": {
+        const q = speakSchema.parse(JSON.parse(await body(req)));
+        const { type, audio, engine } = await office.voices.speak(office.floorInfo(q.floor), q.who, q.text, q);
+        return void res.writeHead(200, { "Content-Type": type, "Content-Length": audio.length, "Cache-Control": "no-store", "X-Voice": engine }).end(audio);
+      }
+      case "hear":
+        return send(res, 200, await office.voices.hear(await bytes(req, MAX_SPEECH)));
+      default:
+        return send(res, 404, { error: "There is nothing here" });
+    }
+  }
 }
+
+/** They have nothing to do with sessions, so they wait for nobody, and nobody waits for them. */
+const ON_THEIR_OWN: ReadonlySet<string> = new Set(["phone-money", "voice-key", "voice-forget", "voice-free", "voice-choose"]);
+
+const floor = z.string().max(60);
+const who = z.string().max(80);
+const askSchema = z.object({ floor, session: z.string().max(100).nullable(), who, text: z.string().trim().min(1).max(4000), call: z.string().max(60).optional(), heard: z.string().max(4000).optional() });
+const speakSchema = z.object({ floor, who, text: z.string().trim().min(1).max(1000), before: z.string().max(1000).optional(), voice: z.string().max(100).optional() });
 
 function queue() {
   let last: Promise<unknown> = Promise.resolve();
@@ -119,13 +165,15 @@ function send(res: ServerResponse, status: number, value: unknown): void {
   res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(value));
 }
 
-async function body(req: IncomingMessage): Promise<string> {
+const body = async (req: IncomingMessage): Promise<string> => (await bytes(req, MAX_BODY)).toString("utf8");
+
+async function bytes(req: IncomingMessage, most: number): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req as AsyncIterable<Buffer>) {
     size += chunk.length;
-    if (size > MAX_BODY) throw new Error("that is too long");
+    if (size > most) throw new Error("that is too long");
     chunks.push(chunk);
   }
-  return Buffer.concat(chunks).toString("utf8");
+  return Buffer.concat(chunks);
 }

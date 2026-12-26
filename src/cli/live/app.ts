@@ -7,7 +7,7 @@ import { planSchedule } from "../../anthropic/deployments.ts";
 import { staleResources } from "../../anthropic/provision.ts";
 import { agentIds, displayName, namesFor, ROLES, type Role } from "../../anthropic/resources.ts";
 import { answerBuild, canContinue, continueSession, downloadOutputs, isActive, messageSession, raiseCap, startSession, stopSession, wrapUpRunning, WRAP_UP_USD } from "../../anthropic/sessions.ts";
-import { CONTINUE_WITHIN_DAYS, listLabSessions, readExternalSpend, summarizeSpend, type SessionSpend } from "../../budget/ledger.ts";
+import { CONTINUE_WITHIN_DAYS, listLabSessions, otherSpend, summarizeSpend, type SessionSpend } from "../../budget/ledger.ts";
 import { moneyLeft, readLimits, type MoneyLeft } from "../../building.ts";
 import { approvalOf, codePlace, createBuild, filesDir, filesProblem, nameProblem, pathFromInput } from "../../builds.ts";
 import { listBuilds, listProjects, listTopics, loadProject, readLab, type LoadedProject } from "../../config/load.ts";
@@ -391,7 +391,7 @@ export class LiveScreen {
     const s = this.#shown;
     const loaded = s !== null && this.#threads.length > 0;
     const running = s !== null && isActive(s);
-    const spend = c ? summarizeSpend(this.#sessions, readExternalSpend(this.#o.paths, c.name), c.schedule.timezone) : null;
+    const spend = c ? summarizeSpend(this.#sessions, otherSpend(this.#o.paths, c.name), c.schedule.timezone) : null;
     return {
       topic: c?.name ?? "",
       floor: this.#project?.floor.name ?? "",

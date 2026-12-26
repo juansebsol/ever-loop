@@ -91,6 +91,13 @@ export function addDirection(topicDir: string, text: string, now = new Date()): 
   return next;
 }
 
+/** One more wish, beside what is in force already: a new entry alone would end that. */
+export function extendDirection(topicDir: string, text: string, now = new Date()): string {
+  const file = directionFile(topicDir);
+  const [, current] = (existsSync(file) ? readFileSync(file, "utf8") : "").split(/^## .*\n/m);
+  return addDirection(topicDir, current?.trim() ? `${current.trim()}\n\nAlso: ${text.trim()}` : text, now);
+}
+
 // ---------------------------------------------------------------------------
 // Ideas proposed by the exploration topic
 

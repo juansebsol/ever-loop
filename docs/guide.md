@@ -62,7 +62,40 @@ npm --prefix office start     # then open http://localhost:4310
 
 Looking is free. Under "Read", "All sessions", you can watch any session of the last weeks
 again. The office only answers your own computer, uses the same limits as the
-CLI, and asks before it spends anything. Closing it does not stop a session.
+CLI, and asks before it spends anything, except for answers on the phone, which cost about
+a cent. Closing it does not stop a session.
+
+### The phone
+
+Text or call anyone on a floor: "Phone" in the menu, the phone on the wall, or the buttons on a
+person's page.
+
+![A call with the designer: the office shows the person on the phone, and the phone shows what was said and a picture from their computer](images/phone.jpg)
+
+- **Who answers.** Anthropic lets you write only to the manager of a session. So a second Claude
+  (Sonnet 5.6) answers for that person. It reads their job, what they did and said, and the pictures
+  on their computer. Nobody is interrupted, and it works while the floor is clocked out.
+- **Nothing changes by itself.** When you decide something, a card appears. "Pass on to the
+  manager" sends it as a message, or saves it for the next session if nobody works.
+- **Calls.** Just talk, and stop when you are done. You can interrupt. If they interrupt
+  themselves, your microphone hears the loudspeaker: use headphones.
+- **What it costs.** The first answer in a chat is 1 to 2 cents, because the notes are read, and later
+  ones are less. Five minutes on the phone are about 10 to 15 cents. These are estimates. It counts for
+  the day and the month, and when the day is used up, it asks before it goes on.
+
+Claude writes the answers but has no voice. Choose where the voices come from under "Team and
+settings", "Voices for calls":
+
+| | ElevenLabs | Free voices |
+|---|---|---|
+| Runs | at ElevenLabs | on your computer: Mac, Windows or Linux |
+| Needs | your key | 287 MB, downloaded once |
+| Costs | about 2,000 to 3,000 credits for five minutes | nothing |
+| Understands | many languages | English |
+
+Give the key a credit limit at ElevenLabs: that is the only limit that surely holds. When the
+credits are used up, the free voices go on, if you have them. Your key, the voices and your chats
+stay in `.everloop/` on this computer. With ElevenLabs, what is said in a call goes to them.
 
 ## Floors
 

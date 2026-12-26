@@ -27,7 +27,7 @@ export const topOf = (a: Actor, style: Style): number => {
   return style.tall + 0.1 - (seat ? style.hip - HEIGHT[seat] - style.sit : 0);
 };
 
-export function Person({ actor, style, chosen, still, onChoose, onHover }: { actor: Actor; style: Style; chosen: boolean; still: boolean; onChoose(): void; onHover(over: boolean): void }) {
+export function Person({ actor, style, chosen, call, still, onChoose, onHover }: { actor: Actor; style: Style; chosen: boolean; /** On the phone with the owner. */ call: "speaks" | "listens" | null; still: boolean; onChoose(): void; onHover(over: boolean): void }) {
   const { name, role, color } = actor;
   const figure = useMemo(() => style.build(lookOf(name, role), { role, color }), [style, name, role, color]);
   useEffect(() => figure.letGo, [figure]);
@@ -140,6 +140,13 @@ export function Person({ actor, style, chosen, still, onChoose, onHover }: { act
         break;
     }
 
+    // Whatever else they do, one hand holds the phone.
+    if (call) {
+      [arm, elbow] = [[arm[0], -0.85], [elbow[0], -2.3]];
+      if (call === "listens") nod += Math.max(0, Math.sin(t * 1.9)) * 0.08;
+      if (call === "speaks" && a.pose !== "type" && a.pose !== "walk") arm[0] = -0.3 + Math.sin(t * 2.9) * 0.16;
+    }
+
     const ease = still ? 1 : 1 - Math.exp(-delta * (a.pose === "walk" ? 16 : 9));
     const to = (from: number, goal: number) => from + (goal - from) * ease;
     // Fingers on keys are quicker than the easing would let through.
@@ -155,10 +162,10 @@ export function Person({ actor, style, chosen, still, onChoose, onHover }: { act
     f.torso.rotation.set(to(f.torso.rotation.x, lean), to(f.torso.rotation.y, twist), 0);
     f.torso.scale.y = 1 + breath * 0.004;
     f.head.rotation.set(to(f.head.rotation.x, nod - lean * 0.7), to(f.head.rotation.y, shake - twist), -rock * 0.6);
-    f.face(t, { talks: a.pose === "talk", works: a.state === "working" });
-    f.mug.visible = a.pose === "coffee";
-    f.paddle.visible = a.pose === "table tennis";
-    f.phone.visible = a.pose === "listen" && a.bubble?.owner === true;
+    f.face(t, { talks: a.pose === "talk" || call === "speaks", works: a.state === "working" });
+    f.mug.visible = a.pose === "coffee" && !call;
+    f.paddle.visible = a.pose === "table tennis" && !call;
+    f.phone.visible = call !== null || (a.pose === "listen" && a.bubble?.owner === true);
     ring.current?.position.set(a.x, 0.032, a.z);
   });
 

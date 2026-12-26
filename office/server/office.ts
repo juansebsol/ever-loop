@@ -24,10 +24,13 @@ import { floorIdOf, listProjects, listTopics, loadProject, type LoadedProject } 
 import type { ProjectConfig } from "../../src/config/schema.ts";
 import { allFloors, type Floor } from "../../src/floors.ts";
 import { RemoteMemoryBackend } from "../../src/memory/backend.ts";
+import { PLAN_PATH } from "../../src/memory/layout.ts";
 import { isBuild, projectStateDir, type Paths } from "../../src/paths.ts";
 import { makePreview, openToAnyone, readPreview, VERCEL_KEY, VERCEL_KEY_PAGE } from "../../src/previews.ts";
 import { readState } from "../../src/state.ts";
 import { activeTopic, EXPLORATION_TOPIC } from "../../src/topics.ts";
+import { Phone } from "./phone/phone.ts";
+import { Voices } from "./phone/voices.ts";
 import { Screens } from "./screens.ts";
 import type { AgentInfo, BuildingInfo, FeedItem, FloorInfo, GpuInfo, Kind, Money, OfficeState, Person, PreviewInfo, Ready, SessionInfo, SessionRow, Story } from "./types.ts";
 
@@ -44,6 +47,8 @@ const OVERVIEW_EVERY_MS = 30_000;
 const MACHINES_EVERY_MS = 60_000;
 /** How long an answer waits for a session that is read for the first time. */
 const PATIENCE_MS = 1_500;
+/** How long the phone waits for the plan of a team. */
+const ABOUT_MS = 2_500;
 /** Sessions kept in memory. Each can hold a hundred megabytes of pictures. */
 const MAX_RECORDINGS = 5;
 
@@ -56,7 +61,7 @@ export interface OfficeOptions {
   command?(argv: string[]): Promise<void>;
   /** Show a folder or file on this computer. */
   openPath(path: string): void;
-  /** For tests: what answers for Google. */
+  /** For tests: what answers for Google, ElevenLabs and the place the free voices come from. */
   fetcher?: typeof fetch;
 }
 
@@ -202,6 +207,8 @@ class Recording {
 export class Office {
   readonly client: Anthropic;
   readonly paths: Paths;
+  readonly phone: Phone;
+  readonly voices: Voices;
   readonly #o: OfficeOptions;
   sessions: SessionSpend[] = [];
   /** The active research topic. */
@@ -228,6 +235,8 @@ export class Office {
     this.#o = options;
     this.client = options.client;
     this.paths = options.paths;
+    this.phone = new Phone(this);
+    this.voices = new Voices(options.paths, options.fetcher);
   }
 
   // -------------------------------------------------------------------------
@@ -593,6 +602,44 @@ export class Office {
     if (!(await r.loadSteps(this.client))) throw new Error("the session could not be loaded completely. Try again");
     r.complete = !r.running;
     return r;
+  }
+
+  // -------------------------------------------------------------------------
+  // What the owner's phone asks for
+
+  /** What was read of a session so far, without asking for more. */
+  knownOf(id: string): readonly FeedItem[] {
+    return this.#recordings.get(id)?.feed ?? [];
+  }
+
+  /** The sessions and their costs, also when the page has not asked for anything yet. */
+  async known(): Promise<void> {
+    if (!this.#overviewAt) await this.#refresh();
+    if (this.#problem) throw new Error(this.#problem);
+  }
+
+  floorInfo(id: string): FloorInfo {
+    const f = this.#status().info.floors.find((x) => x.id === id);
+    if (!f) throw new Error("that floor is not there any more");
+    return f;
+  }
+
+  floorOf(topic: string): string | null {
+    return floorIdOf(this.paths, topic);
+  }
+
+  /** What a topic or build is for, and where it stands. The phone does not wait long for that. */
+  async about(topic: string): Promise<{ objective: string; plan: string | null }> {
+    let project: LoadedProject;
+    try {
+      project = loadProject(this.paths, topic);
+    } catch {
+      return { objective: "", plan: null };
+    }
+    const { objective, mode } = project.config;
+    if (!readState(this.paths, topic).memory_store_id) return { objective, plan: null };
+    const read = this.memory(topic).read(mode === "build" ? PLAN_PATH : "/state/current.md").then((t) => t && clean(t), () => null);
+    return { objective, plan: await Promise.race([read, new Promise<null>((r) => setTimeout(r, ABOUT_MS, null).unref())]) };
   }
 
   // -------------------------------------------------------------------------

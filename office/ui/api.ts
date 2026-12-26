@@ -1,6 +1,6 @@
 import type { Action } from "../server/actions.ts";
 import type { Lists } from "../server/reads.ts";
-import type { OfficeState, Page, Story } from "../server/types.ts";
+import type { OfficeState, Page, PhoneMessage, PhoneReply, Story, VoiceEngine } from "../server/types.ts";
 
 async function reach(url: string, init: RequestInit = {}): Promise<Response> {
   try {
@@ -37,3 +37,51 @@ export async function send(action: Action): Promise<string> {
   const r = await reach("/api/do", { method: "POST", headers: { "Content-Type": "application/json", "X-EverLoop": "office" }, body: JSON.stringify(action) });
   return (await answer<{ said: string }>(r)).said;
 }
+
+// ---- The phone ----
+
+const own = { "X-EverLoop": "office" };
+
+export class OutOfMoney extends Error {}
+
+export interface Question {
+  floor: string;
+  session: string | null;
+  who: string;
+  text: string;
+  /** Said in this call. Missing: a text message. */
+  call?: string;
+  /** How far the last answer was heard before the owner spoke up. */
+  heard?: string;
+}
+
+/** Ask somebody on the phone. `hear` gets the answer piece by piece, while it is written. */
+export async function askOnPhone(q: Question, hear: (piece: string) => void): Promise<PhoneMessage> {
+  const r = await reach("/api/phone/ask", { method: "POST", headers: { "Content-Type": "application/json", ...own }, body: JSON.stringify(q) });
+  if (!r.ok || !r.body) return answer(r);
+  const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+  let rest = "";
+  for (;;) {
+    const { done, value } = await reader.read().catch(() => ({ done: true, value: undefined }));
+    rest += value ?? "";
+    const lines = rest.split("\n");
+    rest = lines.pop()!;
+    for (const line of lines) {
+      const reply = JSON.parse(line) as PhoneReply;
+      if ("said" in reply) hear(reply.said);
+      else if ("message" in reply) return reply.message;
+      else throw reply.money ? new OutOfMoney(reply.problem) : new Error(reply.problem);
+    }
+    if (done) throw new Error("The answer broke off. Try again");
+  }
+}
+
+/** A sentence, spoken. `before` is what they said just before, for the right tone. */
+export async function speech(q: { floor: string; who: string; text: string; before?: string; voice?: string }): Promise<{ sound: ArrayBuffer; engine: VoiceEngine }> {
+  const r = await reach("/api/phone/speak", { method: "POST", headers: { "Content-Type": "application/json", ...own }, body: JSON.stringify(q) });
+  if (!r.ok) return answer(r);
+  return { sound: await r.arrayBuffer(), engine: r.headers.get("X-Voice") as VoiceEngine };
+}
+
+/** What the owner said, written down. */
+export const writeDown = async (recording: Blob) => answer<{ text: string; engine: VoiceEngine }>(await reach("/api/phone/hear", { method: "POST", headers: { "Content-Type": "audio/wav", ...own }, body: recording }));

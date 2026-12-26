@@ -48,7 +48,7 @@ import {
 import { LocalMemoryBackend, mirror, RemoteMemoryBackend, type MemoryBackend } from "../memory/backend.ts";
 import { auditLedger, loadLedger } from "../experiments/ledger.ts";
 import { experimentJsonSchema } from "../experiments/schema.ts";
-import { listLabSessions, readExternalSpend, summarizeSpend, type SessionSpend } from "../budget/ledger.ts";
+import { listLabSessions, otherSpend, summarizeSpend, type SessionSpend } from "../budget/ledger.ts";
 import { scheduleExposure } from "../budget/policy.ts";
 import { buildSessionBrief, readStory } from "../reports/brief.ts";
 import { buildProjectReport } from "../reports/render.ts";
@@ -1143,7 +1143,7 @@ export async function cmdStatus(ctx: Ctx): Promise<void> {
   if (!st.agent_id) return;
   const all = await listLabSessions(client(), ctx.paths);
   const sessions = all.filter((s) => s.topic === cfg.name);
-  const spend = summarizeSpend(all, readExternalSpend(ctx.paths, cfg.name), cfg.schedule.timezone);
+  const spend = summarizeSpend(all, otherSpend(ctx.paths, cfg.name), cfg.schedule.timezone);
   const next = checkMoney(ctx.paths, project, all, { paused: st.paused, capUsd: cfg.budget.session_usd });
   out();
   heading("Budget (all floors)");
@@ -1315,12 +1315,13 @@ export async function cmdCosts(ctx: Ctx): Promise<void> {
   ]);
   if (!st.agent_id) return;
   const sessions = await listLabSessions(client(), ctx.paths);
-  const spend = summarizeSpend(sessions, readExternalSpend(ctx.paths, cfg.name), cfg.schedule.timezone);
+  const spend = summarizeSpend(sessions, otherSpend(ctx.paths, cfg.name), cfg.schedule.timezone);
   out();
   kv([
     ["spent today", money(spend.todayUsd)],
     ["spent this month", money(spend.monthUsd)],
     ["external GPU", money(spend.gpuMonthUsd)],
+    ...(spend.phoneMonthUsd ? ([["of that, the phone", `${money(spend.phoneTodayUsd)} today, ${money(spend.phoneMonthUsd)} this month`]] as Array<[string, string]>) : []),
     ...(spend.unpricedSessions ? ([["note", `${spend.unpricedSessions} session(s) not priced yet; counted at their cap`]] as Array<[string, string]>) : []),
   ]);
   if (cfg.budget.anthropic_monthly_credits_usd !== undefined) {
@@ -1339,7 +1340,7 @@ export async function cmdReport(ctx: Ctx): Promise<void> {
   let spend: { todayUsd: number; monthUsd: number } | undefined;
   const st = readState(ctx.paths, project.config.name);
   if (mem.kind === "remote" && st.agent_id) {
-    const s = summarizeSpend(await listLabSessions(client(), ctx.paths), readExternalSpend(ctx.paths, project.config.name), project.config.schedule.timezone);
+    const s = summarizeSpend(await listLabSessions(client(), ctx.paths), otherSpend(ctx.paths, project.config.name), project.config.schedule.timezone);
     spend = { todayUsd: s.todayUsd, monthUsd: s.monthUsd };
   }
   const report = await buildProjectReport(project.config, mem, { spend });

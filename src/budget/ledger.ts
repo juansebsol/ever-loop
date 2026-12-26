@@ -4,7 +4,11 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { floorIdOf } from "../config/load.ts";
 import { projectStateDir, type Paths } from "../paths.ts";
 import { readAllStates } from "../state.ts";
+import { localDate } from "./dates.ts";
+import { phoneTotals, readPhoneSpend, type PhoneSpend } from "./phone.ts";
 import type { SpendSnapshot } from "./policy.ts";
+
+export { localDate };
 
 /**
  * Spend accounting.
@@ -15,7 +19,8 @@ import type { SpendSnapshot } from "./policy.ts";
  * when the platform figure exists.
  *
  * External spend (GPU providers) is recorded in a local append-only JSONL
- * ledger by the provider adapters.
+ * ledger by the provider adapters, and what the owner's phone costs in another
+ * one (`phone.ts`).
  */
 
 export interface SessionSpend {
@@ -72,12 +77,6 @@ export function formatContinued(marks: SessionSpend["continued"]): string {
 
 /** Older sessions cannot be continued, so every session that can still spend stays inside the listing window. */
 export const CONTINUE_WITHIN_DAYS = 7;
-
-/** Calendar date (YYYY-MM-DD) of an instant in a timezone. */
-export function localDate(iso: string | Date, timeZone: string): string {
-  const d = typeof iso === "string" ? new Date(iso) : iso;
-  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
-}
 
 /**
  * Recent EverLoop sessions across all topics, newest first. A session is ours
@@ -139,16 +138,25 @@ export function readExternalSpend(p: Paths, project: string): ExternalSpend[] {
     .map((line) => JSON.parse(line) as ExternalSpend);
 }
 
+/** What was spent besides sessions. */
+export interface OtherSpend {
+  gpu: ExternalSpend[];
+  phone: PhoneSpend[];
+}
+
+/** For the limits of a topic or build. The phone counts for all of them, because the limits are shared. */
+export const otherSpend = (p: Paths, project: string): OtherSpend => ({ gpu: readExternalSpend(p, project), phone: readPhoneSpend(p) });
+
 export function summarizeSpend(
   sessions: SessionSpend[],
-  external: ExternalSpend[],
+  other: OtherSpend,
   timeZone: string,
   now: Date = new Date(),
-): SpendSnapshot & { sessionsToday: number; sessionsThisMonth: number; unpricedSessions: number } {
+): SpendSnapshot & { phoneTodayUsd: number; phoneMonthUsd: number; sessionsToday: number; sessionsThisMonth: number; unpricedSessions: number } {
   const today = localDate(now, timeZone);
   const month = today.slice(0, 7);
-  let todayUsd = 0;
-  let monthUsd = 0;
+  const phone = phoneTotals(other.phone, timeZone, now);
+  let { todayUsd, monthUsd } = phone;
   let sessionsToday = 0;
   let sessionsThisMonth = 0;
   let unpricedSessions = 0;
@@ -166,10 +174,10 @@ export function summarizeSpend(
     if (parts.some((p) => p.day === today)) sessionsToday++;
     if (parts.some((p) => p.day.startsWith(month))) sessionsThisMonth++;
   }
-  const gpuMonthUsd = external
+  const gpuMonthUsd = other.gpu
     .filter((e) => !e.simulated && localDate(e.ts, timeZone).startsWith(month))
     .reduce((sum, e) => sum + e.usd, 0);
-  return { todayUsd, monthUsd, gpuMonthUsd, sessionsToday, sessionsThisMonth, unpricedSessions };
+  return { todayUsd, monthUsd, gpuMonthUsd, phoneTodayUsd: phone.todayUsd, phoneMonthUsd: phone.monthUsd, sessionsToday, sessionsThisMonth, unpricedSessions };
 }
 
 export interface FloorSpend {
@@ -191,6 +199,6 @@ export function sessionsOn(p: Paths, sessions: SessionSpend[], floor: string): S
 
 export function floorSpend(p: Paths, sessions: SessionSpend[], floor: string, timeZone: string, now = new Date()): FloorSpend {
   const own = sessionsOn(p, sessions, floor);
-  const { todayUsd, monthUsd } = summarizeSpend(own, [], timeZone, now);
+  const { todayUsd, monthUsd } = summarizeSpend(own, { gpu: [], phone: readPhoneSpend(p, floor) }, timeZone, now);
   return { todayUsd, monthUsd, runningUsd: runningReserve(own) };
 }

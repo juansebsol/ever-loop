@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { parse, parseDocument } from "yaml";
 import { scheduleReservation } from "./anthropic/sessions.ts";
-import { floorSpend, isActive, readExternalSpend, runningReserve, sessionsOn, summarizeSpend, type FloorSpend, type SessionSpend } from "./budget/ledger.ts";
+import { floorSpend, isActive, otherSpend, runningReserve, sessionsOn, summarizeSpend, type FloorSpend, type SessionSpend } from "./budget/ledger.ts";
+import { phoneExtra, phoneTotals, readPhoneSpend } from "./budget/phone.ts";
 import { projectsOn, type LoadedProject } from "./config/load.ts";
 import { allFloors, closeFloor, FloorError, readFloor, type Floor } from "./floors.ts";
 import type { Paths } from "./paths.ts";
@@ -73,7 +74,7 @@ export interface BuildingStatus {
 
 export function buildingStatus(p: Paths, sessions: SessionSpend[], now = new Date()): BuildingStatus {
   const limits = readLimits(p);
-  const { todayUsd, monthUsd } = summarizeSpend(sessions, [], limits.timeZone, now);
+  const { todayUsd, monthUsd } = summarizeSpend(sessions, { gpu: [], phone: readPhoneSpend(p) }, limits.timeZone, now);
   const runningUsd = runningReserve(sessions);
   const scheduled = scheduleReservation(p, now);
   return {
@@ -107,11 +108,31 @@ export function moneyLeft(p: Paths, project: LoadedProject, sessions: SessionSpe
   const c = project.config;
   const others = sessions.filter((s) => s.id !== except);
   const zone = c.schedule.timezone;
-  const spend = summarizeSpend(sessions, readExternalSpend(p, c.name), zone, now);
+  const spend = summarizeSpend(sessions, otherSpend(p, c.name), zone, now);
   const reserved = scheduleReservation(p, now);
   const running = runningReserve(others);
   const month = c.budget.monthly_usd - spend.monthUsd - reserved.monthUsd - running;
   return { today: c.budget.daily_usd - spend.todayUsd - reserved.todayUsd - running, month, spent: spend.todayUsd, daily: c.budget.daily_usd, running };
+}
+
+export interface PhoneMoney {
+  /** What the phone may still spend. */
+  leftUsd: number;
+  todayUsd: number;
+  monthUsd: number;
+  /** The most the owner could allow on top today. Nothing goes over the month. */
+  mayAddUsd: number;
+}
+
+/**
+ * A session at work has its whole cap set aside, so nothing may be left for
+ * today while it runs. The owner can then allow the phone an amount of its own.
+ */
+export function phoneMoney(p: Paths, sessions: SessionSpend[], now = new Date()): PhoneMoney {
+  const b = buildingStatus(p, sessions, now);
+  const extra = phoneExtra(p, b.limits.timeZone, now);
+  const leftUsd = Math.min(Math.max(b.leftTodayUsd, extra), b.leftMonthUsd);
+  return { leftUsd, ...phoneTotals(readPhoneSpend(p), b.limits.timeZone, now), mayAddUsd: Math.max(0, b.leftMonthUsd - leftUsd) };
 }
 
 /** Close a floor, unless something on it can still spend money. */

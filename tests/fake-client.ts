@@ -47,6 +47,8 @@ export function fakeClient() {
   const files: any[] = [];
   const threads: any[] = [];
   const threadEvents = new Map<string, any[]>();
+  /** What the next requests to the Messages API answer: a text, or what goes wrong. */
+  const answers: Array<string | Error> = [];
   const versions = new Map<string, number>();
   /** What was uploaded for a skill: its files by their path, with their text. */
   const upload = async (op: string, p: any) => log(op, Object.fromEntries(await Promise.all(p.files.map(async (f: File) => [f.name, await f.text()]))));
@@ -54,6 +56,21 @@ export function fakeClient() {
   const log = (op: string, params: any) => calls.push({ op, params: structuredClone(params) });
 
   const client = {
+    messages: {
+      stream: (p: any) => {
+        log("messages.stream", p);
+        const answer = answers.shift() ?? "Yes.";
+        async function* events() {
+          if (answer instanceof Error) throw answer;
+          yield { type: "message_start" };
+          yield { type: "content_block_start", index: 0, content_block: { type: "thinking" } };
+          // In small pieces, so that tags are cut anywhere.
+          for (let i = 0; i < answer.length; i += 7) yield { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: answer.slice(i, i + 7) } };
+        }
+        const usage = { input_tokens: 1000, output_tokens: 100, cache_read_input_tokens: 2000, cache_creation_input_tokens: 4000, cache_creation: { ephemeral_5m_input_tokens: 4000, ephemeral_1h_input_tokens: 0 } };
+        return Object.assign(events(), { finalMessage: async () => ({ usage, stop_reason: "end_turn" }), abort() {} });
+      },
+    },
     files: { upload: async () => ({ id: "file_1" }) },
     skills: {
       create: async (p: any) => {
@@ -145,5 +162,5 @@ export function fakeClient() {
       },
     },
   };
-  return { client: client as unknown as Anthropic, versions, calls, sessions, memories, history, streams, files, threads, threadEvents, ops: () => calls.map((c) => c.op) };
+  return { client: client as unknown as Anthropic, answers, versions, calls, sessions, memories, history, streams, files, threads, threadEvents, ops: () => calls.map((c) => c.op) };
 }

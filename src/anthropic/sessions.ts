@@ -7,7 +7,7 @@ import { projectStateDir, type Paths } from "../paths.ts";
 import { readAllStates, readState } from "../state.ts";
 import { preflight, usdToCents, type PreflightResult } from "../budget/policy.ts";
 import { remainingFires } from "../config/cron.ts";
-import { CONTINUE_WITHIN_DAYS, CONTINUED_KEY, formatContinued, isActive, listLabSessions, readExternalSpend, runningReserve, summarizeSpend, type SessionSpend } from "../budget/ledger.ts";
+import { CONTINUE_WITHIN_DAYS, CONTINUED_KEY, formatContinued, isActive, listLabSessions, otherSpend, runningReserve, summarizeSpend, type SessionSpend } from "../budget/ledger.ts";
 import { RemoteMemoryBackend } from "../memory/backend.ts";
 import { readConnection } from "../colab/connection.ts";
 import { gpuForSession, gpuProblem } from "../colab/machines.ts";
@@ -69,7 +69,7 @@ export function checkMoney(paths: Paths, project: LoadedProject, sessions: Sessi
   const c = project.config;
   const others = sessions.filter((s) => s.id !== opts.except);
   const tz = c.schedule.timezone;
-  const pf = preflight(c, summarizeSpend(sessions, readExternalSpend(paths, c.name), tz), {
+  const pf = preflight(c, summarizeSpend(sessions, otherSpend(paths, c.name), tz), {
     paused: opts.paused,
     reserved: scheduleReservation(paths),
     runningUsd: runningReserve(others),

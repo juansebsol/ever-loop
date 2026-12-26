@@ -98,7 +98,12 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   `Person.tsx` people, `portrait.ts` their pictures in the list, `Light.tsx` and
   `picture.ts` light and the finished picture, `fuse.ts` makes one mesh of all parts that
   never move. `server/screens.ts` keeps what was on the team's computers. `ui/` has the panels
-  (`floors.tsx`: building, floors, agents, models, limits; `Gpu.tsx`: GPU time) and the opening (`Opening.tsx`; its times are in `world/opening.ts`), `app/globals.css` all colors and sizes. `src/` knows nothing about it.
+  (`floors.tsx`: building, floors, agents, models, limits; `Gpu.tsx`: GPU time; `Phone.tsx`, `Voices.tsx`) and the opening (`Opening.tsx`; its times are in `world/opening.ts`), `app/globals.css` all colors and sizes. `src/` knows nothing about it.
+- The phone, in the office only: `prompts/phone.md` is what the one who answers is told, `server/phone/`
+  has the notes they read (`notes.ts`), the answers and their cost (`phone.ts`), the chats and the voices
+  (`elevenlabs.ts`, `free.ts`, `voices.ts` chooses). In the browser, `ui/call.ts` is one call, `ui/line.ts`
+  keeps it while the owner looks elsewhere, `world/ears.ts` notices when the owner speaks, `world/speech.ts`
+  cuts answers into sentences, `public/ears.js` reads the microphone. `src/budget/phone.ts` is the money.
 - `README.md` is short, for visitors; how to use each part is in `docs/guide.md`. `docs/images/` has
   the logo and the pictures.
 - `.everloop/` local state (git-ignored): `active-topic`,
@@ -416,6 +421,20 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   sessions with measured rates, and the app says that it is an estimate. A session starts also when
   Google does not answer; the team is told that it has none. Without a connection, the
   instructions and requests are the same as before (compared).
+- The phone (December 2026, asked for by the owner: "call in like live chat with my office", on its own
+  branch `dev/phone`). Only the manager of a session can be written to, so a second Claude (Sonnet 5.6,
+  low effort, through the Messages API) answers for the person from their notes. It has no tools. It may
+  propose a text for the manager (`<pass_on>`), and only the owner's click sends it: `messageSession()`
+  while the team works, else `extendDirection()`, which adds to the direction in force instead of replacing it.
+  It is the one thing in the office that costs money without a yes each time, because a text is about a
+  cent. So the server refuses when the day or the month has no 5 cents left, counting the reserve of running
+  sessions; the owner's yes adds an amount for that day (`allowPhone`), never above the month. An answer
+  that breaks off counts as the most it can have cost. The greeting of a call is not made by a model.
+- Voices (same request: "I have an ElevenLabs subscription also needs this to work on none macs"):
+  ElevenLabs if connected, else free ones that run in the office's server through `sherpa-onnx-node`
+  (Supertonic to speak, Moonshine to listen, English only, 287 MB, checked by SHA-256). Without credits the
+  free ones step in. EverLoop cannot enforce a limit on ElevenLabs' credits, so the page asks for one on the key.
+  When somebody breaks in, what was really heard of the answer is told to the model.
 - Other GPU providers: only `local-sim` implemented. Modal and Salad are refused by config
   validation until implemented with provider-side hard caps.
 
@@ -425,7 +444,11 @@ Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
 repository) and the live screen. `npm run check` runs 152 TypeScript and 45
-Python tests, `npm --prefix office run check` 55 more.
+Python tests, `npm --prefix office run check` 73 more.
+
+The phone (December 2026) is tested with a pretend account and a pretend ElevenLabs; the free voices are real:
+downloaded, and a call held with recorded speech in Chrome on a Mac. Not tried: a real answer from Claude, a real
+ElevenLabs key, a real microphone beside loudspeakers, Windows and Linux.
 
 Floors, agents of your own, skills, several sessions at once and the building in the office
 (December 2026) are tested with a pretend account only. The instructions of the
