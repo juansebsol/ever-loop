@@ -1,12 +1,12 @@
 import { Baby, Building2, Clock, Hand, ListOrdered, Unplug } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { Action } from "../server/actions.ts";
 import type { ChannelInfo } from "../server/types.ts";
 import { readList, send } from "./api.ts";
 import { Loaded, Menu, useWatched } from "./bits.tsx";
 import { useOffice } from "./context.ts";
 import { Choices, Confirm, SendButton } from "./forms.tsx";
-import { GetKey, Outside, Stages, Waiting } from "./google.tsx";
+import { GetKey, Name, Outside, Stages, Waiting } from "./google.tsx";
 import { ChannelName, Chips, timeText } from "./Posts.tsx";
 
 /** The owner's YouTube channel: connecting it in four steps, and then what may go out on it. */
@@ -16,6 +16,8 @@ const SIGN_IN = "/api/google?for=youtube";
 const FEWER = "YouTube does not pay for mass-produced videos, so fewer and better is safer.";
 
 type Do = (action: Action) => Promise<boolean>;
+/** Whether the channel belongs to the owner's Google account itself, or to a brand account that they manage. */
+type Whose = "own" | "brand";
 
 const useChannel = () => useWatched(() => readList("channel"), "channel");
 
@@ -23,6 +25,7 @@ const useChannel = () => useWatched(() => readList("channel"), "channel");
 export function ConnectChannel({ onReady }: { onReady(): void }) {
   const { value: info, loaded, refresh } = useChannel();
   const [problem, setProblem] = useState<string | null>(null);
+  const [whose, setWhose] = useState<Whose>("own");
   useEffect(() => {
     if (info?.connected) onReady();
   }, [info?.connected]);
@@ -58,8 +61,8 @@ export function ConnectChannel({ onReady }: { onReady(): void }) {
       <Stages
         now={info.step === "ready" ? "limit" : info.step}
         steps={[
-          { step: "key", title: "Get a key from Google", done: <>The key of {info.project}. {another}</>, body: <Key info={info} ask={ask} /> },
-          { step: "sign-in", title: "Sign in at Google", done: "Signed in", body: <SignIn info={info} /> },
+          { step: "key", title: "Get a key from Google", done: <>The key of {info.project}. {another}</>, body: <Key whose={whose} onWhose={setWhose} ask={ask} /> },
+          { step: "sign-in", title: "Sign in at Google", done: "Signed in", body: <SignIn info={info} onBlocked={() => (setWhose("brand"), void ask({ action: "channel-disconnect" }))} /> },
           { step: "youtube", title: "Turn on YouTube", done: "It is on", body: <TurnOn info={info} /> },
           { step: "limit", title: "Say how much may go out", body: <FirstLimit info={info} ask={ask} /> },
         ]}
@@ -96,33 +99,103 @@ function OnAir({ step }: { step: ChannelInfo["step"] }) {
   );
 }
 
-function Key({ info, ask }: { info: ChannelInfo; ask: Do }) {
-  const [own, setOwn] = useState(false);
-  if (info.otherKey && !own) {
-    return (
-      <>
-        <p>You have one already, for GPU time. It works here too if your channel belongs to the same Google account.</p>
-        <button type="button" className="primary wide" onClick={() => void ask({ action: "channel-other-key" })}>
-          Use the key of {info.otherKey}
-        </button>
-        <button type="button" className="link" onClick={() => setOwn(true)}>
-          Get another one
-        </button>
-      </>
-    );
-  }
-  return <GetKey first="Sign in with the account that has your channel." onFile={(file) => ask({ action: "channel-key", file })} />;
-}
+/** A page of Google in a line of text. */
+const At = ({ href, children }: { href: string; children: ReactNode }) => (
+  <a className="link" href={href} target="_blank" rel="noreferrer noopener">
+    {children}
+  </a>
+);
 
-function SignIn({ info }: { info: ChannelInfo }) {
+const CONSOLE = "https://console.cloud.google.com";
+/** What the app is called that Google shows when somebody signs in. In the short way, Google chooses the name. */
+const APP = "ever-loop-app";
+const SHORT_APP = "personal-mode-app";
+const appOf = (project: string | null) => (project?.startsWith("ever-loop") ? APP : project?.startsWith(SHORT_APP) ? SHORT_APP : null);
+/** What to do for a key, with the words Google uses there. */
+const KEYS: Record<Whose, { page?: string; steps: ReactNode[] }> = {
+  own: {
+    page: `${CONSOLE}/auth/overview/personal?clientType=desktop`,
+    steps: [
+      "Sign in with the account that has your channel.",
+      `If it asks for a project, choose "Create a new project". Google names it "${SHORT_APP}".`,
+      'Check that "Desktop app" is chosen, and leave the box for AI agents empty.',
+      "Accept Google's terms and continue.",
+      'Choose "Download JSON" before you leave.',
+    ],
+  },
+  // The short way above lets in only the account that made the key, and a brand channel is an account of its own.
+  brand: {
+    steps: [
+      <>
+        <At href={`${CONSOLE}/projectcreate`}>Create a project</At> named <Name>ever-loop</Name>. Sign in with the account that manages the channel.
+      </>,
+      <>
+        <At href={`${CONSOLE}/auth/overview`}>Set up the app</At>. Choose the project <b>ever-loop</b> at the top of the page, then "Get started". The name is <Name>{APP}</Name>, the audience "External". Where it asks for an email, use yours.
+      </>,
+      <>
+        <At href={`${CONSOLE}/auth/audience`}>Publish it</At> with "Publish app". Otherwise Google ends the sign-in after 7 days.
+      </>,
+      <>
+        <At href={`${CONSOLE}/auth/clients/create`}>Create the client</At>. The type is "Desktop app", the name <Name>ever-loop-client</Name>. Leave a box for AI agents empty.
+      </>,
+      "Download the JSON file before you close that window. Google shows it only once.",
+    ],
+  },
+};
+
+function Key({ whose, onWhose, ask }: { whose: Whose; onWhose(whose: Whose): void; ask: Do }) {
   return (
     <>
-      <p>Google asks whether EverLoop may manage your YouTube account. That is needed to upload, change and take back videos. Your password stays with Google.</p>
-      <p className="facts">The sign-in is kept on this computer. The agents never get it.</p>
+      <Chips
+        label="Your channel"
+        about="A brand channel has its own name in the list when you switch accounts on YouTube, below your own."
+        value={whose}
+        options={[
+          ["own", "My own account"],
+          ["brand", "Brand channel"],
+        ]}
+        onChange={onWhose}
+      />
+      <GetKey key={whose} {...KEYS[whose]} onFile={(file) => ask({ action: "channel-key", file })} />
+    </>
+  );
+}
+
+function SignIn({ info, onBlocked }: { info: ChannelInfo; onBlocked?(): void }) {
+  const app = appOf(info.project);
+  return (
+    <>
+      <p>
+        If Google asks for an account, choose <b>the channel</b>. Then it asks whether {app ? <b>{app}</b> : "your app"} may manage your YouTube account. That is EverLoop on this computer, which needs it to upload, change and take back videos.
+      </p>
+      <p className="facts">The sign-in is kept on this computer. The agents never get it, and your password stays with Google.</p>
       <Outside href={SIGN_IN} main={!info.signingIn}>
         {info.signingIn ? "Open Google's page again" : "Sign in at Google"}
       </Outside>
-      {info.signingIn && <Waiting>Waiting for you on Google's page. This goes on by itself.</Waiting>}
+      {info.signingIn && (
+        <>
+          <Waiting>Waiting for you on Google's page. This goes on by itself.</Waiting>
+          <dl className="snags">
+            {onBlocked && app !== APP && (
+              <>
+                <dt>Google says "Access blocked"?</dt>
+                <dd>
+                  Then this key does not let your channel in.{" "}
+                  <button type="button" className="link" onClick={onBlocked}>
+                    Get one for a brand channel
+                  </button>
+                </dd>
+              </>
+            )}
+            {app !== SHORT_APP && (
+              <>
+                <dt>It says that the app is not verified?</dt>
+                <dd>That is {app ?? "the app"}, which you just made yourself. You can go on.</dd>
+              </>
+            )}
+          </dl>
+        </>
+      )}
     </>
   );
 }
@@ -131,7 +204,9 @@ function TurnOn({ info }: { info: ChannelInfo }) {
   if (info.noChannel) {
     return (
       <>
-        <p>This Google account has no YouTube channel yet. Create one, or sign in with the account that has yours. A key works only for the account that made it.</p>
+        <p>
+          This Google account has no YouTube channel yet. Create one, or <At href={SIGN_IN}>sign in again</At> and choose the channel you want.
+        </p>
         <Outside href="https://www.youtube.com/create_channel">Create a channel</Outside>
         <Waiting>Looking whether there is one. This goes on by itself.</Waiting>
       </>

@@ -10,7 +10,7 @@ import { colabOn } from "../src/colab/connection.ts";
 import { loadProject } from "../src/config/load.ts";
 import { addAgent, addFloor } from "../src/floors.ts";
 import { paths, type Paths } from "../src/paths.ts";
-import { changeChannel, connect, disconnect, findChannel, handsIn, readSettings, saveKey, startSignIn, stepOf, useOtherKey } from "../src/posts/channel.ts";
+import { changeChannel, connect, disconnect, findChannel, handsIn, readSettings, saveKey, startSignIn, stepOf } from "../src/posts/channel.ts";
 import { collectPosts } from "../src/posts/handin.ts";
 import { addPost, approvePost, askedForChanges, changePost, dropPost, isLive, listPosts, nextFree, readPost, sendPost, takeBack, timeFor, videoFile, type PostContext } from "../src/posts/posts.ts";
 import { PART, textProblem } from "../src/posts/youtube.ts";
@@ -76,15 +76,13 @@ test("another channel cannot take the place of the one that is connected", async
   assert.equal(readSettings(p).channel?.id, "UC1");
 });
 
-test("the key for GPU time can be used too, and leaving one keeps the other signed in", async () => {
+test("leaving YouTube keeps GPU time signed in, if both have the same key", async () => {
   const p = paths(tempDir());
   const g = fakeGoogle();
-  assert.throws(() => useOtherKey(p), /no key for GPU time/);
   mkdirSync(p.state, { recursive: true });
   const key = { id: "123-abc.apps.googleusercontent.com", secret: "secret-of-the-key", project: "personal-mode-app-1" };
   writeFileSync(join(p.state, "google.json"), JSON.stringify({ key, refresh: "lasting-colab" }));
-  useOtherKey(p);
-  assert.deepEqual(readSettings(p).key, key);
+  saveKey(p, JSON.stringify({ installed: { client_id: key.id, client_secret: key.secret, project_id: key.project } }));
   const o = { paths: p, fetcher: g.fetcher };
   const way = await startSignIn(o);
   await Promise.all([comeBack(way.url), way.done]);

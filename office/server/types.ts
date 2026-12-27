@@ -335,8 +335,6 @@ export interface ChannelInfo {
   project: string | null;
   /** Where to turn on YouTube for that key. */
   page: string | null;
-  /** The key for GPU time, which can be used here too. */
-  otherKey: string | null;
   signingIn: boolean;
   problem: string | null;
   title: string | null;

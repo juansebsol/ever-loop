@@ -213,8 +213,15 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 - YouTube Data API v3, read in December 2026: uploads go in parts to an address that YouTube gives out (308 until the last
   one). A planned video is `private` with `publishAt`; a time in the past publishes at once. `videos.update` clears most of what is left out of a
   part, but keeps `containsSyntheticMedia` (the AI label), which `videos.list` never returns. Until 2026-11-02 uploads with an
-  unaudited key were locked to private; that is over, though Google's help page still says it. Nothing says
-  whether a "Personal mode" key works for a brand channel: the owner's first sign-in will show it.
+  unaudited key were locked to private; that is over, though Google's help page still says it.
+- A "Personal mode" key does not let in a brand channel, only the account that made it (`client_user_mismatch`, seen by the owner on
+  2026-12-27; the owner's channel is one). It cannot be converted. A brand channel needs a project with the audience "External", published
+  ("In production"), because Google ends sign-ins of an app in "Testing" after 7 days. Below 100 users no
+  verification is needed. Google shows such errors only on its own page, so the office cannot notice them and offers the way out beside it.
+  Never tell somebody to choose a name (the owner: "people don't want to think", and nobody knows later which one is meant). The
+  names are `ever-loop`, `ever-loop-app` and `ever-loop-client`, keys of other services are `ever-loop`. In the short way Google
+  names the project and the app `personal-mode-app`. `clientType` and `isAgent` in that link are from Google's own links; there is none for a name.
+  Keys for agents (box "AI-powered agent", some MCP servers of Google want it) and for the app itself are to be separate ones.
 - Deployments: 5-field cron + IANA timezone, jitter up to 9 minutes, no
   backfill, errors auto-pause. Omitting `schedule` makes it manual-only.
 
@@ -531,8 +538,9 @@ memory, harness with EXP-0001 and offline demo, then the team version
 repository) and the live screen. `npm run check` runs 183 TypeScript and 45
 Python tests, `npm --prefix office run check` 95 more.
 
-Posts (December 2026) are tested with a pretend Google and a pretend account only: nobody has signed in to YouTube
-with it, nothing was uploaded, and no team has handed in a video yet.
+Posts (December 2026) are tested with a pretend Google and a pretend account only: the owner reached
+Google's sign-in page with a real key on 2026-12-27, which refused their brand channel. The ordinary key for it is not tried yet, nothing
+was uploaded, and no team has handed in a video.
 
 The phone (December 2026) is tested with a pretend account and a pretend ElevenLabs; the free voices are real:
 downloaded, and a call held with recorded speech in Chrome on a Mac. Not tried: a real answer from Claude, a real

@@ -4123,10 +4123,57 @@ img[data-known="false"] {
 .to-do {
   display: grid;
   gap: 5px;
-  padding-left: 18px;
-  list-style: disc;
+  padding-left: 20px;
+  list-style: decimal;
   font-size: 14px;
   line-height: 1.45;
+}
+
+/* A name to enter somewhere else, exactly like this. */
+.name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 1px;
+  padding: 0 7px 1px;
+  border-radius: 7px;
+  background: var(--fill-more);
+  color: var(--ink);
+  font-size: inherit;
+  font-weight: 560;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.name:hover {
+  background: color-mix(in srgb, var(--ink) 17%, transparent);
+}
+
+.name svg {
+  color: var(--soft);
+}
+
+.to-do li::marker {
+  color: var(--soft);
+}
+
+/* What can go wrong on Google's page, which says it only there. */
+.snags {
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.snags dt {
+  font-weight: 560;
+}
+
+.snags dd {
+  margin: 1px 0 0;
+  color: var(--soft);
+}
+
+.snags dd + dt {
+  margin-top: 10px;
 }
 
 .drop {

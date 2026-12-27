@@ -294,7 +294,8 @@ screen: "Settings", "GPU time". It goes through four steps:
 
 1. **Get a key from Google.** It is free and takes about two minutes on
    [Google's page](https://console.cloud.google.com/auth/overview/personal). Use the Google
-   account that has your plan, because a key works only for the account that made it.
+   account that has your plan, because a key works only for the account that made it, and tick
+   "Use this client for an AI-powered agent".
 2. **Sign in at Google.** It asks whether EverLoop may use Colab, and nothing else.
 3. **Turn on Colab** for that key, on a page that EverLoop opens.
 4. **Say what the team may use.** EverLoop reads your plan from Google. Google tells only
@@ -343,8 +344,14 @@ Nothing goes out before your yes, and no agent ever gets your sign-in.
 
 Connect the channel once, in the office: "Posts". It goes through four steps like
 [GPU time](#gpu-time): get a key from Google, sign in, turn on "YouTube Data API v3" for the key,
-and say how many videos may go out in a day and which floors hand them in. Use the Google account
-that has your channel, because a key works only for the account that made it.
+and say how many videos may go out in a day and which floors hand them in. Make a key of its own for
+it: Google wants one for agents (GPU time) and another for the app itself.
+
+If you switch to the channel under your own account on YouTube, it is a **brand channel**. Google's
+quick key does not let it in ("Access blocked", `client_user_mismatch`). Choose "Brand channel" in the
+first step, which shows how to make an ordinary key. The names are always the same, so that you find them
+again: the project `ever-loop`, the app `ever-loop-app` and the client `ever-loop-client`. Google may
+warn that the app is not verified: it is the one you just made yourself.
 
 "Posts" then offers to add a social media manager to the floor, who writes the texts and hands in
 the videos. You can also do without: then the manager of the floor does it.

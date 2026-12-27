@@ -1,6 +1,5 @@
-import { Check, ExternalLink, FileDown } from "lucide-react";
+import { Check, Copy, ExternalLink, FileDown } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { KEY_PAGE, KEY_STEPS } from "../../src/colab/plans.ts";
 
 /** What the pages have in common on which the owner connects something of Google. */
 
@@ -48,8 +47,25 @@ export function Outside({ href, main = true, children }: { href: string; main?: 
   );
 }
 
-/** `first`: with which account to sign in there. */
-export function GetKey({ first, onFile }: { first: string; onFile(text: string): Promise<unknown> }) {
+/** A name to enter at Google. It is always ours, so that everybody knows later which one is meant. A click copies it. */
+export function Name({ children }: { children: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1600);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const Icon = copied ? Check : Copy;
+  return (
+    <button type="button" className="name" aria-label={copied ? `${children} is copied` : `Copy ${children}`} title="Copy" onClick={() => void navigator.clipboard.writeText(children).then(() => setCopied(true), () => {})}>
+      {children}
+      <Icon size={13} strokeWidth={2.2} aria-hidden />
+    </button>
+  );
+}
+
+/** `page`: where to begin, unless the steps have their own links. */
+export function GetKey({ page, steps, onFile }: { page?: string; steps: ReactNode[]; onFile(text: string): Promise<unknown> }) {
   const [over, setOver] = useState(false);
   const take = async (file: File | undefined) => {
     if (file) await onFile(file.size > 20_000 ? "" : await file.text());
@@ -69,13 +85,13 @@ export function GetKey({ first, onFile }: { first: string; onFile(text: string):
   }, []);
   return (
     <>
-      <p>It is free and takes about two minutes. It is yours alone, so do not share the file.</p>
-      <Outside href={KEY_PAGE}>Open Google's page</Outside>
-      <ul className="to-do">
-        {[first, ...KEY_STEPS.slice(1)].map((text) => (
-          <li key={text}>{text}</li>
+      <p>It is free and takes a few minutes. It is yours alone, so do not share the file.</p>
+      {page && <Outside href={page}>Open Google's page</Outside>}
+      <ol className="to-do">
+        {steps.map((step, i) => (
+          <li key={i}>{step}</li>
         ))}
-      </ul>
+      </ol>
       <label className="drop" data-over={over}>
         <FileDown size={22} strokeWidth={1.6} aria-hidden />
         <span>

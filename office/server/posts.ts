@@ -7,7 +7,7 @@ import { floorIdOf } from "../../src/config/load.ts";
 import { allFloors } from "../../src/floors.ts";
 import { GoogleError, type SigningIn } from "../../src/google.ts";
 import { isBuild, type Paths } from "../../src/paths.ts";
-import { access, disconnect, findChannel, handsIn, isReady, otherKey, readSettings, startSignIn, stepOf } from "../../src/posts/channel.ts";
+import { access, disconnect, findChannel, handsIn, isReady, readSettings, startSignIn, stepOf } from "../../src/posts/channel.ts";
 import { collectPosts } from "../../src/posts/handin.ts";
 import { addPost, approvePost, forgetSent, isLive, listPosts, sendPost, timeFor, timesFor, type Post, type PostContext } from "../../src/posts/posts.ts";
 import { readVideos, textProblem, youtubePage, type VideoFacts } from "../../src/posts/youtube.ts";
@@ -88,7 +88,6 @@ export class Posts {
       connected: c.connected,
       project: c.key?.project ?? null,
       page: c.key ? youtubePage(c.key.project) : null,
-      otherKey: c.key ? null : (otherKey(paths)?.project ?? null),
       signingIn: this.#signingIn !== null,
       problem: this.#problem,
       title: c.channel?.title ?? null,

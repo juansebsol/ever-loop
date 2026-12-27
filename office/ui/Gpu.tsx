@@ -1,6 +1,6 @@
 import { Check } from "lucide-react";
 import { useId, useState, type CSSProperties } from "react";
-import { CARDS, COLAB_API, hoursOn, hoursText, LEAST_UNITS, PLANS, plansFor, TIER_TEXT, unitsText, type PlanId } from "../../src/colab/plans.ts";
+import { CARDS, COLAB_API, hoursOn, hoursText, KEY_PAGE, KEY_STEPS, LEAST_UNITS, PLANS, plansFor, TIER_TEXT, unitsText, type PlanId } from "../../src/colab/plans.ts";
 import type { Action } from "../server/actions.ts";
 import type { GpuInfo } from "../server/types.ts";
 import { readList, send } from "./api.ts";
@@ -100,7 +100,7 @@ function Connect({ info, ask }: { info: GpuInfo; ask: Do }) {
       <Stages
         now={info.step}
         steps={[
-          { step: "key", title: "Get a key from Google", done: <>The key of {info.project}. {another}</>, body: <GetKey first="Sign in with the account that has your plan." onFile={(file) => ask({ action: "gpu-key", file })} /> },
+          { step: "key", title: "Get a key from Google", done: <>The key of {info.project}. {another}</>, body: <GetKey page={KEY_PAGE} steps={KEY_STEPS} onFile={(file) => ask({ action: "gpu-key", file })} /> },
           { step: "sign-in", title: "Sign in at Google", done: "Signed in", body: <SignIn info={info} /> },
           { step: "colab", title: "Turn on Colab", done: "It is on", body: <TurnOn info={info} /> },
           { step: "plan", title: "Say what the team may use", body: <PlanForm info={info} ask={ask} button="Connect" /> },

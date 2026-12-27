@@ -18,7 +18,7 @@ import { ABILITIES, EFFORT_LEVELS, MODEL_IDS, READY_MADE, skillId } from "../../
 import { addAgent, addFloor, changeAgent, changeFloor, openFloor, readFloor, removeAgent, TEAMS, type TeamKind } from "../../src/floors.ts";
 import { addRule, ensureRules, listRules, removeRule } from "../../src/rules.ts";
 import { ROLES } from "../../src/anthropic/resources.ts";
-import { changeChannel, connect, saveKey as saveChannelKey, useOtherKey } from "../../src/posts/channel.ts";
+import { changeChannel, connect, saveKey as saveChannelKey } from "../../src/posts/channel.ts";
 import { askedForChanges, changePost, dropPost, readPost, takeBack } from "../../src/posts/posts.ts";
 import { readState } from "../../src/state.ts";
 import { activeTopic, addDirection, EXPLORATION_TOPIC, extendDirection, IDEAS_PATH, markIdea, parseIdeas } from "../../src/topics.ts";
@@ -85,7 +85,6 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("gpu-stop") }),
   z.object({ action: z.literal("gpu-disconnect") }),
   z.object({ action: z.literal("channel-key"), file: z.string().max(20_000, "that is not the file from Google") }),
-  z.object({ action: z.literal("channel-other-key") }),
   z.object({ action: z.literal("channel-connect"), aDay, floors: z.array(name).max(50) }),
   z.object({ action: z.literal("channel-change"), aDay: aDay.optional(), time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "that is not a time").optional(), kids: z.boolean().optional(), unasked: z.boolean().optional(), floors: z.array(name).max(50).optional() }),
   z.object({ action: z.literal("channel-disconnect") }),
@@ -327,10 +326,6 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
 
     case "channel-key":
       saveChannelKey(paths, a.file);
-      return "The key is saved on this computer.";
-
-    case "channel-other-key":
-      useOtherKey(paths);
       return "The key is saved on this computer.";
 
     case "channel-connect":

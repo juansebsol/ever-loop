@@ -44,12 +44,13 @@ export function plansFor(tier: Tier | null | undefined): { likely: PlanId[]; oth
 }
 
 /** Google makes a key there that works for the person who makes it, and for nobody else. */
-export const KEY_PAGE = "https://console.cloud.google.com/auth/overview/personal";
+/** What comes after the ? is chosen there already, as in the links Google itself gives out for its tools. */
+export const KEY_PAGE = "https://console.cloud.google.com/auth/overview/personal?clientType=desktop&isAgent=true";
 /** What to do on that page, with the words Google uses there. */
 export const KEY_STEPS = [
   "Sign in with the account that has your plan.",
-  "Create a project. Any name will do.",
-  'Choose "Desktop app".',
+  'If it asks for a project, choose "Create a new project". Google names it "personal-mode-app".',
+  'Check that "Desktop app" and "Use this client for an AI-powered agent" are chosen.',
   "Accept Google's terms and continue.",
   'Choose "Download JSON" before you leave.',
 ];

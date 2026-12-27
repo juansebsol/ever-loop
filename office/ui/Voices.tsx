@@ -103,7 +103,7 @@ function ElevenLabs({ info: { elevenlabs: e, engine }, ask, alone }: { info: Voi
       <p>The most natural voices, one for everybody. It uses the credits of your subscription.</p>
       <ol className="how">
         <li>
-          Make a key at ElevenLabs. Allow <b>Text to Speech</b>, <b>Speech to Text</b>, <b>Voices</b> and <b>User</b>, the last two only for reading.
+          Make a key named <b>ever-loop</b> at ElevenLabs. Allow <b>Text to Speech</b>, <b>Speech to Text</b>, <b>Voices</b> and <b>User</b>, the last two only for reading.
         </li>
         <li>Give the key a credit limit there. That is the only limit that surely holds.</li>
         <li>Paste it here. It stays on this computer.</li>

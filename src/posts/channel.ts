@@ -2,7 +2,6 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, wri
 import { join } from "node:path";
 import { z } from "zod";
 import { CONNECTIONS, forgetPass, GoogleError, keepPass, keyInUse, parseKey, passFor, signIn, signOut, type Net, type SigningIn } from "../google.ts";
-import { readConnection as readColab } from "../colab/connection.ts";
 import type { Paths } from "../paths.ts";
 import { readChannel, YOUTUBE_PERMISSION } from "./youtube.ts";
 
@@ -102,23 +101,6 @@ export function handsIn(p: Paths, floor: string): boolean {
 export function saveKey(p: Paths, text: string): void {
   const key = parseKey(text);
   if (readSettings(p).connected) throw new GoogleError("YouTube is connected already. Disconnect it first to use another key");
-  save(p, schema.parse({ key }));
-}
-
-/** Whether there is a key for GPU time that can be used here too. */
-export function otherKey(p: Paths) {
-  try {
-    return readColab(p).key ?? null;
-  } catch {
-    return null;
-  }
-}
-
-/** Only the Google account that made the key can sign in with it, so this is for a channel of the same account. */
-export function useOtherKey(p: Paths): void {
-  const key = otherKey(p);
-  if (!key) throw new GoogleError("There is no key for GPU time");
-  if (readSettings(p).connected) throw new GoogleError("YouTube is connected already");
   save(p, schema.parse({ key }));
 }
 
