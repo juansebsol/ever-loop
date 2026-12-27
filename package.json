@@ -1,7 +1,7 @@
 {
   "name": "everloop",
   "version": "0.1.0",
-  "description": "A management sim where the staff are real AI agents, built on Claude Managed Agents",
+  "description": "AI orchestration in a tiny 3D office, built on Claude Managed Agents",
   "license": "Apache-2.0",
   "type": "module",
   "private": true,

@@ -398,8 +398,9 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   click skips it, and with reduced motion there is none. A script in `app/layout.tsx` sets day or
   night before the first picture, so that the sheet does not change its color.
 - README (December 2026, the owner: "needs to look professional", like RePixel's): logo, one line
-  on what it is, a picture, short features. That line says that EverLoop is a management sim with real
-  agents. The owner thinks of it as a child of The Sims and RollerCoaster Tycoon, found "a team of AI agents that
+  on what it is, a picture, short features. That line and the text below it are the owner's choice
+  after many drafts: "orchestration" and "managed by one human" stay, jokes, slogans and the word "play" were
+  rejected. The owner thinks of it as a child of The Sims and RollerCoaster Tycoon, found "a team of AI agents that
   works in the cloud" so generic that it "could be any agent", and wants their own ideas put into
   better words, not copied. The logo is a clanker with an infinity sign as eyes.
   Pictures come from a practice office with a pretend account and made-up work, never from a real
