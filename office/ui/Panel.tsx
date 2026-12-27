@@ -1,17 +1,17 @@
 import {
-  Activity, BookMarked, Bot, Building2, CalendarClock, CalendarCheck, CircleDollarSign, CirclePause, CirclePlay, ClipboardCheck, Compass, Cpu, DollarSign, DoorClosed, Download, Eye, FileText, FlaskConical, FolderOpen, Gauge, HeartPulse, History, KeyRound, Lightbulb, ListChecks,
-  MapPin, MessageCircle, Phone as Handset, NotebookText, Monitor, MonitorPlay, OctagonX, PackageCheck, Palette, PersonStanding, Presentation, Plus, RefreshCw, RotateCw, ScrollText, Search, Server, Signpost, SquarePen, TrendingUp, TriangleAlert, Users, Wrench,
+  CalendarClock, CalendarCheck, CirclePause, CirclePlay, ClipboardCheck, Compass, FileText, FlaskConical, History, Lightbulb, MapPin, MessageCircle,
+  Phone as Handset, NotebookText, Monitor, MonitorPlay, OctagonX, PackageCheck, Plus, ScrollText, Signpost, SquarePen, TrendingUp, TriangleAlert,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
 import type { Change } from "../../src/anthropic/changes.ts";
 import type { FeedItem, Role } from "../server/types.ts";
-import { BOARDS, DESIGNS, STYLES } from "../world/designs.ts";
+import { APPEARANCE, TEAM } from "../world/places.ts";
 import { pictureAt, readList, readPage } from "./api.ts";
 import { clock, day, Loaded, Menu, minutes, nameOf, Portrait, Prose, Sections, usd, usdShort, useLoaded } from "./bits.tsx";
 import { useOffice, type OfficeTools, type View } from "./context.ts";
 import { Answer, BuildView, Builds, jobOn, NewBuild, StartOn } from "./builds.tsx";
-import { AddFloor, AgentSettings, BoardChoice, BuildingDesign, CloseFloor, FloorLimit, Floors, FloorTeam, HireAgent, HouseRules, Limits, Models, priceOf, ROLE_JOBS, TeamStyle, thinks } from "./floors.tsx";
+import { AddFloor, AgentSettings, CloseFloor, FloorLimit, FloorTeam, HireAgent, HouseRules, Models, priceOf, ROLE_JOBS, thinks } from "./floors.tsx";
 import { Computer } from "./Computer.tsx";
 import { Choices, Confirm, SendButton, Spend, TextField } from "./forms.tsx";
 import { doingOf } from "./Office.tsx";
@@ -20,7 +20,8 @@ import { useLine } from "./line.ts";
 import { Phone, useRing } from "./Phone.tsx";
 import { Picture } from "./Picture.tsx";
 import { Preview } from "./Preview.tsx";
-import { Voices } from "./Voices.tsx";
+import { AccountPage, Accounts, Appearance, Limit, limitTitle, Settings, Spending, Tools } from "./settings.tsx";
+import { ElevenLabsAccount, Voices } from "./Voices.tsx";
 
 const WRAP_UP_USD = 2;
 
@@ -31,7 +32,7 @@ const TITLES: Partial<Record<View["at"], string>> = {
   continue: PLACES.continue.label,
   "continue-one": PLACES.continue.label,
   read: MENUS.read,
-  updates: "The updates",
+  updates: "Updates",
   log: PLACES.watch.label,
   sessions: "All sessions",
   session: MENUS.session,
@@ -42,33 +43,32 @@ const TITLES: Partial<Record<View["at"], string>> = {
   ideas: PLACES.ideas.label,
   topics: PLACES.topic.label,
   "new-topic": PLACES["topic new"].label,
-  team: MENUS.team,
-  costs: PLACES.costs.label,
-  rules: PLACES.rules.label,
+  team: TEAM,
+  hire: "Add an agent",
+  "house-rules": "House rules",
+  "floor-limit": "Most for one session",
+  "close-floor": "Close this floor",
+  "add-floor": PLACES.floor.label,
+  models: PLACES.models.label,
+  settings: MENUS.settings,
+  spending: MENUS.spending,
   automatic: MENUS.automatic,
   "schedule-on": PLACES["schedule --apply"].label,
+  rules: PLACES.rules.label,
+  gpu: PLACES.gpu.label,
+  accounts: PLACES.login.label,
+  appearance: APPEARANCE,
   tools: MENUS.tools,
   instructions: PLACES.prompt.label,
   notes: PLACES.memory.label,
   experiments: PLACES.experiments.label,
   direction: PLACES.steer.label,
   preview: PLACES.preview.label,
-  floors: PLACES.floors.label,
-  "add-floor": PLACES.floor.label,
-  models: PLACES.models.label,
-  limits: PLACES.limits.label,
-  gpu: PLACES.gpu.label,
   phone: "Phone",
   voices: "Voices for calls",
-  crew: "Agents and their models",
-  hire: "Add an agent",
-  "house-rules": "Name and house rules",
-  "floor-limit": "Most for one session",
-  "close-floor": "Close this floor",
-  design: "Building design",
-  style: "How the team looks",
-  board: "The board on the wall",
 };
+
+const ACCOUNTS = { anthropic: "Anthropic", github: "GitHub", vercel: "Vercel", elevenlabs: "ElevenLabs" };
 
 export function titleOf(view: View, { state, floor }: OfficeTools): string {
   switch (view.at) {
@@ -80,6 +80,10 @@ export function titleOf(view: View, { state, floor }: OfficeTools): string {
       return floor?.agents.find((a) => a.agent === view.agent)?.name ?? "";
     case "page":
       return view.title;
+    case "limit":
+      return limitTitle(view.of);
+    case "account":
+      return ACCOUNTS[view.of];
     case "person":
     case "chat":
     case "call":
@@ -99,12 +103,15 @@ export function titleOf(view: View, { state, floor }: OfficeTools): string {
 }
 
 export function Panel({ view }: { view: View }) {
-  const { stage, state, floor, session, go, act, design, style, board } = useOffice();
+  const { stage, state, floor, session, go, act } = useOffice();
   const topic = state.topic?.name;
   /** Whose team and notes the menus are about. */
   const about = session?.topic ?? (!floor || floor.work === "research" ? topic : undefined);
+  /** The same for the tools, which are there on every floor. */
+  const whose = about ?? topic;
   const nowhere = <p>Go to a floor first.</p>;
-  const preview = session?.mode === "build" && floor?.work === "software" && { label: PLACES.preview.label, icon: MonitorPlay, about: session.running ? "The website as far as the team has published it." : "The website the team made.", onChoose: () => go({ at: "preview", name: session.topic }) };
+  const unread = <p>The settings of the building cannot be read.</p>;
+  const preview = session?.mode === "build" && floor?.work === "software" && { label: PLACES.preview.label, icon: MonitorPlay, onChoose: () => go({ at: "preview", name: session.topic }) };
   const page = (title: string, query: Record<string, string>) => () => go({ at: "page", title, query });
 
   switch (view.at) {
@@ -128,8 +135,8 @@ export function Panel({ view }: { view: View }) {
       return (
         <Menu
           entries={[
-            topic !== undefined && { label: PLACES.run.label, hint: nameOf(topic), icon: FlaskConical, about: "The team goes on where it left off. It runs with your computer off.", onChoose: () => go({ at: "start-on", topic }) },
-            { label: PLACES.explore.label, icon: Compass, about: "A session that looks for cool things to build or research.", onChoose: () => go({ at: "start-on", topic: "exploration" }) },
+            topic !== undefined && { label: PLACES.run.label, hint: nameOf(topic), icon: FlaskConical, onChoose: () => go({ at: "start-on", topic }) },
+            { label: PLACES.explore.label, icon: Compass, onChoose: () => go({ at: "start-on", topic: "exploration" }) },
           ]}
         />
       );
@@ -145,16 +152,18 @@ export function Panel({ view }: { view: View }) {
     // Reading
     case "read":
       return (
-        <Menu
-          entries={[
-            session && { label: PLACES.brief.label, icon: FileText, about: session.running ? "What the team has written so far, in plain words." : "What the last session did, in plain words.", onChoose: page("Brief", { name: "brief", session: session.id }) },
-            preview,
-            session && { label: "The updates", icon: MessageCircle, about: "What they told each other. Open any message in full.", onChoose: () => go({ at: "updates" }) },
-            session && { label: PLACES.watch.label, icon: ScrollText, about: session.running ? "Every message and step, as it happens." : "Every message and step of the last session.", onChoose: () => go({ at: "log" }) },
-            session && { label: PLACES.memory.label, icon: NotebookText, about: "What the team wrote down for its next sessions.", onChoose: () => go({ at: "notes", topic: session.topic }) },
-            { label: "All sessions", icon: History, about: "Read the brief of any session, or watch it again here in the office.", onChoose: () => go({ at: "sessions" }) },
-          ]}
-        />
+        <>
+          <Menu
+            entries={[
+              session && { label: PLACES.brief.label, icon: FileText, onChoose: page("Brief", { name: "brief", session: session.id }) },
+              preview,
+              session && { label: "Updates", hint: String(stage.history.filter((f) => f.headline).length || ""), icon: MessageCircle, onChoose: () => go({ at: "updates" }) },
+              session && { label: PLACES.watch.label, icon: ScrollText, onChoose: () => go({ at: "log" }) },
+              session && { label: PLACES.memory.label, icon: NotebookText, onChoose: () => go({ at: "notes", topic: session.topic }) },
+            ]}
+          />
+          <Menu entries={[{ label: "All sessions", icon: History, onChoose: () => go({ at: "sessions" }) }]} />
+        </>
       );
     case "updates":
       return <Updates />;
@@ -168,15 +177,17 @@ export function Panel({ view }: { view: View }) {
     // The running session
     case "session":
       return session?.running ? (
-        <Menu
-          entries={[
-            preview,
-            { label: "Raise the cap", hint: session.capUsd === null ? undefined : `Now ${usd(session.capUsd)}`, icon: TrendingUp, about: "Let this session spend more. You choose how much.", onChoose: () => go({ at: "raise" }) },
-            { label: "Wrap up", icon: PackageCheck, about: "No new work: the team reviews what is there, writes the brief and publishes.", onChoose: () => go({ at: "wrap-up" }) },
-            { label: PLACES.stop.label, icon: OctagonX, about: "Right now. You can continue it later.", onChoose: () => go({ at: "stop" }) },
-            { label: "Start another beside it", icon: Plus, about: "Several can work at once. Each needs money of its own.", onChoose: () => go({ at: floor?.work === "research" ? "start" : "new-build" }) },
-          ]}
-        />
+        <>
+          <Menu
+            entries={[
+              preview,
+              { label: "Raise the cap", hint: session.capUsd === null ? null : usd(session.capUsd), icon: TrendingUp, onChoose: () => go({ at: "raise" }) },
+              { label: "Wrap up", icon: PackageCheck, onChoose: () => go({ at: "wrap-up" }) },
+              { label: PLACES.stop.label, icon: OctagonX, onChoose: () => go({ at: "stop" }) },
+            ]}
+          />
+          <Menu entries={[{ label: "Start another beside it", icon: Plus, onChoose: () => go({ at: floor?.work === "research" ? "start" : "new-build" }) }]} />
+        </>
       ) : (
         <p>The session is over.</p>
       );
@@ -200,17 +211,23 @@ export function Panel({ view }: { view: View }) {
     // Research
     case "research":
       return (
-        <Menu
-          entries={[
-            { label: PLACES.ideas.label, icon: Lightbulb, about: "Read them in full, and turn one into a topic.", onChoose: () => go({ at: "ideas" }) },
-            topic !== undefined && { label: PLACES.experiments.label, icon: FlaskConical, about: "What was tested, with the verdict and numbers.", onChoose: () => go({ at: "experiments", topic }) },
-            topic !== undefined && { label: PLACES.report.label, icon: FileText, about: "State, decisions and experiments in one page.", onChoose: page("Report", { name: "report", topic }) },
-            topic !== undefined && { label: PLACES.memory.label, icon: NotebookText, about: "What the team wrote down for its next sessions.", onChoose: () => go({ at: "notes", topic }) },
-            topic !== undefined && { label: PLACES.steer.label, icon: Signpost, about: "Read what the next sessions focus on, and change it.", onChoose: () => go({ at: "direction", topic }) },
-            { label: PLACES.topic.label, hint: topic && `Now ${nameOf(topic)}`, icon: MapPin, about: "Each topic keeps what its team learned.", onChoose: () => go({ at: "topics" }) },
-            { label: PLACES["topic new"].label, icon: Plus, about: "You give it a name and a goal.", onChoose: () => go({ at: "new-topic" }) },
-          ]}
-        />
+        <>
+          <Menu
+            entries={[
+              { label: PLACES.ideas.label, icon: Lightbulb, onChoose: () => go({ at: "ideas" }) },
+              topic !== undefined && { label: PLACES.experiments.label, icon: FlaskConical, onChoose: () => go({ at: "experiments", topic }) },
+              topic !== undefined && { label: PLACES.report.label, icon: FileText, onChoose: page("Report", { name: "report", topic }) },
+              topic !== undefined && { label: PLACES.memory.label, icon: NotebookText, onChoose: () => go({ at: "notes", topic }) },
+              topic !== undefined && { label: PLACES.steer.label, icon: Signpost, onChoose: () => go({ at: "direction", topic }) },
+            ]}
+          />
+          <Menu
+            entries={[
+              { label: PLACES.topic.label, hint: topic && nameOf(topic), icon: MapPin, onChoose: () => go({ at: "topics" }) },
+              { label: PLACES["topic new"].label, icon: Plus, onChoose: () => go({ at: "new-topic" }) },
+            ]}
+          />
+        </>
       );
     case "ideas":
       return <Ideas />;
@@ -223,60 +240,8 @@ export function Panel({ view }: { view: View }) {
     case "new-topic":
       return <NewTopic />;
 
-    // Team and settings
+    // The team of this floor
     case "team":
-      return (
-        <>
-          {floor && (
-            <>
-              <h3>{floor.name}</h3>
-              <Menu
-                entries={[
-                  { label: "Agents and their models", hint: `${floor.agents.reduce((n, a) => n + a.count, 0)}`, icon: Users, about: "Who works here, their skills, and what their models cost. Add or remove somebody.", onChoose: () => go({ at: "crew" }) },
-                  { label: "Name and house rules", icon: BookMarked, about: "What everybody on this floor has to know.", onChoose: () => go({ at: "house-rules" }) },
-                  { label: "Most for one session", hint: state.building ? usdShort(floor.sessionUsd ?? state.building.sessionUsd) : undefined, icon: CircleDollarSign, about: "Up to this you choose the amount each time you start something here.", onChoose: () => go({ at: "floor-limit" }) },
-                  about !== undefined && { label: PLACES.provision.label, icon: RefreshCw, about: "Free. If something changed, it is also offered before a session starts.", onChoose: () => void act({ action: "update-team", topic: about }, "stay") },
-                  { label: "Voices for calls", icon: Handset, about: "How the team sounds on the phone: from your ElevenLabs account, or free.", onChoose: () => go({ at: "voices" }) },
-                  floor.work !== "research" && { label: "Close this floor", icon: DoorClosed, about: floor.used ? "Nothing starts there any more. Its work is kept." : "It never had any work, so it is removed.", onChoose: () => go({ at: "close-floor" }) },
-                ]}
-              />
-              <h3>The whole building</h3>
-            </>
-          )}
-          <Menu
-            entries={[
-              { label: PLACES.floors.label, icon: Building2, about: "Go to one, add one, compare models.", onChoose: () => go({ at: "floors" }) },
-              { label: "Building design", hint: DESIGNS[design].name, icon: Palette, about: "How the building looks from outside.", onChoose: () => go({ at: "design" }) },
-              { label: "How the team looks", hint: STYLES[style].name, icon: PersonStanding, about: "Film characters, art toys, wooden figures or robots, on every floor.", onChoose: () => go({ at: "style" }) },
-              { label: "The board on the wall", hint: BOARDS[board].name, icon: Presentation, about: "Where the last update is shown: a slim screen, or the flaps of a train station.", onChoose: () => go({ at: "board" }) },
-              { label: PLACES.rules.label, icon: ListChecks, about: "What each role must always do on every floor, such as which frameworks to use.", onChoose: () => go({ at: "rules" }) },
-              { label: PLACES.limits.label, hint: state.building ? `${usdShort(state.building.dailyUsd)} a day` : undefined, icon: Gauge, about: "What all floors together may spend in a day and in a month, and the most for one session.", onChoose: () => go({ at: "limits" }) },
-              { label: PLACES.gpu.label, hint: state.gpu ? "Connected" : "Off", icon: Cpu, about: "The graphics cards that your Google plan includes, for the team's experiments.", onChoose: () => go({ at: "gpu" }) },
-              { label: PLACES.costs.label, icon: DollarSign, about: "Against your daily and monthly limits.", onChoose: () => go({ at: "costs" }) },
-              topic !== undefined && { label: MENUS.automatic, icon: CalendarClock, about: "Research that starts without you. Off unless you turn it on.", onChoose: () => go({ at: "automatic" }) },
-              { label: PLACES.doctor.label, icon: HeartPulse, about: "Tools, sign-in, settings, results repository.", onChoose: page(PLACES.doctor.label, { name: "doctor" }) },
-              { label: MENUS.tools, icon: Wrench, about: "Rarely needed: details about the team, your account and this computer.", onChoose: () => go({ at: "tools" }) },
-            ]}
-          />
-        </>
-      );
-    case "floors":
-      return <Floors />;
-    case "add-floor":
-      return <AddFloor />;
-    case "design":
-      return <BuildingDesign />;
-    case "style":
-      return <TeamStyle />;
-    case "board":
-      return <BoardChoice />;
-    case "models":
-      return <Models />;
-    case "limits":
-      return state.building ? <Limits /> : nowhere;
-    case "gpu":
-      return <Gpu />;
-    case "crew":
       return floor ? <FloorTeam floor={floor} /> : nowhere;
     case "agent":
       return floor ? <AgentSettings floor={floor} agent={view.agent} /> : nowhere;
@@ -288,48 +253,53 @@ export function Panel({ view }: { view: View }) {
       return floor && state.building ? <FloorLimit floor={floor} /> : nowhere;
     case "close-floor":
       return floor ? <CloseFloor floor={floor} /> : nowhere;
-    case "costs":
-      return <Costs />;
+
+    // The whole building
+    case "add-floor":
+      return <AddFloor />;
+    case "models":
+      return <Models />;
+    case "settings":
+      return <Settings />;
+    case "spending":
+      return state.building ? <Spending building={state.building} /> : unread;
+    case "limit":
+      return state.building ? <Limit of={view.of} building={state.building} /> : unread;
+    case "appearance":
+      return <Appearance tab={view.tab} />;
+    case "accounts":
+      return <Accounts />;
+    case "account":
+      return view.of === "elevenlabs" ? <ElevenLabsAccount /> : <AccountPage of={view.of} />;
+    case "gpu":
+      return <Gpu />;
     case "rules":
       return <Rules />;
     case "rules-of":
       return <RulesOf role={view.role as Role} />;
+    case "tools":
+      return <Tools about={whose} />;
     case "automatic":
       return (
         topic !== undefined && (
-          <Menu
-            entries={[
-              { label: PLACES.schedule.label, icon: CalendarClock, about: "When they would run and what they could cost. Changes nothing.", onChoose: page(PLACES.schedule.label, { name: "schedule", topic }) },
-              { label: PLACES["schedule --apply"].label, icon: CalendarCheck, about: "It shows what they can cost a month, and asks first.", onChoose: () => go({ at: "schedule-on", topic }) },
-              state.topic!.paused
-                ? { label: PLACES.resume.label, icon: CirclePlay, about: "Allow sessions again.", onChoose: () => go({ at: "topics" }) }
-                : { label: PLACES.pause.label, icon: CirclePause, about: "No new sessions until you resume it, not even ones you start.", onChoose: () => void act({ action: "pause", topic, paused: true }, "stay") },
-            ]}
-          />
+          <>
+            <p>Research on {nameOf(topic)} that starts without you.</p>
+            <Menu
+              entries={[
+                { label: PLACES["schedule --apply"].label, icon: CalendarCheck, onChoose: () => go({ at: "schedule-on", topic }) },
+                { label: PLACES.schedule.label, icon: CalendarClock, onChoose: page(PLACES.schedule.label, { name: "schedule", topic }) },
+                state.topic!.paused
+                  ? { label: PLACES.resume.label, icon: CirclePlay, onChoose: () => go({ at: "topics" }) }
+                  : { label: PLACES.pause.label, icon: CirclePause, onChoose: () => void act({ action: "pause", topic, paused: true }, "stay") },
+              ]}
+            />
+          </>
         )
       );
     case "schedule-on":
       return <ScheduleOn topic={view.topic} />;
-    case "tools":
-      return (
-        <Menu
-          entries={[
-            { label: PLACES.status.label, icon: Activity, about: "Ids, budget and recent sessions.", onChoose: page(PLACES.status.label, { name: "status", ...(about && { topic: about }) }) },
-            about !== undefined && { label: "What an update would change", icon: ClipboardCheck, about: "Compares the team with your settings. Changes nothing.", onChoose: page("What an update would change", { name: "update-plan", topic: about }) },
-            about !== undefined && { label: PLACES.prompt.label, icon: BookMarked, about: "What each agent is told.", onChoose: () => go({ at: "instructions" }) },
-            about !== undefined && { label: "Preview a session", icon: Eye, about: "The exact request, not sent.", onChoose: page("Preview, not sent", { name: "preview", topic: about }) },
-            { label: PLACES.agents.label, icon: Bot, about: "All agents EverLoop created.", onChoose: page(PLACES.agents.label, { name: "agents" }) },
-            { label: PLACES.login.label, icon: KeyRound, about: "How it works, and whether it does.", onChoose: page(PLACES.login.label, { name: "login" }) },
-            { label: PLACES.init.label, icon: FolderOpen, about: "Folders and topics on this computer.", onChoose: page(PLACES.init.label, { name: "init" }) },
-            about !== undefined && { label: PLACES.sync.label, icon: Download, about: `The notes, and the files sessions produced, of ${nameOf(about)}. This can take a minute.`, onChoose: () => void act({ action: "sync", topic: about }, "stay") },
-            { label: PLACES.providers.label, icon: Server, about: "For later: rented GPUs are switched off.", onChoose: page(PLACES.providers.label, { name: "providers" }) },
-            { label: "Try the GPU queue", icon: Search, about: "Simulated, free.", onChoose: page("GPU queue, simulated", { name: "gpu-try" }) },
-            { label: PLACES.schema.label, icon: SquarePen, about: "For developers: what an experiment record contains.", onChoose: () => void act({ action: "schema" }, "stay") },
-          ]}
-        />
-      );
     case "instructions":
-      return about !== undefined ? <Instructions topic={about} /> : nowhere;
+      return whose !== undefined ? <Instructions topic={whose} /> : nowhere;
   }
 }
 
@@ -706,7 +676,16 @@ function Notes({ topic }: { topic: string }) {
 function Instructions({ topic }: { topic: string }) {
   const { go } = useOffice();
   const agents = useLoaded(() => readList("agents", { topic }), topic);
-  return <Loaded from={agents}>{(list) => <Menu entries={list.map(({ id, name, role }) => ({ label: name, about: role ? ROLE_JOBS[role] : "Works by the job you described", onChoose: () => go({ at: "page", title: `Instructions: ${name}`, query: { name: "instructions", topic, agent: id } }) }))} />}</Loaded>;
+  return (
+    <Loaded from={agents}>
+      {(list) => (
+        <>
+          <p>The team for {nameOf(topic)}.</p>
+          <Menu entries={list.map(({ id, name }) => ({ label: name, onChoose: () => go({ at: "page", title: `Instructions: ${name}`, query: { name: "instructions", topic, agent: id } }) }))} />
+        </>
+      )}
+    </Loaded>
+  );
 }
 
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -894,75 +873,14 @@ function NewTopic() {
 export const asName = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-/, "").slice(0, 48);
 
 // ---------------------------------------------------------------------------
-// Team and settings
-
-function Costs() {
-  const { state, floor, go } = useOffice();
-  const { building: b } = state;
-  const rows = useLoaded(() => readList("sessions", floor ? { floor: floor.id } : {}), `costs ${floor?.id}`);
-  const line = useLine();
-  const phone = floor && line.info.get(floor.id);
-  useEffect(() => void (floor && line.read(floor.id).catch(() => {})), [floor?.id]);
-  const lines: Array<[string, number, number | null]> = [
-    ...(floor ? ([[`${floor.name} today`, floor.todayUsd, null], [`${floor.name} this month`, floor.monthUsd, null]] as Array<[string, number, number | null]>) : []),
-    ...(b ? ([["The building today", b.todayUsd, b.dailyUsd], ["The building this month", b.monthUsd, b.monthlyUsd]] as Array<[string, number, number]>) : []),
-    ...(phone?.todayUsd ? ([["Of today, the phone", phone.todayUsd, null]] as Array<[string, number, null]>) : []),
-  ];
-  return (
-    <>
-      <table className="amounts-table">
-        <tbody>
-          {lines.map(([when, spent, limit]) => (
-            <tr key={when} data-over={limit !== null && spent > limit}>
-              <th scope="row">{when}</th>
-              <td>
-                <b>{usd(spent)}</b>
-                {limit !== null && ` of ${usd(limit)}`}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <h3>Per session</h3>
-      <Loaded from={rows}>
-        {(list) => (
-          <table className="amounts-table">
-            <tbody>
-              {list.map((s) => (
-                <tr key={s.id}>
-                  <th scope="row">
-                    {nameOf(s.topic)}
-                    <small>
-                      {!floor && s.floor && `${b?.floors.find((f) => f.id === s.floor)?.name ?? s.floor}, `}
-                      {day(s.createdAt, state.timeZone)}, {clock(s.createdAt, state.timeZone)}
-                      {s.running && ", running now"}
-                    </small>
-                  </th>
-                  <td>
-                    <b>{s.costUsd === null ? "Not known yet" : usd(s.costUsd)}</b>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </Loaded>
-      <button type="button" className="wide" onClick={() => go({ at: "limits" })}>
-        {PLACES.limits.label}
-      </button>
-      <button type="button" className="wide" onClick={() => go({ at: "page", title: "All details", query: { name: "costs" } })}>
-        All details
-      </button>
-    </>
-  );
-}
+// Settings
 
 function Rules() {
   const { go } = useOffice();
   const rules = useLoaded(() => readList("rules"), "rules");
   return (
     <Loaded from={rules}>
-      {(list) => <Menu entries={list.map((r) => ({ label: capitalized(r.role), hint: r.rules.length ? `${r.rules.length} rule${r.rules.length === 1 ? "" : "s"} of yours` : "No rules of yours yet", about: ROLE_JOBS[r.role], onChoose: () => go({ at: "rules-of", role: r.role }) }))} />}
+      {(list) => <Menu entries={list.map((r) => ({ label: capitalized(r.role), hint: r.rules.length ? `${r.rules.length} rule${r.rules.length === 1 ? "" : "s"}` : "None yet", onChoose: () => go({ at: "rules-of", role: r.role }) }))} />}
     </Loaded>
   );
 }

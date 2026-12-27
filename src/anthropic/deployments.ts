@@ -25,6 +25,12 @@ export interface SchedulePlan {
   errors: string[];
 }
 
+/** Whether sessions of a topic start by themselves, in a word. */
+export function automaticState(paths: Paths, topic: string): "On" | "Off" | "Paused" {
+  const { paused, deployment_id, schedule } = readState(paths, topic);
+  return paused ? "Paused" : deployment_id && schedule ? "On" : "Off";
+}
+
 /**
  * Another topic whose schedule is running. The ceilings are shared, and only
  * one schedule's worst case is checked against them, so there may be only one.

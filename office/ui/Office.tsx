@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowUp, BookOpen, ClipboardList, FlaskConical, Hammer, Moon, Pause, Phone as Handset, Play, Scan, SlidersHorizontal, Sun, X } from "lucide-react";
+import { ArrowLeft, ArrowUp, BookOpen, ClipboardList, FlaskConical, Hammer, Moon, Pause, Phone as Handset, Play, Scan, SlidersHorizontal, Sun, Users, X } from "lucide-react";
 import { Component, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
 import { Scene } from "../scene/Scene.tsx";
@@ -9,6 +9,7 @@ import type { Action } from "../server/actions.ts";
 import type { BuildingInfo, FeedItem, FloorInfo, OfficeState, SessionInfo } from "../server/types.ts";
 import { boardOf, designOf, styleOf, type BoardId, type DesignId, type StyleId } from "../world/designs.ts";
 import { DAY_OUTSIDE, hourIn, isDark, lightAt, MIDNIGHT, NOON } from "../world/light.ts";
+import { TEAM } from "../world/places.ts";
 import { Stage, teamOf, type Replay, type Seen } from "../world/stage.ts";
 import { readState, readStory, send } from "./api.ts";
 import { clock, day, Item, minutes, Portrait, usd, usdShort } from "./bits.tsx";
@@ -166,6 +167,7 @@ export function Office() {
   };
   const back = useCallback(() => setViews((v) => v.slice(0, -1)), []);
   const open = useCallback((view: View) => setViews([view]), []);
+  const swap = useCallback((view: View) => setViews((v) => [...v.slice(0, -1), view]), []);
   const close = useCallback(() => setViews([]), []);
 
   const act = async (action: Action, after: "close" | "stay" | "back" = "close"): Promise<boolean> => {
@@ -270,14 +272,14 @@ export function Office() {
     setViews([]);
     composer.current?.focus();
   };
-  const tools: OfficeTools = { stage, state, floor, visit, session, go: (v) => setViews((all) => [...all, v]), open, back, deep: views.length > 1, close, act, busy, watch, compose, design, redesign, style, restyle, board, rehang };
+  const tools: OfficeTools = { stage, state, floor, visit, session, go: (v) => setViews((all) => [...all, v]), open, swap, back, deep: views.length > 1, close, act, busy, watch, compose, design, redesign, style, restyle, board, rehang };
 
   const things: Record<Thing, string> = {
     door: running ? MENUS.session : begin.label,
-    board: "The updates",
+    board: "Updates",
     shelf: "The team's notes",
     ideas: "Ideas found so far",
-    safe: "Spending per session",
+    safe: MENUS.spending,
     phone: "Text or call the team",
   };
   const onThing = (thing: Thing) => {
@@ -290,7 +292,7 @@ export function Office() {
     }
     else if (thing === "shelf") notes && open({ at: "notes", topic: notes });
     else if (thing === "ideas") open({ at: "ideas" });
-    else if (thing === "safe") open({ at: "costs" });
+    else if (thing === "safe") open({ at: "spending" });
     else open({ at: "phone" });
   };
   const lamp = (
@@ -304,7 +306,7 @@ export function Office() {
   // The camera goes to a person who was chosen or is on the phone, and stays there while their computer is open.
   const visited = chosen !== null && (view?.at === "call" || views.some((v) => v.at === "person" && v.name === chosen)) ? chosen : null;
   // It goes to the board while another one is chosen, and after a click on it, also while one of its updates is read.
-  const facing = !outside && (view?.at === "board" || views.some((v) => v.at === "updates" && v.onBoard));
+  const facing = !outside && ((view?.at === "appearance" && view.tab === "board") || views.some((v) => v.at === "updates" && v.onBoard));
 
   return (
     <>
@@ -364,7 +366,7 @@ export function Office() {
                     ))}
                   </ul>
                 )}
-                <Attention waiting={floor?.waiting ?? []} attention={here ? state.attention : null} dailyUsd={state.building && reached(state.building.todayUsd, state.building.dailyUsd) ? state.building.dailyUsd : null} replay={stage.replay} onAnswer={(name) => open({ at: "build", name })} onLimit={() => open({ at: "limits" })} />
+                <Attention waiting={floor?.waiting ?? []} attention={here ? state.attention : null} dailyUsd={state.building && reached(state.building.todayUsd, state.building.dailyUsd) ? state.building.dailyUsd : null} replay={stage.replay} onAnswer={(name) => open({ at: "build", name })} onLimit={() => open({ at: "limit", of: "day" })} />
                 <Team people={here ? stage.people : resting(floor)} chosen={chosen} onChoose={(name) => open({ at: "person", name })} />
                 <nav aria-label="Menu">
                   <Item icon={BookOpen} label={MENUS.read} on={views[0]?.at === "read"} onClick={() => open({ at: "read" })} />
@@ -374,9 +376,10 @@ export function Office() {
                   ) : (
                     <Item icon={jobs.one === "job" ? ClipboardList : Hammer} label={jobs.many} on={views[0]?.at === "builds"} badge={floor?.waiting.length} onClick={() => open({ at: "builds" })} />
                   )}
-                  <Item icon={SlidersHorizontal} label={MENUS.team} on={views[0]?.at === "team"} onClick={() => open({ at: "team" })} />
+                  <Item icon={Users} label={TEAM} on={views[0]?.at === "team"} onClick={() => open({ at: "team" })} />
+                  <Item icon={SlidersHorizontal} label={MENUS.settings} on={views[0]?.at === "settings" || views[0]?.at === "spending"} onClick={() => open({ at: "settings" })} />
                 </nav>
-                {floor && <Money building={state.building} floor={floor} session={session} watched={stage.replay?.session ?? null} onOpen={() => open({ at: "costs" })} />}
+                {floor && <Money building={state.building} floor={floor} session={session} watched={stage.replay?.session ?? null} onOpen={() => open({ at: "spending" })} />}
               </>
             )}
             {small && elevator}
@@ -440,8 +443,8 @@ export function Office() {
                   <X size={19} strokeWidth={1.8} aria-hidden />
                 </button>
               </header>
-              {/* A new view starts at its top, with empty fields. The phone stays in the hand. */}
-              <div className="body" key={ON_PHONE.has(view.at) ? "phone" : `${views.length} ${JSON.stringify(view)}`} tabIndex={-1} ref={takeFocus}>
+              {/* A new view starts at its top, with empty fields. The phone stays in the hand, and the keyboard on the tabs. */}
+              <div className="body" key={ON_PHONE.has(view.at) ? "phone" : view.at === "appearance" ? view.at : `${views.length} ${JSON.stringify(view)}`} tabIndex={-1} ref={takeFocus}>
                 <Panel view={view} />
               </div>
             </aside>
@@ -562,7 +565,7 @@ function Composer({ field, onSession }: { field: React.RefObject<HTMLTextAreaEle
 function Money({ building, floor, session, watched, onOpen }: { building: BuildingInfo | null; floor: FloorInfo; session: SessionInfo | null; watched: SessionInfo | null; onOpen(): void }) {
   const cost = !watched && session?.running && session.costUsd !== null && session.capUsd ? { spent: session.costUsd, cap: session.capUsd } : null;
   return (
-    <button type="button" className="money" onClick={onOpen} aria-label={PLACES.costs.label}>
+    <button type="button" className="money" onClick={onOpen} aria-label={MENUS.spending}>
       {watched && watched.costUsd !== null && (
         <span className="spent">
           <b>{usd(watched.costUsd)}</b> for this session

@@ -1,5 +1,6 @@
 /** What the server tells the browser. The browser only imports the types of this file. */
 
+import type { Account, AccountCheck } from "../../src/accounts.ts";
 import type { Step } from "../../src/colab/connection.ts";
 import type { PlanId, Tier } from "../../src/colab/plans.ts";
 import type { Ability, AgentSettings, Work } from "../../src/config/schema.ts";
@@ -178,7 +179,7 @@ export interface OfficeState {
   /** The id of the floor shown. */
   floor: string;
   /** The research topic. It stays the same while exploring runs beside it. */
-  topic: { name: string; title: string; paused: boolean } | null;
+  topic: { name: string; title: string; paused: boolean; /** Sessions that start by themselves, in a word. */ automatic: "On" | "Off" | "Paused" } | null;
   /** The one shown on this floor. Null until there is a first session, and while it loads. */
   session: SessionInfo | null;
   /** The session is still being read. */
@@ -255,10 +256,6 @@ export interface BuildInfo {
 export interface PreviewInfo {
   /** Whether there is a key for Vercel. Without one there are no previews. */
   key: boolean;
-  /** Where to get one. */
-  keyPage: string;
-  /** What to call it in .env. */
-  keyName: string;
   state: "none" | "uploading" | "building" | "ready" | "failed";
   url: string | null;
   details: string | null;
@@ -268,6 +265,27 @@ export interface PreviewInfo {
   outdated: boolean;
   /** Whether anyone with the link can open it. Null when that is not known. */
   open: boolean | null;
+}
+
+/** One of the owner's accounts, in a list. No key ever leaves the server. */
+export interface AccountRow {
+  id: Account | "google" | "elevenlabs";
+  title: string;
+  /** What the team needs it for. */
+  for: string;
+  /** Null: not connected. */
+  how: string | null;
+}
+
+export interface AccountInfo extends AccountCheck {
+  id: Account;
+  /** The key was entered here, so it can be removed here. */
+  own: boolean;
+  /** Signed in with the browser, not with a key. */
+  signedIn: boolean;
+  /** Where to make a key, and how. */
+  page: string;
+  steps: string[];
 }
 
 /** The GPU time of the owner's Google plan. */

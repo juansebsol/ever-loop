@@ -64,6 +64,11 @@ export class Voices {
     return key ? new ElevenLabs(key, this.#fetch) : null;
   }
 
+  /** There is a key for ElevenLabs. */
+  get connected(): boolean {
+    return this.#read().key !== undefined;
+  }
+
   /** Save the key, once it was tried. */
   async connect(key: string): Promise<string> {
     const e = new ElevenLabs(key, this.#fetch);
@@ -85,8 +90,7 @@ export class Voices {
   }
 
   get #engine(): VoiceEngine | null {
-    const connected = this.#read().key !== undefined;
-    if (connected && (Date.now() >= this.#restsUntil || !this.free.ready)) return "elevenlabs";
+    if (this.connected && (Date.now() >= this.#restsUntil || !this.free.ready)) return "elevenlabs";
     return this.free.ready ? "free" : null;
   }
 

@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { ACCOUNTS } from "../../src/accounts.ts";
 import { answerBuild, continueSession, downloadOutputs, isActive, messageSession, raiseCap, startSession, stopSession, wrapUpRunning, WRAP_UP_USD } from "../../src/anthropic/sessions.ts";
 import { choosePlan, chooseFloors, saveKey } from "../../src/colab/connection.ts";
 import { stopAll } from "../../src/colab/machines.ts";
@@ -88,7 +89,9 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("schedule-on"), topic: name }),
   z.object({ action: z.literal("pause"), topic: name, paused: z.boolean() }),
   z.object({ action: z.literal("sync"), topic: name }),
-  z.object({ action: z.literal("schema") }),
+  z.object({ action: z.literal("account-key"), of: z.enum(ACCOUNTS), key: text(500).min(8, "that is too short for a key").regex(/^[\w.-]+$/, "that is not a key") }),
+  z.object({ action: z.literal("account-forget"), of: z.enum(ACCOUNTS) }),
+  z.object({ action: z.literal("account-sign-in") }),
 ]);
 
 export type Action = z.input<typeof actionSchema>;
@@ -327,8 +330,16 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
     case "sync":
       return o.run(["sync", a.topic]);
 
-    case "schema":
-      return o.run(["schema"]);
+    case "account-key":
+      return o.useKey(a.of, a.key);
+
+    case "account-forget":
+      o.forgetKey(a.of);
+      return "The key is removed from this computer.";
+
+    case "account-sign-in":
+      await o.signInToAnthropic();
+      return "You are signed in to Anthropic.";
   }
 }
 

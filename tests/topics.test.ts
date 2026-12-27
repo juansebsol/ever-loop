@@ -9,7 +9,7 @@ import { readState, writeState } from "../src/state.ts";
 import { LocalMemoryBackend } from "../src/memory/backend.ts";
 import { activeTopic, addDirection, createTopic, FEEDBACK_PATH, markIdea, orderIdeas, parseIdeas, parseMarks, readDirection, resolveTopic, setActiveTopic, TopicError, topicFromIdea, type Idea } from "../src/topics.ts";
 import { checkResultsRepository } from "../src/github.ts";
-import { loadEnvFile } from "../src/cli/commands.ts";
+import { loadEnvFile } from "../src/env.ts";
 import { ROOT, copyWorkspace, tempDir } from "./helpers.ts";
 
 function workspace(): Paths {

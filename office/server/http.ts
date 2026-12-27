@@ -145,7 +145,7 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
 }
 
 /** They have nothing to do with sessions, so they wait for nobody, and nobody waits for them. */
-const ON_THEIR_OWN: ReadonlySet<string> = new Set(["phone-money", "voice-key", "voice-forget", "voice-free", "voice-choose"]);
+const ON_THEIR_OWN: ReadonlySet<string> = new Set(["account-key", "account-forget", "account-sign-in", "phone-money", "voice-key", "voice-forget", "voice-free", "voice-choose"]);
 
 const floor = z.string().max(60);
 const who = z.string().max(80);

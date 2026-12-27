@@ -20,7 +20,7 @@ export interface AskingGoogle extends Asking {
   /** Say what is being done while it is. */
   send<T>(text: string, change: () => Promise<T>): Promise<T>;
   /** Wait for something the owner does elsewhere. False if they give up. */
-  wait(title: string, again: { label: string; run(): void }, done: Promise<unknown>): Promise<boolean>;
+  wait(title: string, again: { label: string; run(): void } | null, done: Promise<unknown>): Promise<boolean>;
 }
 
 const HEADLINES: Record<Exclude<Step, "ready">, string> = {

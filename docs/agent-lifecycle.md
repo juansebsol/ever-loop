@@ -87,12 +87,12 @@ you missed.
 
 - **Latest** shows the newest messages of the team, each with its headline and
   the sentences after it. The agents are told to start every message that way,
-  in plain words. "The updates" under "Read" lists all of them; Enter opens
+  in plain words. "Updates" under "Read" lists all of them; Enter opens
   one in full. Notes that only say a report was sent are left out there, and
   are in the full log.
 
 The first menu has what there is to do now, and below it always the same places:
-Builds, Research, and Team and settings. Below a list stands what the entry
+Builds, Research, and Settings. Below a list stands what the entry
 under the cursor does.
 
 | In the menu | What happens |
@@ -195,7 +195,7 @@ description to the result in one session, with the manager in charge:
    (websites in a browser at phone and computer width). What is wrong goes back to
    the developer. The manager ticks only what the tester or it saw working.
 4. **Publish** and update the brief after every part, then go on with the next.
-   From the first part on, you can look at the website with "Preview it in the browser".
+   From the first part on, you can look at the website with "Website preview".
 
 With "Show me the plan first" (`ask_first: true` in `builds/<name>/everloop.yaml`),
 the session ends after the plan. "Approve the plan, and build it" copies the

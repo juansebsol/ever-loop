@@ -754,8 +754,13 @@ button.tag {
   line-height: 1.4;
 }
 
-.meters:hover {
+button.meters:hover {
   background: var(--fill-more);
+}
+
+.body .meters {
+  padding: 0;
+  background: none;
 }
 
 .meter p {
@@ -1476,16 +1481,28 @@ input[type="radio"]:checked::before {
   color: var(--soft);
 }
 
+/* One line each: what it is, and what it is set to. */
 .menu {
   margin: 0 -12px;
 }
 
+.menu + .menu {
+  margin-top: -8px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+}
+
+.body > .primary.wide + .menu {
+  margin-top: 4px;
+}
+
 .menu button {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 15px;
   width: 100%;
-  padding: 11px 12px 12px;
+  min-height: 48px;
+  padding: 7px 12px;
   border-radius: 13px;
 }
 
@@ -1500,13 +1517,11 @@ input[type="radio"]:checked::before {
 
 .menu svg {
   flex: none;
-  margin-top: 2px;
   color: var(--soft);
 }
 
 .menu svg:last-child {
-  align-self: center;
-  margin: 0;
+  margin-left: -5px;
   opacity: 0.6;
 }
 
@@ -1517,7 +1532,7 @@ input[type="radio"]:checked::before {
 .menu span {
   flex: 1;
   min-width: 0;
-  line-height: 1.42;
+  line-height: 1.38;
   overflow-wrap: anywhere;
 }
 
@@ -1527,28 +1542,75 @@ input[type="radio"]:checked::before {
 }
 
 .menu i {
-  float: right;
-  margin-left: 12px;
+  max-width: 50%;
   color: var(--soft);
-  font-size: 13.5px;
+  font-size: 14px;
   font-style: normal;
+  line-height: 1.38;
+  text-align: right;
+}
+
+.menu i[data-lit]::before,
+.account .state::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin: 0 7px 1px 0;
+  border-radius: 50%;
+  background: #3f9b63;
+}
+
+.menu i[data-lit="bad"]::before,
+.account .state:not([data-state="works"])::before {
+  background: var(--lamp);
 }
 
 .menu small {
   display: block;
-  margin-top: 1px;
 }
 
 .menu button[data-main="true"] {
-  margin-bottom: 6px;
-  padding: 14px 15px 15px;
+  padding: 11px 15px;
   background: var(--ink);
   color: var(--space);
 }
 
-.menu button[data-main="true"] :is(small, svg) {
+.menu button[data-main="true"] :is(small, svg, i) {
   color: inherit;
   opacity: 0.78;
+}
+
+.menu li:has([data-main="true"]) + li {
+  margin-top: 6px;
+}
+
+/* A few pages that take turns. */
+.tabs {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 13px;
+  background: var(--fill);
+}
+
+.tabs button {
+  flex: 1;
+  padding: 8px 6px;
+  border-radius: 10px;
+  color: var(--soft);
+  font-size: 14.5px;
+  font-weight: 560;
+  text-align: center;
+}
+
+.tabs button:hover {
+  color: var(--ink);
+}
+
+.tabs button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--space);
 }
 
 .amounts-table {
@@ -3451,6 +3513,17 @@ img[data-known="false"] {
   font-weight: 560;
 }
 
+.account,
+.account .form {
+  gap: 14px;
+}
+
+.account button.link {
+  justify-self: start;
+  padding: 4px 0;
+  background: none;
+}
+
 .voices .form {
   gap: 12px;
 }
@@ -3514,7 +3587,8 @@ img[data-known="false"] {
 }
 
 .gpu :is(section, .stages > li > div) > button:not(.link),
-.gpu a.wide {
+.gpu a.wide,
+.account a.wide {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3529,7 +3603,8 @@ img[data-known="false"] {
 }
 
 .gpu :is(section, .stages > li > div) > button:not(.link):hover,
-.gpu a.wide:hover {
+.gpu a.wide:hover,
+.account a.wide:hover {
   background: color-mix(in srgb, var(--ink) 17%, transparent);
 }
 
@@ -3970,17 +4045,11 @@ fieldset legend {
   font-weight: 560;
 }
 
-/* How the building looks from outside. */
+/* How the building, the team and the board can look. */
 .designs {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 22px 14px;
-}
-
-.designs legend {
-  margin-bottom: 16px;
-  color: var(--soft);
-  font-weight: inherit;
 }
 
 .designs label {
@@ -4018,11 +4087,6 @@ fieldset legend {
 .designs b {
   display: block;
   font-weight: 560;
-}
-
-.designs small {
-  display: block;
-  margin-top: 2px;
 }
 
 .amounts > div {
@@ -4222,7 +4286,7 @@ fieldset legend {
 }
 
 .price-head span:first-child {
-  grid-column: 2;
+  text-align: left;
 }
 
 .models > label {

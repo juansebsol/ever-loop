@@ -181,7 +181,7 @@ export function Spend({ label, money, suggested, already = 0, about, question, y
         {over && (
           <p className="note">
             That goes over your daily limit of {usdShort(money.dailyUsd)}. You can allow it once in the next step, or{" "}
-            <button type="button" className="link" onClick={() => go({ at: "limits" })}>
+            <button type="button" className="link" onClick={() => go({ at: "limit", of: "day" })}>
               change the daily limit
             </button>
             .

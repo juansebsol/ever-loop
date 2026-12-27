@@ -100,7 +100,7 @@ Before your first session, open `lab.yaml` and set `results_repository` to
 in the session only. Then:
 
 ```bash
-ant auth login                       # or put ANTHROPIC_API_KEY in your environment
+npm run everloop -- login --browser  # or paste a key under "Settings", "Accounts"
 npm run everloop -- provision        # free: creates the team in your account
 npm run everloop -- run --cap 5      # billed: one session, stopped at $5
 npm run everloop -- brief            # what happened

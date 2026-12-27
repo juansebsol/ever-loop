@@ -18,7 +18,7 @@ export function Builds({ floor }: { floor: FloorInfo }) {
   const builds = useLoaded(() => readList("builds", { floor: floor.id }), `${floor.id} ${floor.atWork.length}`);
   return (
     <>
-      <Menu entries={[{ label: jobOn(floor).start, icon: Plus, main: true, about: "You describe it. Free, until the team starts.", onChoose: () => go({ at: "new-build" }) }]} />
+      <Menu entries={[{ label: jobOn(floor).start, icon: Plus, main: true, onChoose: () => go({ at: "new-build" }) }]} />
       <Loaded from={builds}>{(list) => <Menu entries={list.map((b) => ({ label: b.title, hint: b.state, about: b.problem ?? (b.title.toLowerCase().replaceAll(" ", "-") === b.name ? undefined : b.name), onChoose: () => go({ at: "build", name: b.name }) }))} />}</Loaded>
     </>
   );
@@ -98,11 +98,11 @@ export function BuildView({ name }: { name: string }) {
             )}
             <Menu
               entries={[
-                b.lastSession !== null && word === "build" && { label: PLACES.preview.label, icon: MonitorPlay, about: b.running ? "The website as far as the team has published it." : "The website the team made.", onChoose: () => go({ at: "preview", name }) },
-                b.lastSession !== null && { label: "Open its pictures and files", icon: FolderOpen, about: "Copies them to this computer and opens the folder.", onChoose: () => void act({ action: "open-results", topic: name }, "stay") },
-                b.lastSession !== null && { label: "Read the brief", icon: FileText, about: "What the last session did.", onChoose: () => go({ at: "page", title: "Brief", query: { name: "brief", session: b.lastSession! } }) },
-                b.lastSession !== null && { label: "The team's notes", icon: NotebookText, about: "Everything it wrote down.", onChoose: () => go({ at: "notes", topic: name }) },
-                { label: "Add files for the team", icon: FolderPlus, about: "Opens a folder. Used from the next session on. Nothing confidential: this team can open any website.", onChoose: () => void act({ action: "open-build-files", build: name }, "stay") },
+                b.lastSession !== null && word === "build" && { label: PLACES.preview.label, icon: MonitorPlay, onChoose: () => go({ at: "preview", name }) },
+                b.lastSession !== null && { label: "Open its pictures and files", icon: FolderOpen, onChoose: () => void act({ action: "open-results", topic: name }, "stay") },
+                b.lastSession !== null && { label: PLACES.brief.label, icon: FileText, onChoose: () => go({ at: "page", title: "Brief", query: { name: "brief", session: b.lastSession! } }) },
+                b.lastSession !== null && { label: "The team's notes", icon: NotebookText, onChoose: () => go({ at: "notes", topic: name }) },
+                { label: "Add files for the team", icon: FolderPlus, about: "Nothing confidential: this team can open any website.", onChoose: () => void act({ action: "open-build-files", build: name }, "stay") },
               ]}
             />
             {b.plan && (

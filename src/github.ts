@@ -10,7 +10,7 @@ export interface RepoFinding {
 }
 
 export async function checkResultsRepository(url: string, branch: string, token: string | undefined, tokenEnv: string, fetcher: typeof fetch = fetch): Promise<RepoFinding[]> {
-  if (!token) return [{ ok: false, message: `results repository: ${tokenEnv} is not set (put it in .env)` }];
+  if (!token) return [{ ok: false, message: `results repository: ${tokenEnv} is not set (run: everloop login)` }];
   const findings: RepoFinding[] = [];
   if (!token.startsWith("github_pat_")) {
     findings.push({ ok: "warn", message: "results repository: the token is not a fine-grained one, so it may reach your other repositories; prefer one limited to this repository" });
