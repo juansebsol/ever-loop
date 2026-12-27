@@ -106,7 +106,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   keeps it while the owner looks elsewhere, `world/ears.ts` notices when the owner speaks, `world/speech.ts`
   cuts answers into sentences, `public/ears.js` reads the microphone. `src/budget/phone.ts` is the money.
 - `README.md` is short, for visitors; how to use each part is in `docs/guide.md`. `docs/images/` has
-  the logo and the pictures.
+  the logo and the pictures, `docs/video/everloop.mp4` the film (73 seconds, 1080p, for Product Hunt and the like).
 - `.everloop/` local state (git-ignored): `active-topic`,
   `topics/<name>/state.json` (resource ids, fingerprints, applied schedule),
   demo memory, mirror, outputs.
@@ -418,7 +418,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   click skips it, and with reduced motion there is none. A script in `app/layout.tsx` sets day or
   night before the first picture, so that the sheet does not change its color.
 - README (December 2026, the owner: "needs to look professional", like RePixel's): logo, one line
-  on what it is, a picture, short features. That line and the text below it are the owner's choice
+  on what it is, the film, short features. That line and the text below it are the owner's choice
   after many drafts: "orchestration" and "managed by one human" stay, jokes, slogans and the word "play" were
   rejected. The owner thinks of it as a child of The Sims and RollerCoaster Tycoon, found "a team of AI agents that
   works in the cloud" so generic that it "could be any agent", and wants their own ideas put into
@@ -426,7 +426,11 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   Pictures come from a practice office with a pretend account and made-up work, never from a real
   build, which may be client work, and the README says so. Make new ones when the office changes
   a lot. The owner asked for a walkthrough GIF instead of a picture of the terminal: recorded in a
-  hidden Chrome, cut and captioned with `sharp`, kept under 10 MB (camera moves cost most of it). No badge for something that does not exist, such as CI or a release.
+  hidden Chrome, cut and captioned with `sharp`, kept under 10 MB (camera moves cost most of it).
+  The film replaced the picture at the top (the owner, December 2026: "just a single image, doesn't show anything").
+  GitHub plays only videos that were uploaded to it, up to 10 MB on a free plan, and removes a video tag that points to a
+  file of the repository. So the README has the address of a smaller copy, attached to issue 1 (closed; do not
+  delete it). That copy begins with a picture of the building, because GitHub shows the first picture until somebody presses play. No badge for something that does not exist, such as CI or a release.
 - Computers in the office (same request as the previews): a click shows the pictures, files, commands
   and pages of that person. They come from the steps that the office loads anyway: no model call,
   no live video. Only png, jpeg, gif and webp are served. Watched again, a computer
