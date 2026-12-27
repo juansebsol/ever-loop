@@ -12,15 +12,19 @@ const limit = (n: number, most = 1) => Math.min(most, Math.max(-most, n));
 /**
  * The angles of a limb that hangs down when they are 0, for its end to be at x, y, z from its
  * beginning: the upper joint forward and to the side, and the lower one. Knees bend to the back
- * (`way` 1) and elbows to the front (-1). What is too far away is pointed at.
+ * (`way` 1) and elbows to the front (-1). What is too far away is pointed at. With `out` the
+ * lower joint is not straight above the end but beside it: to the left above 0, to the right below.
  */
-export function bend(x: number, y: number, z: number, upper: number, lower: number, way: 1 | -1 = 1): [swing: number, side: number, bend: number] {
+export function bend(x: number, y: number, z: number, upper: number, lower: number, way: 1 | -1 = 1, out = 0): [swing: number, side: number, bend: number, turn: number] {
   const angle = way * Math.acos(limit((x * x + y * y + z * z - upper ** 2 - lower ** 2) / (2 * upper * lower)));
   const [down, behind] = [upper + lower * Math.cos(angle), lower * Math.sin(angle)];
-  const side = Math.asin(limit(x / down));
-  const swing = Math.atan2(-behind, down * Math.cos(side)) - Math.atan2(z, -y);
+  // Only as far as the end can still be in its place.
+  const most = Math.atan2(0.9 * down, Math.abs(behind)) + Math.asin(limit((x * Math.sign(out)) / Math.hypot(0.9 * down, behind)));
+  const turn = Math.sign(out) * Math.min(Math.abs(out), Math.max(0, most));
+  const side = Math.asin(limit((x + behind * Math.sin(turn)) / (down * Math.cos(turn))));
+  const swing = Math.atan2(-behind * Math.cos(turn) - down * Math.sin(side) * Math.sin(turn), down * Math.cos(side)) - Math.atan2(z, -y);
   // The short way around.
-  return [Math.atan2(Math.sin(swing), Math.cos(swing)), side, angle];
+  return [Math.atan2(Math.sin(swing), Math.cos(swing)), side, angle, turn];
 }
 
 /** A point beside and in front of their place, as they see it. */
@@ -36,16 +40,16 @@ export function stand(f: Figure, a: Actor, side: number, back: number): void {
   f.root.rotation.y = a.face;
 }
 
-/** The angles of an arm: shoulder forward and to the side, and elbow. */
-export type Arm = [arm: number, side: number, elbow: number];
+/** The angles of an arm: shoulder forward and to the side, elbow, and how far the elbow points to the side. */
+export type Arm = [arm: number, side: number, elbow: number, turn: number];
 
-/** How they hold something that is at x, y, z from the lower end of their upper body. */
-export function grasp(f: Figure, i: 0 | 1, x: number, y: number, z: number): Arm {
+/** How they hold something that is at x, y, z from the lower end of their upper body. `out` as in `bend`. */
+export function grasp(f: Figure, i: 0 | 1, x: number, y: number, z: number, out = 0): Arm {
   const shoulder = f.arms[i].position;
   // The palm is in front of the lower arm. The mug is held with it.
   const { y: down, z: ahead } = f.mug.position;
-  const [arm, side, elbow] = bend(x - shoulder.x, y - shoulder.y, z - shoulder.z, -f.elbows[i].position.y, Math.hypot(down, ahead), -1);
-  return [arm, side, elbow + Math.atan2(ahead, -down)];
+  const [arm, side, elbow, turn] = bend(x - shoulder.x, y - shoulder.y, z - shoulder.z, -f.elbows[i].position.y, Math.hypot(down, ahead), -1, out);
+  return [arm, side, elbow + Math.atan2(ahead, -down), turn];
 }
 
 type Spot = [x: number, y: number, z: number];
@@ -64,10 +68,15 @@ export function atTable(f: Figure, r: number, apart: number): number {
   return Math.max(0.205, thigh * Math.cos(apart) + thigh * 0.2 + 0.025 - (r - Math.sqrt(r ** 2 - side ** 2)));
 }
 
-/** A hand on the knee of somebody who sits with their legs `apart`. */
+/**
+ * A hand on the knee of somebody who sits with their legs `apart`. The elbow is out to the side, or the arm
+ * would go through their belly: the more, the further they turn this shoulder back.
+ */
 export function onKnee(f: Figure, i: 0 | 1, apart: number, lean: number, twist: number): Arm {
   const thigh = -f.knees[i].position.y * 0.8;
-  return grasp(f, i, ...leaned([f.legs[i].position.x + thigh * Math.sin(apart), 0.1, thigh * Math.cos(apart)], lean, twist));
+  const outside = i ? 1 : -1;
+  const knee: Spot = [f.legs[i].position.x + thigh * Math.sin(apart) + outside * 0.03, 0.09, thigh * Math.cos(apart)];
+  return grasp(f, i, ...leaned(knee, lean, twist), -outside * (0.3 + 1.2 * Math.max(0, twist * outside)));
 }
 
 /** How far somebody turns their right shoulder forward to reach something. */
