@@ -1,7 +1,7 @@
 {
   "name": "everloop",
   "version": "0.1.0",
-  "description": "Autonomous AI research platform powered by Claude Managed Agents",
+  "description": "The tycoon game where the work is real: gamified AI orchestration on Claude Managed Agents",
   "license": "Apache-2.0",
   "type": "module",
   "private": true,

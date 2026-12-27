@@ -1,8 +1,9 @@
 <div align="center">
   <img src="docs/images/everloop-logo.svg" alt="EverLoop logo: a robot whose eyes are an infinity sign" width="120">
   <h1>EverLoop</h1>
-  <p><strong>A team of AI agents that works in the cloud while your computer is off.</strong><br>
-  You choose what to research, or describe what to build. Every session has a hard spending cap.</p>
+  <p><strong>The tycoon game where the work is real.</strong><br>
+  Imagine The Sims had a child with RollerCoaster Tycoon, and everyone in it was a real AI agent.<br>
+  Build the floors, hire the team, hand out the jobs. They make real websites, apps and research.</p>
   <p>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache-2.0"></a>
     <a href="#quick-start"><img src="https://img.shields.io/badge/node-24%2B-3c873a" alt="Node 24 or newer"></a>
@@ -24,9 +25,14 @@
 
 <sub>The pictures show a practice team with made-up work.</sub>
 
-EverLoop is open source and built on Claude Managed Agents. A manager leads researchers,
-designers, developers and testers. They work in Anthropic's cloud, publish what is finished
-to a GitHub repository of yours, and remember what they learned for the next session.
+EverLoop is gamified AI orchestration. Your agents have desks, walk over to each other to talk,
+and play table tennis when there is nothing to do. You run the building: who works there, on
+which model, on what, and for how much.
+
+Behind the game is a real team, built on Claude Managed Agents. A manager leads researchers,
+designers, developers and testers. They work in Anthropic's cloud, also while your computer is
+off, publish what is finished to a GitHub repository of yours, and remember what they learned
+for the next session. It is open source, and every session has a hard spending cap.
 
 ## Features
 
@@ -173,4 +179,5 @@ npm --prefix office run check        # the same for the office
 
 ## License
 
-[Apache-2.0](LICENSE). EverLoop is an independent project and not made by Anthropic.
+[Apache-2.0](LICENSE). EverLoop is an independent project, not made by Anthropic
+or by the makers of the games it is compared to.
