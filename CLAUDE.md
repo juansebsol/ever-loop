@@ -60,7 +60,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   `previews.ts` (a build's website on Vercel).
   Modules: `config` (schema, YAML loading, cron math), `budget` (policy,
   preflight, spend ledger), `anthropic` (client, provision, sessions,
-  deployments, prompt rendering, `roster.ts` (the team as the manager reads it), upload of
+  deployments, prompt rendering, `roster.ts` (the team as the manager reads it), `seats.ts` (which copy of an agent is which employee), upload of
   the harness or of a build's files (`attachment.ts`), pricing (also what the browser shows)),
   `colab` (the owner's Google plan: `plans.ts` plans and rates, also for the browser, `google.ts` every call
   to Google, `connection.ts` the steps of connecting and the vault, `machines.ts` use, limit and stopping), `memory` (remote
@@ -315,6 +315,11 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   has no override.
 - Agents are named `everloop-<topic>-<role>` and reused by every session of the
   topic; only a new topic gets new agents.
+- A set team (December 2026: the owner saw "Developer 3", "Developer 4" and "Designer 2" appear after a second job
+  and found it confusing). The manager still calls a fresh copy (a thread) for a new task, but `Seats` gives it the place of
+  somebody who is free, so the owner sees the same employee with the work and cost of all copies together. Busy and
+  free come from `session.thread_status_*`; one cut off at the cap keeps its place. There is a further person only
+  while more work at once than the floor has, never hidden then; a floor that rests shows the set team.
 - One results repository for all topics (private `ever-loop-results`, created
   December 2026); only the manager publishes, committing as "EverLoop" with no
   AI attribution.
@@ -443,8 +448,8 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 152 TypeScript and 45
-Python tests, `npm --prefix office run check` 73 more.
+repository) and the live screen. `npm run check` runs 157 TypeScript and 45
+Python tests, `npm --prefix office run check` 74 more.
 
 The phone (December 2026) is tested with a pretend account and a pretend ElevenLabs; the free voices are real:
 downloaded, and a call held with recorded speech in Chrome on a Mac. Not tried: a real answer from Claude, a real

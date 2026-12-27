@@ -263,6 +263,18 @@ test("another session on the same floor starts with updates of its own", () => {
   assert.deepEqual(s.feed.map((f) => f.id), ["other"]);
 });
 
+test("a floor that rests shows the team the owner set, also when more were needed for a while", () => {
+  const s = new Stage(office());
+  const people = ["developer", "developer 2", "developer 3"].map((name) => ({ ...ready("developer"), name, joinedAt: at(0), state: "done", seconds: 60, costUsd: 1 }));
+  const session = { ...SESSION, people } as SessionInfo;
+  s.receive(on("websites", { session }));
+  assert.ok(s.people.some((p) => p.name === "developer 3"), "while the session runs, nobody is hidden");
+  assert.equal(s.world.plan.desks.filter((d) => d.agent === "developer").length, 3);
+  s.receive(on("websites", { session: { ...session, running: false } }));
+  assert.deepEqual(s.people.map((p) => p.name).sort(), teamOf(FLOORS[0]!).map((p) => p.name).sort());
+  assert.equal(s.world.plan.desks.filter((d) => d.agent === "developer").length, 2);
+});
+
 test("someone new on the floor comes in through the door, and gets a desk", () => {
   const s = new Stage(office());
   s.receive(on("websites"));

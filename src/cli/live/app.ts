@@ -5,7 +5,8 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { describeApiError, sessionUrl } from "../../anthropic/client.ts";
 import { planSchedule } from "../../anthropic/deployments.ts";
 import { staleResources } from "../../anthropic/provision.ts";
-import { agentIds, displayName, namesFor, ROLES, type Role } from "../../anthropic/resources.ts";
+import { agentIds, displayName, ROLES, type Role } from "../../anthropic/resources.ts";
+import { Seats } from "../../anthropic/seats.ts";
 import { answerBuild, canContinue, continueSession, downloadOutputs, isActive, messageSession, raiseCap, startSession, stopSession, wrapUpRunning, WRAP_UP_USD } from "../../anthropic/sessions.ts";
 import { CONTINUE_WITHIN_DAYS, listLabSessions, otherSpend, summarizeSpend, type SessionSpend } from "../../budget/ledger.ts";
 import { moneyLeft, readLimits, type MoneyLeft } from "../../building.ts";
@@ -23,7 +24,7 @@ import { readState } from "../../state.ts";
 import { activeTopic, addDirection, EXPLORATION_TOPIC, FEEDBACK_PATH, IDEAS_PATH, markIdea, markText, orderIdeas, parseIdeas, parseMarks, readDirection, VERDICT_TEXT, type Idea, type IdeaMark } from "../../topics.ts";
 import { capture, err, out } from "../ui.ts";
 import { previewOptions, requireTopic, resultsToken, writeBrief } from "../commands.ts";
-import { Activity, SESSION_EVENTS, THREAD_EVENTS } from "./activity.ts";
+import { Activity, agentName, SESSION_EVENTS, THREAD_EVENTS } from "./activity.ts";
 import { isReady } from "../../colab/connection.ts";
 import { SessionReader, watchMachines, worthWatching } from "../../colab/machines.ts";
 import { floorsMenu, limitsMenu, type Asking } from "./floors.ts";
@@ -214,7 +215,7 @@ export class LiveScreen {
     const topic = this.#project.config.name;
     const next = running ?? this.#sessions.find((s) => s.topic === topic || (s.topic && this.#isBeside(s.topic) && listProjects(paths).includes(s.topic))) ?? null;
     if (next?.id !== this.#shown?.id) {
-      this.#activity = new Activity(namesFor(next?.topic ?? null, next?.topic ? loadProject(paths, next.topic).config : null));
+      this.#activity = new Activity(new Seats(next?.topic, next?.topic ? loadProject(paths, next.topic).config : null));
       this.#threads = [];
       this.#steps = new Map();
       this.#sessionAt = 0;
@@ -344,19 +345,16 @@ export class LiveScreen {
   }
 
   #agents(running: boolean): AgentRow[] {
-    const rows = this.#threads
-      .toSorted((a, b) => a.created_at.localeCompare(b.created_at))
-      .map((t) => ({ thread: t, name: t.parent_thread_id ? this.#activity.name(t.id, agentName(t)) : "Manager", working: t.status !== "idle" && t.status !== "terminated" }));
-    const others = rows.filter((r) => r.working && r.name !== "Manager").map((r) => r.name);
-    return rows.map(({ thread, name, working }) => {
+    const team = this.#activity.members(this.#threads, running);
+    const others = team.filter((m) => m.state === "working" && m.name !== "Manager").map((m) => m.name);
+    return team.map(({ name, state, seconds, costUsd }) => {
       const last = this.#activity.doing(name);
-      const waiting = running && !working && name === "Manager";
       return {
         name,
-        state: working ? "working" : waiting ? "waiting" : !running && this.#activity.stopReason === "budget_reached" ? "stopped" : "done",
-        seconds: thread.usage?.active_seconds ?? null,
-        costUsd: thread.usage?.list_cost ? Number(thread.usage.list_cost.amount) / 100 : null,
-        doing: waiting ? `for ${others.join(" and ") || "the next step"}` : last?.step ? clean(last.text).replace(/\s+/g, " ") : (this.#activity.updates.findLast((e) => e.who === name)?.headline ?? ""),
+        state,
+        seconds,
+        costUsd,
+        doing: state === "waiting" ? `for ${others.join(" and ") || "the next step"}` : last?.step ? clean(last.text).replace(/\s+/g, " ") : (this.#activity.updates.findLast((e) => e.who === name)?.headline ?? ""),
       };
     });
   }
@@ -1705,10 +1703,6 @@ async function all<T>(items: AsyncIterable<T>): Promise<T[]> {
 
 function from(since: string | undefined): { "created_at[gte]"?: string } {
   return since ? { "created_at[gte]": since } : {};
-}
-
-function agentName(t: Thread): string | null {
-  return "name" in t.agent ? t.agent.name : null;
 }
 
 /** The "In short" part of a brief, or its opening lines. */

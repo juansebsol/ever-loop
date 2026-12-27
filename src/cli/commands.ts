@@ -11,6 +11,7 @@ import { createClient, credentialHint, describeApiError, sessionUrl } from "../a
 import { provision, renderAgentPrompt, seedMemory, staleResources } from "../anthropic/provision.ts";
 import { answerBuild, checkMoney, continueSession, downloadOutputs, isActive, messageSession, StartError, startSession, stopSession, watchSession, WRAP_UP_USD } from "../anthropic/sessions.ts";
 import { applySchedule, planSchedule, setPaused } from "../anthropic/deployments.ts";
+import { Seats } from "../anthropic/seats.ts";
 import { agentIds, displayName, member, modelOf, namesFor, redact, ROLES, runsPrograms, teamIds, type Role } from "../anthropic/resources.ts";
 import { findModel, MODEL_NOTES, MODEL_PRICES, modelTitle } from "../anthropic/pricing.ts";
 import { buildingStatus, changeLimits, closeFloorSafely, readLimits, type FloorStatus } from "../building.ts";
@@ -1044,7 +1045,7 @@ async function followSession(ctx: Ctx, loaded: LoadedProject, sid: string, skip?
         line: (t) => out(t),
         ...(interactive ? { approve: (call) => confirm(`  Allow ${call.name}: ${call.summary}?`) } : {}),
       },
-      { signal: ac.signal, skip, nameOf: namesFor(project, loaded.config) },
+      { signal: ac.signal, skip, seats: new Seats(project, loaded.config) },
     );
     if (ac.signal.aborted) return;
     out();

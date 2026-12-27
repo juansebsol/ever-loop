@@ -4,7 +4,8 @@ import { stripVTControlCharacters } from "node:util";
 import type Anthropic from "@anthropic-ai/sdk";
 import { describeApiError, sessionUrl } from "../../src/anthropic/client.ts";
 import { staleResources } from "../../src/anthropic/provision.ts";
-import { agentIdIn, MANAGER, namesFor, ROLES, type Role } from "../../src/anthropic/resources.ts";
+import { agentIdIn, MANAGER, ROLES, type Role } from "../../src/anthropic/resources.ts";
+import { Seats } from "../../src/anthropic/seats.ts";
 import { canContinue, downloadOutputs, isActive } from "../../src/anthropic/sessions.ts";
 import { listLabSessions, sessionsOn, type SessionSpend } from "../../src/budget/ledger.ts";
 import { buildingStatus, moneyLeft, type BuildingStatus, type FloorStatus } from "../../src/building.ts";
@@ -13,7 +14,7 @@ import { disconnect, isReady, readConnection, readPlan, startSignIn, stepOf, typ
 import { colabPage, GoogleError, type SigningIn } from "../../src/colab/google.ts";
 import { allowance, cardsOf, runningNow, SessionReader, tryOut, watchMachines, worthWatching } from "../../src/colab/machines.ts";
 import { previewOptions, resultsToken, writeBrief } from "../../src/cli/commands.ts";
-import { Activity, SESSION_EVENTS, THREAD_EVENTS } from "../../src/cli/live/activity.ts";
+import { Activity, agentName, SESSION_EVENTS, THREAD_EVENTS } from "../../src/cli/live/activity.ts";
 import { inShort } from "../../src/cli/live/app.ts";
 import { COMMANDS, parseArgv } from "../../src/cli/main.ts";
 import { inMenu, MENUS, PLACES } from "../../src/cli/live/menu.ts";
@@ -94,7 +95,7 @@ class Recording {
   constructor(spend: SessionSpend, config: ProjectConfig | null) {
     this.spend = spend;
     this.#config = config;
-    this.activity = new Activity(namesFor(spend.topic, config));
+    this.activity = new Activity(new Seats(spend.topic, config));
   }
 
   /** Several can ask at once. */
@@ -134,13 +135,14 @@ class Recording {
       this.threads
         .filter((t) => t.status !== "idle" || t.updated_at !== this.#steps.get(t.id)?.readAt)
         .map(async (t) => {
-          const name = t.parent_thread_id ? this.activity.name(t.id, agentName(t)) : "Manager";
+          const who = (at: string) => (t.parent_thread_id ? this.activity.name(t.id, agentName(t), at) : "Manager");
+          who(t.created_at);
           let page = this.#steps.get(t.id)?.page ?? null;
           const limit = page ? 10 : 100;
           for (;;) {
             const r = await client.beta.sessions.threads.events.list(t.id, { session_id: this.spend.id, limit, ...(page ? { page } : {}) });
             if (t.parent_thread_id) this.activity.add(r.data.filter((e) => THREAD_EVENTS.has(e.type)), t.id);
-            this.screens.add(r.data, name);
+            this.screens.add(r.data, t.id, who);
             if (!r.next_page) break;
             page = r.next_page;
           }
@@ -175,18 +177,9 @@ class Recording {
   }
 
   people(): Person[] {
-    const rows = this.threads.map((t) => ({
-      thread: t,
-      name: t.parent_thread_id ? this.activity.name(t.id, agentName(t)) : "Manager",
-      working: t.status !== "idle" && t.status !== "terminated",
-    }));
-    return rows.map(({ thread, name, working }) => ({
-      name,
-      ...kindOf(this.#config?.team ?? null, thread.parent_thread_id ? agentIdIn(agentName(thread) ?? "", this.spend.topic) : MANAGER),
-      joinedAt: thread.created_at,
-      state: working ? "working" : this.running && name === "Manager" ? "waiting" : !this.running && this.activity.stopReason === "budget_reached" ? "stopped" : "done",
-      seconds: thread.usage?.active_seconds ?? null,
-      costUsd: thread.usage?.list_cost ? Number(thread.usage.list_cost.amount) / 100 : null,
+    return this.activity.members(this.threads, this.running).map(({ agentName, ...m }) => ({
+      ...m,
+      ...kindOf(this.#config?.team ?? null, m.name === "Manager" ? MANAGER : agentIdIn(agentName ?? "", this.spend.topic)),
     }));
   }
 
@@ -786,8 +779,4 @@ export class Office {
   say(text: string): string {
     return inMenu(text, listProjects(this.paths));
   }
-}
-
-function agentName(t: Thread): string | null {
-  return "name" in t.agent ? t.agent.name : null;
 }

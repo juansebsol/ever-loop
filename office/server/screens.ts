@@ -25,6 +25,7 @@ interface Step {
   input: Record<string, unknown>;
   at: string;
   who: string;
+  thread: string;
 }
 
 export class Screens {
@@ -35,12 +36,13 @@ export class Screens {
   /** Steps whose result has not come yet, and all steps seen: the last page of a list is read more than once. */
   readonly #open = new Map<string, Step>();
   readonly #seen = new Set<string>();
-  /** Per person, the files as they left them. Nobody can tell from the steps of one what another one changed. */
+  /** Per thread, the files as they left them. Nobody can tell from the steps of one what another one changed. */
   readonly #files = new Map<string, string>();
 
-  add(events: readonly Event[], who: string): void {
+  /** `who`: whose computer it was at a moment. */
+  add(events: readonly Event[], thread: string, who: (at: string) => string): void {
     for (const e of events) {
-      if ((e.type === "agent.tool_use" || e.type === "agent.mcp_tool_use") && !this.#seen.has(e.id)) this.#begin(e.id, { tool: e.name, input: e.input, at: e.processed_at, who });
+      if ((e.type === "agent.tool_use" || e.type === "agent.mcp_tool_use") && !this.#seen.has(e.id)) this.#begin(e.id, { tool: e.name, input: e.input, at: e.processed_at, who: who(e.processed_at), thread });
       else if (e.type === "agent.tool_result") this.#finish(e.tool_use_id, e.content ?? [], e.is_error === true);
       else if (e.type === "agent.mcp_tool_result") this.#finish(e.mcp_tool_use_id, e.content ?? [], e.is_error === true);
     }
@@ -64,7 +66,7 @@ export class Screens {
     }
     if (failed) return;
     const path = str(step, "file_path");
-    const file = `${step.who}\n${path}`;
+    const file = `${step.thread}\n${path}`;
     switch (step.tool) {
       case "write":
         this.#files.set(file, str(step, "content"));

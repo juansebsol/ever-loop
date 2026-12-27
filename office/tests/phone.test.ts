@@ -199,10 +199,10 @@ test("the owner's yes is for an amount and for today, and never goes over the mo
   const today = new Date();
   assert.equal(phoneMoney(p, o.sessions, today).leftUsd, 1);
   recordPhoneSpend(p, { at: now(), floor: "research", usd: 0.4 });
-  assert.ok(Math.abs(phoneExtra(p, "UTC", today) - 0.6) < 1e-9);
+  assert.ok(Math.abs(phoneExtra(p, o.timeZone, today) - 0.6) < 1e-9);
   recordPhoneSpend(p, { at: now(), floor: "research", usd: 0.58 });
   assert.equal((await ask("One more?")).problem!.money, true);
-  assert.equal(phoneExtra(p, "UTC", new Date(Date.now() + 86_400_000)), 0);
+  assert.equal(phoneExtra(p, o.timeZone, new Date(Date.now() + 86_400_000)), 0);
   recordPhoneSpend(p, { at: now(), floor: "research", usd: 243 });
   assert.match((await act({ action: "phone-money", usd: 5 })).error!, /limit for the month/);
 });

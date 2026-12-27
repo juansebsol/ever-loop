@@ -109,6 +109,9 @@ marketing. In the live screen: "Team and settings", then "Floors". In
 - **You put the team together.** Take a ready-made role, or describe an agent in your
   own words: its name, its job, and what it may do (search the web, write files, run
   programs). A floor has one manager and up to 12 others.
+- **The same people stay.** For a new task the manager starts a fresh copy of an agent, because
+  that costs less than one that reads its old conversation again. You see the same person, with
+  everything they did. Another one appears only while more work at once than you set.
 - **Every agent has its own model and thinking level.** The prices stand beside them,
   from Haiku 5.5 to Fable 5.2.
 - **Floors work at the same time**, and one floor can have several jobs under way. Each

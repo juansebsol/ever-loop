@@ -17,7 +17,8 @@ import { otherTopics, readDirection } from "../topics.ts";
 import { attachmentOf } from "./attachment.ts";
 import { renderBuildAnswer, renderKickoff, renderWrapUp } from "./prompt.ts";
 import { staleResources } from "./provision.ts";
-import { buildSessionParams, namesFor, redact, trustedGpu } from "./resources.ts";
+import { buildSessionParams, redact, trustedGpu } from "./resources.ts";
+import { Seats } from "./seats.ts";
 
 /** A session could not be started; the message is meant for the user. */
 export class StartError extends Error {}
@@ -386,40 +387,32 @@ function firstLine(content: ReadonlyArray<{ type: string }>): string {
  * ends early, replays history on each connect and de-duplicates by event id
  * (the SSE stream has no replay of its own).
  */
-export async function watchSession(client: Anthropic, sessionId: string, h: WatchHandlers, opts: { signal?: AbortSignal; settleMs?: number; /** Ids of events to leave out. */ skip?: ReadonlySet<string>; /** What the agents are called on their floor. */ nameOf?: (agentName: string | null | undefined) => string } = {}): Promise<WatchSummary> {
+export async function watchSession(client: Anthropic, sessionId: string, h: WatchHandlers, opts: { signal?: AbortSignal; settleMs?: number; /** Ids of events to leave out. */ skip?: ReadonlySet<string>; /** Who is who. */ seats?: Seats } = {}): Promise<WatchSummary> {
   const seen = new Set<string>();
   const answered = new Set<string>();
   let toolCalls = 0;
   let toolErrors = 0;
   let done: string | null = null;
 
-  // Name each team member once: "researcher 1", "researcher 2", "fact checker 1".
-  const nameOf = opts.nameOf ?? namesFor(null, null);
-  const members = new Map<string, string>();
-  const perRole = new Map<string, number>();
+  // "researcher 1", "researcher 2", "fact checker 1".
+  const seats = opts.seats ?? new Seats();
   const member = (threadId: string, agentName: string | null | undefined): string => {
-    let label = members.get(threadId);
-    if (!label) {
-      const role = nameOf(agentName).toLowerCase();
-      const n = (perRole.get(role) ?? 0) + 1;
-      perRole.set(role, n);
-      label = `${role} ${n}`;
-      members.set(threadId, label);
-    }
-    return label;
+    const { title, n } = seats.of(threadId, agentName);
+    return `${title.toLowerCase()} ${n}`;
   };
 
   const handle = async (event: Anthropic.Beta.Sessions.BetaManagedAgentsStreamSessionEvents): Promise<void> => {
     const id = "id" in event ? (event.id as string) : undefined;
     if (id) {
       if (opts.skip?.has(id)) {
-        if (event.type === "session.thread_created") member(event.session_thread_id, event.agent_name);
+        seats.take(event);
         return;
       }
       if (seen.has(id)) return;
       if ("processed_at" in event && !event.processed_at) return; // queued; arrives again when processed
       seen.add(id);
     }
+    seats.take(event);
     switch (event.type) {
       case "agent.message":
         for (const block of event.content) if (block.type === "text" && block.text.trim()) h.line(`\n${block.text.trim()}\n`);
@@ -451,7 +444,7 @@ export async function watchSession(client: Anthropic, sessionId: string, h: Watc
         }
         break;
       case "session.thread_created":
-        h.line(`  + ${member(event.session_thread_id, event.agent_name)} joined`);
+        if (seats.of(event.session_thread_id).tasks === 1) h.line(`  + ${member(event.session_thread_id, event.agent_name)} joined`);
         break;
       case "agent.thread_message_sent":
         h.line(`  manager -> ${member(event.to_session_thread_id, event.to_agent_name)}: ${firstLine(event.content)}`);
@@ -460,7 +453,7 @@ export async function watchSession(client: Anthropic, sessionId: string, h: Watc
         h.line(`  ${member(event.from_session_thread_id, event.from_agent_name)} -> manager: ${firstLine(event.content)}`);
         break;
       case "session.thread_status_idle":
-        if (event.stop_reason.type !== "end_turn" && event.stop_reason.type !== "requires_action" && members.has(event.session_thread_id)) {
+        if (event.stop_reason.type !== "end_turn" && event.stop_reason.type !== "requires_action" && seats.has(event.session_thread_id)) {
           h.line(`  ${member(event.session_thread_id, event.agent_name)} stopped: ${event.stop_reason.type}`);
         }
         break;

@@ -163,8 +163,8 @@ export class Stage {
     const s = this.state!;
     const doing = new Map(this.feed.filter((f) => f.step).map((f) => [f.who, f.text]));
     const team = teamOf(this.floor);
-    // Someone who left the floor is only here while a session from before still runs.
-    const there = (s.session?.people ?? []).filter((p) => s.session!.running || team.some((t) => t.agent === p.agent));
+    // Someone who does not belong to the floor is only here while a session runs: they left it since, or more were needed at once.
+    const there = (s.session?.people ?? []).filter((p) => s.session!.running || team.some((t) => t.name === p.name));
     this.people = [
       ...there.map((p): Seen => ({ ...who(p), state: p.state === "stopped" ? "done" : p.state, doing: p.state === "working" ? (doing.get(p.name) ?? "") : "", seconds: p.seconds, costUsd: p.costUsd, stopped: p.state === "stopped" })),
       ...team.filter((t) => !there.some((p) => p.name === t.name)).map((t): Seen => ({ ...t, state: "done", doing: "", seconds: null, costUsd: null, stopped: false })),
@@ -177,14 +177,14 @@ export class Stage {
     return this.going !== null && this.going === this.state?.floor && !this.state.loading && !this.#arriving;
   }
 
-  /** Everybody who belongs to the floor or to the session shown, each with a desk. */
+  /** Everybody who belongs to the floor or to the session at work, each with a desk. */
   #team(): Team {
     const team = new Map((this.floor?.agents ?? []).map((a) => [a.agent, { ...kind(a), count: a.count }]));
     const seen = new Map<string, number>();
-    for (const p of this.session?.people ?? []) {
+    for (const p of this.replay || this.session?.running ? this.session!.people : []) {
       const n = (seen.get(p.agent) ?? 0) + 1;
       seen.set(p.agent, n);
-      if ((this.replay || this.session!.running || team.has(p.agent)) && n > (team.get(p.agent)?.count ?? 0)) team.set(p.agent, { ...kind(p), count: n });
+      if (n > (team.get(p.agent)?.count ?? 0)) team.set(p.agent, { ...kind(p), count: n });
     }
     return [...team.values()];
   }

@@ -1,5 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import { namesFor } from "../../anthropic/resources.ts";
+import { Seats, type Seat } from "../../anthropic/seats.ts";
 import { clean, plain } from "./text.ts";
 
 /**
@@ -10,6 +10,7 @@ import { clean, plain } from "./text.ts";
 
 type SessionEvent = Anthropic.Beta.Sessions.BetaManagedAgentsSessionEvent;
 type EventType = Anthropic.Beta.Sessions.BetaManagedAgentsSessionEventType;
+type Thread = Anthropic.Beta.Sessions.BetaManagedAgentsSessionThread;
 
 /** Event types worth loading; tool results and usage spans are large and not shown. */
 export const SESSION_EVENTS: EventType[] = [
@@ -21,6 +22,9 @@ export const SESSION_EVENTS: EventType[] = [
   "agent.thread_message_sent",
   "agent.thread_message_received",
   "session.thread_created",
+  "session.thread_status_running",
+  "session.thread_status_idle",
+  "session.thread_status_terminated",
   "session.status_running",
   "session.status_idle",
   "session.status_terminated",
@@ -48,6 +52,20 @@ export interface Update extends LogEntry {
   more: string;
 }
 
+/** Somebody on the team, with everything they did in the session, however many copies of the agent that took. */
+export interface Member {
+  name: string;
+  /** What the platform calls the agent. */
+  agentName: string | null;
+  joinedAt: string;
+  state: "working" | "waiting" | "done" | "stopped";
+  seconds: number | null;
+  costUsd: number | null;
+}
+
+const label = ({ title, n }: Seat) => (n === 1 ? title : `${title} ${n}`);
+export const agentName = (t: Thread): string | null => ("name" in t.agent ? t.agent.name : null);
+
 const OWNER_PREFIX = "Message from the owner: ";
 /** A team member that reported also ends its own turn with a note that it did. */
 const CLOSING_NOTE_MS = 2 * 60_000;
@@ -56,9 +74,7 @@ export class Activity {
   #log: LogEntry[] = [];
   #updates: Update[] | null = null;
   #seen = new Set<string>();
-  #names = new Map<string, string>();
-  #perName = new Map<string, number>();
-  readonly #nameOf: (agentName: string | null | undefined) => string;
+  readonly #seats: Seats;
   #doing = new Map<string, LogEntry>();
   #newest = "";
   #workedMs = 0;
@@ -66,22 +82,35 @@ export class Activity {
   /** Why the session last stopped; null while it runs. */
   stopReason: string | null = null;
 
-  /** `nameOf`: what the agents of this session are called on their floor. */
-  constructor(nameOf = namesFor(null, null)) {
-    this.#nameOf = nameOf;
+  constructor(seats = new Seats()) {
+    this.#seats = seats;
   }
 
-  /** "Manager", "Developer", or "Developer 2" when there are several. */
-  name(threadId: string, agentName?: string | null): string {
-    let label = this.#names.get(threadId);
-    if (!label) {
-      const title = this.#nameOf(agentName);
-      const n = (this.#perName.get(title) ?? 0) + 1;
-      this.#perName.set(title, n);
-      label = n === 1 ? title : `${title} ${n}`;
-      this.#names.set(threadId, label);
+  /** "Developer", or "Developer 2" for the second one. `at`: who it was at that moment. */
+  name(threadId: string, agentName?: string | null, at?: string): string {
+    return label(this.#seats.of(threadId, agentName, at));
+  }
+
+  /** Everybody in the session once, in the order they came. */
+  members(threads: readonly Thread[], running: boolean): Member[] {
+    const all = new Map<string, Member>();
+    const add = (name: string, t: Thread, joinedAt: string): Member => {
+      if (!all.has(name)) all.set(name, { name, agentName: agentName(t), joinedAt, state: !running && this.stopReason === "budget_reached" ? "stopped" : "done", seconds: null, costUsd: null });
+      return all.get(name)!;
+    };
+    for (const t of threads.toSorted((a, b) => a.created_at.localeCompare(b.created_at))) {
+      const manager = !t.parent_thread_id;
+      const now = manager ? "Manager" : this.name(t.id, agentName(t));
+      const names = manager ? [now] : this.#seats.stays(t.id).map((s) => label(s.seat));
+      const members = names.map((name, i) => add(name, t, i ? this.#seats.stays(t.id)[i]!.since : t.created_at));
+      // What a copy did and cost is known only as a whole, so it counts where it began.
+      const first = members[0]!;
+      if (t.usage?.active_seconds != null) first.seconds = (first.seconds ?? 0) + t.usage.active_seconds;
+      if (t.usage?.list_cost) first.costUsd = (first.costUsd ?? 0) + Number(t.usage.list_cost.amount) / 100;
+      if (t.status !== "idle" && t.status !== "terminated") all.get(now)!.state = "working";
+      else if (manager && running) first.state = "waiting";
     }
-    return label;
+    return [...all.values()];
   }
 
   /** All entries, oldest first. */
@@ -119,13 +148,13 @@ export class Activity {
 
   /** Take in events of the session, or of one team member's thread. */
   add(events: readonly SessionEvent[], threadId?: string): void {
-    const by = threadId ? this.name(threadId) : "Manager";
     for (const e of events) {
       const at = "processed_at" in e ? e.processed_at : undefined;
       if (!at || this.#seen.has(e.id)) continue; // without a time it is still queued and comes again later
       this.#seen.add(e.id);
       if (!threadId && at > this.#newest) this.#newest = at;
-      this.#take(e, at, by);
+      this.#seats.take(e);
+      this.#take(e, at, threadId ? this.name(threadId, null, at) : "Manager");
     }
     this.#log.sort((a, b) => a.at.localeCompare(b.at));
     this.#updates = null;
@@ -146,14 +175,11 @@ export class Activity {
       case "agent.mcp_tool_use":
         entry(by, e.evaluated_permission === "ask" ? `waits for your approval: ${describeStep(e.name, e.input)}` : describeStep(e.name, e.input), { step: true });
         break;
-      case "session.thread_created":
-        this.name(e.session_thread_id, e.agent_name);
-        break;
       case "agent.thread_message_sent":
-        entry("Manager", textOf(e.content), { to: this.name(e.to_session_thread_id, e.to_agent_name) });
+        entry("Manager", textOf(e.content), { to: this.name(e.to_session_thread_id, e.to_agent_name, at) });
         break;
       case "agent.thread_message_received":
-        entry(this.name(e.from_session_thread_id, e.from_agent_name), textOf(e.content), { to: "Manager" });
+        entry(this.name(e.from_session_thread_id, e.from_agent_name, at), textOf(e.content), { to: "Manager" });
         break;
       case "user.message": {
         const text = textOf(e.content);
