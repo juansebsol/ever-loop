@@ -1315,7 +1315,7 @@ input[type="radio"]:checked::before {
   font-variant-numeric: tabular-nums;
 }
 
-:is(.player, .share) input {
+:is(.player, .share, .track) input {
   appearance: none;
   flex: 1;
   min-width: 60px;
@@ -1325,19 +1325,19 @@ input[type="radio"]:checked::before {
   cursor: pointer;
 }
 
-:is(.player, .share) input::-webkit-slider-runnable-track {
+:is(.player, .share, .track) input::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 2px;
   background: linear-gradient(to right, var(--ink) var(--done), var(--fill-more) var(--done));
 }
 
-:is(.player, .share) input::-moz-range-track {
+:is(.player, .share, .track) input::-moz-range-track {
   height: 4px;
   border-radius: 2px;
   background: linear-gradient(to right, var(--ink) var(--done), var(--fill-more) var(--done));
 }
 
-:is(.player, .share) input::-webkit-slider-thumb {
+:is(.player, .share, .track) input::-webkit-slider-thumb {
   appearance: none;
   width: 16px;
   height: 16px;
@@ -1346,7 +1346,7 @@ input[type="radio"]:checked::before {
   background: var(--ink);
 }
 
-:is(.player, .share) input::-moz-range-thumb {
+:is(.player, .share, .track) input::-moz-range-thumb {
   width: 16px;
   height: 16px;
   border: 0;
@@ -3573,21 +3573,375 @@ img[data-known="false"] {
   color: var(--space);
 }
 
-/* ---- GPU time ---- */
+/* ---- Videos for the channel ---- */
 
-.gpu,
-.gpu section,
+.posts {
+  display: grid;
+  gap: 14px;
+}
+
+.posts + .menu {
+  margin-top: 2px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+}
+
+.posts button {
+  display: grid;
+  width: 100%;
+  border-radius: 14px;
+  text-align: left;
+}
+
+.posts button:hover b {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.posts :is(b, small) {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.post-card {
+  gap: 9px;
+}
+
+.post-card b {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.post-line {
+  grid-template-columns: 124px 1fr;
+  gap: 14px;
+  align-items: center;
+}
+
+.post-line b {
+  font-weight: 580;
+  line-height: 1.35;
+}
+
+/* One picture of a video. */
+.still {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  border-radius: 14px;
+  background: #10141c;
+  color: rgb(255 255 255 / 0.5);
+}
+
+.post-line .still {
+  border-radius: 10px;
+}
+
+.still :is(video, img, canvas) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.still[data-tall="true"] :is(video, img) {
+  object-fit: contain;
+}
+
+.still canvas {
+  transform: scale(1.2);
+  filter: blur(18px) brightness(0.55);
+}
+
+.still em {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 2px 7px 3px;
+  border-radius: 7px;
+  background: rgb(10 13 19 / 0.78);
+  color: #fff;
+  font-size: 12.5px;
+  font-style: normal;
+  font-weight: 560;
+  font-variant-numeric: tabular-nums;
+}
+
+.post-line .still em {
+  right: 5px;
+  bottom: 5px;
+  padding: 1px 5px;
+  font-size: 11.5px;
+}
+
+.watch {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  border-radius: 14px;
+  background: #10141c;
+}
+
+.watch > :is(video, img) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.watch .start {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  color: #fff;
+}
+
+.watch .start svg {
+  box-sizing: content-box;
+  padding: 17px 15px 17px 19px;
+  border-radius: 50%;
+  background: rgb(38 44 56 / 0.78);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.2), 0 4px 18px rgb(0 0 0 / 0.3);
+}
+
+.watch[data-playing="true"] .start svg {
+  opacity: 0;
+}
+
+.watch .start:focus-visible {
+  outline-color: #fff;
+  outline-offset: -4px;
+}
+
+.watch .track {
+  --ink: #fff;
+  --fill-more: rgb(255 255 255 / 0.35);
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 22px 12px 7px;
+  background: linear-gradient(transparent, rgb(8 11 17 / 0.62));
+}
+
+/* While it plays, only the picture. */
+.watch[data-playing="true"]:not(:hover, :focus-within) .track {
+  opacity: 0;
+}
+
+.watch .track button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: #fff;
+}
+
+.watch .track button:hover {
+  background: rgb(255 255 255 / 0.18);
+}
+
+.words {
+  display: grid;
+  gap: 5px;
+}
+
+.words h3 {
+  font-size: 19px;
+}
+
+.words p {
+  color: var(--soft);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.up {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+}
+
+.up svg {
+  flex: none;
+  box-sizing: content-box;
+  margin-top: 1px;
+  padding: 4px;
+  border-radius: 50%;
+  background: #3f9b63;
+  color: #fff;
+}
+
+.sending {
+  display: grid;
+  gap: 4px;
+}
+
+.sending p {
+  display: flex;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+
+.counts {
+  display: flex;
+  gap: 30px;
+}
+
+.counts div {
+  display: flex;
+  flex-direction: column-reverse;
+}
+
+.counts dd {
+  font-size: 22px;
+  font-weight: 620;
+  font-stretch: 108%;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.counts dt {
+  color: var(--soft);
+  font-size: 14px;
+}
+
+.from {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 13px 15px 14px;
+  border-radius: 14px;
+  background: var(--fill);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.from .portrait {
+  flex: none;
+}
+
+.from p {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.from b {
+  display: block;
+}
+
+.channel {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.channel > span {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--space);
+}
+
+.channel :is(b, small) {
+  display: block;
+}
+
+.channel b {
+  font-size: 17px;
+  line-height: 1.3;
+}
+
+.channel + .facts {
+  margin-top: 9px;
+}
+
+/* The only thing on its page, which has the same name. */
+.form[data-alone] :is(legend, .field label) {
+  position: absolute;
+  clip-path: inset(50%);
+}
+
+.amounts > div > input:is([type="date"], [type="time"]) {
+  width: auto;
+}
+
+/* The screen on the wall, while the channel is being connected. */
+.on-air {
+  width: 100%;
+  height: auto;
+  margin-bottom: -4px;
+}
+
+.on-air .case {
+  fill: #10151e;
+}
+
+.on-air .glass {
+  fill: #1d2634;
+}
+
+.on-air .play {
+  fill: #5b687c;
+}
+
+.on-air[data-lit="true"] .glass {
+  fill: #2c3b52;
+}
+
+.on-air[data-lit="true"] .play {
+  fill: #fff;
+}
+
+.on-air :is(.line, .done, .ground) {
+  fill: none;
+  stroke-linecap: round;
+  stroke-width: 4;
+}
+
+.on-air .line {
+  stroke: rgb(255 255 255 / 0.14);
+}
+
+.on-air .done {
+  stroke: #fff;
+}
+
+.on-air .ground {
+  stroke: var(--line);
+  stroke-width: 1.5;
+}
+
+/* ---- Connecting something of Google, and GPU time ---- */
+
+.google,
+.google section,
 .stages > li > div {
   display: grid;
   gap: 14px;
 }
 
-.gpu {
+.google {
   gap: 22px;
 }
 
-.gpu :is(section, .stages > li > div) > button:not(.link),
-.gpu a.wide,
+.google :is(section, .stages > li > div) > button:not(.link),
+.google a.wide,
 .account a.wide {
   display: flex;
   align-items: center;
@@ -3602,17 +3956,17 @@ img[data-known="false"] {
   text-decoration: none;
 }
 
-.gpu :is(section, .stages > li > div) > button:not(.link):hover,
-.gpu a.wide:hover,
+.google :is(section, .stages > li > div) > button:not(.link):hover,
+.google a.wide:hover,
 .account a.wide:hover {
   background: color-mix(in srgb, var(--ink) 17%, transparent);
 }
 
-.gpu button.link {
+.google button.link {
   justify-self: start;
 }
 
-.gpu .facts {
+.google .facts {
   font-size: 13.5px;
   line-height: 1.45;
 }
@@ -3714,6 +4068,7 @@ img[data-known="false"] {
   grid-template-columns: 26px 1fr;
   gap: 14px;
   padding-bottom: 20px;
+  scroll-margin: 28px;
 }
 
 .stages > li:last-child {
@@ -3858,7 +4213,7 @@ img[data-known="false"] {
   font-variant-numeric: tabular-nums;
 }
 
-.gpu .choices + .facts {
+.google .choices + .facts {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 18px;

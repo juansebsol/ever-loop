@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowUp, BookOpen, ClipboardList, FlaskConical, Hammer, Moon, Pause, Phone as Handset, Play, Scan, SlidersHorizontal, Sun, Users, X } from "lucide-react";
+import { ArrowLeft, ArrowUp, BookOpen, Clapperboard, ClipboardList, FlaskConical, Hammer, Moon, Pause, Phone as Handset, Play, Scan, SlidersHorizontal, Sun, Users, X } from "lucide-react";
 import { Component, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
 import { Scene } from "../scene/Scene.tsx";
@@ -16,6 +16,7 @@ import { clock, day, Item, minutes, Portrait, usd, usdShort } from "./bits.tsx";
 import { jobOn } from "./builds.tsx";
 import { OfficeProvider, useOffice, type OfficeTools, type View } from "./context.ts";
 import { BuildingSide, Elevator, reached, Sign, Storey } from "./floors.tsx";
+import { putAway } from "./film.ts";
 import { Opening } from "./Opening.tsx";
 import { Panel, titleOf } from "./Panel.tsx";
 import { useLine } from "./line.ts";
@@ -215,6 +216,11 @@ export function Office() {
   }, [back]);
 
   const view = views.at(-1) ?? null;
+  /** A video is open, or something about it. Then it is on the screen on the wall, too. */
+  const filming = views.some((v) => v.at === "post");
+  useEffect(() => {
+    if (!filming) putAway();
+  }, [filming]);
   const { call } = useLine();
   const [dock, setDock] = useState(130);
   const [top, setTop] = useState(180);
@@ -305,8 +311,8 @@ export function Office() {
   const chosen = view?.at === "person" || view?.at === "screen" || view?.at === "chat" ? view.name : view?.at === "call" ? (onLine?.who ?? null) : null;
   // The camera goes to a person who was chosen or is on the phone, and stays there while their computer is open.
   const visited = chosen !== null && (view?.at === "call" || views.some((v) => v.at === "person" && v.name === chosen)) ? chosen : null;
-  // It goes to the board while another one is chosen, and after a click on it, also while one of its updates is read.
-  const facing = !outside && ((view?.at === "appearance" && view.tab === "board") || views.some((v) => v.at === "updates" && v.onBoard));
+  // It goes to the board while another one is chosen, and after a click on it, also while one of its updates is read, or a video plays there.
+  const facing = !outside && ((view?.at === "appearance" && view.tab === "board") || (filming && board === "screen") || views.some((v) => v.at === "updates" && v.onBoard));
 
   return (
     <>
@@ -366,7 +372,7 @@ export function Office() {
                     ))}
                   </ul>
                 )}
-                <Attention waiting={floor?.waiting ?? []} attention={here ? state.attention : null} dailyUsd={state.building && reached(state.building.todayUsd, state.building.dailyUsd) ? state.building.dailyUsd : null} replay={stage.replay} onAnswer={(name) => open({ at: "build", name })} onLimit={() => open({ at: "limit", of: "day" })} />
+                <Attention waiting={floor?.waiting ?? []} attention={here ? state.attention : null} dailyUsd={state.building && reached(state.building.todayUsd, state.building.dailyUsd) ? state.building.dailyUsd : null} videos={state.channel.waiting} replay={stage.replay} onVideos={() => open({ at: "posts", tab: "check" })} onAnswer={(name) => open({ at: "build", name })} onLimit={() => open({ at: "limit", of: "day" })} />
                 <Team people={here ? stage.people : resting(floor)} chosen={chosen} onChoose={(name) => open({ at: "person", name })} />
                 <nav aria-label="Menu">
                   <Item icon={BookOpen} label={MENUS.read} on={views[0]?.at === "read"} onClick={() => open({ at: "read" })} />
@@ -376,6 +382,7 @@ export function Office() {
                   ) : (
                     <Item icon={jobs.one === "job" ? ClipboardList : Hammer} label={jobs.many} on={views[0]?.at === "builds"} badge={floor?.waiting.length} onClick={() => open({ at: "builds" })} />
                   )}
+                  <Item icon={Clapperboard} label="Posts" on={views[0]?.at === "posts"} badge={state.channel.waiting} onClick={() => open({ at: "posts", tab: "check" })} />
                   <Item icon={Users} label={TEAM} on={views[0]?.at === "team"} onClick={() => open({ at: "team" })} />
                   <Item icon={SlidersHorizontal} label={MENUS.settings} on={views[0]?.at === "settings" || views[0]?.at === "spending"} onClick={() => open({ at: "settings" })} />
                 </nav>
@@ -477,8 +484,8 @@ function Status({ stage: { session: s, replay }, state: { timeZone } }: { stage:
   );
 }
 
-function Attention({ waiting, attention, dailyUsd, replay, onAnswer, onLimit }: { waiting: string[]; attention: string | null; /** Today's limit, if it is reached. */ dailyUsd: number | null; replay: Replay | null; onAnswer(name: string): void; onLimit(): void }) {
-  if (replay || (!waiting.length && !attention && dailyUsd === null)) return null;
+function Attention({ waiting, videos, attention, dailyUsd, replay, onVideos, onAnswer, onLimit }: { waiting: string[]; /** How many wait for an answer. */ videos: number; attention: string | null; /** Today's limit, if it is reached. */ dailyUsd: number | null; replay: Replay | null; onVideos(): void; onAnswer(name: string): void; onLimit(): void }) {
+  if (replay || (!waiting.length && !videos && !attention && dailyUsd === null)) return null;
   return (
     <div className="attention">
       {dailyUsd !== null && (
@@ -491,6 +498,11 @@ function Attention({ waiting, attention, dailyUsd, replay, onAnswer, onLimit }: 
           The plan for {name} is waiting for your answer
         </button>
       ))}
+      {videos > 0 && (
+        <button type="button" onClick={onVideos}>
+          {videos === 1 ? "A video is waiting for your answer" : `${videos} videos are waiting for your answer`}
+        </button>
+      )}
       {attention && <p>{attention}</p>}
     </div>
   );

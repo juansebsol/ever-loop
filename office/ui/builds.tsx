@@ -178,12 +178,13 @@ export function StartOn({ topic }: { topic: string }) {
   );
 }
 
-export function Answer({ name, kind, approved }: { name: string; kind: "approve" | "change" | "more"; approved: boolean }) {
+/** `post`: it is about this video for the channel. */
+export function Answer({ name, kind, approved, post }: { name: string; kind: "approve" | "change" | "more"; approved: boolean; post?: string }) {
   const { act, back } = useOffice();
   const [note, setNote] = useState("");
   const ask = {
     approve: { label: "Anything to add, or answers to its questions?", hint: "Leave it empty to go with the plan and what it suggests.", question: (n: number) => `Approve the plan and let the team make ${name} for up to ${usd(n)}?`, yes: "Yes, go ahead", button: "Approve the plan", suggested: undefined },
-    change: { label: approved ? "What should change?" : "What should change in the plan?", hint: "Name everything at once. The team reads this as it is.", question: (n: number) => `Let the team ${approved ? "make these changes" : "change the plan"} for up to ${usd(n)}?`, yes: "Yes, go on", button: "Ask for the changes", suggested: approved ? 5 : 2 },
+    change: { label: post ? "What should be different?" : approved ? "What should change?" : "What should change in the plan?", hint: "Name everything at once. The team reads this as it is.", question: (n: number) => `Let the team ${approved ? "make these changes" : "change the plan"} for up to ${usd(n)}?`, yes: "Yes, go on", button: "Ask for the changes", suggested: approved ? 5 : 2 },
     more: { label: "Anything it should do first?", hint: "Leave it empty to let it go on where it stopped.", question: (n: number) => `Let the team ${approved ? "go on" : "go on planning"} for up to ${usd(n)}?`, yes: "Yes, go on", button: approved ? "Go on" : "Go on planning", suggested: approved ? 5 : 2 },
   }[kind];
   return (
@@ -198,7 +199,7 @@ export function Answer({ name, kind, approved }: { name: string; kind: "approve"
           button={ask.button}
           missing={kind === "change" && !note.trim() ? "Say what should change first" : null}
           warning={without(ready)}
-          onSpend={(amount, overDaily) => void act({ action: "answer", build: name, kind, note: note || undefined, usd: amount, overDaily, withoutPublishing: ready.publishing !== null }).then((ok) => ok || back())}
+          onSpend={(amount, overDaily) => void act({ action: "answer", build: name, kind, note: note || undefined, post, usd: amount, overDaily, withoutPublishing: ready.publishing !== null }).then((ok) => ok || back())}
         >
           <TextField label={ask.label} hint={ask.hint} long={5} value={note} onChange={setNote} />
         </Spend>

@@ -40,6 +40,7 @@ for the next session. It is open source, and every session has a hard spending c
 - **Your own teams:** add a floor for marketing or anything else, and describe the agents you want on it.
 - **A model for each agent:** from Haiku 5.5 to Fable 5.2, with the prices beside the choice.
 - **A phone:** text or call anyone on the team, and pass on what you decide. With your ElevenLabs voices, or free ones on your computer.
+- **Videos for your YouTube channel:** the team hands them in, you watch each one, and it goes out at the time you choose.
 - **Skills:** turn on know-how from specialists for each agent. 25 are included, for design, code, testing, marketing and research.
 - **GPU time from your Google plan:** connect Google AI or Colab, and experiments run on the graphics cards it includes.
 - **Hard limits:** a cap for every session, and ceilings for the day and the month.
@@ -159,7 +160,7 @@ cannot be guaranteed.
 
 ## Documentation
 
-- [Guide](docs/guide.md): floors, builds, previews, rules and skills, GPU time, results, all commands
+- [Guide](docs/guide.md): floors, builds, previews, rules and skills, GPU time, YouTube, results, all commands
 - [Budget management](docs/budget-management.md): every limit and how it is enforced
 - [Agent lifecycle](docs/agent-lifecycle.md): what happens before, during and after a session
 - [Research methodology](docs/research-methodology.md): how experiments are set up and judged

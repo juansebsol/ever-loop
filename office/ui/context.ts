@@ -4,6 +4,8 @@ import type { Action } from "../server/actions.ts";
 import type { FloorInfo, OfficeState, SessionInfo } from "../server/types.ts";
 import type { BoardId, DesignId, StyleId } from "../world/designs.ts";
 import type { Stage } from "../world/stage.ts";
+import type { ChannelPart } from "./Channel.tsx";
+import type { PostTab } from "./Posts.tsx";
 
 /** What has a limit: a day, a month, or one session. */
 export type LimitOf = "day" | "month" | "session";
@@ -19,9 +21,16 @@ export type View =
   | { at: "updates"; onBoard?: true }
   | { at: "start" | "new-build" | "continue" | "read" | "log" | "sessions" | "session" | "raise" | "wrap-up" | "stop" }
   | { at: "builds" | "research" | "ideas" | "topics" | "new-topic" }
-  | { at: "team" | "hire" | "house-rules" | "floor-limit" | "close-floor" | "add-floor" | "models" }
+  | { at: "team" | "house-rules" | "floor-limit" | "close-floor" | "add-floor" | "models" }
   | { at: "settings" | "spending" | "automatic" | "rules" | "gpu" | "accounts" | "tools" | "instructions" }
   | { at: "limit"; of: LimitOf }
+  /** `as`: with a job that is written already. */
+  | { at: "hire"; as?: "social" }
+  | { at: "posts"; tab: PostTab }
+  | { at: "post"; id: string }
+  | { at: "post-change"; id: string; what: "when" | "see" | "ai" | "words" }
+  | { at: "post-leave"; id: string; how: "drop" | "back" }
+  | { at: "channel"; part?: ChannelPart }
   | { at: "account"; of: Account | "elevenlabs" }
   /** What is chosen decides where the camera looks. */
   | { at: "appearance"; tab: Look }
@@ -33,7 +42,7 @@ export type View =
   | { at: "continue-one"; session: string }
   | { at: "notes" | "experiments" | "direction" | "schedule-on"; topic: string }
   | { at: "build" | "preview"; name: string }
-  | { at: "answer"; name: string; kind: "approve" | "change" | "more"; approved: boolean }
+  | { at: "answer"; name: string; kind: "approve" | "change" | "more"; approved: boolean; /** The video that should change. */ post?: string }
   | { at: "rules-of"; role: string }
   | { at: "page"; title: string; query: Record<string, string> };
 

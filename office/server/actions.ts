@@ -18,6 +18,8 @@ import { ABILITIES, EFFORT_LEVELS, MODEL_IDS, READY_MADE, skillId } from "../../
 import { addAgent, addFloor, changeAgent, changeFloor, openFloor, readFloor, removeAgent, TEAMS, type TeamKind } from "../../src/floors.ts";
 import { addRule, ensureRules, listRules, removeRule } from "../../src/rules.ts";
 import { ROLES } from "../../src/anthropic/resources.ts";
+import { changeChannel, connect, saveKey as saveChannelKey, useOtherKey } from "../../src/posts/channel.ts";
+import { askedForChanges, changePost, dropPost, readPost, takeBack } from "../../src/posts/posts.ts";
 import { readState } from "../../src/state.ts";
 import { activeTopic, addDirection, EXPLORATION_TOPIC, extendDirection, IDEAS_PATH, markIdea, parseIdeas } from "../../src/topics.ts";
 import type { Office } from "./office.ts";
@@ -42,6 +44,9 @@ const spend = {
 const limit = z.number().min(0.5).max(100_000).nullable().optional();
 const agent = z.string().max(60);
 const thinks = { model: z.enum(MODEL_IDS), effort: z.enum(EFFORT_LEVELS) };
+const aDay = z.number().int().min(1).max(3);
+/** When a video goes out. Null: now. */
+const time = z.iso.datetime().nullable();
 const describes = { name: text(40), job: text(8000).optional(), can: z.array(z.enum(ABILITIES)).optional(), count: z.number().int().min(1).max(5).optional(), skills: z.array(skillId).max(20).optional() };
 
 export const actionSchema = z.discriminatedUnion("action", [
@@ -51,7 +56,7 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("stop"), session: z.string() }),
   z.object({ action: z.literal("start"), topic: name, note, ...spend }),
   z.object({ action: z.literal("continue"), session: z.string(), wrapUp: z.boolean(), note, usd: spend.usd, overDaily: spend.overDaily }),
-  z.object({ action: z.literal("answer"), build: name, kind: z.enum(["approve", "change", "more"]), note, ...spend }),
+  z.object({ action: z.literal("answer"), build: name, kind: z.enum(["approve", "change", "more"]), note, /** The video that should change. */ post: z.string().optional(), ...spend }),
   z.object({ action: z.literal("add-floor"), name: text(40).min(2, "give it a name first"), kind: z.enum(Object.keys(TEAMS) as [TeamKind, ...TeamKind[]]) }),
   z.object({ action: z.literal("change-floor"), floor: name, name: text(40).optional(), houseRules: text(8000).optional(), sessionUsd: limit }),
   z.object({ action: z.literal("close-floor"), floor: name }),
@@ -79,6 +84,15 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("gpu-try") }),
   z.object({ action: z.literal("gpu-stop") }),
   z.object({ action: z.literal("gpu-disconnect") }),
+  z.object({ action: z.literal("channel-key"), file: z.string().max(20_000, "that is not the file from Google") }),
+  z.object({ action: z.literal("channel-other-key") }),
+  z.object({ action: z.literal("channel-connect"), aDay, floors: z.array(name).max(50) }),
+  z.object({ action: z.literal("channel-change"), aDay: aDay.optional(), time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "that is not a time").optional(), kids: z.boolean().optional(), unasked: z.boolean().optional(), floors: z.array(name).max(50).optional() }),
+  z.object({ action: z.literal("channel-disconnect") }),
+  z.object({ action: z.literal("post-change"), id: z.string(), title: text(300).optional(), description: text(10_000).optional(), privacy: z.enum(["public", "unlisted", "private"]).optional(), ai: z.boolean().optional(), when: time.optional() }),
+  z.object({ action: z.literal("post-yes"), id: z.string(), when: time }),
+  z.object({ action: z.literal("post-drop"), id: z.string() }),
+  z.object({ action: z.literal("post-back"), id: z.string() }),
   z.object({ action: z.literal("phone-pass"), floor: name, message: z.string(), session: z.string(), text: text(4000).min(1, "say what the manager should know") }),
   z.object({ action: z.literal("phone-money"), usd: z.number().min(0.5).max(20) }),
   z.object({ action: z.literal("voice-key"), key: text(200).min(8, "paste the key from ElevenLabs first").regex(/^[\w-]+$/, "that is not a key from ElevenLabs") }),
@@ -142,7 +156,10 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
     case "answer": {
       const project = await getReady(o, a.build, a.withoutPublishing);
       if (a.kind === "change" && !a.note) throw new Error("say what should change");
-      await answerBuild({ client, paths, project, kind: a.kind, note: a.note || undefined, usd: a.usd, resultsToken: resultsToken(project), ignoreDaily: a.overDaily });
+      const video = a.post ? readPost(paths, a.post) : null;
+      const note = video?.from ? `This is about the video "${video.title}", which you handed in as \`${video.from.name}\`. Hand in the new one under the same name. ${a.note}` : a.note;
+      await answerBuild({ client, paths, project, kind: a.kind, note: note || undefined, usd: a.usd, resultsToken: resultsToken(project), ignoreDaily: a.overDaily });
+      if (video) askedForChanges(paths, video.id);
       return `The team is at work, for up to ${usd(a.usd)}. You can close this page at any time.`;
     }
 
@@ -307,6 +324,48 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
     case "gpu-disconnect":
       await o.disconnectGoogle();
       return "Disconnected. Google and Anthropic have forgotten the sign-in.";
+
+    case "channel-key":
+      saveChannelKey(paths, a.file);
+      return "The key is saved on this computer.";
+
+    case "channel-other-key":
+      useOtherKey(paths);
+      return "The key is saved on this computer.";
+
+    case "channel-connect":
+      for (const id of a.floors) readFloor(paths, id);
+      connect(paths, { a_day: a.aDay, floors: a.floors });
+      void o.posts.look();
+      return "YouTube is connected.";
+
+    case "channel-change":
+      for (const id of a.floors ?? []) readFloor(paths, id);
+      changeChannel(paths, Object.fromEntries(Object.entries({ a_day: a.aDay, time: a.time, kids: a.kids, unasked: a.unasked, floors: a.floors }).filter(([, v]) => v !== undefined)));
+      return a.floors ? `Saved. ${LATER}` : "Saved.";
+
+    case "channel-disconnect":
+      await o.posts.disconnect();
+      return "Disconnected. Google has forgotten the sign-in.";
+
+    case "post-change": {
+      const { action: _, id, ...patch } = a;
+      const post = await changePost(o.posts.context, id, patch);
+      return post.state === "sent" ? "Changed on YouTube." : "Saved.";
+    }
+
+    case "post-yes": {
+      const post = o.posts.approve(a.id, a.when);
+      return post.when ? "On its way to YouTube, which publishes it at the time you chose." : "On its way to YouTube.";
+    }
+
+    case "post-drop":
+      dropPost(paths, a.id);
+      return "Left out. Nothing was posted.";
+
+    case "post-back":
+      await takeBack(o.posts.context, a.id);
+      return "It is back with the videos to check.";
 
     case "open-results":
       for (const s of o.sessions.filter((x) => x.topic === a.topic)) {

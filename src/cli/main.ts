@@ -1,4 +1,4 @@
-import { GoogleError } from "../colab/google.ts";
+import { GoogleError } from "../google.ts";
 import { ConfigError } from "../config/load.ts";
 import { FloorError } from "../floors.ts";
 import { SkillError } from "../skills.ts";

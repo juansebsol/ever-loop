@@ -1,11 +1,12 @@
-import { Check, ExternalLink, FileDown } from "lucide-react";
-import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { CARDS, COLAB_API, hoursOn, hoursText, KEY_PAGE, KEY_STEPS, LEAST_UNITS, PLANS, plansFor, TIER_TEXT, unitsText, type PlanId } from "../../src/colab/plans.ts";
+import { Check } from "lucide-react";
+import { useId, useState, type CSSProperties } from "react";
+import { CARDS, COLAB_API, hoursOn, hoursText, LEAST_UNITS, PLANS, plansFor, TIER_TEXT, unitsText, type PlanId } from "../../src/colab/plans.ts";
 import type { Action } from "../server/actions.ts";
 import type { GpuInfo } from "../server/types.ts";
 import { readList, send } from "./api.ts";
-import { Loaded, minutes, nameOf, useLoaded } from "./bits.tsx";
+import { Loaded, minutes, nameOf, useWatched } from "./bits.tsx";
 import { Choices, Confirm } from "./forms.tsx";
+import { GetKey, Outside, Stages, Waiting } from "./google.tsx";
 
 const COLAB = "https://colab.research.google.com";
 
@@ -13,32 +14,15 @@ type Do = (action: Action) => Promise<boolean>;
 
 /** The owner's Google plan: connecting it in four steps, and then what is left of it. */
 export function Gpu() {
-  const loaded = useLoaded(() => readList("gpu"), "gpu");
-  // What was known stays on screen while it is read again.
-  const [info, setInfo] = useState<GpuInfo | null>(null);
+  const { value: info, loaded, refresh } = useWatched(() => readList("gpu"), "gpu");
   const [problem, setProblem] = useState<string | null>(null);
-  const { value, again } = loaded;
-  useEffect(() => {
-    if (value) setInfo(value);
-  }, [value]);
-
-  // The owner does most of it on Google's pages. This page notices what happened there.
-  useEffect(() => {
-    const look = () => document.hidden || again();
-    const timer = setInterval(look, 3000);
-    document.addEventListener("visibilitychange", look);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", look);
-    };
-  }, []);
 
   // Not through `act`: the rest of the office can be used meanwhile, such as to stop a team.
   const ask: Do = async (action) => {
     setProblem(null);
     try {
       await send(action);
-      setInfo(await readList("gpu"));
+      await refresh();
       return true;
     } catch (e) {
       setProblem((e as Error).message);
@@ -49,7 +33,7 @@ export function Gpu() {
   if (!info) return <Loaded from={loaded}>{() => null}</Loaded>;
   const wrong = problem ?? info.problem ?? loaded.error;
   return (
-    <div className="gpu">
+    <div className="google">
       <GraphicsCard step={info.step} busy={info.running.length > 0} />
       {wrong && (
         <p className="note" role="alert">
@@ -104,104 +88,24 @@ function Fan({ x }: { x: number }) {
   );
 }
 
-const STEPS: Array<{ step: GpuInfo["step"]; title: string; done(info: GpuInfo): string }> = [
-  { step: "key", title: "Get a key from Google", done: (i) => `The key of ${i.project}` },
-  { step: "sign-in", title: "Sign in at Google", done: () => "Signed in" },
-  { step: "colab", title: "Turn on Colab", done: () => "It is on" },
-  { step: "plan", title: "Say what the team may use", done: () => "" },
-];
-
 function Connect({ info, ask }: { info: GpuInfo; ask: Do }) {
-  const now = STEPS.findIndex((s) => s.step === info.step);
-  const [first] = useState(now);
-  const here = useRef<HTMLLIElement>(null);
-  // What comes next may be further down than the screen reaches.
-  useEffect(() => {
-    if (now !== first) here.current?.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-  }, [now]);
+  const another = (
+    <button type="button" className="link" onClick={() => void ask({ action: "gpu-disconnect" })}>
+      Use another one
+    </button>
+  );
   return (
     <>
       <p>Google's AI plans include hours on graphics cards. Connect yours, and your team can use them for experiments. When they are used up, Google stops. It does not bill you.</p>
-      <ol className="stages">
-        {STEPS.map(({ step, title, done }, i) => (
-          <li key={step} ref={i === now ? here : undefined} data-state={i < now ? "done" : i === now ? "now" : "later"} aria-current={i === now ? "step" : undefined}>
-            <i aria-hidden>{i < now ? <Check size={14} strokeWidth={3} /> : i + 1}</i>
-            <div>
-              <h3>{title}</h3>
-              {i < now && (
-                <p className="facts">
-                  {done(info)}
-                  {step === "key" && (
-                    <>
-                      .{" "}
-                      <button type="button" className="link" onClick={() => void ask({ action: "gpu-disconnect" })}>
-                        Use another one
-                      </button>
-                    </>
-                  )}
-                </p>
-              )}
-              {i === now && (step === "key" ? <GetKey ask={ask} /> : step === "sign-in" ? <SignIn info={info} /> : step === "colab" ? <TurnOn info={info} /> : <PlanForm info={info} ask={ask} button="Connect" />)}
-            </div>
-          </li>
-        ))}
-      </ol>
-    </>
-  );
-}
-
-/** A page of Google, in another tab. */
-function Outside({ href, main = true, children }: { href: string; main?: boolean; children: ReactNode }) {
-  return (
-    <a className={main ? "primary wide" : "wide"} href={href} target="_blank" rel="noreferrer noopener">
-      {children}
-      <ExternalLink size={17} strokeWidth={1.9} aria-hidden />
-    </a>
-  );
-}
-
-function GetKey({ ask }: { ask: Do }) {
-  const [over, setOver] = useState(false);
-  const take = async (file: File | undefined) => {
-    if (file) await ask({ action: "gpu-key", file: file.size > 20_000 ? "" : await file.text() });
-  };
-  // The file can be dropped anywhere. Without this, the browser would open it instead of the office.
-  useEffect(() => {
-    const drag = (e: DragEvent) => {
-      e.preventDefault();
-      setOver(e.type === "dragover");
-      if (e.type === "drop") void take(e.dataTransfer?.files[0]);
-    };
-    const kinds = ["dragover", "dragleave", "drop"] as const;
-    for (const kind of kinds) window.addEventListener(kind, drag);
-    return () => {
-      for (const kind of kinds) window.removeEventListener(kind, drag);
-    };
-  }, []);
-  return (
-    <>
-      <p>It is free and takes about two minutes. It is yours alone, so do not share the file.</p>
-      <Outside href={KEY_PAGE}>Open Google's page</Outside>
-      <ul className="to-do">
-        {KEY_STEPS.map((text) => (
-          <li key={text}>{text}</li>
-        ))}
-      </ul>
-      <label className="drop" data-over={over}>
-        <FileDown size={22} strokeWidth={1.6} aria-hidden />
-        <span>
-          <b>Drop the file here, or choose it</b>
-          <small>Its name begins with client_secret</small>
-        </span>
-        <input
-          type="file"
-          accept=".json,application/json"
-          onChange={(e) => {
-            void take(e.target.files?.[0]);
-            e.target.value = ""; // the same file can be chosen again
-          }}
-        />
-      </label>
+      <Stages
+        now={info.step}
+        steps={[
+          { step: "key", title: "Get a key from Google", done: <>The key of {info.project}. {another}</>, body: <GetKey first="Sign in with the account that has your plan." onFile={(file) => ask({ action: "gpu-key", file })} /> },
+          { step: "sign-in", title: "Sign in at Google", done: "Signed in", body: <SignIn info={info} /> },
+          { step: "colab", title: "Turn on Colab", done: "It is on", body: <TurnOn info={info} /> },
+          { step: "plan", title: "Say what the team may use", body: <PlanForm info={info} ask={ask} button="Connect" /> },
+        ]}
+      />
     </>
   );
 }
@@ -230,13 +134,6 @@ function TurnOn({ info }: { info: GpuInfo }) {
     </>
   );
 }
-
-const Waiting = ({ children }: { children: ReactNode }) => (
-  <p className="waiting" role="status">
-    <i aria-hidden />
-    {children}
-  </p>
-);
 
 /** How long some units last, on one card or another. */
 function Hours({ units, cards }: { units: number; cards: string[] }) {

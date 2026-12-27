@@ -7,9 +7,10 @@ import { test, type TestContext } from "node:test";
 import { PLACES } from "../../src/cli/live/menu.ts";
 import { loadProject } from "../../src/config/load.ts";
 import { provision } from "../../src/anthropic/provision.ts";
+import { createBuild } from "../../src/builds.ts";
 import { keepSetting } from "../../src/env.ts";
 import { paths } from "../../src/paths.ts";
-import { changeAgent, readFloor } from "../../src/floors.ts";
+import { addFloor, changeAgent, readFloor } from "../../src/floors.ts";
 import { addRule, listRules } from "../../src/rules.ts";
 import { setActiveTopic } from "../../src/topics.ts";
 import { fakeClient, fakeSession } from "../../tests/fake-client.ts";
@@ -18,7 +19,7 @@ import { copyWorkspace, writeSkill } from "../../tests/helpers.ts";
 import { handler } from "../server/http.ts";
 import { Office, type OfficeOptions } from "../server/office.ts";
 import type { Action } from "../server/actions.ts";
-import type { AccountRow, GpuInfo, OfficeState } from "../server/types.ts";
+import type { AccountRow, ChannelInfo, GpuInfo, OfficeState, PostsInfo } from "../server/types.ts";
 
 const MINE = { managed_by: "everloop", everloop_topic: "video-upscaling" };
 const now = () => new Date().toISOString();
@@ -443,4 +444,83 @@ test("everything the CLI can do has its place here", () => {
   // `build` is the menu itself, `floors` the building, `results` shows the experiments, and the offline demo runs in a terminal.
   const elsewhere = ["build", "floors", "results", "demo"];
   assert.deepEqual(Object.keys(PLACES).filter((key) => !elsewhere.includes(key) && !code.includes(`PLACES.${key}.`) && !code.includes(`PLACES["${key}"]`)), []);
+});
+
+test("a video goes from the team to the channel, and nothing goes out without a yes", async (t) => {
+  const { p, f, g, o, own, ask, act, state } = await office(t);
+  const channel = async () => (await ask("/api/list?name=channel")).body as ChannelInfo;
+  const posts = async () => (await ask("/api/list?name=posts")).body as PostsInfo;
+  const click = async () => (await ask("/api/google?for=youtube", { headers: { "Sec-Fetch-Site": "same-origin" } })).headers as { location: string };
+
+  const studio = addFloor(p, "Studio", "solo").id;
+  createBuild(p, { name: "bread-video", floor: studio, goal: "A video about baking bread", askFirst: false });
+  const film = Buffer.concat([Buffer.from("\0\0\0\x20ftypisom", "latin1"), Buffer.alloc(5000, 7)]);
+  const file = (id: string, filename: string, content: string | Buffer, created_at = now()) => f.files.push({ id, filename, content, size_bytes: content.length, created_at, downloadable: true });
+  const session = fakeSession({ id: "sesn_v", metadata: { managed_by: "everloop", everloop_topic: "bread-video" }, status: "idle", created_at: now(), usage: { list_cost: { amount: "100" }, active_seconds: 60 } });
+  f.sessions.push(session);
+  file("v1", "bread.mp4", film);
+  file("j1", "post-bread.json", JSON.stringify({ video: "bread.mp4", title: "Bread in five steps", description: "How to", ai: false, by: "Social media manager" }));
+
+  assert.equal((await channel()).step, "key");
+  await act({ action: "channel-key", file: KEY_FILE });
+  assert.equal((await ask("/api/google?for=youtube", { headers: { "Sec-Fetch-Site": "cross-site" } })).status, 403);
+  await comeBack((await click()).location);
+  assert.deepEqual([(await channel()).step, (await channel()).title], ["limit", "EverLoop"]);
+  await o.reload();
+  assert.equal((await posts()).posts.length, 0, "nothing is taken in before the channel is connected");
+  await act({ action: "channel-connect", aDay: 1, floors: [studio] });
+  await o.reload();
+  await o.posts.look();
+  const [post] = (await posts()).posts;
+  assert.deepEqual([post!.state, post!.title, post!.by, post!.job], ["check", "Bread in five steps", "Social media manager", "bread-video"]);
+  assert.deepEqual((await state()).channel, { connected: true, waiting: 1 });
+  assert.equal(g.youtube.uploads.size, 0);
+
+  // The browser reads the video in pieces.
+  const piece = await ask(`/api/post/video?id=${post!.id}`, { headers: { Range: "bytes=4-7" } });
+  assert.deepEqual([piece.status, piece.body, piece.headers["content-range"]], [206, "ftyp", `bytes 4-7/${film.length}`]);
+  assert.equal((await ask(`/api/post/video?id=${post!.id}`, { headers: { Range: "bytes=-3" } })).body.length, 3);
+  assert.equal((await ask(`/api/post/video?id=${post!.id}`, { headers: { Range: "bytes=99999-" } })).status, 416);
+  assert.equal((await ask("/api/post/video?id=../../youtube")).status, 404);
+
+  // The yes, and taking it back.
+  assert.equal((await act({ action: "post-yes", id: post!.id, when: post!.when })).status, 200);
+  await o.posts.sent;
+  assert.equal((await posts()).posts[0]!.state, "planned");
+  assert.equal([...g.youtube.videos.values()][0]!.status.publishAt, post!.when);
+  assert.match((await act({ action: "post-yes", id: post!.id, when: null })).body.error, /decided already/);
+  await act({ action: "post-back", id: post!.id });
+  assert.equal(g.youtube.videos.size, 0);
+
+  // Changes cost money, so they need an amount. The team learns which video is meant.
+  const answer = { action: "answer", build: "bread-video", kind: "change", note: "Shorter, please", usd: 2, withoutPublishing: true, post: post!.id } as const;
+  await provision({ client: f.client, paths: p, project: loadProject(p, "bread-video") });
+  assert.equal((await act(answer)).status, 200);
+  assert.equal((await posts()).posts[0]!.state, "changing");
+  assert.match(JSON.stringify(f.calls), /\\"Bread in five steps\\", which you handed in as `post-bread\.json`/);
+  // It worked again, so it cost more, and has to be looked at once more.
+  session.usage.list_cost!.amount = "180";
+  file("v2", "bread.mp4", Buffer.concat([film, film]), new Date(Date.now() + 1000).toISOString());
+  file("j2", "post-bread.json", JSON.stringify({ video: "bread.mp4", title: "Bread in four steps", by: "Social media manager" }), new Date(Date.now() + 1000).toISOString());
+
+  // From now on nobody asks. What is handed in goes out by itself, within the limit for a day.
+  await act({ action: "channel-change", unasked: true });
+  await o.reload();
+  await o.posts.look();
+  await o.posts.sent;
+  assert.deepEqual((await posts()).posts.map((x) => [x.state, x.title]), [["planned", "Bread in four steps"]]);
+
+  // A video of the owner's own, which no other page can send.
+  const add = (headers: Record<string, string>, body = film.toString("latin1")) => ask("/api/post/add?name=My_first-video.mp4", { method: "POST", headers, body });
+  assert.equal((await add({ Origin: "https://evil.example", "X-EverLoop": "office" })).status, 403);
+  const mine = { Origin: `http://${own}`, "X-EverLoop": "office" };
+  assert.match((await add(mine, "just some text, no video")).body.error, /not a video/i);
+  assert.equal((await add(mine)).status, 200);
+  assert.deepEqual((await posts()).posts.filter((x) => x.state === "check").map((x) => [x.title, x.by]), [["My first video", null]], "a video of the owner waits, also when nobody asks about those of the team");
+
+  assert.doesNotMatch(JSON.stringify([await channel(), await posts()]), /lasting-|pass-|secret-of/, "the sign-in never reaches the browser");
+  await act({ action: "channel-disconnect" });
+  assert.equal((await channel()).step, "key");
+  assert.ok(g.calls.includes("POST oauth2.googleapis.com/revoke"));
+  assert.deepEqual((await posts()).posts.map((x) => x.state), ["check"]);
 });

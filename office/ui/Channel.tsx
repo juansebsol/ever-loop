@@ -1,0 +1,325 @@
+import { Baby, Building2, Clock, Hand, ListOrdered, Unplug } from "lucide-react";
+import { useEffect, useState } from "react";
+import type { Action } from "../server/actions.ts";
+import type { ChannelInfo } from "../server/types.ts";
+import { readList, send } from "./api.ts";
+import { Loaded, Menu, useWatched } from "./bits.tsx";
+import { useOffice } from "./context.ts";
+import { Choices, Confirm, SendButton } from "./forms.tsx";
+import { GetKey, Outside, Stages, Waiting } from "./google.tsx";
+import { ChannelName, Chips, timeText } from "./Posts.tsx";
+
+/** The owner's YouTube channel: connecting it in four steps, and then what may go out on it. */
+
+const YOUTUBE_API = "YouTube Data API v3";
+const SIGN_IN = "/api/google?for=youtube";
+const FEWER = "YouTube does not pay for mass-produced videos, so fewer and better is safer.";
+
+type Do = (action: Action) => Promise<boolean>;
+
+const useChannel = () => useWatched(() => readList("channel"), "channel");
+
+/** The four steps. `onReady`: the last one is done. */
+export function ConnectChannel({ onReady }: { onReady(): void }) {
+  const { value: info, loaded, refresh } = useChannel();
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    if (info?.connected) onReady();
+  }, [info?.connected]);
+  // Not through `act`: the rest of the office can be used meanwhile.
+  const ask: Do = async (action) => {
+    setProblem(null);
+    try {
+      await send(action);
+      await refresh();
+      return true;
+    } catch (e) {
+      setProblem((e as Error).message);
+      return false;
+    }
+  };
+  if (!info) return <Loaded from={loaded}>{() => null}</Loaded>;
+  if (info.connected) return <p className="loading">Loading</p>;
+  const wrong = problem ?? info.problem ?? loaded.error;
+  const another = (
+    <button type="button" className="link" onClick={() => void ask({ action: "channel-disconnect" })}>
+      Use another one
+    </button>
+  );
+  return (
+    <div className="google">
+      <OnAir step={info.step} />
+      {wrong && (
+        <p className="note" role="alert">
+          {wrong}
+        </p>
+      )}
+      <p>Connect your YouTube channel, and the team hands in its videos here. You watch each one and decide. Nothing goes out before your yes.</p>
+      <Stages
+        now={info.step === "ready" ? "limit" : info.step}
+        steps={[
+          { step: "key", title: "Get a key from Google", done: <>The key of {info.project}. {another}</>, body: <Key info={info} ask={ask} /> },
+          { step: "sign-in", title: "Sign in at Google", done: "Signed in", body: <SignIn info={info} /> },
+          { step: "youtube", title: "Turn on YouTube", done: "It is on", body: <TurnOn info={info} /> },
+          { step: "limit", title: "Say how much may go out", body: <FirstLimit info={info} ask={ask} /> },
+        ]}
+      />
+      <p className="facts">
+        By connecting it, you agree to{" "}
+        <a className="link" href="https://www.youtube.com/t/terms" target="_blank" rel="noreferrer noopener">
+          YouTube's terms
+        </a>
+        . Google says in its{" "}
+        <a className="link" href="https://policies.google.com/privacy" target="_blank" rel="noreferrer noopener">
+          privacy policy
+        </a>{" "}
+        what it does with your data.
+      </p>
+    </div>
+  );
+}
+
+const DONE: Record<ChannelInfo["step"], number> = { key: 0, "sign-in": 1, youtube: 2, limit: 3, ready: 4 };
+
+/** The screen on the wall. With every step it plays a bit further, and before the last one it is lit. */
+function OnAir({ step }: { step: ChannelInfo["step"] }) {
+  const done = DONE[step];
+  return (
+    <svg className="on-air" viewBox="0 0 382 150" role="img" aria-label="A screen on the wall" data-lit={done > 2}>
+      <rect className="case" x="66" y="8" width="250" height="118" rx="7" />
+      <rect className="glass" x="72" y="14" width="238" height="106" rx="3" />
+      <path className="play" d="M178 48.5v37a3.6 3.6 0 0 0 5.4 3.1l32-18.5a3.6 3.6 0 0 0 0-6.2l-32-18.5a3.6 3.6 0 0 0-5.4 3.1Z" />
+      <path className="line" d="M92 106h198" />
+      {done > 0 && <path className="done" d="M92 106h198" pathLength="4" strokeDasharray={`${done} 9`} />}
+      <path className="ground" d="M0 146h382" />
+    </svg>
+  );
+}
+
+function Key({ info, ask }: { info: ChannelInfo; ask: Do }) {
+  const [own, setOwn] = useState(false);
+  if (info.otherKey && !own) {
+    return (
+      <>
+        <p>You have one already, for GPU time. It works here too if your channel belongs to the same Google account.</p>
+        <button type="button" className="primary wide" onClick={() => void ask({ action: "channel-other-key" })}>
+          Use the key of {info.otherKey}
+        </button>
+        <button type="button" className="link" onClick={() => setOwn(true)}>
+          Get another one
+        </button>
+      </>
+    );
+  }
+  return <GetKey first="Sign in with the account that has your channel." onFile={(file) => ask({ action: "channel-key", file })} />;
+}
+
+function SignIn({ info }: { info: ChannelInfo }) {
+  return (
+    <>
+      <p>Google asks whether EverLoop may manage your YouTube account. That is needed to upload, change and take back videos. Your password stays with Google.</p>
+      <p className="facts">The sign-in is kept on this computer. The agents never get it.</p>
+      <Outside href={SIGN_IN} main={!info.signingIn}>
+        {info.signingIn ? "Open Google's page again" : "Sign in at Google"}
+      </Outside>
+      {info.signingIn && <Waiting>Waiting for you on Google's page. This goes on by itself.</Waiting>}
+    </>
+  );
+}
+
+function TurnOn({ info }: { info: ChannelInfo }) {
+  if (info.noChannel) {
+    return (
+      <>
+        <p>This Google account has no YouTube channel yet. Create one, or sign in with the account that has yours. A key works only for the account that made it.</p>
+        <Outside href="https://www.youtube.com/create_channel">Create a channel</Outside>
+        <Waiting>Looking whether there is one. This goes on by itself.</Waiting>
+      </>
+    );
+  }
+  return (
+    <>
+      <p>
+        YouTube is off for a new key. Open this page, check that it says <b>{YOUTUBE_API}</b>, and choose <b>Enable</b>.
+      </p>
+      <Outside href={info.page!}>Open the page</Outside>
+      <Waiting>Looking whether it is on. This goes on by itself.</Waiting>
+    </>
+  );
+}
+
+function FirstLimit({ info, ask }: { info: ChannelInfo; ask: Do }) {
+  const { floor } = useOffice();
+  const [most, setMost] = useState(1);
+  const [floors, setFloors] = useState(() => (floor?.work === "anything" ? [floor.id] : []));
+  const [saving, setSaving] = useState(false);
+  return (
+    <form
+      className="form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (saving) return;
+        setSaving(true);
+        void ask({ action: "channel-connect", aDay: most, floors }).then((ok) => ok || setSaving(false));
+      }}
+    >
+      <div>
+        <ChannelName title={info.title!} />
+        <p className="facts">
+          Not the right one?{" "}
+          <a className="link" href={SIGN_IN} target="_blank" rel="noreferrer noopener">
+            Sign in again
+          </a>
+        </p>
+      </div>
+      <Most value={most} onChange={setMost} />
+      <Floors info={info} value={floors} onChange={setFloors} />
+      <button type="submit" className="primary wide" disabled={saving}>
+        {saving ? "One moment" : "Connect"}
+      </button>
+    </form>
+  );
+}
+
+const Most = ({ value, onChange }: { value: number; onChange(value: number): void }) => (
+  <Chips
+    label="At most, in a day"
+    about={FEWER}
+    value={String(value)}
+    onChange={(v) => onChange(Number(v))}
+    options={["1", "2", "3"].map((n) => [n, n] as const)}
+  />
+);
+
+const Floors = ({ info, value, onChange }: { info: ChannelInfo; value: string[]; onChange(value: string[]): void }) => (
+  <fieldset className="checks">
+    <legend>Floors that hand in videos</legend>
+    <p>Their teams are told how. That is a free update, offered before their next session.</p>
+    {info.floors.map((f) => (
+      <label key={f.id}>
+        <input type="checkbox" checked={value.includes(f.id)} onChange={(e) => onChange(e.target.checked ? [...value, f.id] : value.filter((id) => id !== f.id))} />
+        {f.name}
+      </label>
+    ))}
+  </fieldset>
+);
+
+// ---------------------------------------------------------------------------
+// Once it is connected
+
+export type ChannelPart = "unasked" | "most" | "time" | "kids" | "floors" | "leave";
+
+export const CHANNEL_PARTS: Record<ChannelPart, string> = {
+  unasked: "Before something goes out",
+  most: "At most, in a day",
+  time: "Usual time",
+  kids: "Made for children",
+  floors: "Floors that hand in videos",
+  leave: "Disconnect YouTube",
+};
+
+/** `part`: one thing to change. Without it, everything as a menu. */
+export function Channel({ part }: { part?: ChannelPart }) {
+  const { go, open } = useOffice();
+  const { value: info, loaded } = useChannel();
+  if (!info) return <Loaded from={loaded}>{() => null}</Loaded>;
+  if (!info.connected) return <ConnectChannel onReady={() => open({ at: "posts", tab: "check" })} />;
+  if (part) return <ChangeChannel key={part} info={info} part={part} />;
+  const to = (p: ChannelPart) => () => go({ at: "channel", part: p });
+  const on = info.floors.filter((f) => f.on);
+  return (
+    <>
+      <ChannelName title={info.title!} />
+      {info.step !== "ready" && (
+        <div className="google">
+          <h3>Google has ended the sign-in</h3>
+          <p>That happens after half a year without use, or when you remove EverLoop from your Google account. What is planned on YouTube still goes out.</p>
+          {info.problem && <p className="note">{info.problem}</p>}
+          <SignIn info={info} />
+        </div>
+      )}
+      <Menu
+        entries={[
+          { label: CHANNEL_PARTS.unasked, hint: info.unasked ? "Nobody asks" : "Ask me", icon: Hand, onChoose: to("unasked") },
+          { label: CHANNEL_PARTS.most, hint: String(info.aDay), icon: ListOrdered, onChoose: to("most") },
+          { label: CHANNEL_PARTS.time, hint: timeText(info.time), icon: Clock, onChoose: to("time") },
+          { label: CHANNEL_PARTS.kids, hint: info.kids ? "Yes" : "No", icon: Baby, onChoose: to("kids") },
+          { label: CHANNEL_PARTS.floors, hint: on.length === 1 ? on[0]!.name : on.length ? String(on.length) : "None", icon: Building2, onChoose: to("floors") },
+        ]}
+      />
+      <Menu entries={[{ label: "Disconnect", icon: Unplug, onChoose: to("leave") }]} />
+    </>
+  );
+}
+
+function ChangeChannel({ info, part }: { info: ChannelInfo; part: ChannelPart }) {
+  const { act, back, open } = useOffice();
+  const [unasked, setUnasked] = useState(info.unasked);
+  const [most, setMost] = useState(info.aDay);
+  const [time, setTime] = useState(info.time);
+  const [kids, setKids] = useState(info.kids);
+  const [floors, setFloors] = useState(info.floors.filter((f) => f.on).map((f) => f.id));
+  const [asking, setAsking] = useState(false);
+  const save = (patch: Omit<Extract<Action, { action: "channel-change" }>, "action">) => void act({ action: "channel-change", ...patch }, "back");
+  if (part === "leave") {
+    return (
+      <Confirm
+        question="Disconnect YouTube? Nothing can be posted then. What is on your channel stays there, and what is planned still goes out."
+        yes="Yes, disconnect"
+        danger
+        onNo={back}
+        onYes={() => void act({ action: "channel-disconnect" }, "stay").then((ok) => ok && open({ at: "posts", tab: "check" }))}
+      />
+    );
+  }
+  if (asking) {
+    return <Confirm question={`Let the team post on ${info.title} without asking you, at most ${info.aDay} a day?`} yes="Yes, allow it" onNo={() => setAsking(false)} onYes={() => save({ unasked: true })} />;
+  }
+  return (
+    <form
+      className="form"
+      data-alone
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (part === "unasked") return unasked && !info.unasked ? setAsking(true) : save({ unasked });
+        save(part === "most" ? { aDay: most } : part === "time" ? { time } : part === "kids" ? { kids } : { floors });
+      }}
+    >
+      {part === "unasked" && (
+        <>
+          <Choices
+            label={CHANNEL_PARTS.unasked}
+            value={unasked ? "free" : "ask"}
+            onChange={(v) => setUnasked(v === "free")}
+            options={[
+              { value: "ask", label: "Ask me", about: "You watch every video first" },
+              { value: "free", label: "Nobody asks", about: "What the team finishes is planned at the usual time" },
+            ]}
+          />
+          <p className="facts">Either way, at most {info.aDay} a day, and the agents never get your sign-in. Videos are uploaded while the office is open.</p>
+        </>
+      )}
+      {part === "most" && <Most value={most} onChange={setMost} />}
+      {part === "time" && (
+        <div className="field">
+          <label htmlFor="usual">Usual time</label>
+          <p>When a video goes out, unless you or the team choose another time.</p>
+          <input id="usual" type="time" required value={time} onChange={(e) => setTime(e.target.value)} />
+        </div>
+      )}
+      {part === "kids" && (
+        <Choices
+          label={CHANNEL_PARTS.kids}
+          value={kids ? "yes" : "no"}
+          onChange={(v) => setKids(v === "yes")}
+          options={[
+            { value: "no", label: "No", about: "For everybody else" },
+            { value: "yes", label: "Yes", about: "YouTube then turns off comments and personal ads" },
+          ]}
+        />
+      )}
+      {part === "floors" && <Floors info={info} value={floors} onChange={setFloors} />}
+      <SendButton label="Save" missing={null} />
+    </form>
+  );
+}

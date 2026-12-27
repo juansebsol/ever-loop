@@ -178,6 +178,34 @@ export function useLoaded<T>(load: () => Promise<T>, key: string): Loading<T> {
   return { value: mine ? result.value : null, error: mine ? result.error : null, again: () => setTurn((n) => n + 1) };
 }
 
+/** What `useWatched` knew last, so that a page is there at once when the owner comes back to it. */
+const known = new Map<string, unknown>();
+
+/** Load something again and again while somebody looks, because it changes elsewhere too. What was known stays on screen meanwhile. */
+export function useWatched<T>(load: () => Promise<T>, key: string, everyMs: number | ((value: T | null) => number) = 3000): { value: T | null; loaded: Loading<T>; refresh(): Promise<void> } {
+  const loaded = useLoaded(load, key);
+  const [value, setValue] = useState<T | null>(() => (known.get(key) as T | undefined) ?? null);
+  const { again } = loaded;
+  const keep = (next: T) => {
+    known.set(key, next);
+    setValue(next);
+  };
+  useEffect(() => {
+    if (loaded.value) keep(loaded.value);
+  }, [loaded.value]);
+  const every = typeof everyMs === "number" ? everyMs : everyMs(value);
+  useEffect(() => {
+    const look = () => document.hidden || again();
+    const timer = setInterval(look, every);
+    document.addEventListener("visibilitychange", look);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", look);
+    };
+  }, [every]);
+  return { value, loaded, refresh: async () => keep(await load()) };
+}
+
 export function Loaded<T>({ from, children }: { from: Loading<T>; children(value: T): ReactNode }) {
   if (from.error) {
     return (

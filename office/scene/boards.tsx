@@ -1,8 +1,9 @@
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AdditiveBlending, type CanvasTexture, type MeshBasicMaterial, type MeshPhysicalMaterial } from "three";
+import { AdditiveBlending, SRGBColorSpace, VideoTexture, type CanvasTexture, type MeshBasicMaterial, type MeshPhysicalMaterial } from "three";
 import { pictureAt } from "../ui/api.ts";
 import { clock, day, nameOf } from "../ui/bits.tsx";
+import { useFilm } from "../ui/film.ts";
 import type { BoardId } from "../world/designs.ts";
 import { COLUMNS, flapsFor, LETTERS, LIT, ROWS } from "../world/flaps.ts";
 import { ROOM, WALL } from "../world/plan.ts";
@@ -208,6 +209,7 @@ function WallScreen({ news, floor, timeZone, font }: BoardProps) {
   const glow = useRef<MeshBasicMaterial>(null!);
   useFrame(() => void (glow.current.opacity = 0.05 + 0.15 * mood.night.value));
   const [w, h] = [3.44, 1.505];
+  const film = useFilm();
   return (
     <group position-y={0.84}>
       <mesh position={[0, h / 2, 0.004]}>
@@ -220,7 +222,61 @@ function WallScreen({ news, floor, timeZone, font }: BoardProps) {
         <planeGeometry args={[w, h]} />
         <meshBasicMaterial map={texture} />
       </mesh>
+      {film && (
+        <group position={[0, h / 2 + 0.015, 0.0934]}>
+          <Film video={film} width={w} height={h} />
+        </group>
+      )}
     </group>
+  );
+}
+
+/** The finished picture of the room makes dark colors darker (Khronos' neutral tone mapping). A video should look as it is, so this does the opposite first. */
+const asItIs = (shader: { fragmentShader: string }) => {
+  shader.fragmentShader = shader.fragmentShader.replace(
+    "#include <map_fragment>",
+    `#include <map_fragment>
+    float darkest = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
+    diffuseColor.rgb += darkest < 0.04 ? sqrt(darkest / 6.25) - darkest : 0.04;`,
+  );
+};
+
+/** The video that is open in the panel, as large as it fits. */
+function Film({ video, width, height }: { video: HTMLVideoElement; width: number; height: number }) {
+  const [shape, setShape] = useState(0);
+  const texture = useMemo(() => {
+    const t = new VideoTexture(video);
+    t.colorSpace = SRGBColorSpace;
+    return t;
+  }, [video]);
+  useEffect(() => {
+    // While it plays, the texture notices every picture itself. A picture that was there before it is missed.
+    const draw = () => {
+      if (video.readyState < 2) return;
+      setShape(video.videoWidth / video.videoHeight);
+      texture.needsUpdate = true;
+    };
+    const kinds = ["loadeddata", "seeked", "pause"] as const;
+    for (const kind of kinds) video.addEventListener(kind, draw);
+    draw();
+    return () => {
+      for (const kind of kinds) video.removeEventListener(kind, draw);
+      texture.dispose();
+    };
+  }, [video, texture]);
+  return (
+    <>
+      <mesh>
+        <planeGeometry args={[width, height]} />
+        <meshBasicMaterial color="#05080d" />
+      </mesh>
+      {shape > 0 && (
+        <mesh position-z={0.0004}>
+          <planeGeometry args={[Math.min(width, height * shape), Math.min(height, width / shape)]} />
+          <meshBasicMaterial map={texture} onBeforeCompile={asItIs} />
+        </mesh>
+      )}
+    </>
   );
 }
 

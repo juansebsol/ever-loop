@@ -1,0 +1,212 @@
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { join } from "node:path";
+import type { Paths } from "./paths.ts";
+
+/**
+ * Signing in at Google with a key the owner made there. GPU time (`colab/`)
+ * and the channel (`posts/`) each ask for their own permission, and each
+ * keep their own sign-in.
+ *
+ * https://developers.google.com/identity/protocols/oauth2/native-app
+ */
+
+const SIGN_IN = "https://accounts.google.com/o/oauth2/v2/auth";
+export const TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
+const REVOKE = "https://oauth2.googleapis.com/revoke";
+
+/** Where the owner turns on a service of Google for their key. */
+export const servicePage = (service: string, project: string) => `https://console.cloud.google.com/apis/library/${service}?project=${encodeURIComponent(project)}`;
+
+/** What a connection may do, and what the owner is told if they did not allow it. */
+export interface Permission {
+  scope: string;
+  missing: string;
+}
+
+/** `off`: the service is not turned on for the key. `unreachable`: trying again later may help. */
+export type GoogleProblem = "signed-out" | "off" | "unreachable" | "other";
+
+/** The message is meant for the owner. */
+export class GoogleError extends Error {
+  readonly problem: GoogleProblem;
+  constructor(message: string, problem: GoogleProblem = "other") {
+    super(message);
+    this.problem = problem;
+  }
+}
+
+/** A key the owner made at Google. It says which app asks, and opens nothing without a sign-in. */
+export interface Key {
+  id: string;
+  secret: string;
+  project: string;
+}
+
+/** Read the file Google offers for download. Addresses in it are not used. */
+export function parseKey(text: string): Key {
+  let file: { installed?: Record<string, unknown>; web?: unknown; type?: unknown };
+  try {
+    file = JSON.parse(text) as typeof file;
+  } catch {
+    throw new GoogleError("That is not the file from Google. Its name begins with client_secret and ends with .json");
+  }
+  if (file?.web) throw new GoogleError('That key is for a website. Make another one, and choose "Desktop app" as the application type');
+  if (file?.type === "service_account") throw new GoogleError('That is the key of a service account. Make one for a "Desktop app" on the page above');
+  const { client_id: id, client_secret: secret, project_id: project } = file?.installed ?? {};
+  if (typeof id !== "string" || !/^[\w.-]+\.apps\.googleusercontent\.com$/.test(id) || typeof secret !== "string" || !secret || typeof project !== "string" || !/^[a-z0-9:.-]+$/.test(project)) {
+    throw new GoogleError("That file has no complete key in it. Download it again from Google");
+  }
+  return { id, secret, project };
+}
+
+export interface Net {
+  fetcher?: typeof fetch;
+}
+
+export async function reach(net: Net, url: string, init: RequestInit, ms = 30_000): Promise<Response> {
+  try {
+    return await (net.fetcher ?? fetch)(url, { ...init, signal: AbortSignal.timeout(ms) });
+  } catch {
+    throw new GoogleError("Google could not be reached. Check your connection and try again", "unreachable");
+  }
+}
+
+export const json = async (res: Response): Promise<any> => res.json().catch(() => null);
+
+// ---------------------------------------------------------------------------
+// Signing in
+
+export interface Tokens {
+  access: string;
+  expiresAt: string;
+  /** Only after signing in, not after every renewal. */
+  refresh?: string;
+}
+
+async function token(net: Net, { scope, missing }: Permission, form: Record<string, string>): Promise<Tokens> {
+  const res = await reach(net, TOKEN_ENDPOINT, { method: "POST", body: new URLSearchParams(form) });
+  if (res.status >= 500) throw new GoogleError("Google does not answer right now. Try again in a moment", "unreachable");
+  const said = await json(res);
+  if (!res.ok || typeof said?.access_token !== "string") {
+    if (said?.error === "invalid_grant") throw new GoogleError("Google has ended this sign-in. Sign in again", "signed-out");
+    if (said?.error === "invalid_client" || said?.error === "deleted_client") throw new GoogleError("Google does not know the key any more. Start again with a new one", "signed-out");
+    throw new GoogleError(`Google refused the sign-in (${String(said?.error_description ?? said?.error ?? res.status)})`);
+  }
+  if (typeof said.scope === "string" && !said.scope.split(" ").includes(scope)) throw new GoogleError(missing);
+  return {
+    access: said.access_token,
+    expiresAt: new Date(Date.now() + Number(said.expires_in ?? 3600) * 1000).toISOString(),
+    ...(typeof said.refresh_token === "string" ? { refresh: said.refresh_token } : {}),
+  };
+}
+
+/** They are short-lived, so they are only kept in memory. */
+const passes = new Map<string, Tokens>();
+
+export const keepPass = (t: Tokens & { refresh: string }) => void passes.set(t.refresh, t);
+export const forgetPass = (refresh: string) => void passes.delete(refresh);
+
+/** A pass for a lasting sign-in, good for a few more minutes at least. */
+export async function passFor(net: Net, permission: Permission, key: Key, refresh: string): Promise<Tokens> {
+  const known = passes.get(refresh);
+  if (known && Date.parse(known.expiresAt) - Date.now() > 5 * 60_000) return known;
+  const fresh = await token(net, permission, { grant_type: "refresh_token", refresh_token: refresh, client_id: key.id, client_secret: key.secret });
+  passes.set(refresh, fresh);
+  return fresh;
+}
+
+/** Where each connection keeps its key and its sign-in, in `.everloop/`. */
+export const CONNECTIONS = { colab: "google.json", youtube: "youtube.json" } as const;
+
+/** Whether the other connection is signed in with the same key. Google ends all sign-ins of a key at once. */
+export function keyInUse(p: Paths, key: Key, by: keyof typeof CONNECTIONS): boolean {
+  const file = join(p.state, CONNECTIONS[by]);
+  if (!existsSync(file)) return false;
+  try {
+    const other = JSON.parse(readFileSync(file, "utf8")) as { key?: Key; refresh?: string };
+    return other.key?.id === key.id && Boolean(other.refresh);
+  } catch {
+    return false; // its own page says what is wrong
+  }
+}
+
+/** Tell Google to forget the sign-in. One that is over already is fine. */
+export async function signOut(net: Net, refresh: string): Promise<void> {
+  await reach(net, REVOKE, { method: "POST", body: new URLSearchParams({ token: refresh }) });
+}
+
+export interface SigningIn {
+  /** Google's page, to open in a browser on this computer. */
+  url: string;
+  done: Promise<Tokens & { refresh: string }>;
+  cancel(): void;
+}
+
+const SIGN_IN_WITHIN_MS = 10 * 60_000;
+
+const page = (title: string, text: string) => `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title>
+<style>:root{color-scheme:light dark}body{display:grid;place-content:center;min-height:100vh;margin:0;padding:24px;box-sizing:border-box;font:17px/1.5 system-ui,sans-serif;background:light-dark(#dde3e6,#141a25);color:light-dark(#191e26,#eceff5)}h1{margin:0 0 6px;font-size:28px;line-height:1.2;letter-spacing:-.02em}p{margin:0;max-width:34ch}</style>
+<h1>${title}</h1><p>${text}</p></html>`;
+
+/**
+ * Wait for the owner to sign in on Google's page. Google sends the browser back to an address
+ * on this computer, which is there only for that. The password never comes near EverLoop.
+ */
+export async function signIn(net: Net, permission: Permission, key: Key): Promise<SigningIn> {
+  const state = randomBytes(24).toString("base64url");
+  const verifier = randomBytes(48).toString("base64url");
+  const server = createServer();
+  await new Promise<void>((ready, fail) => server.once("error", fail).listen(0, "127.0.0.1", ready));
+  const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  let cancel = (): void => {};
+  const done = new Promise<Tokens & { refresh: string }>((resolve, reject) => {
+    const timer = setTimeout(() => cancel(), SIGN_IN_WITHIN_MS);
+    timer.unref();
+    const finish = (settle: () => void) => {
+      clearTimeout(timer);
+      server.close();
+      settle();
+    };
+    cancel = () => finish(() => reject(new GoogleError("The sign-in was not finished")));
+    server.on("request", (req, res) => {
+      const q = new URL(req.url ?? "/", address).searchParams;
+      const show = (status: number, title: string, text: string) =>
+        res.writeHead(status, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'", "Referrer-Policy": "no-referrer", Connection: "close" }).end(page(title, text));
+      // Browsers also ask for an icon, and any website could send somebody here.
+      if (req.method !== "GET" || req.headers.host !== address.slice(7) || q.get("state") !== state) return void show(404, "Nothing here", "Go back to EverLoop.");
+      const code = q.get("code");
+      if (!code) {
+        show(200, "Not connected", "Nothing was shared. You can close this tab and try again in EverLoop.");
+        return finish(() => reject(new GoogleError(q.get("error") === "access_denied" ? "You did not allow it, so nothing is connected" : `Google refused the sign-in (${String(q.get("error")).slice(0, 80)})`)));
+      }
+      token(net, permission, { grant_type: "authorization_code", code, redirect_uri: address, client_id: key.id, client_secret: key.secret, code_verifier: verifier })
+        .then((t) => {
+          const { refresh } = t;
+          if (!refresh) throw new GoogleError("Google gave no lasting sign-in. Try again");
+          show(200, "You are signed in", "You can close this tab and go back to EverLoop.");
+          finish(() => resolve({ ...t, refresh }));
+        })
+        .catch((e: GoogleError) => {
+          show(200, "Not connected", "Go back to EverLoop, which says why.");
+          finish(() => reject(e));
+        });
+    });
+  });
+  done.catch(() => {}); // whoever waits for it gets the error; nobody has to
+  const url = `${SIGN_IN}?${new URLSearchParams({
+    client_id: key.id,
+    redirect_uri: address,
+    response_type: "code",
+    scope: permission.scope,
+    state,
+    code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+    code_challenge_method: "S256",
+    access_type: "offline",
+    // Without it, Google gives a lasting sign-in only the first time.
+    prompt: "consent",
+  })}`;
+  return { url, done, cancel: () => cancel() };
+}

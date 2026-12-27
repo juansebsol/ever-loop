@@ -11,7 +11,8 @@ import { listLabSessions, sessionsOn, type SessionSpend } from "../../src/budget
 import { buildingStatus, moneyLeft, type BuildingStatus, type FloorStatus } from "../../src/building.ts";
 import { approvalOf } from "../../src/builds.ts";
 import { disconnect, isReady, readConnection, readPlan, startSignIn, stepOf, type ColabOptions } from "../../src/colab/connection.ts";
-import { colabPage, GoogleError, type SigningIn } from "../../src/colab/google.ts";
+import { colabPage } from "../../src/colab/google.ts";
+import { GoogleError, type SigningIn } from "../../src/google.ts";
 import { allowance, cardsOf, runningNow, SessionReader, tryOut, watchMachines, worthWatching } from "../../src/colab/machines.ts";
 import { previewOptions, resultsToken, useClient, writeBrief } from "../../src/cli/commands.ts";
 import { automaticState } from "../../src/anthropic/deployments.ts";
@@ -30,11 +31,13 @@ import { RemoteMemoryBackend } from "../../src/memory/backend.ts";
 import { PLAN_PATH } from "../../src/memory/layout.ts";
 import { isBuild, projectStateDir, type Paths } from "../../src/paths.ts";
 import { makePreview, openToAnyone, readPreview } from "../../src/previews.ts";
+import { handsIn, readSettings } from "../../src/posts/channel.ts";
 import { forgetKey, signIn, useKey, type Account, type AccountOptions, type SignInOptions } from "../../src/accounts.ts";
 import { readState } from "../../src/state.ts";
 import { activeTopic, EXPLORATION_TOPIC } from "../../src/topics.ts";
 import { Phone } from "./phone/phone.ts";
 import { Voices } from "./phone/voices.ts";
+import { Posts } from "./posts.ts";
 import { Screens } from "./screens.ts";
 import type { AgentInfo, BuildingInfo, FeedItem, FloorInfo, GpuInfo, Kind, Money, OfficeState, Person, PreviewInfo, Ready, SessionInfo, SessionRow, Story } from "./types.ts";
 
@@ -209,6 +212,7 @@ export class Office {
   readonly paths: Paths;
   readonly phone: Phone;
   readonly voices: Voices;
+  readonly posts: Posts;
   readonly #o: OfficeOptions;
   sessions: SessionSpend[] = [];
   /** The active research topic. */
@@ -239,6 +243,7 @@ export class Office {
     this.paths = options.paths;
     this.phone = new Phone(this);
     this.voices = new Voices(options.paths, options.fetcher);
+    this.posts = new Posts(this, options.fetcher);
   }
 
   // -------------------------------------------------------------------------
@@ -275,6 +280,7 @@ export class Office {
     return {
       timeZone: this.timeZone,
       gpu: isReady(this.paths),
+      channel: this.#channel,
       building: building && this.#status().info,
       floor: floor?.floor.id ?? "",
       topic: topic ? { name: topic.name, title: topic.title, paused: Boolean(readState(this.paths, topic.name).paused), automatic: automaticState(this.paths, topic.name) } : null,
@@ -288,6 +294,14 @@ export class Office {
       publishes: Boolean(this.any?.config.results_repository),
       problem,
     };
+  }
+
+  get #channel(): OfficeState["channel"] {
+    try {
+      return { connected: readSettings(this.paths).connected, waiting: this.posts.waiting };
+    } catch {
+      return { connected: false, waiting: 0 }; // its own page says what is wrong
+    }
   }
 
   /** Load again at once, after something was changed. */
@@ -320,6 +334,7 @@ export class Office {
     this.#overviewAt = Date.now();
     this.#building = null;
     if (worthWatching(paths, this.sessions)) void this.#watchMachines();
+    void this.posts.look();
   }
 
   /** Read a session again when it is time to. */
@@ -405,7 +420,7 @@ export class Office {
         g = await readPlan(this.colab);
         this.#gpuProblem = null;
       } catch (e) {
-        this.#gpuProblem = e instanceof GoogleError && e.problem === "colab-off" ? null : describeApiError(e);
+        this.#gpuProblem = e instanceof GoogleError && e.problem === "off" ? null : describeApiError(e);
         g = readConnection(paths); // the sign-in may have ended
       }
     }
@@ -512,6 +527,7 @@ export class Office {
       ...spend,
       sessionUsd: floor.budget.session_usd ?? null,
       waiting: projects.filter((name) => isBuild(this.paths, name) && this.planWaits(name)),
+      handsIn: floor.work !== "research" && handsIn(this.paths, floor.id),
       used: projects.length > 0,
     };
   }

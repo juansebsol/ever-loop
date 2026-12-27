@@ -22,7 +22,8 @@ import { addAgent, addFloor, changeAgent, changeFloor, openFloor, readFloor, rem
 import { listSkills, readSkill, SKILL_GROUPS } from "../skills.ts";
 import { approvalOf, codePlace, createBuild, pathFromInput } from "../builds.ts";
 import { choosePlan, chooseFloors, disconnect, isReady, planTitle, readConnection, readPlan, saveKey, startSignIn, stepOf } from "../colab/connection.ts";
-import { colabPage, GoogleError } from "../colab/google.ts";
+import { colabPage } from "../colab/google.ts";
+import { GoogleError } from "../google.ts";
 import { allowance, cardsOf, runningNow, stopAll, tryOut, watchMachines, type WatchOptions } from "../colab/machines.ts";
 import { CARDS, COLAB_API, hoursOn, hoursText, KEY_PAGE, KEY_STEPS, PLAN_IDS, PLANS, plansFor, TIER_TEXT, unitsText, type PlanId } from "../colab/plans.ts";
 import { checkResultsRepository } from "../github.ts";
@@ -844,7 +845,7 @@ async function connectGoogle({ paths }: Ctx): Promise<void> {
     try {
       await readPlan(o);
     } catch (e) {
-      if (!(e instanceof GoogleError) || e.problem !== "colab-off") throw e;
+      if (!(e instanceof GoogleError) || e.problem !== "off") throw e;
       out(`One switch is left at Google. Open this page, make sure it says ${COLAB_API}, and choose Enable:`);
       out(`  ${colabPage(readConnection(paths).key!.project)}`);
       out("Then: everloop gpu connect");

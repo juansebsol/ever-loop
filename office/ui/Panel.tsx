@@ -12,6 +12,7 @@ import { clock, day, Loaded, Menu, minutes, nameOf, Portrait, Prose, Sections, u
 import { useOffice, type OfficeTools, type View } from "./context.ts";
 import { Answer, BuildView, Builds, jobOn, NewBuild, StartOn } from "./builds.tsx";
 import { AddFloor, AgentSettings, CloseFloor, FloorLimit, FloorTeam, HireAgent, HouseRules, Models, priceOf, ROLE_JOBS, thinks } from "./floors.tsx";
+import { Channel, CHANNEL_PARTS } from "./Channel.tsx";
 import { Computer } from "./Computer.tsx";
 import { Choices, Confirm, SendButton, Spend, TextField } from "./forms.tsx";
 import { doingOf } from "./Office.tsx";
@@ -19,6 +20,7 @@ import { Gpu } from "./Gpu.tsx";
 import { useLine } from "./line.ts";
 import { Phone, useRing } from "./Phone.tsx";
 import { Picture } from "./Picture.tsx";
+import { ChangePost, LeavePost, Posts, PostView } from "./Posts.tsx";
 import { Preview } from "./Preview.tsx";
 import { AccountPage, Accounts, Appearance, Limit, limitTitle, Settings, Spending, Tools } from "./settings.tsx";
 import { ElevenLabsAccount, Voices } from "./Voices.tsx";
@@ -64,10 +66,13 @@ const TITLES: Partial<Record<View["at"], string>> = {
   experiments: PLACES.experiments.label,
   direction: PLACES.steer.label,
   preview: PLACES.preview.label,
+  posts: "Posts",
+  post: "Video",
   phone: "Phone",
   voices: "Voices for calls",
 };
 
+const POST = { when: "When", see: "Who can see it", ai: "Made with AI", words: "Title and description", drop: "Do not post it", back: "Take it back" };
 const ACCOUNTS = { anthropic: "Anthropic", github: "GitHub", vercel: "Vercel", elevenlabs: "ElevenLabs" };
 
 export function titleOf(view: View, { state, floor }: OfficeTools): string {
@@ -91,8 +96,15 @@ export function titleOf(view: View, { state, floor }: OfficeTools): string {
     case "screen":
       return `${view.name}'s computer`;
     case "build":
-    case "answer":
       return view.name;
+    case "answer":
+      return view.post ? "Ask for changes" : view.name;
+    case "post-change":
+      return POST[view.what];
+    case "post-leave":
+      return POST[view.how];
+    case "channel":
+      return view.part ? CHANNEL_PARTS[view.part] : "YouTube";
     case "start-on":
       return view.topic === state.topic?.name ? PLACES.run.label : view.topic === "exploration" ? PLACES.explore.label : nameOf(view.topic);
     case "rules-of":
@@ -206,7 +218,19 @@ export function Panel({ view }: { view: View }) {
     case "preview":
       return <Preview name={view.name} />;
     case "answer":
-      return <Answer name={view.name} kind={view.kind} approved={view.approved} />;
+      return <Answer name={view.name} kind={view.kind} approved={view.approved} post={view.post} />;
+
+    // Videos for the channel
+    case "posts":
+      return <Posts tab={view.tab} />;
+    case "post":
+      return <PostView id={view.id} />;
+    case "post-change":
+      return <ChangePost id={view.id} what={view.what} />;
+    case "post-leave":
+      return <LeavePost id={view.id} how={view.how} />;
+    case "channel":
+      return <Channel part={view.part} />;
 
     // Research
     case "research":
@@ -246,7 +270,7 @@ export function Panel({ view }: { view: View }) {
     case "agent":
       return floor ? <AgentSettings floor={floor} agent={view.agent} /> : nowhere;
     case "hire":
-      return floor ? <HireAgent floor={floor} /> : nowhere;
+      return floor ? <HireAgent floor={floor} as={view.as} /> : nowhere;
     case "house-rules":
       return floor ? <HouseRules floor={floor} /> : nowhere;
     case "floor-limit":

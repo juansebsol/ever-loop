@@ -278,7 +278,7 @@ export function renderInstructions(promptsDir: string, c: ProjectConfig, id: str
     Object.assign(vars, { protocol: part(`protocol-${c.work === "anything" ? "job" : c.mode}`), cost_rules: part("shared-cost"), money_rules: part("shared-money"), safety_rules: part("shared-safety") });
   }
   // The owner's text is added afterwards, so that nothing in it is taken for a placeholder.
-  return [renderTemplate(read(template), vars).trim(), ...gpuSection(c, id), ...floorSections(c, id), ...skillSection(c, id, ctx.skills ?? {}), ...ownerRules(c, role, ctx.rules ?? {})].join("\n\n") + "\n";
+  return [renderTemplate(read(template), vars).trim(), ...gpuSection(c, id), ...videoSection(c, id), ...floorSections(c, id), ...skillSection(c, id, ctx.skills ?? {}), ...ownerRules(c, role, ctx.rules ?? {})].join("\n\n") + "\n";
 }
 
 /** How to use the GPUs of the owner's Google plan. Teams without them are told nothing. */
@@ -313,6 +313,42 @@ With the \`colab\` tools you can start a machine with a graphics card in Google 
 - Nothing private goes there: only code, public data and models of this task. What you download on it is as untrusted as in the sandbox.
 - Record the card, its driver and memory as \`nvidia-smi\` prints them. Results have the evidence level \`gpu_measured\`, for that card only. To imitate a card with less memory, limit what the program may take, and say so. The speed of another card cannot be imitated.
 - Copy the results to the sandbox, then stop the machine with \`delete_runtime\` (\`name\`: \`runtimes/<id>\`), before you write your report, also when something failed, and whenever you would wait longer than ten minutes. Your report says which machine you used, for how many minutes, and that it is deleted.`,
+  ];
+}
+
+/**
+ * How a finished video gets to the owner's channel. The manager hands it in, or
+ * somebody the owner hired for it. `posts/handin.ts` reads what they write.
+ */
+function videoSection(c: ProjectConfig, id: string): string[] {
+  const boss = id === MANAGER;
+  if (!c.hands_in_videos || !(boss || (!roleOf(c, id) && toolsOf(c, id).has("write")))) return [];
+  return [
+    `# Videos for the owner's YouTube channel
+
+The owner's channel is connected to EverLoop. The team hands in finished videos, the owner watches them and says yes, and EverLoop posts them. This is not publishing: nobody on the team can post, needs an account for it or asks for one.
+
+${
+  boss
+    ? "- Hand in a video only if this job asks for one for the channel. If somebody on the team looks after the channel, that is their task. Otherwise do it yourself, once the video passed your check."
+    : "- Hand in a video only if your task says so."
+}
+- Put the finished file into \`/mnt/session/outputs/\`: an MP4 with H.264 and AAC, made with \`-movflags +faststart\`, under 500 MB. A Short is upright, 1080 by 1920, and at most three minutes long.
+- When it is there, and only then, write \`/mnt/session/outputs/post-<name>.json\` beside it, one for each video:
+
+\`\`\`json
+{"video": "bread-in-five-steps.mp4", "title": "Bread in five steps", "description": "...", "ai": true, "note": "...", "by": "${boss ? "Manager" : displayName(c, id)}"}
+\`\`\`
+
+- \`title\`: at most 100 characters. \`description\`: at most 5,000. No < or > in either. Both promise only what the video shows.
+- \`ai\`: \`true\` if anything in it looks or sounds real and was made with AI, such as a scene, a person or a voice. YouTube asks for that label. If you are not sure, write \`true\`.
+- \`note\`: at most 60 words for the owner, who reads it beside the video. What it is, how it was checked, and what they should look at themselves. Nobody on the team can watch or hear a video. So say what was really looked at, such as one picture from every few seconds, and never that somebody watched it.
+- \`when\` is optional, such as \`"2027-01-15 18:00"\` in the owner's time (${c.schedule.timezone}), for a video that belongs to a date. Without it, the owner's usual time counts.
+- \`cover\` is optional: the name of a JPG or PNG beside it, 1280 by 720 and under 2 MB.
+- To hand in a better version, put the new video there and write the JSON again under the same name. It replaces the old one.
+- Check before: that \`ffprobe\` finds picture and sound with the same length, that single pictures from the beginning, the middle and the end are what they should be, and that no text is cut off.
+- Use only music, pictures, clips and voices whose license allows a commercial video, and name them in the description if the license asks for it. A copied clip can cost the owner the channel.
+- YouTube does not pay for videos that look mass-produced. One good video is worth more than several of the same kind.`,
   ];
 }
 

@@ -64,7 +64,10 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   deployments, prompt rendering, `roster.ts` (the team as the manager reads it), `seats.ts` (which copy of an agent is which employee), `changes.ts` (what changed since a session began), upload of
   the harness or of a build's files (`attachment.ts`), pricing (also what the browser shows)),
   `colab` (the owner's Google plan: `plans.ts` plans and rates, also for the browser, `google.ts` every call
-  to Google, `connection.ts` the steps of connecting and the vault, `machines.ts` use, limit and stopping), `memory` (remote
+  to Google, `connection.ts` the steps of connecting and the vault, `machines.ts` use, limit and stopping),
+  `google.ts` (signing in at Google with the owner's own key, for `colab` and `posts`), `posts` (videos for the owner's
+  YouTube channel: `handin.ts` takes in what a team left in its outputs, `posts.ts` what waits, when it goes out and
+  sending it, `channel.ts` the channel and its settings, `youtube.ts` every call to YouTube), `memory` (remote
   and local backends, layout), `experiments` (record schema, ledger audit),
   `providers` (GPU interface, catalog, local simulation, trusted registry),
   `reports`.
@@ -105,6 +108,9 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   (`elevenlabs.ts`, `free.ts`, `voices.ts` chooses). In the browser, `ui/call.ts` is one call, `ui/line.ts`
   keeps it while the owner looks elsewhere, `world/ears.ts` notices when the owner speaks, `world/speech.ts`
   cuts answers into sentences, `public/ears.js` reads the microphone. `src/budget/phone.ts` is the money.
+- Posts, in the office only: `server/posts.ts` collects, uploads and answers, `ui/Posts.tsx` has the videos,
+  `ui/Channel.tsx` connecting and settings, `ui/google.tsx` the steps shared with GPU time, `ui/film.ts` the one
+  `<video>` that the panel shows and `scene/boards.tsx` puts on the wall screen, `world/when.ts` how times are said.
 - `README.md` is short, for visitors; how to use each part is in `docs/guide.md`. `docs/images/` has
   the logo and the pictures, `docs/video/everloop.mp4` the film (73 seconds, 1080p, for Product Hunt and the like).
 - `.everloop/` local state (git-ignored): `active-topic`,
@@ -204,6 +210,11 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   names only free, Pro or Pro+; there is no balance and no price. A "Personal mode" key from Google works
   only for the account that made it, and only once Colab is turned on for its project. That files of
   a machine are at `*.colab.dev` is from Google's own code, not seen live.
+- YouTube Data API v3, read in December 2026: uploads go in parts to an address that YouTube gives out (308 until the last
+  one). A planned video is `private` with `publishAt`; a time in the past publishes at once. `videos.update` clears most of what is left out of a
+  part, but keeps `containsSyntheticMedia` (the AI label), which `videos.list` never returns. Until 2026-11-02 uploads with an
+  unaudited key were locked to private; that is over, though Google's help page still says it. Nothing says
+  whether a "Personal mode" key works for a brand channel: the owner's first sign-in will show it.
 - Deployments: 5-field cron + IANA timezone, jitter up to 9 minutes, no
   backfill, errors auto-pause. Omitting `schedule` makes it manual-only.
 
@@ -286,7 +297,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 - Menus (December 2026: the owner found "Team and settings" too big, with "so much text to read" and entries that are
   useless to them, and approved a clickable draft of these): one line for each entry with what it is set to on the
   right, no sentences; what something is for stands on its own page. "Team" is about one floor and shows the agents
-  at once. "Settings" is about the building: Spending, Automatic sessions, Rules, GPU time, Accounts, Appearance
+  at once. "Settings" is about the building: Spending, Automatic sessions, Rules, GPU time, YouTube (office only), Accounts, Appearance
   (building, team and wall board as three tabs), Tools. The live screen has the same names and order, but
   its "Floors", with their teams, are the first line of Settings, and there is no Appearance. Commands the owner called useless
   (`init`, `providers`, `schema`, and the dry runs) are only typed. Do not bring them back into a menu.
@@ -496,6 +507,19 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   (Supertonic to speak, Moonshine to listen, English only, 287 MB, checked by SHA-256). Without credits the
   free ones step in. EverLoop cannot enforce a limit on ElevenLabs' credits, so the page asks for one on the key.
   When somebody breaks in, what was really heard of the answer is told to the model.
+- Posts (December 2026, asked for by the owner: a "social media manager" that posts, "super safe", without a ban and
+  without a database to host). The team hands in a video as files (`post-<name>.json` beside it in the outputs of its session), and
+  only the owner's yes in the office uploads it. No agent has a tool or a sign-in for it, and none is told more than
+  how to hand in. YouTube first and directly, because Google's own interface is free and allowed: no browser automation, no
+  anti-detect browser, no proxy. Once uploaded, YouTube keeps the time, so nothing has to stay on.
+  At most one a day until the owner changes it. "Nobody asks" is off, needs a yes, and is only for what
+  a team hands in, never for the owner's own videos. YouTube's rules behind it: the user sees and controls
+  title, text and privacy; statistics are not stored (they stay in the server's memory); disconnecting deletes
+  what YouTube told. An upload that broke at the very end is never repeated by itself, because it may have arrived.
+  Only in the office, like the phone: a video has to be watched before the yes. A floor's build is told about it
+  only when the channel is connected and the floor is chosen (`hands_in_videos`), so other instructions stay the same.
+  The owner approved a clickable draft first. Next, each only after the owner's yes: Buffer for TikTok and Instagram, and a
+  video team that makes pictures, clips and voices with paid services, which needs a hard limit first.
 - Other GPU providers: only `local-sim` implemented. Modal and Salad are refused by config
   validation until implemented with provider-side hard caps.
 
@@ -504,8 +528,11 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 169 TypeScript and 45
-Python tests, `npm --prefix office run check` 93 more.
+repository) and the live screen. `npm run check` runs 183 TypeScript and 45
+Python tests, `npm --prefix office run check` 95 more.
+
+Posts (December 2026) are tested with a pretend Google and a pretend account only: nobody has signed in to YouTube
+with it, nothing was uploaded, and no team has handed in a video yet.
 
 The phone (December 2026) is tested with a pretend account and a pretend ElevenLabs; the free voices are real:
 downloaded, and a call held with recorded speech in Chrome on a Mac. Not tried: a real answer from Claude, a real

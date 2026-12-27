@@ -89,8 +89,8 @@ person's page.
   ones are less. Five minutes on the phone are about 10 to 15 cents. These are estimates. It counts for
   the day and the month, and when the day is used up, it asks before it goes on.
 
-Claude writes the answers but has no voice. Choose where the voices come from under "Team and
-settings", "Voices for calls":
+Claude writes the answers but has no voice. Choose where the voices come from with the button
+"Voices for calls" at the top of the phone:
 
 | | ElevenLabs | Free voices |
 |---|---|---|
@@ -112,7 +112,7 @@ All keys are in one place: "Settings", "Accounts", in the office and in the live
 | Anthropic | does the work | sign in with your browser, or paste a key |
 | GitHub | keeps the results | a key for [one repository](#results-repository) |
 | Vercel | [website previews](#see-the-website) | a key |
-| Google | [GPU time](#gpu-time) | sign in at Google |
+| Google | [GPU time](#gpu-time) and [your YouTube channel](#videos-for-youtube) | sign in at Google |
 | ElevenLabs | voices for calls, only in the office | a key |
 
 Each page says where to make the key. EverLoop tries it first and keeps it only if it works. Keys
@@ -335,6 +335,46 @@ npm run everloop -- gpu connect ~/Downloads/client_secret_....json
 npm run everloop -- gpu plan ai-pro --limit 150          # the plan, and how much the team may use
 npm run everloop -- gpu stop                             # stops all machines of the team
 ```
+
+## Videos for YouTube
+
+A team can hand in videos for your YouTube channel. You watch each one in the office and decide.
+Nothing goes out before your yes, and no agent ever gets your sign-in.
+
+Connect the channel once, in the office: "Posts". It goes through four steps like
+[GPU time](#gpu-time): get a key from Google, sign in, turn on "YouTube Data API v3" for the key,
+and say how many videos may go out in a day and which floors hand them in. Use the Google account
+that has your channel, because a key works only for the account that made it.
+
+"Posts" then offers to add a social media manager to the floor, who writes the texts and hands in
+the videos. You can also do without: then the manager of the floor does it.
+
+1. Give the team a job, such as "Make a Short about our new feature for the channel".
+2. When a video is there, "Posts" shows a number. Open the video and press play. It also plays on
+   the wall screen of the office.
+3. Change the time, the title, the description or who can see it. Ask for changes, which costs
+   what you allow. Or leave it out.
+4. "Post it tomorrow at 6:00 PM" uploads it. Keep the office open until that is done. From then on
+   it waits on YouTube, hidden, and YouTube publishes it at that time, also when your computer is off.
+   Until then you can take it back.
+
+"Add a video of your own" does the same with a file from your computer.
+
+- **At most one a day** goes out, unless you change it. YouTube does not pay for videos that look
+  mass-produced.
+- **Made with AI.** YouTube wants a label on videos that look or sound real but were made with AI. The
+  team proposes it, and you decide.
+- **Without asking you.** Under "Posts", your channel, "Before something goes out", you can choose
+  "Nobody asks". What the team finishes is then planned by itself, within the limit for a day. Uploads
+  happen only while the office is open.
+- **What the team can make.** Screen recordings, animations, cuts and captions, with free tools in
+  its sandbox. It has no paid tools for pictures, clips or voices, and nobody on it can watch or hear a
+  video, so do that yourself.
+- **What is kept.** The sign-in is in `.everloop/youtube.json` and the videos are in `.everloop/posts/`,
+  only on your computer. "Disconnect" deletes both, except for videos that still wait for you, and ends
+  the sign-in at Google too, unless GPU time uses the same key.
+- YouTube allows up to 15 minutes for a video until your channel is
+  [verified](https://www.youtube.com/verify).
 
 ## Results repository
 

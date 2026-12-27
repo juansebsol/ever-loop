@@ -180,6 +180,8 @@ const LISTS = {
   },
 
   gpu: async (o: Office) => o.gpu(),
+  channel: async (o: Office) => o.posts.channel(),
+  posts: async (o: Office) => o.posts.list(),
 
   phone: async (o: Office, q: Query) => {
     await o.known();
