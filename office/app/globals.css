@@ -3966,7 +3966,8 @@ img[data-known="false"] {
   justify-self: start;
 }
 
-.google .facts {
+.google .facts,
+.policies {
   font-size: 13.5px;
   line-height: 1.45;
 }
@@ -4142,7 +4143,28 @@ img[data-known="false"] {
   font-size: inherit;
   font-weight: 560;
   line-height: 1.5;
-  white-space: nowrap;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.name svg {
+  flex: none;
+}
+
+/* What to enter where. */
+.fields {
+  display: grid;
+  gap: 3px 0;
+  margin: 6px 0 8px;
+}
+
+.fields dt {
+  color: var(--soft);
+  font-size: 13px;
+}
+
+.fields dd {
+  margin: 0 0 4px;
 }
 
 .name:hover {

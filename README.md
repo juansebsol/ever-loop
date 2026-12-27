@@ -165,6 +165,7 @@ cannot be guaranteed.
 - [Agent lifecycle](docs/agent-lifecycle.md): what happens before, during and after a session
 - [Research methodology](docs/research-methodology.md): how experiments are set up and judged
 - [Infrastructure](docs/infrastructure.md): the sandbox, credentials and GPU options
+- [Privacy](PRIVACY.md): what stays on your computer, and who gets what
 - [Architecture](ARCHITECTURE.md): how the code is organized, and why
 - [Roadmap](ROADMAP.md): what is done and what comes next
 

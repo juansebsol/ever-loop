@@ -350,7 +350,8 @@ it: Google wants one for agents (GPU time) and another for the app itself.
 If you switch to the channel under your own account on YouTube, it is a **brand channel**. Google's
 quick key does not let it in ("Access blocked", `client_user_mismatch`). Choose "Brand channel" in the
 first step, which shows how to make an ordinary key. The names are always the same, so that you find them
-again: the project `ever-loop`, the app `ever-loop-app` and the client `ever-loop-client`. Google may
+again: the project `ever-loop`, the app `ever-loop-app` and the client `ever-loop-client`. Google also
+wants a home page and a [privacy policy](../PRIVACY.md); use EverLoop's, which the step shows. Google may
 warn that the app is not verified: it is the one you just made yourself.
 
 "Posts" then offers to add a social media manager to the floor, who writes the texts and hands in

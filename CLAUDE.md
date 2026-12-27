@@ -220,7 +220,9 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   verification is needed. Google shows such errors only on its own page, so the office cannot notice them and offers the way out beside it.
   Never tell somebody to choose a name (the owner: "people don't want to think", and nobody knows later which one is meant). The
   names are `ever-loop`, `ever-loop-app` and `ever-loop-client`, keys of other services are `ever-loop`. In the short way Google
-  names the project and the app `personal-mode-app`. `clientType` and `isAgent` in that link are from Google's own links; there is none for a name.
+  names the project and the app `personal-mode-app`. "Publish app" stays grey until the page "Branding" has a home page and a privacy
+  policy, whose domain is listed there too (seen by the owner). Everybody uses this repository and `PRIVACY.md`, so keep that
+  file at its place on `main`, and true: YouTube's rules say what has to be in it. `clientType` and `isAgent` in that link are from Google's own links; there is none for a name.
   Keys for agents (box "AI-powered agent", some MCP servers of Google want it) and for the app itself are to be separate ones.
 - Deployments: 5-field cron + IANA timezone, jitter up to 9 minutes, no
   backfill, errors auto-pause. Omitting `schedule` makes it manual-only.
