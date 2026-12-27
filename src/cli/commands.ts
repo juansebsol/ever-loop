@@ -9,8 +9,9 @@ import { isBuild, paths as resolvePaths, projectStateDir, type Paths } from "../
 import { readState, statePath } from "../state.ts";
 import { createClient, credentialHint, describeApiError, sessionUrl } from "../anthropic/client.ts";
 import { provision, renderAgentPrompt, seedMemory, staleResources } from "../anthropic/provision.ts";
-import { answerBuild, checkMoney, continueSession, downloadOutputs, isActive, messageSession, StartError, startSession, stopSession, watchSession, WRAP_UP_USD } from "../anthropic/sessions.ts";
+import { answerBuild, canContinue, checkMoney, continueSession, downloadOutputs, isActive, messageSession, StartError, startSession, stopSession, watchSession, WRAP_UP_USD } from "../anthropic/sessions.ts";
 import { applySchedule, planSchedule, setPaused } from "../anthropic/deployments.ts";
+import { changesSince, changeText } from "../anthropic/changes.ts";
 import { Seats } from "../anthropic/seats.ts";
 import { agentIds, displayName, member, modelOf, namesFor, redact, ROLES, runsPrograms, teamIds, type Role } from "../anthropic/resources.ts";
 import { findModel, MODEL_NOTES, MODEL_PRICES, modelTitle } from "../anthropic/pricing.ts";
@@ -943,9 +944,18 @@ export async function cmdContinue(ctx: Ctx): Promise<void> {
       `say what the money is for:\n  everloop continue ${name} --wrap-up   review, write up and publish what is there (up to ${money(WRAP_UP_USD)})\n  everloop continue ${name} --add 10     go on with the work (up to $10 more)`,
     );
   }
+  const picked = sessionArg(rest[0]);
+  const last = (await listLabSessions(client(), ctx.paths)).find((s) => s.topic === name && (!picked || s.id === picked));
+  const changes = last && canContinue(last) ? await changesSince(client(), ctx.paths, project, last.id) : [];
+  if (changes.length) {
+    out(`${mark.warn()} This session keeps the team it started with. Changed since then, and not used if you continue it:`);
+    for (const x of changes) out(`  - ${changeText(x)}`);
+    out(c.dim(`  A new session uses them: ${typed(project.config.mode === "build" ? `everloop build continue ${name} --cap 5` : `everloop run ${name}`)}`));
+    if (!ctx.flags.yes && !(await confirm("Continue it without them?"))) throw new UserError("nothing was started. To continue without these changes, add --yes");
+  }
   let r;
   try {
-    r = await continueSession({ client: client(), paths: ctx.paths, project, sessionId: sessionArg(rest[0]), addUsd, wrapUp, note: textFlag(ctx, "note"), ignoreDaily: Boolean(ctx.flags["ignore-daily"]) });
+    r = await continueSession({ client: client(), paths: ctx.paths, project, sessionId: picked, addUsd, wrapUp, note: textFlag(ctx, "note"), ignoreDaily: Boolean(ctx.flags["ignore-daily"]) });
   } catch (e) {
     if (e instanceof StartError) throw new UserError(e.message);
     throw e;

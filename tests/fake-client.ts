@@ -9,6 +9,7 @@ import type Anthropic from "@anthropic-ai/sdk";
  */
 export interface FakeSession {
   id: string;
+  /** With more in it, as `snapshot()` makes it, a session knows the team it started with. */
   agent: { id: string; version?: number };
   metadata: Record<string, string>;
   status: string;
@@ -50,6 +51,14 @@ export function fakeClient() {
   /** What the next requests to the Messages API answer: a text, or what goes wrong. */
   const answers: Array<string | Error> = [];
   const versions = new Map<string, number>();
+  const agents = new Map<string, any>();
+  /** An agent and whom it can call as they are now, the way a session keeps them. */
+  const snapshot = (id: string): any => {
+    const { model, multiagent, ...a } = structuredClone(agents.get(id));
+    const team = multiagent?.subagents;
+    if (team?.predefined_agents) team.predefined_agents = team.predefined_agents.map((x: any) => snapshot(x.id));
+    return { mcp_servers: [], skills: [], ...a, type: "agent", model: { id: model.id, effort: { type: model.effort }, speed: "standard" }, multiagent: multiagent ?? null };
+  };
   /** What was uploaded for a skill: its files by their path, with their text. */
   const upload = async (op: string, p: any) => log(op, Object.fromEntries(await Promise.all(p.files.map(async (f: File) => [f.name, await f.text()]))));
   let n = 0;
@@ -117,11 +126,13 @@ export function fakeClient() {
           log("agents.create", p);
           const id = `agent_${p.metadata.everloop_role}`;
           versions.set(id, 1);
+          agents.set(id, { ...p, id, version: 1 });
           return { id, version: 1 };
         },
         update: async (id: string, p: any) => {
           log(`agents.update ${id}`, p);
           versions.set(id, versions.get(id)! + 1);
+          agents.set(id, { ...agents.get(id), ...p, version: versions.get(id)! });
           return { id, version: versions.get(id)! };
         },
       },
@@ -162,5 +173,5 @@ export function fakeClient() {
       },
     },
   };
-  return { client: client as unknown as Anthropic, answers, versions, calls, sessions, memories, history, streams, files, threads, threadEvents, ops: () => calls.map((c) => c.op) };
+  return { client: client as unknown as Anthropic, snapshot, answers, versions, calls, sessions, memories, history, streams, files, threads, threadEvents, ops: () => calls.map((c) => c.op) };
 }

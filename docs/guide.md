@@ -117,6 +117,9 @@ marketing. In the live screen: "Team and settings", then "Floors". In
 - **The same people stay.** For a new task the manager starts a fresh copy of an agent, because
   that costs less than one that reads its old conversation again. You see the same person, with
   everything they did. Another one appears only while more work at once than you set.
+- **A session keeps the team it started with.** When you change skills, models, rules or the team
+  and then continue an older session, EverLoop shows what will not count, and offers a new
+  session that uses it.
 - **Every agent has its own model and thinking level.** The prices stand beside them,
   from Haiku 5.5 to Fable 5.2.
 - **Floors work at the same time**, and one floor can have several jobs under way. Each

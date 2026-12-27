@@ -1745,6 +1745,41 @@ input[type="radio"]:checked::before {
   line-height: 1.45;
 }
 
+/* What does not count if a session goes on. */
+.since {
+  display: grid;
+  gap: 9px;
+  padding: 14px 16px 15px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--lamp) 16%, transparent);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.since h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+}
+
+.since ul {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.since li b {
+  margin-right: 6px;
+  font-weight: 600;
+}
+
+.since .buttons {
+  margin-top: 4px;
+}
+
 .sections {
   display: grid;
   gap: 14px;

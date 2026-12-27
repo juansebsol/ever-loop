@@ -19,8 +19,8 @@ import { latest, moneyLastsMs, renderHome } from "../src/cli/live/view.ts";
 import { cmdDemo } from "../src/cli/commands.ts";
 import { COMMANDS } from "../src/cli/main.ts";
 import { capture, out, table, typed } from "../src/cli/ui.ts";
-import { readFloor } from "../src/floors.ts";
-import { listRules } from "../src/rules.ts";
+import { changeAgent, readFloor } from "../src/floors.ts";
+import { addRule, listRules } from "../src/rules.ts";
 import { readState, writeState } from "../src/state.ts";
 import { createTopic, setActiveTopic } from "../src/topics.ts";
 import { fakeClient, fakeSession } from "./fake-client.ts";
@@ -320,6 +320,28 @@ test("with no session running the screen shows how the last one ended and can st
   await terminal.choose("Yes, continue it");
   await terminal.sees(/running again/);
   assert.equal(f.calls.find((c) => c.op === "sessions.update sesn_1")!.params.budget.max_list_cost.amount, "500");
+});
+
+test("whoever continues a session is told what changed since, and can start a new one with it instead", async (t) => {
+  const { f, p, session, terminal, effects } = await screen(t, "idle");
+  session.agent = f.snapshot("agent_manager");
+  changeAgent(p, "research", "developer", { count: 3, model: "claude-sonnet-5-6" });
+  addRule(p, "researcher", "Only papers from the last two years");
+  await terminal.choose("Continue a session");
+  await terminal.sees(/keeps the team it started with\. Changed since then, and not used if you continue it:/);
+  assert.match(terminal.text, /- Developer: Sonnet 5\.6 instead of Opus 5\.6; 3 at once instead of 2\n +- Your rules for researchers\n/);
+  assert.match(terminal.selected, /^Start a new session with the changes/);
+  await terminal.choose("Continue without them");
+  await terminal.sees(/What should the session of .* do\?/);
+  terminal.press("escape");
+
+  // A new one gets the changes: the team is updated first.
+  effects["provision video-upscaling"] = () => void provision({ client: f.client, paths: p, project: loadProject(p, "video-upscaling") });
+  await terminal.choose("Continue a session");
+  await terminal.sees(/keeps the team it started with/);
+  await terminal.choose("Start a new session with the changes");
+  await terminal.sees(/The team has to be updated with your latest settings/);
+  assert.ok(!f.ops().some((op) => /sessions\.(create|update)/.test(op)), "nothing was started or raised");
 });
 
 test("an earlier session can go on after exploring", async (t) => {

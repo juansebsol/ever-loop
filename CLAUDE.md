@@ -60,7 +60,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   `previews.ts` (a build's website on Vercel).
   Modules: `config` (schema, YAML loading, cron math), `budget` (policy,
   preflight, spend ledger), `anthropic` (client, provision, sessions,
-  deployments, prompt rendering, `roster.ts` (the team as the manager reads it), `seats.ts` (which copy of an agent is which employee), upload of
+  deployments, prompt rendering, `roster.ts` (the team as the manager reads it), `seats.ts` (which copy of an agent is which employee), `changes.ts` (what changed since a session began), upload of
   the harness or of a build's files (`attachment.ts`), pricing (also what the browser shows)),
   `colab` (the owner's Google plan: `plans.ts` plans and rates, also for the browser, `google.ts` every call
   to Google, `connection.ts` the steps of connecting and the vault, `machines.ts` use, limit and stopping), `memory` (remote
@@ -174,7 +174,9 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   session), so the live screen resumes from its last page token.
   `sessions.threads.list` has status, cost and active time per agent.
 - `sessions.update` can raise or lower the cap of a running session; it must
-  stay above what is already spent.
+  stay above what is already spent. Of a session's agents it can only replace `tools` and `mcp_servers`: skills,
+  models, instructions and team members stay as they were at the start. `sessions.retrieve` has a full copy of
+  all of them (`agent`, and `agent.multiagent.subagents.predefined_agents`), checked on the real sessions.
 - Memory: mounted at `/mnt/memory/<store>/`; 100 KB per file; versions kept
   30 days; attach at session create only.
 - Files mounted under `/mnt/session/uploads/<mount_path>`; outputs from
@@ -258,6 +260,12 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 - `everloop continue` raises a stopped session's cap (`sessions.update`), which
   resumes it; `resume` is only about pause. Later spend is attributed to its
   day through the session's `everloop_continued` metadata.
+- Whoever continues a session is told what does not count (December 2026, asked for by the owner, after the
+  redesign of the first website ran without the skills they had turned on): `changesSince()` compares the
+  session's own copy of the team with today's settings and names each change. The office, the live screen and the
+  command show it and offer a new session instead, which gets everything; the command needs `--yes` then. A new direction
+  is the exception: it is in memory, so the team is told to read it again. Changes to the sandbox
+  (`environment:` in a settings file) are not named.
 - The owner uses EverLoop through `npm start`, the live screen, from the project
   folder (their choice, December 2026: no global install, no `npm link`). It is
   arrow-key lists only, with every command in them: the owner does not want to
@@ -455,8 +463,8 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 157 TypeScript and 45
-Python tests, `npm --prefix office run check` 77 more.
+repository) and the live screen. `npm run check` runs 163 TypeScript and 45
+Python tests, `npm --prefix office run check` 78 more.
 
 The phone (December 2026) is tested with a pretend account and a pretend ElevenLabs; the free voices are real:
 downloaded, and a call held with recorded speech in Chrome on a Mac. Not tried: a real answer from Claude, a real

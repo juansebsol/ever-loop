@@ -7,6 +7,7 @@ import { planSchedule } from "../../anthropic/deployments.ts";
 import { staleResources } from "../../anthropic/provision.ts";
 import { agentIds, displayName, ROLES, type Role } from "../../anthropic/resources.ts";
 import { Seats } from "../../anthropic/seats.ts";
+import { changesSince, changeText } from "../../anthropic/changes.ts";
 import { answerBuild, canContinue, continueSession, downloadOutputs, isActive, messageSession, raiseCap, startSession, stopSession, wrapUpRunning, WRAP_UP_USD } from "../../anthropic/sessions.ts";
 import { CONTINUE_WITHIN_DAYS, listLabSessions, otherSpend, summarizeSpend, type SessionSpend } from "../../budget/ledger.ts";
 import { moneyLeft, readLimits, type MoneyLeft } from "../../building.ts";
@@ -971,6 +972,17 @@ export class LiveScreen {
     }
     await this.#wake(topic!);
     const which = `the session of ${when(createdAt, project.config.schedule.timezone)}`;
+    this.#working("Checking what changed since");
+    const changes = await changesSince(client, paths, project, sessionId);
+    this.#notice = null;
+    if (changes.length) {
+      const way = await this.#choose(`This session keeps the team it started with. Changed since then, and not used if you continue it:\n${changes.map((c) => `- ${changeText(c)}`).join("\n")}`, [
+        { label: "Start a new session with the changes", hint: "It reads the team's notes and what is published first" },
+        { label: "Continue without them", hint: "The team still knows the whole conversation" },
+      ]);
+      if (way === null) return;
+      if (way === 0) return project.config.mode === "build" ? this.#answer(project, "more") : this.#start(topic!);
+    }
     const max = project.config.budget.session_usd;
     const choice = await this.#choose(`What should ${which} do?`, [
       { label: "Finish up", hint: `Review, write the brief and publish. Up to ${usdText(WRAP_UP_USD)}` },

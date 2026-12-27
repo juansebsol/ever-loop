@@ -8,7 +8,7 @@ import { PLACES } from "../../src/cli/live/menu.ts";
 import { loadProject } from "../../src/config/load.ts";
 import { provision } from "../../src/anthropic/provision.ts";
 import { paths } from "../../src/paths.ts";
-import { readFloor } from "../../src/floors.ts";
+import { changeAgent, readFloor } from "../../src/floors.ts";
 import { addRule, listRules } from "../../src/rules.ts";
 import { setActiveTopic } from "../../src/topics.ts";
 import { fakeClient, fakeSession } from "../../tests/fake-client.ts";
@@ -104,6 +104,16 @@ test("the state shows the running session, and what is new after that", async (t
   await o.reload();
   const later = await state(`?session=sesn_1&seq=${first.feed.at(-1)!.seq}`);
   assert.deepEqual(later.feed.map((x) => x.text), ["Compression is next."]);
+});
+
+test("before a session goes on, the page says what its team does not know", async (t) => {
+  const { p, f, ask, session } = await office(t);
+  const s = session("idle");
+  s.agent = f.snapshot("agent_manager");
+  const changes = async () => (await ask("/api/list?name=changes&topic=video-upscaling&session=sesn_1")).body;
+  assert.deepEqual(await changes(), []);
+  changeAgent(p, "research", "developer", { effort: "low" });
+  assert.deepEqual(await changes(), [{ who: "Developer", what: "low thinking instead of high" }]);
 });
 
 test("the computers show pictures, files and commands of the team, and nothing else", async (t) => {

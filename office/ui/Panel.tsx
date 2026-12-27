@@ -1,9 +1,10 @@
 import {
   Activity, BookMarked, Bot, Building2, CalendarClock, CalendarCheck, CircleDollarSign, CirclePause, CirclePlay, ClipboardCheck, Compass, Cpu, DollarSign, DoorClosed, Download, Eye, FileText, FlaskConical, FolderOpen, Gauge, HeartPulse, History, KeyRound, Lightbulb, ListChecks,
-  MapPin, MessageCircle, Phone as Handset, NotebookText, Monitor, MonitorPlay, OctagonX, PackageCheck, Palette, PersonStanding, Presentation, Plus, RefreshCw, RotateCw, ScrollText, Search, Server, Signpost, SquarePen, TrendingUp, Users, Wrench,
+  MapPin, MessageCircle, Phone as Handset, NotebookText, Monitor, MonitorPlay, OctagonX, PackageCheck, Palette, PersonStanding, Presentation, Plus, RefreshCw, RotateCw, ScrollText, Search, Server, Signpost, SquarePen, TrendingUp, TriangleAlert, Users, Wrench,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
+import type { Change } from "../../src/anthropic/changes.ts";
 import type { FeedItem, Role } from "../server/types.ts";
 import { BOARDS, DESIGNS, STYLES } from "../world/designs.ts";
 import { pictureAt, readList, readPage } from "./api.ts";
@@ -582,8 +583,36 @@ function SessionList({ continuable }: { continuable?: boolean }) {
   );
 }
 
+/** A session keeps the team it started with, so this says what will not count if it goes on. */
+function ChangedSince({ changes, instead, onNew }: { changes: Change[]; instead: string; /** Null if a new session cannot be started from here. */ onNew: (() => void) | null }) {
+  return (
+    <section className="since">
+      <h3>
+        <TriangleAlert size={17} aria-hidden /> This session keeps its old team
+      </h3>
+      <p>These changed after it started. They do not count if you continue it:</p>
+      <ul>
+        {changes.map((c) => (
+          <li key={`${c.who} ${c.what}`}>
+            {c.who && <b>{c.who}</b>}
+            {c.what}
+          </li>
+        ))}
+      </ul>
+      <p>{instead}</p>
+      {onNew && (
+        <div className="buttons">
+          <button type="button" onClick={onNew}>
+            Start a new session with them
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function Continue({ id }: { id: string }) {
-  const { state, act, back } = useOffice();
+  const { state, act, back, go: open } = useOffice();
   const [what, setWhat] = useState<"finish" | "go on">("finish");
   const [note, setNote] = useState("");
   const [asking, setAsking] = useState(false);
@@ -591,16 +620,18 @@ function Continue({ id }: { id: string }) {
     const s = (await readList("sessions")).find((x) => x.id === id);
     if (!s) throw new Error("That session is not on the list any more");
     // Only research topics take turns. Everything else runs beside them.
-    return { s, ready: await readList("ready", { topic: s.topic }), beside: s.topic === "exploration" || !(await readList("topics")).some((t) => t.name === s.topic) };
+    const [ready, topics, changes] = await Promise.all([readList("ready", { topic: s.topic }), readList("topics"), readList("changes", { topic: s.topic, session: id })]);
+    const build = s.topic === "exploration" || topics.some((t) => t.name === s.topic) ? null : await readList("build", { of: s.topic });
+    return { s, ready, changes, build, beside: s.topic === "exploration" || build !== null };
   }, id);
   return (
     <Loaded from={found}>
-      {({ s, ready, beside }) => {
+      {({ s, ready, changes, beside, build }) => {
         const { money } = ready;
         if (ready.running) return <p>The team is working on {nameOf(s.topic)} already. Two sessions at once would write the same notes.</p>;
         const which = `the session of ${day(s.createdAt, state.timeZone)} on ${nameOf(s.topic)}`;
         const switches = !beside && s.topic !== state.topic?.name;
-        const extra = [switches && `This also switches your topic to ${nameOf(s.topic)}.`, ready.scheduledUsd !== null && `Its automatic sessions start again too, up to ${usd(ready.scheduledUsd)} each.`].filter(Boolean).join(" ") || null;
+        const extra = [changes.length > 0 && "It goes on without what you changed since.", switches && `This also switches your topic to ${nameOf(s.topic)}.`, ready.scheduledUsd !== null && `Its automatic sessions start again too, up to ${usd(ready.scheduledUsd)} each.`].filter(Boolean).join(" ") || null;
         const over = WRAP_UP_USD > money.leftTodayUsd;
         const go = (usdMore: number, overDaily: boolean) => void act({ action: "continue", session: id, wrapUp: what === "finish", note: what === "go on" ? note || undefined : undefined, usd: usdMore, overDaily }).then((ok) => ok || back());
         if (asking) {
@@ -614,15 +645,24 @@ function Continue({ id }: { id: string }) {
           );
         }
         const choice = (
-          <Choices
-            label={`What should ${which} do?`}
-            value={what}
-            onChange={setWhat}
-            options={[
-              { value: "finish", label: "Finish up", about: `Review, write the brief and publish. Up to $${WRAP_UP_USD}` },
-              { value: "go on", label: "Go on with the work", about: "You choose the amount" },
-            ]}
-          />
+          <>
+            {changes.length > 0 && (
+              <ChangedSince
+                changes={changes}
+                instead={switches ? `To use them, switch your topic to ${nameOf(s.topic)} and start a new session.` : "A new session uses them. It starts from the team's notes and what is published, not from this conversation."}
+                onNew={switches ? null : () => open(build ? { at: "answer", name: s.topic, kind: "more", approved: !build.needsApproval } : { at: "start-on", topic: s.topic })}
+              />
+            )}
+            <Choices
+              label={`What should ${which} do?`}
+              value={what}
+              onChange={setWhat}
+              options={[
+                { value: "finish", label: "Finish up", about: `Review, write the brief and publish. Up to $${WRAP_UP_USD}` },
+                { value: "go on", label: "Go on with the work", about: "You choose the amount" },
+              ]}
+            />
+          </>
         );
         if (what === "finish") {
           return (

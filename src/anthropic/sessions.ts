@@ -13,7 +13,7 @@ import { readConnection } from "../colab/connection.ts";
 import { gpuForSession, gpuProblem } from "../colab/machines.ts";
 import { APPROVAL_PATH, DIRECTION_PATH, renderSessionContext } from "../memory/layout.ts";
 import { approvalOf, approvePlan, readApproval } from "../builds.ts";
-import { otherTopics, readDirection } from "../topics.ts";
+import { directedSince, otherTopics, readDirection } from "../topics.ts";
 import { attachmentOf } from "./attachment.ts";
 import { renderBuildAnswer, renderKickoff, renderWrapUp } from "./prompt.ts";
 import { staleResources } from "./provision.ts";
@@ -244,7 +244,8 @@ export async function continueSession(opts: ContinueOptions): Promise<{ sessionI
   const text = opts.wrapUp
     ? renderWrapUp(paths.prompts, c, { leftUsd: addUsd, note: opts.note })
     : opts.message ?? `The session may spend up to $${addUsd.toFixed(2)} more. Continue where you stopped.${opts.note ? ` ${opts.note}` : ""}`;
-  await messageSession(client, s.id, gpu ? `${text}\n\nGPU: ${gpu.says}.` : text);
+  const redirected = !opts.wrapUp && directedSince(project.dir, s.continued.at(-1)?.at ?? s.createdAt);
+  await messageSession(client, s.id, [text, redirected && "The owner gave a new direction after you began. Read `direction.md` in memory again before you go on.", gpu && `GPU: ${gpu.says}.`].filter(Boolean).join("\n\n"));
   return { sessionId: s.id, spentUsd: s.listCostUsd, capUsd, earlierEvents };
 }
 

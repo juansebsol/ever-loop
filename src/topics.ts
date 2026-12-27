@@ -91,6 +91,12 @@ export function addDirection(topicDir: string, text: string, now = new Date()): 
   return next;
 }
 
+/** Whether the owner gave a direction after a moment. A team that began before has read the older one. */
+export function directedSince(topicDir: string, at: string): boolean {
+  const stamp = /^## (\d{4}-\d\d-\d\d) (\d\d:\d\d) UTC/m.exec(readDirection(topicDir));
+  return stamp !== null && `${stamp[1]}T${stamp[2]}` >= at.slice(0, 16);
+}
+
 /** One more wish, beside what is in force already: a new entry alone would end that. */
 export function extendDirection(topicDir: string, text: string, now = new Date()): string {
   const file = directionFile(topicDir);

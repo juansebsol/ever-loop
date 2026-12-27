@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { changesSince } from "../../src/anthropic/changes.ts";
 import { planSchedule } from "../../src/anthropic/deployments.ts";
 import { codePlace, filesDir } from "../../src/builds.ts";
 import { resultsToken } from "../../src/cli/commands.ts";
@@ -220,6 +221,8 @@ const LISTS = {
     return agentIds(config).map((id) => ({ id, name: displayName(config, id), role: roleOf(config, id) }));
   },
   ready: async (o: Office, q: Query) => o.ready(need(q, "topic")),
+  /** What a session does not know about, if it goes on. */
+  changes: async (o: Office, q: Query) => changesSince(o.client, o.paths, loadProject(o.paths, need(q, "topic")), need(q, "session")),
 };
 
 export type Lists = { [K in keyof typeof LISTS]: Awaited<ReturnType<(typeof LISTS)[K]>> };

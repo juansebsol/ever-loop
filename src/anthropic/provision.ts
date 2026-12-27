@@ -78,7 +78,7 @@ const skillHash = (paths: Paths, id: string) => (readSkill(paths, id) ? contentH
  * team. One that has changed since gets a text no agent was made with, which makes the
  * agents that have it out of date.
  */
-function skillRefs(paths: Paths, c: LoadedProject["config"], uploads: SkillUploads): Map<string, SkillRef> {
+export function skillRefs(paths: Paths, c: LoadedProject["config"], uploads: SkillUploads): Map<string, SkillRef> {
   return new Map(
     allSkills(c).map((id): [string, SkillRef] => {
       const known = uploads[id];
