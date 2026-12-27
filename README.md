@@ -26,7 +26,7 @@
 <sub>The pictures show a practice team with made-up work.</sub>
 
 EverLoop is gamified AI orchestration. Your agents have desks, walk over to each other to talk,
-and play table tennis when there is nothing to do. You run the building: who works there, on
+and play table tennis or a board game when there is nothing to do. You run the building: who works there, on
 which model, on what, and for how much.
 
 Behind the game is a real team, built on Claude Managed Agents. A manager leads researchers,

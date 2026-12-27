@@ -92,10 +92,10 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 - `office/` the team in 3D in a browser (December 2026), with
   its own `package.json`. `server.ts` is a Node server on 127.0.0.1 only: `server/`
   answers `/api/*` by importing `../src` directly, Next.js draws the page. `world/` is who
-  walks where and says what, the floor plan and the light of each hour (no graphics,
+  walks where and says what, the floor plan, the games (`rally.ts`, `race.ts`) and the light of each hour (no graphics,
   tested). `scene/` draws it with three.js: `Building.tsx` the building
-  from outside, `building/` its designs (one file each, listed in `building/index.ts`), `Room.tsx` furniture, `boards.tsx` the board on the wall, `people/` and
-  `Person.tsx` people, `portrait.ts` their pictures in the list, `Light.tsx` and
+  from outside, `building/` its designs (one file each, listed in `building/index.ts`), `Room.tsx` furniture, `boards.tsx` the board on the wall, `BoardGame.tsx` the game in the lounge, `people/` and
+  `Person.tsx` people, `limbs.ts` how arms and legs reach a place, `portrait.ts` their pictures in the list, `Light.tsx` and
   `picture.ts` light and the finished picture, `fuse.ts` makes one mesh of all parts that
   never move. `server/screens.ts` keeps what was on the team's computers. `ui/` has the panels
   (`floors.tsx`: building, floors, agents, models, limits; `Gpu.tsx`: GPU time; `Phone.tsx`, `Voices.tsx`) and the opening (`Opening.tsx`; its times are in `world/opening.ts`), `app/globals.css` all colors and sizes. `src/` knows nothing about it.
@@ -312,6 +312,14 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   the next hit, and `world/rally.ts` lets the ball fly exactly there, with one touch of the table. A new style needs its own
   `hits` (arm angles); look at it from close by, big heads and short arms get in the way. The feet are planted
   and step one after the other (`Feet`), the legs bend to fit; the owner did not like it when they slid along. It costs about a microsecond per frame.
+  A player asks for their next move on every frame, also while they get ready: when they did not, both missed
+  each other for good after any short pause of the page, and stood there frozen.
+- Whoever rests has something to do (December 2026: the owner found people "just randomly sitting" weird). Only the
+  real team of the floor does it: never add somebody for a game. `pastimes()` in `world/plan.ts` says what, by how
+  many rest: one reads, two or three play the board game, from four on two of them play table tennis, and after six
+  they read, play on a console or chat over a coffee. Nobody is left alone in a game, and as few as possible change
+  what they do when somebody comes or goes (`#share` in `world.ts`). In the board game everybody has a track of their
+  own at their edge of the table, because the arms of the Toys style are 30 cm long. `Race` counts only time that is shown.
 - The board on the wall (December 2026: the owner found the whiteboard "a bit silly", chose two of
   five drafts and wanted to switch between them): "Wall screen" is the default, "Split-flap board" the
   other, under "Team and settings", "The board on the wall", kept in the browser like the building. Both are in
@@ -471,7 +479,7 @@ Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
 repository) and the live screen. `npm run check` runs 163 TypeScript and 45
-Python tests, `npm --prefix office run check` 82 more.
+Python tests, `npm --prefix office run check` 87 more.
 
 The phone (December 2026) is tested with a pretend account and a pretend ElevenLabs; the free voices are real:
 downloaded, and a call held with recorded speech in Chrome on a Mac. Not tried: a real answer from Claude, a real
