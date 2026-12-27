@@ -94,7 +94,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   answers `/api/*` by importing `../src` directly, Next.js draws the page. `world/` is who
   walks where and says what, the floor plan, the games (`rally.ts`, `race.ts`) and the light of each hour (no graphics,
   tested). `scene/` draws it with three.js: `Building.tsx` the building
-  from outside, `building/` its designs (one file each, listed in `building/index.ts`), `Room.tsx` furniture, `boards.tsx` the board on the wall, `BoardGame.tsx` the game in the lounge, `people/` and
+  from outside, `building/` its designs (one file each, listed in `building/index.ts`), `Room.tsx` furniture, `boards.tsx` the board on the wall, `BoardGame.tsx` the table with the board game, `people/` and
   `Person.tsx` people, `limbs.ts` how arms and legs reach a place, `portrait.ts` their pictures in the list, `Light.tsx` and
   `picture.ts` light and the finished picture, `fuse.ts` makes one mesh of all parts that
   never move. `server/screens.ts` keeps what was on the team's computers. `ui/` has the panels
@@ -320,6 +320,8 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   they read, play on a console or chat over a coffee. Nobody is left alone in a game, and as few as possible change
   what they do when somebody comes or goes (`#share` in `world.ts`). In the board game everybody has a track of their
   own at their edge of the table, because the arms of the Toys style are 30 cm long. `Race` counts only time that is shown.
+  The game has a table and stools of its own between the lounge and the desks: it stood in the lounge first, instead of
+  the oval coffee table, and the owner wanted that one back because it makes the lounge look clean. Leave the lounge as it is.
 - The board on the wall (December 2026: the owner found the whiteboard "a bit silly", chose two of
   five drafts and wanted to switch between them): "Wall screen" is the default, "Split-flap board" the
   other, under "Team and settings", "The board on the wall", kept in the browser like the building. Both are in

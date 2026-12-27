@@ -2,13 +2,13 @@ import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import { Euler, Matrix4, Mesh, MeshPhysicalMaterial, Quaternion, Vector3, type Group } from "three";
 import { colorOf } from "../world/look.ts";
-import { GAME } from "../world/plan.ts";
+import { FURNITURE, GAME } from "../world/plan.ts";
 import { field, FIELDS, TOP } from "../world/race.ts";
 import type { World } from "../world/world.ts";
 import { LIVE } from "./fuse.ts";
 import { Ball, Box, drawn, once, paint, Rod, Turned, type Vec } from "./kit.tsx";
 
-/** The round table with the board game of those who rest. `world/race.ts` has its rules. */
+/** The round table with the board game of those who rest, and their stools. `world/race.ts` has its rules. */
 
 const INK = "#24282f";
 const CHAIRS = [0, 1, 2, 3] as const;
@@ -114,6 +114,9 @@ export function BoardGame({ world: { race, actors } }: { world: World }) {
   });
   return (
     <group position={[GAME.x, 0, GAME.z]}>
+      {FURNITURE.poufs.map((p) => (
+        <Turned key={`${p.x} ${p.z}`} at={[p.x - GAME.x, 0, p.z - GAME.z]} line={[[0.001, 0], [0.22, 0], [0.252, 0.03], [0.262, 0.2], [0.252, 0.37], [0.21, 0.41], [0.001, 0.418]]} color="#b3a692" finish="cloth" />
+      ))}
       <Rod at={[0, GAME.top - 0.034, 0]} r={GAME.r} h={0.034} color="#7b5a41" finish="wood" sides={96} />
       <Turned line={[[0.001, 0], [0.2, 0], [0.205, 0.012], [0.12, 0.03], [0.045, 0.08], [0.036, 0.24], [0.05, 0.4], [0.12, GAME.top - 0.034]]} color={INK} finish="satin" />
       <Rod at={[0, GAME.top, 0]} r={BOARD + 0.003} h={TOP - GAME.top - 0.0005} color="#1b282d" finish="satin" sides={96} />

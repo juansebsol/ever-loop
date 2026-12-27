@@ -175,30 +175,29 @@ export interface RestSpot<Kind = Rest> extends Spot {
   seat?: Seat;
 }
 
-/** The round table with the board game. */
-export const GAME = { x: -4.5, z: 1.8, r: 0.42, top: 0.48 };
+/** The round table with the board game, on the free floor between the lounge and the desks. */
+export const GAME = { x: -1.2, z: 0.45, r: 0.42, top: 0.48 };
 /** How far from its edge a player of middle size sits. */
 export const SIT = 0.4;
-/** Somebody at the table, seen from its middle: 0 is on the sofa. */
-const atGame = (around: number, seat: Seat): RestSpot<Pastime> => {
+/** Somebody at the table, seen from its middle: 0 is at the back. */
+const atGame = (around: number): RestSpot<Pastime> => {
   const far = GAME.r + SIT;
-  return { kind: "board game", seat, x: GAME.x + Math.sin(around) * far, z: GAME.z - Math.cos(around) * far, face: -around };
+  return { kind: "board game", seat: "pouf", x: GAME.x + Math.sin(around) * far, z: GAME.z - Math.cos(around) * far, face: -around };
 };
 
 /** Where people are when they have nothing to do: the places for each pastime, best ones first. */
 export const LOUNGE: Array<RestSpot<Pastime>> = [
-  atGame(0, "sofa"),
-  atGame(Math.PI, "pouf"),
-  // Not quite from the sides, so that there is a way to the sofa.
-  atGame(1.92, "pouf"),
-  atGame(-1.92, "pouf"),
+  atGame(0),
+  atGame(Math.PI),
+  atGame(Math.PI / 2),
+  atGame(-Math.PI / 2),
   { kind: "table tennis", x: -0.85, z: 4.0, face: FACE.right },
   { kind: "table tennis", x: 2.05, z: 4.0, face: FACE.left },
   { kind: "book", seat: "armchair", x: -6.75, z: 2.5, face: FACE.right },
-  { kind: "book", seat: "sofa", x: -5.36, z: 1.0, face: FACE.front },
-  { kind: "book", seat: "sofa", x: -3.64, z: 1.0, face: FACE.front },
-  { kind: "console", seat: "beanbag", x: -3.0, z: 3.5, face: -2.3 },
-  { kind: "console", seat: "beanbag", x: -5.4, z: 4.1, face: 2.8 },
+  { kind: "book", seat: "sofa", x: -5.35, z: 1.0, face: FACE.front },
+  { kind: "book", seat: "sofa", x: -3.65, z: 1.0, face: FACE.front },
+  { kind: "console", seat: "beanbag", x: -3.0, z: 3.3, face: -2.3 },
+  { kind: "console", seat: "beanbag", x: -5.2, z: 4.1, face: 2.8 },
   // They look at each other, and a bit into the room.
   { kind: "chat", x: -7.75, z: -0.55, face: 0.3 },
   { kind: "chat", x: -7.75, z: 0.35, face: Math.PI - 0.3 },
@@ -244,6 +243,7 @@ export const FURNITURE = {
   shelf: { x: 4.55, z: -5.72, w: 6.9, d: 0.4 },
   counter: { x: -8.6, z: -0.1, w: 0.6, d: 2.2 },
   sofa: { x: -4.5, z: 0.85, w: 2.9, d: 0.8 },
+  coffeeTable: { x: -4.6, z: 2.45, w: 1.3, d: 0.7 },
   game: { x: GAME.x, z: GAME.z, w: GAME.r * 2, d: GAME.r * 2 },
   // A little closer to the table than whoever sits there, because short people sit further forward.
   poufs: LOUNGE.filter((s) => s.seat === "pouf").map((s) => ({ x: s.x + Math.sin(s.face) * 0.06, z: s.z + Math.cos(s.face) * 0.06, w: 0.46, d: 0.46 })),
