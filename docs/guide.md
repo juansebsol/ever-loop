@@ -28,7 +28,8 @@ Your building in 3D, in your browser. From outside you see every floor, with
 light in the windows of those that are clocked in, and what the whole building spends.
 Click the name of a floor beside the building to go there: it opens, and the team is there as little people. You see
 who works on what (the lamp on their desk is lit), they walk over to each other to talk,
-and a click on a person or a bubble shows everything they said. Write to the team in the
+and a click on a person or a bubble shows everything they said. Whoever has nothing to do
+plays table tennis or a board game, reads, or has a coffee. Write to the team in the
 bar at the bottom. All menus of the live screen are there too. Drag to turn the room,
 scroll to get closer.
 

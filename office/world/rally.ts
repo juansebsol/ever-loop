@@ -77,7 +77,8 @@ export class Rally {
   readonly #seen: [number, number] = [-Infinity, -Infinity];
 
   /**
-   * Whoever plays asks on every frame, and whoever stops asking has left the game.
+   * Whoever stands there with a paddle asks on every frame, also while they wait, and whoever stops
+   * asking has left the game. After a pause of the page they miss each other once, and begin again.
    * `meet` says where the front of their paddle is when they hit like this.
    */
   move(side: Side, seconds: number, meet: (move: Move) => Place): Move {

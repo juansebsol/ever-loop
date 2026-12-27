@@ -160,28 +160,59 @@ function arrange(team: Team): Omit<Plan, "key"> {
     rugs.push({ ...zone.rug(people.length), of: people.every((p) => p.agent === people[0]!.agent) ? people[0]! : null });
   }
   const table = !taken.middle.length;
-  return { desks, rugs, table, ...walking([...desks.map(deskBox), ...(table ? [TABLE] : []), ...Object.values(FURNITURE)]) };
+  return { desks, rugs, table, ...walking([...desks.map(deskBox), ...(table ? [TABLE] : []), ...Object.values(FURNITURE).flat()]) };
 }
 
-export type Rest = "sofa" | "armchair" | "beanbag" | "coffee" | "table tennis" | "window" | "board" | "desk";
+/** What people do when they have nothing to do. */
+export type Pastime = "board game" | "table tennis" | "book" | "console" | "chat";
+/** That, and where the manager is while waiting. */
+export type Rest = Pastime | "coffee" | "window" | "board" | "desk";
+export type Seat = "sofa" | "armchair" | "beanbag" | "pouf";
 
-export interface RestSpot extends Spot {
-  kind: Rest;
+export interface RestSpot<Kind = Rest> extends Spot {
+  kind: Kind;
+  /** What they sit on, unless they stand. */
+  seat?: Seat;
 }
 
-/** Where people are when they have nothing to do, best places first. */
-export const LOUNGE: RestSpot[] = [
-  { kind: "sofa", x: -4.5, z: 1.0, face: FACE.front },
-  { kind: "armchair", x: -6.75, z: 2.5, face: FACE.right },
+/** The round table with the board game. */
+export const GAME = { x: -4.5, z: 1.8, r: 0.42, top: 0.48 };
+/** How far from its edge a player of middle size sits. */
+export const SIT = 0.4;
+/** Somebody at the table, seen from its middle: 0 is on the sofa. */
+const atGame = (around: number, seat: Seat): RestSpot<Pastime> => {
+  const far = GAME.r + SIT;
+  return { kind: "board game", seat, x: GAME.x + Math.sin(around) * far, z: GAME.z - Math.cos(around) * far, face: -around };
+};
+
+/** Where people are when they have nothing to do: the places for each pastime, best ones first. */
+export const LOUNGE: Array<RestSpot<Pastime>> = [
+  atGame(0, "sofa"),
+  atGame(Math.PI, "pouf"),
+  // Not quite from the sides, so that there is a way to the sofa.
+  atGame(1.92, "pouf"),
+  atGame(-1.92, "pouf"),
   { kind: "table tennis", x: -0.85, z: 4.0, face: FACE.right },
   { kind: "table tennis", x: 2.05, z: 4.0, face: FACE.left },
-  { kind: "sofa", x: -3.65, z: 1.0, face: FACE.front },
-  { kind: "coffee", x: -7.75, z: -0.55, face: FACE.left },
-  { kind: "beanbag", x: -3.0, z: 3.3, face: -2.3 },
-  { kind: "sofa", x: -5.35, z: 1.0, face: FACE.front },
-  { kind: "beanbag", x: -5.2, z: 4.1, face: 2.8 },
-  { kind: "coffee", x: -7.75, z: 0.35, face: FACE.left },
+  { kind: "book", seat: "armchair", x: -6.75, z: 2.5, face: FACE.right },
+  { kind: "book", seat: "sofa", x: -5.36, z: 1.0, face: FACE.front },
+  { kind: "book", seat: "sofa", x: -3.64, z: 1.0, face: FACE.front },
+  { kind: "console", seat: "beanbag", x: -3.0, z: 3.5, face: -2.3 },
+  { kind: "console", seat: "beanbag", x: -5.4, z: 4.1, face: 2.8 },
+  // They look at each other, and a bit into the room.
+  { kind: "chat", x: -7.75, z: -0.55, face: 0.3 },
+  { kind: "chat", x: -7.75, z: 0.35, face: Math.PI - 0.3 },
 ];
+
+/** Who does what when `n` people rest. Nobody is left alone in a game or in a chat. */
+export function pastimes(n: number, chat = true): Record<Pastime, number> {
+  const tennis = n < 4 ? 0 : 2;
+  const board = n < 2 ? 0 : Math.min(4, n - tennis);
+  const talk = chat && n - tennis - board > 2 ? 2 : 0;
+  const alone = n - tennis - board - talk;
+  const consoles = Math.min(2, Math.max(0, alone - 1));
+  return { "board game": board, "table tennis": tennis, book: alone - consoles, console: consoles, chat: talk };
+}
 
 /** The middle of the free wall, between the wood and the shelf, where the board hangs. */
 export const WALL = -1.8;
@@ -213,7 +244,9 @@ export const FURNITURE = {
   shelf: { x: 4.55, z: -5.72, w: 6.9, d: 0.4 },
   counter: { x: -8.6, z: -0.1, w: 0.6, d: 2.2 },
   sofa: { x: -4.5, z: 0.85, w: 2.9, d: 0.8 },
-  coffeeTable: { x: -4.6, z: 2.45, w: 1.3, d: 0.7 },
+  game: { x: GAME.x, z: GAME.z, w: GAME.r * 2, d: GAME.r * 2 },
+  // A little closer to the table than whoever sits there, because short people sit further forward.
+  poufs: LOUNGE.filter((s) => s.seat === "pouf").map((s) => ({ x: s.x + Math.sin(s.face) * 0.06, z: s.z + Math.cos(s.face) * 0.06, w: 0.46, d: 0.46 })),
   armchair: { x: -6.85, z: 2.5, w: 0.85, d: 0.9 },
   lamp: { x: -6.25, z: 0.75, w: 0.3, d: 0.3 },
   tennis: { x: 0.6, z: 4.0, w: 2.1, d: 1.15 },
@@ -221,7 +254,7 @@ export const FURNITURE = {
   plantBack: { x: -8.45, z: -5.45, w: 0.6, d: 0.6 },
   plantRight: { x: 8.45, z: -5.35, w: 0.6, d: 0.6 },
   plantFront: { x: 8.4, z: 5.4, w: 0.6, d: 0.6 },
-} satisfies Record<string, Box>;
+} satisfies Record<string, Box | Box[]>;
 
 const BODY = 0.2;
 const CELL = 0.25;

@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Group, Vector3 } from "three";
+import { stand } from "../scene/limbs.ts";
 import type { Figure, Style } from "../scene/people/style.ts";
-import { BLADE, Feet, hold, LEAN, meets, stand, stroke } from "../scene/tennis.ts";
+import { BLADE, Feet, hold, LEAN, meets, stroke } from "../scene/tennis.ts";
 import { FURNITURE, LOUNGE } from "../world/plan.ts";
 import { BALL, BEAT, fly, Rally, sideOf, type Move, type Place, type Side } from "../world/rally.ts";
 import type { Actor } from "../world/world.ts";
@@ -52,6 +53,12 @@ test("a game begins when two stand ready, and ends when one is called away", () 
   assert.ok(play(1, 0, 1) >= 59, "and they begin again");
   now += 60;
   assert.equal(rally.ball(now), null, "nothing hangs in the air after a pause");
+  // Another tab, or a slow moment: then no picture is drawn for a while.
+  for (const pause of [0.3, 0.45, 5, 600]) {
+    now += pause;
+    play(4 * BEAT, 0, 1);
+    assert.ok(play(5, 0, 1) >= 299, `they go on after ${pause} seconds`);
+  }
 });
 
 /** Only the joints. */

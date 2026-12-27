@@ -25,6 +25,11 @@ export interface Figure {
   mug: Group;
   paddle: Group;
   phone: Group;
+  /** In front of the chest, held with both hands. */
+  book: Group;
+  /** The page of it that is turned. */
+  page: Group;
+  console: Group;
   /** Moves the face. `t` in seconds. */
   face(t: number, mood: Mood): void;
   /** Frees the memory of the graphics chip. */

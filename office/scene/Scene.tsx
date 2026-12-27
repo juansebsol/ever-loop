@@ -146,7 +146,7 @@ export function Scene(props: SceneProps) {
             onDesk={setDesk}
           />
           {[...world.actors.values()].map((a) => (
-            <Person key={a.name} actor={a} style={PEOPLE[props.style]} rally={world.rally} chosen={a.name === chosen} call={props.call?.who !== a.name ? null : props.call.caption === null ? "listens" : "speaks"} still={props.still} onChoose={() => onChoose(a.name)} onHover={(over) => setHovered(over ? a.name : null)} />
+            <Person key={a.name} actor={a} style={PEOPLE[props.style]} world={world} chosen={a.name === chosen} call={props.call?.who !== a.name ? null : props.call.caption === null ? "listens" : "speaks"} still={props.still} onChoose={() => onChoose(a.name)} onHover={(over) => setHovered(over ? a.name : null)} />
           ))}
         </Inside>
       </Canvas>
@@ -235,7 +235,7 @@ function Inside({ stage, children }: { stage: Stage; children: ReactNode }) {
 }
 
 /** Lets time pass, and keeps names and bubbles above heads. */
-function Loop({ stage, style, insets, still, labels, onRedraw, onChange, onReady }: SceneProps & { labels: RefObject<Map<string, HTMLElement>>; onRedraw(): void }) {
+function Loop({ stage, style, insets, still, call, labels, onRedraw, onChange, onReady }: SceneProps & { labels: RefObject<Map<string, HTMLElement>>; onRedraw(): void }) {
   const shown = useRef("");
   const version = useRef(-1);
   const drawn = useRef(0);
@@ -247,6 +247,7 @@ function Loop({ stage, style, insets, still, labels, onRedraw, onChange, onReady
     // The first pictures take long, because everything is sent to the graphics chip.
     if (++drawn.current === 6) onReady();
     world.still = still;
+    world.phone = call?.who ?? null;
     stage.tick(delta);
     const now = [world.version, world.board, ...[...world.actors.values()].map((a) => `${a.name} ${a.bubble?.id} ${a.state} ${a.doing} ${a.desk?.id}`), ...[...stage.pictures.values()].map((p) => p.id)].join("|");
     if (now !== shown.current) {

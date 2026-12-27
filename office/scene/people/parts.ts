@@ -1,4 +1,4 @@
-import { CatmullRomCurve3, Color, CylinderGeometry, Group, Mesh, MeshPhysicalMaterial, RepeatWrapping, SphereGeometry, TorusGeometry, TubeGeometry, Vector3, type BufferGeometry, type Material, type Texture } from "three";
+import { CatmullRomCurve3, Color, CylinderGeometry, DoubleSide, Group, Mesh, MeshPhysicalMaterial, PlaneGeometry, RepeatWrapping, SphereGeometry, TorusGeometry, TubeGeometry, Vector3, type BufferGeometry, type Material, type Texture } from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { fuse, LIVE } from "../fuse.ts";
 import { dice, drawn, once, paint, type Vec } from "../kit.tsx";
@@ -81,9 +81,63 @@ export function finish(joints: ReturnType<typeof skeleton>, hand: Vec, face: Fig
   put(paddle, side, paint(INK), [0, BLADE.up, -BLADE.half / 2], 1, [Math.PI / 2, 0, 0]);
   put(paddle, once("p-handle of a paddle", () => new RoundedBoxGeometry(0.024, 0.06, 0.018, 3, 0.008)), paint("#b98a55"), [0, 0.032, 0]);
   put(phone, once("p-phone", () => new RoundedBoxGeometry(0.07, 0.145, 0.012, 4, 0.006)), paint(INK, "gloss"));
-  mug.visible = paddle.visible = phone.visible = false;
-  return { ...joints, mug, paddle, phone, face, letGo: fuse(joints.root, true) };
+
+  // As far in front of them as their arms are long.
+  const { torso, arms, elbows } = joints;
+  const long = Math.hypot(y, z) - elbows[1].position.y;
+  const inFront = (down: number, ahead: number) => {
+    const g = group(torso, 0, arms[1].position.y - down * long, ahead * long);
+    g.scale.setScalar(Math.min(1, long / 0.465));
+    g.rotation.x = -0.6;
+    return g;
+  };
+  const book = inFront(0.36, 0.66);
+  const half = once("p-cover", () => new RoundedBoxGeometry(BOOK.w, 0.006, BOOK.h, 2, 0.003));
+  const block = once("p-pages", () => new RoundedBoxGeometry(BOOK.w - 0.006, 0.012, BOOK.h - 0.01, 2, 0.003));
+  const paper = once("p-paper", () => new PlaneGeometry(BOOK.w - 0.008, BOOK.h - 0.012).rotateX(-Math.PI / 2).rotateY(Math.PI));
+  for (const s of [-1, 1]) {
+    const side = group(book);
+    side.rotation.z = s * BOOK.open;
+    put(side, half, paint("#7c3f38", "cloth"), [(s * BOOK.w) / 2, 0, 0]);
+    put(side, block, paint("#efe8d9"), [(s * BOOK.w) / 2, 0.008, 0]);
+    put(side, paper, print(), [(s * BOOK.w) / 2, 0.0145, 0]);
+  }
+  const page = group(book, 0, 0.012, 0);
+  put(page, paper, print(), [BOOK.w / 2, 0, 0]);
+  const console = inFront(0.45, 0.62);
+  put(console, once("p-console", () => new RoundedBoxGeometry(CONSOLE.w, 0.017, CONSOLE.h, 5, 0.008)), paint(INK, "satin"));
+  put(console, once("p-screen", () => new RoundedBoxGeometry(CONSOLE.w * 0.56, 0.002, CONSOLE.h * 0.78, 2, 0.001)), lit("#8ec7cf", 1.1), [0, 0.0085, 0]);
+  for (const s of [-1, 1]) {
+    put(console, once("p-grip", () => new RoundedBoxGeometry(0.024, 0.0185, CONSOLE.h * 1.01, 4, 0.008)), paint(s < 0 ? "#b5563f" : "#3f7683", "satin"), [s * (CONSOLE.w / 2 - 0.012), 0, 0]);
+    put(console, disc(0.0065, 0.0065, 0.006), paint("#d9d5cc", "satin"), [s * (CONSOLE.w / 2 - 0.013), 0.011, 0.014]);
+  }
+  for (const g of [mug, paddle, phone, book, console, page]) g.visible = false;
+  return { ...joints, mug, paddle, phone, book, page, console, face, letGo: fuse(joints.root, true) };
 }
+
+/** Half of an open book, and how far its halves are up from flat. */
+export const BOOK = { w: 0.128, h: 0.186, open: 0.2 };
+export const CONSOLE = { w: 0.2, h: 0.085 };
+
+/** Lines of text, too small to read. */
+const print = () =>
+  once("p-print", () => {
+    const random = dice(41);
+    const map = drawn(256, 384, (c) => {
+      c.fillStyle = "#f6f1e6";
+      c.fillRect(0, 0, 256, 384);
+      c.fillStyle = "#6d675d";
+      for (let y = 44; y < 340; y += 15) {
+        if (random() < 0.12) continue;
+        for (let x = 30, end = random() < 0.2 ? 130 : 222; x < end; ) {
+          const w = Math.min(end - x, 9 + random() * 24);
+          c.fillRect(x, y, w, 4);
+          x += w + 6;
+        }
+      }
+    });
+    return new MeshPhysicalMaterial({ map, roughness: 0.95, side: DoubleSide });
+  });
 
 export const sphere = (r = 1) => once(`p-ball ${r}`, () => new SphereGeometry(r, 36, 26));
 /** The upper half of a ball. */

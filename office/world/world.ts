@@ -1,5 +1,6 @@
 import type { Kind } from "../server/types.ts";
-import { BOARD, DOOR, LOUNGE, planFor, STROLL, type Desk, type Plan, type Point, type Rest, type Spot } from "./plan.ts";
+import { BOARD, DOOR, LOUNGE, pastimes, planFor, STROLL, type Desk, type Pastime, type Plan, type Point, type Rest, type RestSpot, type Spot } from "./plan.ts";
+import { Race } from "./race.ts";
 import { Rally } from "./rally.ts";
 
 /**
@@ -36,6 +37,8 @@ export interface Actor extends Spot, Kind {
   path: Point[];
   goal: Goal | null;
   desk: Desk | null;
+  /** Where they do something else, while there is no work for them. */
+  rest: RestSpot<Pastime> | null;
   /** Until when the manager stays where it is while waiting. */
   restUntil: number;
 }
@@ -54,6 +57,8 @@ interface Active extends Talk {
 }
 
 const WALK = 1.9;
+/** The places at the board game. */
+const GAMERS = LOUNGE.filter((s) => s.kind === "board game");
 const same = (a: Spot | null, b: Spot | null) => a !== null && b !== null && a.x === b.x && a.z === b.z;
 
 export class World {
@@ -66,8 +71,11 @@ export class World {
   version = 0;
   /** The id of what the manager told everyone last. It is on the board. */
   board: string | null = null;
-  /** The game of those who have nothing to do. */
+  /** The games of those who have nothing to do. */
   readonly rally = new Rally();
+  readonly race: Race;
+  /** Who is on the phone with the owner. They need a hand for it, so they do not play. */
+  phone: string | null = null;
   /** How fast time passes. */
   pace = 1;
   /** Places instead of walks, for people who prefer less motion. */
@@ -80,6 +88,7 @@ export class World {
 
   constructor(random: () => number = Math.random, plan = planFor([])) {
     this.#random = random;
+    this.race = new Race(random);
     this.plan = plan;
   }
 
@@ -123,11 +132,12 @@ export class World {
           if (p.state === "done") a.desk = null;
         }
       } else if (placed || p.state !== "done" || !this.away.has(p.name)) {
-        this.actors.set(p.name, { ...DOOR.outside, ...p, pose: "stand", bubble: null, path: [], goal: null, desk: null, restUntil: 0 });
+        this.actors.set(p.name, { ...DOOR.outside, ...p, pose: "stand", bubble: null, path: [], goal: null, desk: null, rest: null, restUntil: 0 });
         this.away.delete(p.name);
         this.version++;
       }
     }
+    this.#share();
     if (!placed && !this.still) return;
     if (placed) this.hush();
     // Those at work choose their desks before the others look for a place to rest.
@@ -157,6 +167,17 @@ export class World {
         this.#turn(a, goal.face, dt);
       }
     }
+    this.race.tick(this.still ? 0 : Math.min(seconds, 0.1), GAMERS.map((s) => {
+      const a = [...this.actors.values()].find((x) => same(x, s));
+      return a ? { name: a.name, plays: a.pose === "board game" && a.name !== this.phone } : null;
+    }));
+  }
+
+  /** Whether it is their turn to say something over a coffee. */
+  chats(a: Actor, seconds: number): boolean {
+    const other = [...this.actors.values()].find((x) => x !== a && x.pose === "chat");
+    // Some have more to say than others.
+    return other !== undefined && (Math.sin(seconds * 0.9) + 0.5 * Math.sin(seconds * 0.37) > 0) === (a.z < other.z);
   }
 
   #remove(name: string): void {
@@ -188,11 +209,26 @@ export class World {
       a.restUntil = this.#now + 18 + this.#random() * 14;
       return { ...spot, pose: kind };
     }
-    const now = a.goal && LOUNGE.find((s) => same(s, a.goal));
-    const place = now ?? LOUNGE.find((s) => !this.#taken(s, a));
-    if (!place) return { ...DOOR.outside, pose: "stand", leaves: true };
-    const { kind, ...spot } = place;
-    return { ...spot, pose: kind };
+    if (!a.rest) return { ...DOOR.outside, pose: "stand", leaves: true };
+    const { x, z, face, kind } = a.rest;
+    return { x, z, face, pose: kind };
+  }
+
+  /** Finds something to do for those who rest. As few as possible change what they do. */
+  #share(): void {
+    const all = [...this.actors.values()];
+    const resting = this.#wanted.map((p) => this.actors.get(p.name)).filter((a) => a?.state === "done") as Actor[];
+    for (const a of all) if (a.state !== "done") a.rest = null;
+    const chat = !all.some((a) => a.state !== "done" && LOUNGE.some((s) => s.kind === "chat" && same(a.goal, s)));
+    const many = pastimes(Math.min(resting.length, LOUNGE.length), chat);
+    const open: Array<RestSpot<Pastime>> = [];
+    for (const [kind, n] of Object.entries(many) as Array<[Pastime, number]>) {
+      const there = resting.filter((a) => a.rest?.kind === kind);
+      for (const a of there.slice(n)) a.rest = null;
+      const free = LOUNGE.filter((s) => s.kind === kind && !there.some((a) => a.rest === s));
+      open.push(...free.slice(0, Math.max(0, n - there.length)));
+    }
+    for (const a of resting) a.rest ??= open.shift() ?? null;
   }
 
   #taken(spot: Spot, by: Actor): boolean {

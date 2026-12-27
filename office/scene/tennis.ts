@@ -1,7 +1,8 @@
-import { Euler, Quaternion, Vector3 } from "three";
+import { Euler, Quaternion, Vector3, type Object3D } from "three";
 import type { Point } from "../world/plan.ts";
 import { BALL, type Move, type Place } from "../world/rally.ts";
 import type { Actor } from "../world/world.ts";
+import { bend, near, stand, type Pair } from "./limbs.ts";
 import type { Figure, Style } from "./people/style.ts";
 
 /** How a player's body follows the game of `world/rally.ts`. */
@@ -32,22 +33,6 @@ export function stroke({ hip, hits: [arm, elbow] }: Style, { swing, across, high
     back: above ? 0.12 : 0,
   };
 }
-
-/** A point beside and in front of their place, as they see it. */
-function near(a: Actor, side: number, ahead: number): Point {
-  const [sin, cos] = [Math.sin(a.face), Math.cos(a.face)];
-  return { x: a.x + cos * side + sin * ahead, z: a.z - sin * side + cos * ahead };
-}
-
-/** Puts them beside and behind their place. */
-export function stand(f: Figure, a: Actor, side: number, back: number): void {
-  const { x, z } = near(a, side, -back);
-  f.root.position.set(x, 0, z);
-  f.root.rotation.y = a.face;
-}
-
-type Pair = [number, number];
-const limit = (n: number, most = 1) => Math.min(most, Math.max(-most, n));
 
 /** Seconds for one step, and how high the foot goes at most. */
 const STEP = { time: 0.24, high: 0.05 };
@@ -99,11 +84,7 @@ export class Feet {
       const x = cos * rx - sin * rz - f.legs[i].position.x;
       const y = (step?.foot === i ? up / size : 0) - f.body.position.y;
       const z = sin * rx + cos * rz;
-      const bend = Math.acos(limit((x * x + y * y + z * z - thigh ** 2 - shin ** 2) / (2 * thigh * shin)));
-      const [down, behind] = [thigh + shin * Math.cos(bend), shin * Math.sin(bend)];
-      knee[i] = bend;
-      apart[i] = Math.asin(limit(x / down));
-      leg[i] = Math.atan2(-behind, down * Math.cos(apart[i])) - Math.atan2(z, -y);
+      [leg[i], apart[i], knee[i]] = bend(x, y, z, thigh, shin);
     }
     return { leg, knee, apart };
   }
@@ -118,8 +99,10 @@ export function hold({ paddle }: Figure, { hits: [arm, elbow] }: Style, spread: 
 
 const front = new Vector3();
 
-/** Where the ball touches the paddle in this move. It bends the joints, so set them again afterwards. */
+/** Where the ball touches the paddle in this move. They only try it, so afterwards they stand as before. */
 export function meets(f: Figure, style: Style, spread: number, a: Actor, move: Move): Place {
+  const joints: Object3D[] = [f.paddle, f.elbows[1], f.arms[1], f.torso, f.body, f.root];
+  const before = joints.map((j) => [j.position.clone(), j.rotation.clone(), j.scale.y] as const);
   const { arm, elbow, twist, lift, side, back } = stroke(style, move);
   stand(f, a, side, back);
   f.body.position.y = style.hip + lift;
@@ -129,9 +112,13 @@ export function meets(f: Figure, style: Style, spread: number, a: Actor, move: M
   f.arms[1].rotation.set(arm, 0, spread);
   f.elbows[1].rotation.x = elbow;
   front.set(0, BLADE.up, BLADE.half + BALL);
-  for (const joint of [f.paddle, f.elbows[1], f.arms[1], f.torso, f.body, f.root]) {
+  joints.forEach((joint, i) => {
     joint.updateMatrix();
     front.applyMatrix4(joint.matrix);
-  }
+    const [position, rotation, high] = before[i]!;
+    joint.position.copy(position);
+    joint.rotation.copy(rotation);
+    joint.scale.y = high;
+  });
   return { x: front.x, y: front.y, z: front.z };
 }

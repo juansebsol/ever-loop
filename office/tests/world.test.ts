@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DOOR, LOUNGE, MAX_DESKS, planFor, STROLL, type Point, type Team } from "../world/plan.ts";
+import { DOOR, LOUNGE, MAX_DESKS, pastimes, planFor, STROLL, type Point, type Team } from "../world/plan.ts";
 import { ENDS, openingAt, SEEN } from "../world/opening.ts";
 import { Stage, teamOf } from "../world/stage.ts";
 import { World, type Wanted } from "../world/world.ts";
@@ -131,6 +131,33 @@ test("nobody is in two conversations at once, and all of them are held in order"
   });
   assert.deepEqual(heard, ["task Developer 1", "task Developer 2", "task Developer 3", "report Developer 1", "report Developer 2", "report Developer 3"]);
   assert.equal(w.talks, 0);
+});
+
+test("whoever rests has something to do, nobody is added for it, and nobody is left alone in a game", () => {
+  const team = (n: number, busy: number[] = []) => Array.from({ length: n }, (_, i): Wanted => (i ? { ...DEVELOPER, name: `Developer ${i}`, state: busy.includes(i) ? "working" : "done" } : { ...MANAGER, state: busy.includes(0) ? "working" : "done" }));
+  const doing = (w: World) => [...w.actors.values()].reduce<Record<string, number>>((all, a) => ({ ...all, [a.pose]: (all[a.pose] ?? 0) + 1 }), {});
+  for (let n = 1; n <= LOUNGE.length; n++) {
+    const w = office();
+    w.want(team(n), true);
+    assert.equal(w.actors.size, n);
+    const all = doing(w);
+    assert.deepEqual(all, Object.fromEntries(Object.entries(pastimes(n)).filter(([, many]) => many)));
+    for (const together of ["board game", "table tennis", "chat"]) assert.notEqual(all[together], 1, `${n} people: ${together}`);
+  }
+  // Four rest. One table tennis player gets work: the other one goes over to the board game.
+  const w = office();
+  w.want(team(4), true);
+  assert.deepEqual(doing(w), { "board game": 2, "table tennis": 2 });
+  const player = [...w.actors.values()].find((a) => a.pose === "table tennis")!;
+  const stays = [...w.actors.values()].filter((a) => a.pose === "board game").map((a) => [a, a.x, a.z] as const);
+  const number = player.role === "manager" ? 0 : Number(player.name.slice(-1));
+  w.want(team(4, [number]));
+  run(w, 14);
+  assert.deepEqual(doing(w), { "board game": 3, type: 1 });
+  for (const [a, x, z] of stays) assert.deepEqual([a.x, a.z], [x, z], "the others stay where they are");
+  w.want(team(4));
+  run(w, 14);
+  assert.deepEqual(doing(w), { "board game": 2, "table tennis": 2 });
 });
 
 test("when the lounge is full, the others go home, and come back for new work", () => {
