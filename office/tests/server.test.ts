@@ -7,6 +7,7 @@ import { test, type TestContext } from "node:test";
 import { PLACES } from "../../src/cli/live/menu.ts";
 import { loadProject } from "../../src/config/load.ts";
 import { provision } from "../../src/anthropic/provision.ts";
+import { keepSetting } from "../../src/env.ts";
 import { paths } from "../../src/paths.ts";
 import { changeAgent, readFloor } from "../../src/floors.ts";
 import { addRule, listRules } from "../../src/rules.ts";
@@ -15,9 +16,9 @@ import { fakeClient, fakeSession } from "../../tests/fake-client.ts";
 import { comeBack, fakeGoogle, KEY_FILE } from "../../tests/fake-google.ts";
 import { copyWorkspace, writeSkill } from "../../tests/helpers.ts";
 import { handler } from "../server/http.ts";
-import { Office } from "../server/office.ts";
+import { Office, type OfficeOptions } from "../server/office.ts";
 import type { Action } from "../server/actions.ts";
-import type { GpuInfo, OfficeState } from "../server/types.ts";
+import type { AccountRow, GpuInfo, OfficeState } from "../server/types.ts";
 
 const MINE = { managed_by: "everloop", everloop_topic: "video-upscaling" };
 const now = () => new Date().toISOString();
@@ -30,7 +31,7 @@ interface Answer {
 }
 
 /** The office of a copied workspace, with a team in a pretend account. The limits are $10 a session and $10 a day. */
-async function office(t: TestContext) {
+async function office(t: TestContext, more: Partial<OfficeOptions> = {}) {
   const p = paths(copyWorkspace({ harness: false }));
   const f = fakeClient();
   await provision({ client: f.client, paths: p, project: loadProject(p, "video-upscaling") });
@@ -38,7 +39,7 @@ async function office(t: TestContext) {
   f.calls.length = 0;
   const commands: string[][] = [];
   const g = fakeGoogle();
-  const o = new Office({ client: f.client, paths: p, command: async (argv) => void commands.push(argv), openPath: () => {}, fetcher: g.fetcher });
+  const o = new Office({ client: f.client, paths: p, command: async (argv) => void commands.push(argv), openPath: () => {}, fetcher: g.fetcher, ...more });
   const server = createServer();
   const port = () => (server.address() as AddressInfo).port;
   server.on("request", handler({ office: o, port, page: (_, res) => res.end("the page") }));
@@ -177,10 +178,58 @@ test("a preview without a key says how to get one, and sends nothing", async (t)
   t.after(() => before === undefined || (process.env.EVERLOOP_VERCEL_TOKEN = before));
   const { act, ask } = await office(t);
   await act({ action: "new-build", name: "bakery", goal: "A small website for a bakery.", askFirst: false });
-  const { key, state, keyName } = (await ask("/api/list?name=preview&of=bakery")).body;
-  assert.deepEqual([key, state, keyName], [false, "none", "EVERLOOP_VERCEL_TOKEN"]);
-  assert.match((await act({ action: "preview", build: "bakery" })).body.error, /key from Vercel/);
+  const { key, state } = (await ask("/api/list?name=preview&of=bakery")).body;
+  assert.deepEqual([key, state], [false, "none"]);
+  assert.match((await act({ action: "preview", build: "bakery" })).body.error, /key from Vercel \(choose "Settings › Accounts"\)/);
   assert.match((await act({ action: "open-preview", build: "bakery" })).body.error, /no preview of this build yet/);
+});
+
+test("keys are entered in the office: tried first, kept on this computer, and never shown again", async (t) => {
+  const names = ["EVERLOOP_ANTHROPIC_KEY", "EVERLOOP_VERCEL_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"];
+  const before = names.map((name) => [name, process.env[name]] as const);
+  for (const name of names) delete process.env[name];
+  const second = fakeClient();
+  const services = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    const good = JSON.stringify([...new Headers(init?.headers)]).includes("good-key");
+    return new Response(JSON.stringify(good ? { id: "agent_manager", teams: [], projects: [] } : { type: "error", error: { type: "authentication_error", message: "no" } }), { status: good ? 200 : 401, headers: { "content-type": "application/json", host: url.host } });
+  }) as typeof fetch;
+  const { p, o, ask, act } = await office(t, { fetcher: services, connect: () => second.client, signIn: [process.execPath, "-e", ""] });
+  t.after(() => {
+    for (const [name, value] of before) {
+      keepSetting(p.root, name, null);
+      if (value !== undefined) process.env[name] = value;
+    }
+  });
+  const file = () => readFileSync(join(p.root, ".env"), "utf8");
+  const one = async (of: string) => (await ask(`/api/list?name=account&of=${of}`)).body;
+
+  const list = (await ask("/api/list?name=accounts")).body as AccountRow[];
+  assert.deepEqual(list.map((a) => a.title), ["Anthropic", "GitHub", "Vercel", "Google", "ElevenLabs"]);
+  assert.equal(list[2]!.how, null);
+  assert.equal((await one("vercel")).state, "none");
+
+  assert.match((await act({ action: "account-key", of: "vercel", key: "wrong-key" })).body.error, /did not accept the key/);
+  assert.equal((await one("vercel")).state, "none");
+  assert.match((await act({ action: "account-key", of: "vercel", key: "good-key\nEVERLOOP_HOME=/" })).body.error, /That is not a key/);
+  assert.match((await act({ action: "account-key", of: "vercel", key: "good-key" })).body.said, /saved on this computer/);
+  assert.match(file(), /^EVERLOOP_VERCEL_TOKEN=good-key$/m);
+  const works = await one("vercel");
+  assert.deepEqual([works.state, works.own], ["works", true]);
+  const rows = (await ask("/api/list?name=accounts")).body;
+  for (const seen of [works, rows, await ask("/api/state")]) assert.doesNotMatch(JSON.stringify(seen), /good-key/);
+  assert.equal((await ask("/api/do", { method: "POST", headers: { Origin: "https://evil.example", "X-EverLoop": "office" }, body: JSON.stringify({ action: "account-forget", of: "vercel" }) })).status, 403);
+
+  // Another key for Anthropic counts at once, for everything the office does.
+  assert.match((await act({ action: "account-key", of: "anthropic", key: "wrong-key" })).body.error, /did not accept it/);
+  assert.notEqual(o.client, second.client);
+  await act({ action: "account-key", of: "anthropic", key: "good-key" });
+  assert.equal(o.client, second.client);
+  // Signing in with the browser takes its place.
+  assert.match((await act({ action: "account-sign-in" })).body.said, /signed in/);
+  assert.doesNotMatch(file(), /ANTHROPIC/);
+  await act({ action: "account-forget", of: "vercel" });
+  assert.equal((await one("vercel")).state, "none");
 });
 
 test("starting keeps to the limits", async (t) => {
@@ -390,8 +439,8 @@ test("errors name places in the menus, not commands to type", async (t) => {
 });
 
 test("everything the CLI can do has its place here", () => {
-  const code = ["Panel.tsx", "builds.tsx", "floors.tsx", "skills.tsx"].map((file) => readFileSync(join(import.meta.dirname, "../ui", file), "utf8")).join("");
-  // `build` is the menu itself, `results` shows the experiments, and the offline demo needs no office.
-  const elsewhere = ["build", "results", "demo"];
+  const code = ["Panel.tsx", "settings.tsx", "builds.tsx", "floors.tsx", "skills.tsx"].map((file) => readFileSync(join(import.meta.dirname, "../ui", file), "utf8")).join("");
+  // `build` is the menu itself, `floors` the building, `results` shows the experiments, and the offline demo runs in a terminal.
+  const elsewhere = ["build", "floors", "results", "demo"];
   assert.deepEqual(Object.keys(PLACES).filter((key) => !elsewhere.includes(key) && !code.includes(`PLACES.${key}.`) && !code.includes(`PLACES["${key}"]`)), []);
 });

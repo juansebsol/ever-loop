@@ -12,7 +12,7 @@ import { provision } from "../src/anthropic/provision.ts";
 import { raiseCap, stopSession, wrapUpRunning } from "../src/anthropic/sessions.ts";
 import { Activity, describeStep, digest } from "../src/cli/live/activity.ts";
 import { inShort, LiveScreen, parseUsd } from "../src/cli/live/app.ts";
-import { inMenu, MENUS, PLACES, type Place } from "../src/cli/live/menu.ts";
+import { inMenu, MENUS, PLACES, TYPED_ONLY, type Place } from "../src/cli/live/menu.ts";
 import type { Key, Terminal } from "../src/cli/live/terminal.ts";
 import { clean, clip, fold, markdown, width, wrap } from "../src/cli/live/text.ts";
 import { latest, moneyLastsMs, renderHome } from "../src/cli/live/view.ts";
@@ -128,14 +128,14 @@ async function screen(t: TestContext, status: "running" | "idle", prepare: (p: P
 }
 
 test("every command is in the menus", async (t) => {
-  assert.deepEqual(Object.keys(COMMANDS).filter((name) => !(name in PLACES)), []);
+  assert.deepEqual(Object.keys(COMMANDS).filter((name) => !(name in PLACES)), TYPED_ONLY);
   const screens = { running: await screen(t, "running"), idle: await screen(t, "idle") };
   const seen: Record<string, string> = {};
   /** Open a menu and the ones in it, and come back. */
   const visit = async (terminal: FakeTerminal, path: string[]) => {
     const key = path.join(" › ");
     seen[key] = `${seen[key] ?? ""}${terminal.text}\n`;
-    const inside = terminal.text.split("\n").map((l) => l.replace(/^ ❯? */, "").trimEnd());
+    const inside = terminal.text.split("\n").map((l) => l.replace(/^ ❯? */, "").trimEnd().split(/ {2,}/)[0]);
     for (const menu of Object.values(MENUS).filter((m) => !path.includes(m) && inside.some((l) => l === m))) {
       await terminal.choose(menu);
       await visit(terminal, [...path, menu]);
@@ -148,7 +148,7 @@ test("every command is in the menus", async (t) => {
   await visit(screens.idle.terminal, []);
   // Each agent has its own menu.
   const { terminal: agent } = await screen(t, "idle");
-  for (const step of [MENUS.team, "Floors", "Research", "Its team", "Researcher"]) await agent.choose(step);
+  for (const step of [MENUS.settings, "Floors", "Research", "Its team", "Researcher"]) await agent.choose(step);
   await agent.sees(/Thinking/);
   seen[PLACES.skills.menu] = agent.text;
 
@@ -205,7 +205,7 @@ test("updates are listed with their headline and open in full", async (t) => {
   await terminal.sees(/Developer to Manager\n +Skipping unchanged areas saved no work\n +Real video changes almost everywhere\./);
   await terminal.choose("Read");
   await terminal.sees(/^ Read · video-upscaling/m);
-  await terminal.choose("The updates");
+  await terminal.choose("Updates");
   await terminal.sees(/❯ .*Developer to Manager +Skipping unchanged areas saved no work/);
   assert.match(terminal.text, /Manager +EXP-0004 looks promising\./);
 
@@ -217,7 +217,7 @@ test("updates are listed with their headline and open in full", async (t) => {
   terminal.press("escape");
   await terminal.sees(/❯ .*Developer to Manager/);
   terminal.press("escape");
-  await terminal.sees(/❯ The updates/);
+  await terminal.sees(/❯ Updates/);
 });
 
 test("raising the cap asks for the amount and a yes", async (t) => {
@@ -568,7 +568,7 @@ test("a build is described in one go and made without asking, once the amount is
 
 test("the owner's rules are read, added and removed in the live screen", async (t) => {
   const { p, terminal, opened } = await screen(t, "idle");
-  await terminal.choose("Team and settings");
+  await terminal.choose("Settings");
   await terminal.choose("Rules for the team");
   await terminal.sees(/Your rules for the manager[\s\S]*You have not set any/);
   for (const name of ["Manager", "Researcher", "Designer", "Developer", "Tester"]) assert.match(terminal.text, new RegExp(` ${name} +No rules of yours yet`));
@@ -666,7 +666,7 @@ test("two teams work at once: the other one is named, and can be shown or joined
 
 test("floors: add one, hire somebody with a model and its price, and see who is clocked in", async (t) => {
   const { p, f, terminal } = await screen(t, "running");
-  await terminal.choose("Team and settings");
+  await terminal.choose("Settings");
   await terminal.choose("Floors");
   await terminal.sees(/❯ Websites +clocked out/);
   assert.match(terminal.text, /Research +clocked in: video-upscaling · \$3\.00 this month/);
@@ -712,7 +712,7 @@ test("skills are turned on and off for one agent, in its own menu", async (t) =>
     writeSkill(root, "house-style", "Whenever you write a text that customers will read");
     writeSkill(root, "charts", "Whenever numbers become a picture", { "draw.py": "print(1)" });
   });
-  await terminal.choose("Team and settings");
+  await terminal.choose("Settings");
   assert.doesNotMatch(terminal.text, /Skills/, "there is one place for them");
   await terminal.choose("Floors");
   await terminal.choose("Research");
@@ -738,9 +738,10 @@ test("the daily limit is set in one place, asks before it goes up, and is named 
   const { p, terminal } = await screen(t, "idle");
   const now = () => [readLimits(p).dailyUsd, readLimits(p).sessionUsd];
   assert.doesNotMatch(terminal.text, /daily limit reached/);
-  await terminal.choose("Team and settings");
-  assert.match(terminal.text, /Spending limits +\$10 a day/);
-  await terminal.choose("Spending limits");
+  await terminal.choose("Settings");
+  assert.match(terminal.text, /Spending +\$10 a day/);
+  await terminal.choose("Spending");
+  await terminal.choose("Limits");
   await terminal.choose("For a day");
   await terminal.choose("$60");
   await terminal.sees(/Allow up to \$60 for a day, instead of \$10\?/);
@@ -750,7 +751,7 @@ test("the daily limit is set in one place, asks before it goes up, and is named 
   await terminal.sees(/Saved: \$60 for a day/);
   assert.deepEqual(now(), [60, 10]);
   // Less than one session may have: that follows. $3 were spent today.
-  await terminal.choose("Spending limits");
+  await terminal.choose("Limits");
   await terminal.choose("For a day");
   await terminal.choose("Another amount");
   terminal.type("3");
@@ -764,9 +765,11 @@ test("while a build runs, the research menu stays with the topic, and the sessio
   const { f, p, terminal, commands } = await screen(t, "idle", plannedBuild);
   const build = f.sessions.find((s: any) => s.id === "sesn_build") as any;
   build.status = "running";
-  await terminal.choose("Team and settings"); // an update reads everything again at once
-  await terminal.choose("Set up or update the team");
+  await terminal.choose("Settings"); // an update reads everything again at once
+  await terminal.choose("Tools");
+  await terminal.choose("Update the team");
   await terminal.sees(/printed by provision/);
+  terminal.press("escape");
   terminal.press("escape");
   terminal.press("escape");
   await terminal.sees(/EverLoop · bakery-site/);
@@ -794,19 +797,21 @@ test("while a build runs, the research menu stays with the topic, and the sessio
 test("commands open as pages, and their hints name the menus", async (t) => {
   const { terminal, commands, answers } = await screen(t, "idle");
   answers.costs = ["\x1b[1mSpending\x1b[22m so far\x1b[2J, next: everloop provision video-upscaling", 0];
-  await terminal.choose("Team and settings");
-  await terminal.choose("Spending per session");
-  await terminal.sees(/Spending so far, next: "Team and settings › Set up or update the team"/);
+  await terminal.choose("Settings");
+  await terminal.choose("Spending");
+  await terminal.choose("Sessions");
+  await terminal.sees(/Spending so far, next: "Settings › Tools › Update the team"/);
   assert.deepEqual(commands, [["costs", "video-upscaling"]]);
   terminal.press("escape");
-  await terminal.sees(/❯ Spending per session/);
+  await terminal.sees(/❯ Sessions/);
+  terminal.press("escape");
 
   answers.pause = ["\x1b[31merror\x1b[39m that is not possible (run: everloop status)", 1];
   await terminal.choose("Automatic sessions");
   await terminal.choose("Pause this topic");
-  await terminal.sees(/That is not possible \(choose "Team and settings › More tools › Overview of team and sessions"\)/);
+  await terminal.sees(/That is not possible \(choose "Settings › Tools › Overview of team and sessions"\)/);
 
-  await terminal.choose("Turn on automatic sessions");
+  await terminal.choose("Turn them on");
   await terminal.sees(/switched off in topics\/video-upscaling\/everloop\.yaml/);
   assert.ok(!commands.some((argv) => argv.includes("--apply")));
 });
@@ -952,11 +957,11 @@ test("command output fits the page and names the menus", async () => {
   assert.ok(lines.every((l) => width(l) <= 40), lines.join("\n"));
 
   const topics = ["battery-life", "video-upscaling"];
-  assert.equal(inMenu("(run: everloop provision battery-life)", topics), '(choose "Team and settings › Set up or update the team")');
+  assert.equal(inMenu("(run: everloop provision battery-life)", topics), '(choose "Settings › Tools › Update the team")');
   assert.equal(inMenu("`npm run everloop -- continue video-upscaling --add 10`", topics), '"Continue a session"');
   assert.equal(inMenu("Approve it: `everloop build approve bakery-site --cap 15`", [...topics, "bakery-site"]), 'Approve it: "Builds"');
   assert.equal(inMenu('then run "everloop explore" (billed)', topics), 'then choose "Start something › Explore new ideas" (billed)');
-  assert.equal(inMenu("  2. \x1b[1meverloop doctor\x1b[22m", topics), '  2. \x1b[1m"Team and settings › Check that everything works"\x1b[22m');
+  assert.equal(inMenu("  2. \x1b[1meverloop doctor\x1b[22m", topics), '  2. \x1b[1m"Settings › Tools › Check that everything works"\x1b[22m');
   assert.equal(inMenu("EverLoop doctor, everloop-video-upscaling-manager", topics), "EverLoop doctor, everloop-video-upscaling-manager");
 });
 
@@ -983,7 +988,7 @@ test("a preview of a build says what is missing before anything is sent", async 
   await terminal.choose("Builds");
   await terminal.choose("bakery-site");
   await terminal.sees(/One page that shows/);
-  await terminal.choose("Preview it in the browser");
+  await terminal.choose("Website preview");
   await terminal.sees(/Previews need a key from Vercel/);
   assert.deepEqual(opened, []);
 });
@@ -1009,7 +1014,7 @@ test("a preview that is closed to others is opened to anyone only after a yes", 
   });
   const choosePreview = async () => {
     await terminal.sees(/One page that shows/);
-    await terminal.choose("Preview it in the browser");
+    await terminal.choose("Website preview");
   };
   await terminal.choose("Builds");
   await terminal.choose("bakery-site");
@@ -1029,7 +1034,7 @@ test("a preview that is closed to others is opened to anyone only after a yes", 
 test("Google is connected step by step from the menu, and tried out", async (t) => {
   const g = fakeGoogle();
   const { terminal, opened, p } = await screen(t, "idle", undefined, g.fetcher);
-  await terminal.choose(MENUS.team);
+  await terminal.choose(MENUS.settings);
   await terminal.choose("GPU time");
   await terminal.sees(/Step 1 of 4/);
   await terminal.choose("Open Google's page");

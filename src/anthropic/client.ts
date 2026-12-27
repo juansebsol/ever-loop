@@ -3,20 +3,25 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 
+/** A key the owner entered under "Accounts". It is in the git-ignored .env file and nowhere else. */
+export const ANTHROPIC_KEY = "EVERLOOP_ANTHROPIC_KEY";
+
 /**
- * EverLoop never stores credentials. The official SDK resolves them in this
- * order: ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, the active `ant auth login`
- * profile, workload identity federation. `credentialHint()` only reports
- * which source is likely to be used; a real API call (`everloop doctor`)
- * confirms it works.
+ * A key entered in EverLoop counts first. Without one, the official SDK finds
+ * the credentials, in this order: ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, the
+ * active `ant auth login` profile, workload identity federation.
+ * `credentialHint()` only reports which source is likely to be used; a real API
+ * call (`everloop doctor`) confirms it works.
  */
 export function createClient(): Anthropic {
-  return new Anthropic({ maxRetries: 4 });
+  const apiKey = process.env[ANTHROPIC_KEY];
+  return new Anthropic({ maxRetries: 4, ...(apiKey && { apiKey }) });
 }
 
-export type CredentialSource = "ANTHROPIC_API_KEY" | "ANTHROPIC_AUTH_TOKEN" | "ant profile" | "workload identity" | "none found";
+export type CredentialSource = typeof ANTHROPIC_KEY | "ANTHROPIC_API_KEY" | "ANTHROPIC_AUTH_TOKEN" | "ant profile" | "workload identity" | "none found";
 
 export function credentialHint(): CredentialSource {
+  if (process.env[ANTHROPIC_KEY]) return ANTHROPIC_KEY;
   if (process.env.ANTHROPIC_API_KEY) return "ANTHROPIC_API_KEY";
   if (process.env.ANTHROPIC_AUTH_TOKEN) return "ANTHROPIC_AUTH_TOKEN";
   const configDir = process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config");
@@ -34,7 +39,7 @@ export function sessionUrl(sessionId: string): string {
 export function describeApiError(e: unknown): string {
   if (e instanceof Anthropic.APIError) {
     const status = e.status ?? "network";
-    if (e instanceof Anthropic.AuthenticationError) return `authentication failed (${status}): run \`ant auth login\` or set ANTHROPIC_API_KEY`;
+    if (e instanceof Anthropic.AuthenticationError) return `authentication failed (${status}): sign in again or enter a new key (run: everloop login)`;
     if (e instanceof Anthropic.PermissionDeniedError) return `permission denied (${status}): ${e.message}`;
     if (e instanceof Anthropic.NotFoundError) return `not found (${status}): ${e.message}`;
     if (e instanceof Anthropic.RateLimitError) return `rate limited (${status}); try again shortly`;

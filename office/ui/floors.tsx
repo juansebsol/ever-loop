@@ -1,17 +1,17 @@
-import { Building2, DollarSign, Plus, SlidersHorizontal, Tags } from "lucide-react";
+import { BookMarked, Building2, CircleDollarSign, DoorClosed, Phone, Plus, SlidersHorizontal, Tags } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { EFFORT_NOTES, MODEL_NOTES, MODEL_PRICES, modelTitle } from "../../src/anthropic/pricing.ts";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
 import type { Action } from "../server/actions.ts";
-import type { Ability, AgentInfo, BuildingInfo, FloorInfo, Role, Work } from "../server/types.ts";
-import { BOARDS, DESIGNS, STYLES } from "../world/designs.ts";
+import type { Ability, AgentInfo, BuildingInfo, FloorInfo, Role } from "../server/types.ts";
 import { readList } from "./api.ts";
 import { Item, Loaded, Menu, Portrait, usd, usdShort, useLoaded } from "./bits.tsx";
 import { useOffice } from "./context.ts";
+import { useLine } from "./line.ts";
 import { SkillsField } from "./skills.tsx";
-import { Amounts, Choices, Confirm, dollars, Field, LEAST, SendButton, TextField, useAmount } from "./forms.tsx";
+import { Choices, Confirm, dollars, Field, LEAST, SendButton, TextField } from "./forms.tsx";
 
-/** The building: its floors, who works there, what they cost, and all their settings. */
+/** The building: its floors, who works there, what they cost, and what is set on one floor. */
 
 type Hire = Extract<Action, { action: "hire" }>;
 type Model = Hire["model"];
@@ -28,12 +28,6 @@ export const ROLE_JOBS: Record<Role, string> = {
   designer: "Decides how things look, read and feel",
   developer: "Writes and runs the code",
   tester: "Tries out what was made, and finds what is wrong",
-};
-
-export const WORK_TEXT: Record<Work, string> = {
-  software: "Websites, apps and tools",
-  research: "Research topics, and new ideas",
-  anything: "Any job you describe",
 };
 
 const CAN: Record<Ability, string> = { web: "Search the web", files: "Write files", programs: "Run programs" };
@@ -114,13 +108,31 @@ function Meter({ when, until, spent, aside, limit }: { when: string; until: stri
   );
 }
 
+/** The two limits of the building, with what is left. */
+export const Meters = ({ building: b }: { building: BuildingInfo }) => (
+  <>
+    <Meter when="Today" until="midnight" spent={b.todayUsd} aside={b.runningUsd + b.scheduledTodayUsd} limit={b.dailyUsd} />
+    <Meter when="This month" until="next month" spent={b.monthUsd} aside={b.runningUsd + b.scheduledMonthUsd} limit={b.monthlyUsd} />
+    <Aside building={b} />
+  </>
+);
+
+function Aside({ building: b }: { building: BuildingInfo }) {
+  const aside = [b.runningUsd > 0 && `${usd(b.runningUsd)} for sessions at work`, b.scheduledMonthUsd > 0 && `${usd(b.scheduledMonthUsd)} for automatic ones this month`].filter(Boolean);
+  return aside.length ? (
+    <p className="aside">
+      <i data-aside />
+      Set aside: {aside.join(", ")}
+    </p>
+  ) : null;
+}
+
 export function BuildingSide({ building: b, header, on }: { building: BuildingInfo; header: ReactNode; on: string | undefined }) {
   const { visit, open: show, act, busy } = useOffice();
   const open = b.floors.filter((f) => !f.closed);
   const closed = b.floors.filter((f) => f.closed);
   const lit = open.filter((f) => f.atWork.length);
   const most = Math.max(0.01, ...open.map((f) => f.monthUsd));
-  const aside = [b.runningUsd > 0 && `${usd(b.runningUsd)} for sessions at work`, b.scheduledMonthUsd > 0 && `${usd(b.scheduledMonthUsd)} for automatic ones this month`].filter(Boolean);
   return (
     <>
       <header>
@@ -131,15 +143,8 @@ export function BuildingSide({ building: b, header, on }: { building: BuildingIn
         {header}
       </header>
       <div className="scrolls">
-        <button type="button" className="meters" aria-label={`${PLACES.limits.label}: today ${usd(b.todayUsd)} of ${usd(b.dailyUsd)}, this month ${usd(b.monthUsd)} of ${usd(b.monthlyUsd)}`} onClick={() => show({ at: "limits" })}>
-          <Meter when="Today" until="midnight" spent={b.todayUsd} aside={b.runningUsd + b.scheduledTodayUsd} limit={b.dailyUsd} />
-          <Meter when="This month" until="next month" spent={b.monthUsd} aside={b.runningUsd + b.scheduledMonthUsd} limit={b.monthlyUsd} />
-          {aside.length > 0 && (
-            <p className="aside">
-              <i data-aside />
-              Set aside: {aside.join(", ")}
-            </p>
-          )}
+        <button type="button" className="meters" aria-label={`${MENUS.spending}: today ${usd(b.todayUsd)} of ${usd(b.dailyUsd)}, this month ${usd(b.monthUsd)} of ${usd(b.monthlyUsd)}`} onClick={() => show({ at: "spending" })}>
+          <Meters building={b} />
           <span className="link">Change the limits</span>
         </button>
         <ul className="floors" aria-label="Floors, and what they cost this month">
@@ -177,76 +182,9 @@ export function BuildingSide({ building: b, header, on }: { building: BuildingIn
       <nav aria-label="Menu">
         <Item icon={Plus} label={PLACES.floor.label} on={on === "add-floor"} onClick={() => show({ at: "add-floor" })} />
         <Item icon={Tags} label={PLACES.models.label} on={on === "models"} onClick={() => show({ at: "models" })} />
-        <Item icon={DollarSign} label={PLACES.costs.label} on={on === "costs"} onClick={() => show({ at: "costs" })} />
-        <Item icon={SlidersHorizontal} label={MENUS.team} on={on === "team"} onClick={() => show({ at: "team" })} />
+        <Item icon={SlidersHorizontal} label={MENUS.settings} on={on === "settings" || on === "spending"} onClick={() => show({ at: "settings" })} />
       </nav>
     </>
-  );
-}
-
-/** Looks to choose from, each with its picture. A click changes it at once, and it is seen beside the choice. */
-function Looks<T extends string>({ all, pictures, chosen, onChoose, children }: { all: Record<T, { name: string; about: string }>; pictures: string; chosen: T; onChoose(to: T): void; children: string }) {
-  const name = useId();
-  const [wanted, setWanted] = useState(chosen);
-  // To build another look takes a moment, so what was clicked is marked first.
-  useEffect(() => {
-    if (wanted === chosen) return;
-    const t = setTimeout(() => onChoose(wanted), 40);
-    return () => clearTimeout(t);
-  }, [wanted]);
-  return (
-    <fieldset className="designs">
-      <legend>{children}</legend>
-      {(Object.keys(all) as T[]).map((id) => (
-        <label key={id} data-checked={id === wanted}>
-          <input type="radio" name={name} checked={id === wanted} onChange={() => setWanted(id)} />
-          <img src={`/${pictures}/${id}.jpg`} alt="" width={464} height={408} />
-          <b>{all[id].name}</b>
-          <small>{all[id].about}</small>
-        </label>
-      ))}
-    </fieldset>
-  );
-}
-
-export function BuildingDesign() {
-  const { design, redesign } = useOffice();
-  return (
-    <Looks all={DESIGNS} pictures="buildings" chosen={design} onChoose={redesign}>
-      All floors and teams stay as they are.
-    </Looks>
-  );
-}
-
-export function TeamStyle() {
-  const { style, restyle } = useOffice();
-  return (
-    <Looks all={STYLES} pictures="people" chosen={style} onChoose={restyle}>
-      For everybody in the building. Their names, colors and work stay as they are.
-    </Looks>
-  );
-}
-
-export function BoardChoice() {
-  const { board, rehang } = useOffice();
-  return (
-    <Looks all={BOARDS} pictures="boards" chosen={board} onChoose={rehang}>
-      It shows what the manager told everybody last, on every floor.
-    </Looks>
-  );
-}
-
-/** The floors as a list, for the menus. */
-export function Floors() {
-  const { state, visit, go } = useOffice();
-  return (
-    <Menu
-      entries={[
-        ...(state.building?.floors.filter((f) => !f.closed) ?? []).map((f) => ({ label: f.name, hint: f.atWork.length ? "Clocked in" : "Clocked out", about: WORK_TEXT[f.work], icon: Building2, onChoose: () => visit(f.id) })),
-        { label: PLACES.floor.label, icon: Plus, about: "Another team, for another kind of work. Costs nothing until it works.", onChoose: () => go({ at: "add-floor" }) },
-        { label: PLACES.models.label, icon: Tags, about: "What each model costs, and what it is good for.", onChoose: () => go({ at: "models" }) },
-      ]}
-    />
   );
 }
 
@@ -298,60 +236,6 @@ function Dollars({ label, hint, value, placeholder, onChange }: { label: string;
   );
 }
 
-const DAILY = [20, 40, 60, 100];
-
-/** Of all floors together. The daily limit comes first, because it is changed most. */
-export function Limits() {
-  const { state, act } = useOffice();
-  const b = state.building!;
-  const now = { session: b.sessionUsd, day: b.dailyUsd, month: b.monthlyUsd };
-  const ofDay = useAmount(b.dailyUsd, 10_000);
-  const [typed, setTyped] = useState({ session: String(b.sessionUsd), month: String(b.monthlyUsd) });
-  const [asking, setAsking] = useState(false);
-  const day = ofDay.amount;
-  const wanted = amount(typed.session);
-  const month = amount(typed.month);
-  // One session cannot have more than a day. It follows when the day gets smaller.
-  const session = wanted !== null && day !== null ? Math.min(wanted, day) : wanted;
-  const tooBig = b.floors.find((f) => day !== null && (f.sessionUsd ?? 0) > day);
-  const missing =
-    day === null || session === null || month === null ? `Enter an amount of at least ${usd(LEAST)}`
-    : wanted! > 100 ? "One session can have up to $100"
-    : month < day ? "A month cannot have less than a day"
-    : tooBig ? `One session on ${tooBig.name} may have ${usdShort(tooBig.sessionUsd!)}. Lower that first`
-    : session === now.session && day === now.day && month === now.month ? "Nothing changed yet"
-    : null;
-  const save = () => void act({ action: "limits", sessionUsd: session!, dailyUsd: day!, monthlyUsd: month! }, "stay").then((ok) => {
-    setAsking(false);
-    if (ok) setTyped({ ...typed, session: String(session) });
-  });
-  if (asking) {
-    const more = ([["a day", now.day, day!], ["one session", now.session, session!], ["a month", now.month, month!]] as const).filter(([, before, after]) => after > before);
-    return <Confirm question={`Allow ${more.map(([what, before, after]) => `up to ${usdShort(after)} for ${what} instead of ${usdShort(before)}`).join(", and ")}?`} yes="Yes, allow it" onNo={() => setAsking(false)} onYes={save} />;
-  }
-  return (
-    <form
-      className="form"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (missing) return;
-        if (day! > now.day || session! > now.session || month! > now.month) setAsking(true);
-        else save();
-      }}
-    >
-      <Amounts label="Daily limit" about="For all floors together. When it is reached, nothing new starts until midnight." amounts={[...DAILY, b.dailyUsd]} of={ofDay}>
-        {day !== null && b.runningUsd > 0 && day < b.todayUsd + b.runningUsd && (
-          <p className="note">Sessions at work keep the limit they started with, and may still spend {usd(b.runningUsd)} today. To spend less, stop them.</p>
-        )}
-      </Amounts>
-      <Dollars label="Monthly limit" hint="The limit in your Claude Console is separate, and holds whatever happens here." value={typed.month} onChange={(v) => setTyped({ ...typed, month: v })} />
-      <Dollars label="Most for one session" hint="You choose the amount each time you start something, up to this." value={typed.session} onChange={(v) => setTyped({ ...typed, session: v })} />
-      {session !== null && wanted !== null && session < wanted && <p className="note">One session can then have at most {usdShort(session)}, as much as the whole day.</p>}
-      <SendButton label="Save the limits" missing={missing} />
-    </form>
-  );
-}
-
 /** Days and months belong to the building. A floor only says how much one of its sessions may have. */
 export function FloorLimit({ floor }: { floor: FloorInfo }) {
   const { state, act, go } = useOffice();
@@ -376,15 +260,13 @@ export function FloorLimit({ floor }: { floor: FloorInfo }) {
       <SendButton label="Save" missing={missing} />
       <p>
         The daily limit of {usdShort(b.dailyUsd)} and the monthly limit of {usdShort(b.monthlyUsd)} are for the whole building.{" "}
-        <button type="button" className="link" onClick={() => go({ at: "limits" })}>
+        <button type="button" className="link" onClick={() => go({ at: "spending" })}>
           Change them
         </button>
       </p>
     </form>
   );
 }
-
-const PRICES_ARE = "Dollars for a million tokens, which is about 750,000 words. Thinking counts as written.";
 
 const Price = ({ model }: { model: string }) => {
   const p = MODEL_PRICES[model]!;
@@ -397,7 +279,8 @@ const Price = ({ model }: { model: string }) => {
 };
 
 const PriceHead = () => (
-  <div className="price-head" aria-hidden>
+  <div className="price-head">
+    <span>For a million tokens</span>
     <span>Read</span>
     <span>Written</span>
   </div>
@@ -409,7 +292,7 @@ export function Models() {
   const floors = state.building?.floors.filter((f) => !f.closed) ?? [];
   return (
     <>
-      <p>{PRICES_ARE} You choose the model of each agent on its floor.</p>
+      <p>A million tokens is about 750,000 words. Thinking counts as written. You choose the model of each agent on its floor.</p>
       <div className="models">
         <PriceHead />
         {MODELS.map((id) => {
@@ -445,11 +328,16 @@ export function Models() {
 export const thinks = (a: Pick<AgentInfo, "model" | "effort">) => `${modelTitle(a.model)}, ${EFFORT_NOTES[a.effort]!.title.toLowerCase()} thinking`;
 export const priceOf = (model: string) => `${usdShort(MODEL_PRICES[model]!.inputPerMTok)} read, ${usdShort(MODEL_PRICES[model]!.outputPerMTok)} written`;
 
+const SOUND = { elevenlabs: "ElevenLabs", free: "Free voices" };
+
+/** Who works on a floor, and the few things that are set only there. */
 export function FloorTeam({ floor }: { floor: FloorInfo }) {
-  const { go } = useOffice();
+  const { state, go } = useOffice();
+  const line = useLine();
+  useEffect(() => void line.readVoices(floor.id).catch(() => {}), [floor.id]);
+  const voices = line.voices.get(floor.id);
   return (
     <>
-      <p>{PRICES_ARE}</p>
       <PriceHead />
       <ul className="crew">
         {floor.agents.map((a) => (
@@ -474,6 +362,14 @@ export function FloorTeam({ floor }: { floor: FloorInfo }) {
       <button type="button" className="primary wide" onClick={() => go({ at: "hire" })}>
         Add an agent
       </button>
+      <Menu
+        entries={[
+          { label: "House rules", icon: BookMarked, onChoose: () => go({ at: "house-rules" }) },
+          { label: "Most for one session", hint: state.building && usdShort(floor.sessionUsd ?? state.building.sessionUsd), icon: CircleDollarSign, onChoose: () => go({ at: "floor-limit" }) },
+          { label: "Voices for calls", hint: voices && (voices.engine ? SOUND[voices.engine] : "Off"), icon: Phone, onChoose: () => go({ at: "voices" }) },
+        ]}
+      />
+      <Menu entries={[floor.work !== "research" && { label: "Close this floor", icon: DoorClosed, onChoose: () => go({ at: "close-floor" }) }]} />
     </>
   );
 }
@@ -483,7 +379,6 @@ function ModelField({ value, onChange }: { value: Model; onChange(model: Model):
   return (
     <fieldset className="models">
       <legend>Which model?</legend>
-      <p>{PRICES_ARE}</p>
       <PriceHead />
       {MODELS.map((id) => (
         <label key={id} data-checked={id === value}>

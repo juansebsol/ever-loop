@@ -158,7 +158,7 @@ test("a project that is closed to others stays closed until the owner opens it",
 
 test("problems are said in words, before anything is uploaded", async () => {
   const { o, vercel, to } = setUp({ ...NEXT_APP });
-  await assert.rejects(makePreview({ ...o, vercelToken: undefined }), /vercel\.com\/account\/tokens.*EVERLOOP_VERCEL_TOKEN/);
+  await assert.rejects(makePreview({ ...o, vercelToken: undefined }), /previews need a key from Vercel \(run: everloop login\)/);
   await assert.rejects(makePreview({ ...o, githubToken: undefined }), /EVERLOOP_GITHUB_TOKEN is not set/);
   await assert.rejects(makePreview({ ...o, vercelToken: "old" }), /did not accept the key/);
   vercel.teams.push({ id: "team_2", slug: "client" });

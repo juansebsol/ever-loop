@@ -1,22 +1,22 @@
-/** How the building can look from outside, the people in it, and the board on the wall. The owner chooses all three in the settings. */
+/** How the building can look from outside, the people in it, and the board on the wall. The owner chooses all three under "Settings", "Appearance". */
 export const DESIGNS = {
-  brick: { name: "Brick works", about: "An old factory turned into offices: dark brick, tall steel windows and a glass hall on top." },
-  timber: { name: "Timber house", about: "Solid wood, deep balconies and full-height glass, with a glass pavilion on the roof." },
-  bronze: { name: "Bronze tower", about: "Dark bronze and warm glass, a stone plaza with a long pool, and a bronze loop as sculpture." },
-  stone: { name: "Stone hall", about: "Slim stone pillars on every floor. The top stays open, with a garden inside." },
+  brick: { name: "Brick works" },
+  timber: { name: "Timber house" },
+  bronze: { name: "Bronze tower" },
+  stone: { name: "Stone hall" },
 } as const;
 
 export const STYLES = {
-  film: { name: "Animated film", about: "Big eyes that blink, sculpted hair and real clothes." },
-  toys: { name: "Art toys", about: "Vinyl figures to collect: a big head, tiny legs, hardly a face." },
-  oversized: { name: "Oversized", about: "Tall and slim in clothes that are much too big, like a fashion drawing." },
-  wooden: { name: "Wooden figures", about: "Turned from wood and painted, with joints of brass." },
-  clankers: { name: "Clankers", about: "Little robots, each with another head. Their eyes glow amber while they work." },
+  film: { name: "Animated film" },
+  toys: { name: "Art toys" },
+  oversized: { name: "Oversized" },
+  wooden: { name: "Wooden figures" },
+  clankers: { name: "Clankers" },
 } as const;
 
 export const BOARDS = {
-  screen: { name: "Wall screen", about: "The latest update, the picture that goes with it, and the session as a line of dots." },
-  flaps: { name: "Split-flap board", about: "From an old train station. The letters flip over when there is news." },
+  screen: { name: "Wall screen" },
+  flaps: { name: "Split-flap board" },
 } as const;
 
 export type DesignId = keyof typeof DESIGNS;

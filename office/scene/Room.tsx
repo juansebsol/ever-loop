@@ -662,7 +662,7 @@ function Shelf() {
   );
 }
 
-function Lounge({ world }: { world: World }) {
+function Lounge() {
   const flutes = useMemo(() => Array.from({ length: 44 }, (_, i) => ({ m: new Matrix4().setPosition(0.29, 0.43, -1.08 + i * 0.0502) })), []);
   return (
     <>
@@ -684,10 +684,15 @@ function Lounge({ world }: { world: World }) {
         <Box at={[-1.16, 0.43, -0.11]} size={[0.36, 0.34, 0.12]} color="#d8d1c4" finish="cloth" round={0.06} rotation={[-0.3, 0.26, -0.05]} />
       </group>
       <ArcLamp />
-      <BoardGame world={world} />
-      {F.poufs.map((p) => (
-        <Turned key={p.x} at={[p.x, 0, p.z]} line={[[0.001, 0], [0.22, 0], [0.252, 0.03], [0.262, 0.2], [0.252, 0.37], [0.21, 0.41], [0.001, 0.418]]} color="#b3a692" finish="cloth" />
-      ))}
+      <group position={[F.coffeeTable.x, 0, F.coffeeTable.z]}>
+        <Rod at={[0, 0.3, 0]} r={0.5} h={0.034} color={WALNUT} finish="wood" sides={64} scale={[1.26, 1, 0.72]} />
+        {[[-0.36, 0], [0.32, 0.18], [0.32, -0.18]].map(([x, z]) => (
+          <Rod key={`${x} ${z}`} at={[x!, 0, z!]} r={0.02} top={0.026} h={0.3} color={WALNUT} finish="wood" sides={16} />
+        ))}
+        <Box at={[0.26, 0.334, 0.03]} size={[0.3, 0.026, 0.22]} color="#e6dfd2" round={0.003} rotation-y={0.35} />
+        <Box at={[0.27, 0.36, 0.03]} size={[0.25, 0.022, 0.19]} color="#8a4038" round={0.003} rotation-y={0.2} />
+        <Turned at={[-0.26, 0.334, -0.02]} line={[[0.001, 0.008], [0.05, 0], [0.12, 0.035], [0.155, 0.075], [0.148, 0.078], [0.11, 0.045], [0.001, 0.022]]} color={INK} finish="satin" />
+      </group>
       {/* The leather chair. */}
       <group position={[F.armchair.x, 0, F.armchair.z]} rotation-y={FACE.right}>
         {[-0.28, 0.28].flatMap((x) => [-0.24, 0.26].map((z) => <Rod key={`${x} ${z}`} at={[x, 0, z]} r={0.011} top={0.017} h={0.2} color={WALNUT} finish="wood" sides={12} />))}
@@ -726,8 +731,7 @@ function Lounge({ world }: { world: World }) {
 function ArcLamp() {
   const { x, z } = F.lamp;
   return (
-    // It hangs over the board game.
-    <group position={[x, 0, z]} rotation-y={0.21}>
+    <group position={[x, 0, z]}>
       <Rod r={0.17} h={0.05} color="#dedbd4" finish="gloss" sides={48} />
       <Wire through={[[0, 0.03, 0], [0, 1.25, 0], [0.22, 1.95, 0.22], [0.85, 2.24, 0.85], [1.42, 2.04, 1.42]]} r={0.012} color={BRASS} finish="metal" />
       <group position={[1.46, 1.83, 1.46]}>
@@ -836,7 +840,8 @@ const Fixed = memo(function Fixed({ world }: { world: World }) {
     <>
       <Floor />
       <Walls />
-      <Lounge world={world} />
+      <Lounge />
+      <BoardGame world={world} />
       <TableTennis world={world} />
       <Fig at={[F.plantBack.x, 0, F.plantBack.z]} tall={1.95} />
       <Olive at={[F.plantRight.x, 0, F.plantRight.z]} />

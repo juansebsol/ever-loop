@@ -70,6 +70,25 @@ test("nobody plays the board game alone, and whoever is called away does not hol
   assert.equal(race.players[3], null);
 });
 
+test("the last game is played to its end, and then nobody takes the die", () => {
+  const race = new Race(numbers(4));
+  const until = (is: () => boolean) => {
+    for (let i = 0; i < 60 * 200 && !is(); i++) race.tick(FRAME, all(3));
+    assert.ok(is());
+  };
+  until(() => CHAIRS.some((c) => (race.players[c]?.field ?? 0) > 5));
+  race.last = true;
+  assert.equal(race.over, false);
+  until(() => race.winner !== null);
+  until(() => race.over);
+  for (let i = 0; i < 300; i++) {
+    race.tick(FRAME, all(3));
+    assert.ok(race.over && CHAIRS.every((c) => !race.hand(c)));
+  }
+  race.last = false;
+  until(() => CHAIRS.some((c) => race.hand(c) !== null));
+});
+
 test("the die falls onto the board, and stays on it", () => {
   const race = new Race(numbers(9));
   for (let i = 0; i < 60 * 60; i++) {

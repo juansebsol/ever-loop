@@ -132,13 +132,18 @@ The validation in step 3 is implemented and tested now
 
 ## Credentials
 
-- Anthropic: `ant auth login` (browser sign-in) or `ANTHROPIC_API_KEY`.
-  EverLoop never stores credentials.
+- You enter keys under "Settings", "Accounts", or put them into `.env` yourself. EverLoop
+  keeps them in `.env` and `.everloop/`, git-ignored and readable only by you. The
+  office's server never sends a key to the browser.
+- Anthropic: `ant auth login` (browser sign-in, kept by Anthropic's own program), a key in
+  `EVERLOOP_ANTHROPIC_KEY`, or `ANTHROPIC_API_KEY` from the shell.
 - GitHub results repository (optional): a fine-grained token scoped to that one
   repository, in `EVERLOOP_GITHUB_TOKEN` (shell or the git-ignored `.env`). It
   is passed to the session's git proxy and never enters the sandbox. With a
   schedule, Anthropic stores it with the deployment.
-- EverLoop reads only `EVERLOOP_*` names from `.env`.
+- Vercel (optional): a token for website previews, in `EVERLOOP_VERCEL_TOKEN`.
+- ElevenLabs (optional): a key for voices, in `.everloop/voices.json`.
+- EverLoop reads only `EVERLOOP_*` names from `.env`. A variable of the shell wins.
 - Google (optional): the key and the sign-in for Colab, in `.everloop/google.json` (git-ignored,
   readable only by you) and in a vault of your Anthropic account, which keeps the sign-in fresh.
 - Nothing else is needed.

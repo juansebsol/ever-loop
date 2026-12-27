@@ -93,6 +93,13 @@ export function Person({ actor, style, world, chosen, call, still, onChoose, onH
     /** How exactly they do what is asked, from 0 to 1: a hand that holds something must not be late. */
     let sure = 0;
     let talks = a.pose === "talk" || call === "speaks";
+    /** Both arms in the air, for whoever has won. */
+    const cheer = (glad: number) => {
+      const cheers = Math.sin(t * 13) * 0.12;
+      arm = [mix(arm[0], -2.7 + cheers, glad), mix(arm[1], -2.7 + cheers, glad)];
+      out = [mix(out[0], -spread - 0.25, glad), mix(out[1], spread + 0.25, glad)];
+      elbow = [mix(elbow[0], -0.4, glad), mix(elbow[1], -0.4, glad)];
+    };
     /** Turns the head to a place in the room. */
     const watch = (at: Place, most: number) => {
       const [dx, dz] = [at.x - a.x, at.z - a.z];
@@ -211,12 +218,7 @@ export function Person({ actor, style, world, chosen, call, still, onChoose, onH
         const [left, right] = ([0, 1] as const).map((i) => onKnee(f, i, apart[i], lean, twist)) as [Arm, Arm];
         const to = (i: 0 | 1 | 2): Pair => [left[i], it ? mix(right[i], it.arm[i], sure) : right[i]];
         [arm, out, elbow] = [to(0), to(1), to(2)];
-        if (glad) {
-          const cheers = Math.sin(t * 13) * 0.12;
-          arm = [mix(arm[0], -2.7 + cheers, glad), mix(arm[1], -2.7 + cheers, glad)];
-          out = [mix(out[0], -spread - 0.25, glad), mix(out[1], spread + 0.25, glad)];
-          elbow = [mix(elbow[0], -0.4, glad), mix(elbow[1], -0.4, glad)];
-        }
+        if (glad) cheer(glad);
         nod = glad ? -0.1 : limit(down * 0.85 - lean * 0.3, -0.1, 0.65);
         break;
       }
@@ -234,6 +236,10 @@ export function Person({ actor, style, world, chosen, call, still, onChoose, onH
         const ball = still || call ? null : rally.ball(clock.elapsedTime);
         shake = 0;
         nod = ball ? limit(watch(ball, 0.6) * 0.5, 0, 0.3) : 0.1;
+        const glad = still || call ? 0 : rally.glad(sideOf(a), clock.elapsedTime);
+        if (!glad) break;
+        cheer(glad);
+        [lean, nod] = [mix(lean, 0.03, glad), mix(nod, -0.1, glad)];
         break;
       }
       case "window":

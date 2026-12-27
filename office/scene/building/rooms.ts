@@ -167,23 +167,28 @@ float rRnd(float n) { return fract(sin(n * 91.7 + rSeed * 13.3) * 43758.5); }
 vec3 rRoom(vec2 p, vec3 d) {
   float cell = floor(p.x / rWide);
   vec3 o = vec3(p.x - cell * rWide, p.y, 0.);
+  // Looking level or straight ahead, a direction is zero. It keeps its side, or the room behind the eye is drawn: a streak of light.
+  d = vec3(d.x > 0. ? max(d.x, 1e-4) : min(d.x, -1e-4), d.y > 0. ? max(d.y, 1e-4) : min(d.y, -1e-4), min(d.z, -1e-4));
+  // How much of a picture a point covers. Asking the card for it leaves pale lines where one wall meets the next.
+  vec2 e = fwidth(p) / vec2(rWide * 4., rHigh);
   vec3 s = vec3(d.x > 0. ? rWide : 0., d.y > 0. ? rHigh : 0., -rDeep);
-  vec3 t = (s - o) / (d + vec3(1e-5));
+  vec3 t = (s - o) / d;
   float n = min(t.x, min(t.y, t.z));
   vec3 q = o + d * n;
   float pick = floor(rRnd(cell) * 4.);
   vec3 c;
-  if (n == t.z) c = texture2D(rWalls, vec2((clamp(q.x / rWide, .004, .996) + pick) / 4., q.y / rHigh)).rgb;
+  if (n == t.z) c = textureGrad(rWalls, vec2((clamp(q.x / rWide, .004, .996) + pick) / 4., q.y / rHigh), vec2(e.x, 0.), vec2(0., e.y)).rgb;
   else if (n == t.x) c = textureLod(rWalls, vec2((pick + .02) / 4., .97), 0.).rgb * .86;
   else if (d.y > 0.) {
     vec2 g = abs(fract(vec2(q.x / rWide * 2., -q.z / 1.5)) - .5);
-    c = vec3(.8, .78, .74) + rLit * vec3(4., 3.6, 2.9) * step(g.x, .42) * step(g.y, .05);
+    // Seen from the side, its lamps are thinner than a point and would flash.
+    c = vec3(.8, .78, .74) + rLit * vec3(4., 3.6, 2.9) * mix(.03, step(g.x, .42) * step(g.y, .05), smoothstep(.02, .14, d.y));
   } else c = mix(vec3(.42, .36, .3), vec3(.46, .4, .33), step(.5, fract(q.x * 1.7)));
   c *= mix(1., .55, -q.z / rDeep);
   float m = -.7 / d.z;
   if (m < n) {
     vec3 h = o + d * m;
-    vec4 k = texture2D(rThings, vec2((clamp(h.x / rWide, .004, .996) + floor(rRnd(cell + 7.) * 4.)) / 4., (clamp(h.y / rHigh, .004, .996) + (rLit > .5 ? 1. : 0.)) / 2.));
+    vec4 k = textureGrad(rThings, vec2((clamp(h.x / rWide, .004, .996) + floor(rRnd(cell + 7.) * 4.)) / 4., (clamp(h.y / rHigh, .004, .996) + (rLit > .5 ? 1. : 0.)) / 2.), vec2(e.x, 0.), vec2(0., e.y / 2.));
     c = mix(c, k.rgb / max(k.a, .01) * .82, smoothstep(.3, .7, k.a));
   }
   return c;

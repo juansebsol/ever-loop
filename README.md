@@ -18,12 +18,9 @@
   </p>
 </div>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/office-night.jpg">
-  <img src="docs/images/office-day.jpg" alt="The EverLoop office in the browser: a floor with seven agents at their desks. The tester has walked over to the manager and says that the booking works on phones. Beside it are what everyone is doing and what the session has cost.">
-</picture>
+https://github.com/user-attachments/assets/e3a22132-5a81-41e5-9ac6-ffe5f12a3336
 
-<sub>The pictures show a practice team with made-up work.</sub>
+<sub>73 seconds. GitHub starts it muted, so turn the sound on. The video and the pictures show a practice team with made-up work.</sub>
 
 If you grew up on The Sims and RollerCoaster Tycoon, you already know how to run EverLoop. It
 turns AI orchestration into a building you own: every team has a floor, every agent has a desk.
@@ -100,7 +97,7 @@ Before your first session, open `lab.yaml` and set `results_repository` to
 in the session only. Then:
 
 ```bash
-ant auth login                       # or put ANTHROPIC_API_KEY in your environment
+npm run everloop -- login --browser  # or paste a key under "Settings", "Accounts"
 npm run everloop -- provision        # free: creates the team in your account
 npm run everloop -- run --cap 5      # billed: one session, stopped at $5
 npm run everloop -- brief            # what happened

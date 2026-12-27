@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type Anthropic from "@anthropic-ai/sdk";
-import { describeApiError, sessionUrl } from "../../src/anthropic/client.ts";
+import { createClient, describeApiError, sessionUrl } from "../../src/anthropic/client.ts";
 import { staleResources } from "../../src/anthropic/provision.ts";
 import { agentIdIn, MANAGER, ROLES, type Role } from "../../src/anthropic/resources.ts";
 import { Seats } from "../../src/anthropic/seats.ts";
@@ -13,7 +13,9 @@ import { approvalOf } from "../../src/builds.ts";
 import { disconnect, isReady, readConnection, readPlan, startSignIn, stepOf, type ColabOptions } from "../../src/colab/connection.ts";
 import { colabPage, GoogleError, type SigningIn } from "../../src/colab/google.ts";
 import { allowance, cardsOf, runningNow, SessionReader, tryOut, watchMachines, worthWatching } from "../../src/colab/machines.ts";
-import { previewOptions, resultsToken, writeBrief } from "../../src/cli/commands.ts";
+import { previewOptions, resultsToken, useClient, writeBrief } from "../../src/cli/commands.ts";
+import { automaticState } from "../../src/anthropic/deployments.ts";
+import { HERE } from "../world/places.ts";
 import { Activity, agentName, SESSION_EVENTS, THREAD_EVENTS } from "../../src/cli/live/activity.ts";
 import { inShort } from "../../src/cli/live/app.ts";
 import { COMMANDS, parseArgv } from "../../src/cli/main.ts";
@@ -27,7 +29,8 @@ import { allFloors, type Floor } from "../../src/floors.ts";
 import { RemoteMemoryBackend } from "../../src/memory/backend.ts";
 import { PLAN_PATH } from "../../src/memory/layout.ts";
 import { isBuild, projectStateDir, type Paths } from "../../src/paths.ts";
-import { makePreview, openToAnyone, readPreview, VERCEL_KEY, VERCEL_KEY_PAGE } from "../../src/previews.ts";
+import { makePreview, openToAnyone, readPreview } from "../../src/previews.ts";
+import { forgetKey, signIn, useKey, type Account, type AccountOptions, type SignInOptions } from "../../src/accounts.ts";
 import { readState } from "../../src/state.ts";
 import { activeTopic, EXPLORATION_TOPIC } from "../../src/topics.ts";
 import { Phone } from "./phone/phone.ts";
@@ -62,8 +65,11 @@ export interface OfficeOptions {
   command?(argv: string[]): Promise<void>;
   /** Show a folder or file on this computer. */
   openPath(path: string): void;
-  /** For tests: what answers for Google, ElevenLabs and the place the free voices come from. */
+  /** For tests: what answers for Google, ElevenLabs, the accounts and the place the free voices come from. */
   fetcher?: typeof fetch;
+  /** For tests: a client for another key or sign-in, and what signs in. */
+  connect?(): Anthropic;
+  signIn?: SignInOptions["command"];
 }
 
 const isRole = (id: string): id is Role => (ROLES as readonly string[]).includes(id);
@@ -198,7 +204,8 @@ class Recording {
 }
 
 export class Office {
-  readonly client: Anthropic;
+  /** Another one after the owner signed in again or entered another key. */
+  client: Anthropic;
   readonly paths: Paths;
   readonly phone: Phone;
   readonly voices: Voices;
@@ -215,6 +222,8 @@ export class Office {
   #gpuProblem: string | null = null;
   #trying: Promise<unknown> | null = null;
   #tried: string | null = null;
+  /** Anthropic's page for signing in is open in the owner's browser. */
+  #atAnthropic: AbortController | null = null;
   readonly #machines = new SessionReader();
   #machinesAt = 0;
   #colabAt = 0;
@@ -268,7 +277,7 @@ export class Office {
       gpu: isReady(this.paths),
       building: building && this.#status().info,
       floor: floor?.floor.id ?? "",
-      topic: topic ? { name: topic.name, title: topic.title, paused: Boolean(readState(this.paths, topic.name).paused) } : null,
+      topic: topic ? { name: topic.name, title: topic.title, paused: Boolean(readState(this.paths, topic.name).paused), automatic: automaticState(this.paths, topic.name) } : null,
       session: ready ? this.#info(shown!) : null,
       loading: shown !== null && !shown.loadedAt,
       feed: ready ? shown!.feed.slice(same ? q.after.seq : 0) : [],
@@ -334,6 +343,38 @@ export class Office {
       this.#overviewAt = 0;
       void downloadOutputs(this.client, this.paths, r.spend.topic!, r.spend.id).catch(() => {});
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // The owner's accounts
+
+  get accounts(): AccountOptions {
+    return { client: this.client, paths: this.paths, fetcher: this.#o.fetcher };
+  }
+
+  async useKey(of: Account, key: string): Promise<string> {
+    const said = await useKey(this.accounts, of, key);
+    if (of === "anthropic") this.#renew();
+    return said;
+  }
+
+  forgetKey(of: Account): void {
+    forgetKey(this.paths, of);
+    if (of === "anthropic") this.#renew();
+  }
+
+  /** Anthropic's page opens in the browser by itself. Waits until the owner is through, at most five minutes. */
+  async signInToAnthropic(): Promise<void> {
+    this.#atAnthropic?.abort(); // the owner starts over
+    const stop = (this.#atAnthropic = new AbortController());
+    await signIn(this.paths, { command: this.#o.signIn, signal: AbortSignal.any([stop.signal, AbortSignal.timeout(5 * 60_000)]) });
+    this.#renew();
+  }
+
+  #renew(): void {
+    this.client = (this.#o.connect ?? createClient)();
+    useClient(this.client); // for the commands the office runs
+    void this.reload();
   }
 
   // -------------------------------------------------------------------------
@@ -651,7 +692,7 @@ export class Office {
 
   async preview(build: string): Promise<PreviewInfo> {
     const o = previewOptions(this.paths, loadProject(this.paths, build));
-    const about = { key: Boolean(o.vercelToken), keyPage: VERCEL_KEY_PAGE, keyName: VERCEL_KEY };
+    const about = { key: Boolean(o.vercelToken) };
     if (!about.key || this.#uploading.has(build)) return { ...about, state: about.key ? "uploading" : "none", url: null, details: null, madeAt: null, problem: null, outdated: false, open: null };
     return { ...about, ...(await readPreview(o)) };
   }
@@ -777,6 +818,6 @@ export class Office {
 
   /** Messages that name a command to type name its place in the menus instead. The office uses the same names. */
   say(text: string): string {
-    return inMenu(text, listProjects(this.paths));
+    return inMenu(text, listProjects(this.paths), HERE);
   }
 }

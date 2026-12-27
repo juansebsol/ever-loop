@@ -29,23 +29,23 @@ light in the windows of those that are clocked in, and what the whole building s
 Click the name of a floor beside the building to go there: it opens, and the team is there as little people. You see
 who works on what (the lamp on their desk is lit), they walk over to each other to talk,
 and a click on a person or a bubble shows everything they said. Whoever has nothing to do
-plays table tennis or a board game, reads, or has a coffee. Write to the team in the
+plays table tennis or a board game, reads, or has a coffee, and after a while does something else. Write to the team in the
 bar at the bottom. All menus of the live screen are there too. Drag to turn the room,
 scroll to get closer.
 
 ![The office from outside: a brick building with three floors, two of them lit, and what the whole building spent today and this month](images/building.jpg)
 
 The building comes in four designs: Brick works, Timber house, Bronze tower and Stone
-hall. Choose one under "Team and settings", "Building design"; floors and teams stay as
+hall. Choose one under "Settings", "Appearance"; floors and teams stay as
 they are. The people on the plaza and the roof are only decoration, and
 are gone while a floor is open.
 
 The team comes in five styles: Animated film, Art toys, Oversized, Wooden figures and
-Clankers. Choose one under "Team and settings", "How the team looks".
+Clankers. They are under "Appearance" too.
 
 The board on the wall shows what the manager told everybody last. It is a slim screen, with a
 picture from that moment and a line with all updates of the session, or the split-flap board of
-an old train station. Choose under "Team and settings", "The board on the wall". Click the board to go
+an old train station. Choose under "Appearance", "Wall board". Click the board to go
 up to it, with all updates beside it.
 
 Click a computer to open it. It is a small desktop with four programs: the pictures someone
@@ -103,11 +103,28 @@ Give the key a credit limit at ElevenLabs: that is the only limit that surely ho
 credits are used up, the free voices go on, if you have them. Your key, the voices and your chats
 stay in `.everloop/` on this computer. With ElevenLabs, what is said in a call goes to them.
 
+## Your accounts
+
+All keys are in one place: "Settings", "Accounts", in the office and in the live screen.
+
+| Account | What for | How |
+|---|---|---|
+| Anthropic | does the work | sign in with your browser, or paste a key |
+| GitHub | keeps the results | a key for [one repository](#results-repository) |
+| Vercel | [website previews](#see-the-website) | a key |
+| Google | [GPU time](#gpu-time) | sign in at Google |
+| ElevenLabs | voices for calls, only in the office | a key |
+
+Each page says where to make the key. EverLoop tries it first and keeps it only if it works. Keys
+stay on this computer, in `.env` and `.everloop/`, which Git ignores, and no page shows them again.
+A key that you set in your terminal counts more than one entered here. The browser sign-in needs
+Anthropic's own program, [`ant`](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart).
+
 ## Floors
 
 EverLoop is a building, and every floor has a team with one kind of work. It starts
 with two: **Websites** and **Research**. Add as many as you like, for example one for
-marketing. In the live screen: "Team and settings", then "Floors". In
+marketing. In the live screen: "Settings", then "Floors". In
 [the office](#the-office): click "Add a floor" beside the building.
 
 - **A new floor** starts with a ready-made team (websites and apps, marketing,
@@ -129,7 +146,7 @@ marketing. In the live screen: "Team and settings", then "Floors". In
 - **Clocked in or clocked out:** a floor that is clocked in can spend money right now.
   One that is clocked out costs nothing.
 - **Limits:** you set how much all floors together may spend in a day and in a month
-  ("Spending limits", or "Change the limits" in the office's building view), and you choose
+  ("Settings", then "Spending"), and you choose
   an amount each time you start something. When the daily limit is reached, nothing new
   starts until midnight, unless you allow it for that one session.
 - **Closing a floor** keeps what it made, and you can open it again.
@@ -203,7 +220,7 @@ The same as commands: `npm run everloop -- build --help`.
 
 ### See the website
 
-"Preview it in the browser", in the menu of a build, puts the website on
+"Website preview", in the menu of a build, puts the website on
 [Vercel](https://vercel.com) and gives you a link. It works as soon as the team has
 published a first part, also while it goes on building, and costs no credits.
 
@@ -212,9 +229,7 @@ address, `everloop-<build>.vercel.app`, which someone could guess. To close a pr
 others, turn on Vercel Authentication for its project at Vercel, under Deployment
 Protection; EverLoop leaves it that way until you choose "Let anyone with the link open it".
 
-Once, before the first preview: create a key on
-[Vercel's token page](https://vercel.com/account/tokens) and put it into `.env` as
-`EVERLOOP_VERCEL_TOKEN=...`. The key stays on your computer; the team never gets it.
+Once, before the first preview, [connect Vercel](#your-accounts). The team never gets the key.
 Vercel's free plan is for personal use, paid client work needs its paid plan. It
 works for Next.js, Nuxt, Astro, SvelteKit, Gatsby, Vite and plain HTML.
 
@@ -249,8 +264,8 @@ agent's mind, so they have to be short. A skill is opened only when it fits, so 
 from public collections on GitHub and work like the skills of Claude Code. You turn them on
 in one place, for each agent:
 
-- In the office: "Team and settings", "Agents and their models", then the agent.
-- In the live screen: "Team and settings", "Floors", the floor, "Its team", the agent, "Skills".
+- In the office: "Team", then the agent.
+- In the live screen: "Settings", "Floors", the floor, "Its team", the agent, "Skills".
 
 Those that suit its job come first. As commands:
 
@@ -275,7 +290,7 @@ to add one.
 
 Anthropic's cloud has no graphics cards. Google's AI plans and Colab plans include time on
 them, and a team can use yours for experiments. You connect it once, in the office or the live
-screen: "Team and settings", "GPU time". It goes through four steps:
+screen: "Settings", "GPU time". It goes through four steps:
 
 1. **Get a key from Google.** It is free and takes about two minutes on
    [Google's page](https://console.cloud.google.com/auth/overview/personal). Use the Google
@@ -343,9 +358,8 @@ To connect it:
    (the link fills in the permission "Contents: Read and write"). Under
    "Repository access" choose "Only select repositories" and pick **only that
    repository**.
-3. Put the token in `.env` as `EVERLOOP_GITHUB_TOKEN=...`. Git ignores that
-   file.
-4. Set `results_repository` in `lab.yaml`, then run `npm run everloop -- doctor` and
+3. Set `results_repository` in `lab.yaml`.
+4. Paste the token under "Settings", "Accounts", "GitHub". Then run `npm run everloop -- doctor` and
    `npm run everloop -- provision`, so the manager knows about the repository.
 
 The team commits there as "EverLoop", not under your name.

@@ -5,6 +5,7 @@ import { SkillError } from "../skills.ts";
 import { TopicError } from "../topics.ts";
 import { describeApiError } from "../anthropic/client.ts";
 import { createClient } from "../anthropic/client.ts";
+import { loadEnvFile } from "../env.ts";
 import * as cmd from "./commands.ts";
 import { LiveScreen } from "./live/app.ts";
 import { RealTerminal } from "./live/terminal.ts";
@@ -59,7 +60,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
   resume: { run: (ctx) => cmd.cmdPause(ctx, false), usage: "resume [topic]", summary: "Allow sessions and resume the schedule", group: "Money and schedule" },
 
   init: { run: cmd.cmdInit, usage: "init", summary: "Check the workspace and show next steps", group: "Setup" },
-  login: { run: cmd.cmdLogin, usage: "login", summary: "Explain and verify Anthropic credentials", group: "Setup" },
+  login: { run: cmd.cmdLogin, usage: "login [--browser]", summary: "Show which accounts are connected, or sign in to Anthropic", group: "Setup" },
   doctor: { run: cmd.cmdDoctor, usage: "doctor [topic]", summary: "Check tools, credentials, settings and the results repository", group: "Setup" },
   provision: { run: cmd.cmdProvision, usage: "provision [topic] [--dry-run]", summary: "Create or update a topic's team and memory (free)", group: "Setup" },
   prompt: { run: cmd.cmdPrompt, usage: "prompt [topic] [agent]", summary: "Print a team member's instructions", group: "Setup" },
@@ -114,7 +115,7 @@ export function parseArgv(argv: string[]): { args: string[]; flags: cmd.Flags } 
 /** The live screen, for `npm start` and for the CLI without a command. */
 async function live(): Promise<number> {
   const paths = cmd.resolveCtxPaths();
-  cmd.loadEnvFile(paths.root);
+  loadEnvFile(paths.root);
   await new LiveScreen({ client: createClient(), paths, terminal: new RealTerminal(), command: main, openPath }).run();
   return 0;
 }
@@ -144,7 +145,7 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     }
     const paths = cmd.resolveCtxPaths();
-    cmd.loadEnvFile(paths.root);
+    loadEnvFile(paths.root);
     await spec.run({ paths, args, flags });
     return 0;
   } catch (e) {

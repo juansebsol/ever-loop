@@ -87,7 +87,7 @@ interface Tree {
 function github(o: PreviewOptions) {
   const repo = o.project.config.results_repository;
   if (!repo) throw new PreviewError("this build has no repository, so there is nothing to make a preview from");
-  if (!o.githubToken) throw new PreviewError(`${repo.token_env} is not set (put it in .env)`);
+  if (!o.githubToken) throw new PreviewError(`${repo.token_env} is not set (run: everloop login)`);
   const base = `https://api.github.com/repos/${new URL(repo.url).pathname.slice(1).replace(/\.git$/, "")}`;
   const get = async (path: string, accept = "application/vnd.github+json"): Promise<Response> => {
     const res = await persistently(() => (o.fetcher ?? fetch)(`${base}${path}`, { headers: { authorization: `Bearer ${o.githubToken}`, accept, "user-agent": "everloop" }, signal: AbortSignal.timeout(60_000) }), "GitHub");
@@ -163,7 +163,7 @@ class Refused extends PreviewError {
 }
 
 function vercel(o: PreviewOptions, team?: string) {
-  if (!o.vercelToken) throw new PreviewError(`previews need a key from Vercel. Create one at ${VERCEL_KEY_PAGE} and put it into .env as ${VERCEL_KEY}=...`);
+  if (!o.vercelToken) throw new PreviewError("previews need a key from Vercel (run: everloop login)");
   const forTeam: Query = !team ? {} : team.startsWith("team_") ? { teamId: team } : { slug: team };
   return async <T>(method: string, path: string, opts: { query?: Query; json?: unknown; file?: Buffer } = {}): Promise<T> => {
     const url = new URL(`https://api.vercel.com${path}`);
@@ -183,7 +183,7 @@ function vercel(o: PreviewOptions, team?: string) {
     } catch {
       // Not every error is JSON.
     }
-    if (res.status === 401 || res.status === 403) throw new Refused(res.status, `Vercel did not accept the key in ${VERCEL_KEY}: it is mistyped, expired or not allowed to do this${said ? ` ("${said}")` : ""}`);
+    if (res.status === 401 || res.status === 403) throw new Refused(res.status, `Vercel did not accept the key: it is mistyped, expired or not allowed to do this${said ? ` ("${said}")` : ""}`);
     throw new Refused(res.status, `Vercel answered ${res.status}${said ? `: ${said}` : ""}`);
   };
 }
@@ -374,7 +374,7 @@ export async function waitForPreview(o: PreviewOptions, { everyMs = 3000, limitM
 
 /** For `everloop doctor`. */
 export async function checkVercel(o: Pick<PreviewOptions, "vercelToken" | "vercelTeam" | "fetcher">): Promise<{ ok: boolean | null; message: string }> {
-  if (!o.vercelToken) return { ok: null, message: `no Vercel key, so builds have no previews (create one at ${VERCEL_KEY_PAGE}, put it in .env as ${VERCEL_KEY})` };
+  if (!o.vercelToken) return { ok: null, message: "no key from Vercel, so builds have no previews (run: everloop login)" };
   try {
     const all = o as PreviewOptions;
     await vercel(all, await chooseTeam(all))("GET", "/v10/projects", { query: { limit: "1" } });

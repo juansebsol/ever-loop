@@ -19,8 +19,8 @@ roughly three a week. The ceilings are shared by all floors. With these values o
 session at its full cap fills a day, so for several at once, raise `daily_usd` or give
 each a smaller cap: `npm run everloop -- limits --daily 60`.
 
-In the office and the live screen, all three are under "Team and settings", then
-"Spending limits". Days and months are only limited for the whole building. A floor can
+In the office and the live screen, all three are under "Settings", then
+"Spending". Days and months are only limited for the whole building. A floor can
 say how much one of its sessions may have (`session_usd` in `floors/<floor>.yaml`).
 
 `session_usd` is the most you can choose; the amount itself you choose each time you

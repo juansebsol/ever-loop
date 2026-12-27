@@ -66,32 +66,39 @@ export function Item({ icon: Icon, label, on, badge, onClick }: { icon: LucideIc
 
 export interface MenuEntry {
   label: string;
+  /** What it is set to, or how far it is. */
+  hint?: string | null;
+  /** The hint says that something is connected and works, or that it does not. */
+  lit?: "good" | "bad";
+  /** Only where the label is not enough. What a page is for stands on that page. */
   about?: string;
-  hint?: string;
   icon?: LucideIcon;
   /** The one to choose most of the time. */
   main?: boolean;
   onChoose(): void;
 }
 
+/** One line for each. Lines that belong together are in one menu; there is a thin line between two of them. */
 export function Menu({ entries }: { entries: Array<MenuEntry | false | null | undefined> }) {
+  const { busy } = useOffice();
+  const [chosen, setChosen] = useState<string | null>(null);
+  const shown = entries.filter((e): e is MenuEntry => Boolean(e));
+  if (!shown.length) return null;
   return (
     <ul className="menu">
-      {entries
-        .filter((e): e is MenuEntry => Boolean(e))
-        .map(({ label, about, hint, icon: Icon, main, onChoose }) => (
-          <li key={label}>
-            <button type="button" data-main={main} onClick={onChoose}>
-              {Icon && <Icon size={19} strokeWidth={1.6} aria-hidden />}
-              <span>
-                <b>{label}</b>
-                {hint && <i>{hint}</i>}
-                {about && <small>{about}</small>}
-              </span>
-              <ChevronRight size={16} strokeWidth={1.8} aria-hidden />
-            </button>
-          </li>
-        ))}
+      {shown.map(({ label, about, hint, lit, icon: Icon, main, onChoose }) => (
+        <li key={label}>
+          <button type="button" data-main={main} onClick={() => (setChosen(label), onChoose())}>
+            {Icon && <Icon size={19} strokeWidth={1.6} aria-hidden />}
+            <span>
+              <b>{label}</b>
+              {about && <small>{about}</small>}
+            </span>
+            {busy && chosen === label ? <i role="status">One moment</i> : hint && <i data-lit={lit}>{hint}</i>}
+            <ChevronRight size={16} strokeWidth={1.8} aria-hidden />
+          </button>
+        </li>
+      ))}
     </ul>
   );
 }

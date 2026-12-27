@@ -1,11 +1,12 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseEnv } from "node:util";
 import type Anthropic from "@anthropic-ai/sdk";
 import { listBuilds, listProjects, listTopics, loadProject, type LoadedProject } from "../config/load.ts";
 import { maxRuns } from "../config/cron.ts";
 import { isBuild, paths as resolvePaths, projectStateDir, type Paths } from "../paths.ts";
+import { ACCOUNT_TEXT, ACCOUNTS, checkAccount, signIn } from "../accounts.ts";
+import { loadEnvFile } from "../env.ts";
 import { readState, statePath } from "../state.ts";
 import { createClient, credentialHint, describeApiError, sessionUrl } from "../anthropic/client.ts";
 import { provision, renderAgentPrompt, seedMemory, staleResources } from "../anthropic/provision.ts";
@@ -20,7 +21,7 @@ import { ABILITIES, EFFORT_LEVELS, READY_MADE, type Ability, type AgentSettings 
 import { addAgent, addFloor, changeAgent, changeFloor, openFloor, readFloor, removeAgent, TEAMS, whoHas, WORK_TEXT, type AgentChanges, type Floor, type TeamKind } from "../floors.ts";
 import { listSkills, readSkill, SKILL_GROUPS } from "../skills.ts";
 import { approvalOf, codePlace, createBuild, pathFromInput } from "../builds.ts";
-import { choosePlan, chooseFloors, disconnect, planTitle, readConnection, readPlan, saveKey, startSignIn, stepOf } from "../colab/connection.ts";
+import { choosePlan, chooseFloors, disconnect, isReady, planTitle, readConnection, readPlan, saveKey, startSignIn, stepOf } from "../colab/connection.ts";
 import { colabPage, GoogleError } from "../colab/google.ts";
 import { allowance, cardsOf, runningNow, stopAll, tryOut, watchMachines, type WatchOptions } from "../colab/machines.ts";
 import { CARDS, COLAB_API, hoursOn, hoursText, KEY_PAGE, KEY_STEPS, PLAN_IDS, PLANS, plansFor, TIER_TEXT, unitsText, type PlanId } from "../colab/plans.ts";
@@ -74,22 +75,9 @@ function client(): Anthropic {
   return cachedClient;
 }
 
-const fromFile = new Set<string>();
-
-/**
- * Read EVERLOOP_* settings from the git-ignored .env file. Variables already
- * set in the shell win. Other names are ignored on purpose: an empty
- * ANTHROPIC_API_KEY copied from .env.example would hide an `ant` sign-in.
- * It can be read again later: what came from the file follows the file.
- */
-export function loadEnvFile(root: string): void {
-  const file = join(root, ".env");
-  if (!existsSync(file)) return;
-  for (const [key, value] of Object.entries(parseEnv(readFileSync(file, "utf8")))) {
-    if (!key.startsWith("EVERLOOP_") || !value || (process.env[key] && !fromFile.has(key))) continue;
-    process.env[key] = value;
-    fromFile.add(key);
-  }
+/** After the owner signed in again or entered another key. */
+export function useClient(next: Anthropic): void {
+  cachedClient = next;
 }
 
 export function requireTopic(name: string, paths: Paths): LoadedProject {
@@ -151,29 +139,36 @@ export async function cmdInit(ctx: Ctx): Promise<void> {
   ]);
   out();
   out("Next steps:");
-  out(`  1. ${c.bold("ant auth login")}  (or export ANTHROPIC_API_KEY)`);
+  out(`  1. ${c.bold("everloop login")}           connect Anthropic, and GitHub for the results`);
   out(`  2. ${c.bold("everloop doctor")}          check tools, credentials and settings`);
   out(`  3. ${c.bold("everloop provision")}       create the team in your Anthropic account (free)`);
   out(`  4. ${c.bold("everloop run")}             start a session (billed, capped)`);
 }
 
-export async function cmdLogin(_ctx: Ctx): Promise<void> {
-  heading("Credentials");
-  out("EverLoop does not store credentials. It uses whatever the official Anthropic SDK finds:");
-  out(`  1. ${c.bold("ant auth login")}   browser sign-in to the Claude Console (recommended)`);
-  out(`  2. ${c.bold("export ANTHROPIC_API_KEY=...")}   an API key from the Console`);
-  out();
-  out(`Detected: ${credentialHint()}`);
-  out(c.dim("Set an organization spend limit in the Console as the outer safety net (see docs/budget-management.md)."));
-  out(c.dim("Set EVERLOOP_WORKSPACE in .env to your Console workspace's ID so session links open in the right place."));
-  if (credentialHint() !== "none found") {
-    try {
-      await client().models.retrieve("claude-opus-5-6");
-      out(`${mark.ok()} API reachable and credentials accepted`);
-    } catch (e) {
-      out(`${mark.fail()} ${describeApiError(e)}`);
-    }
+async function checkAnthropic(ctx: Ctx): Promise<void> {
+  const { state, says } = await checkAccount({ paths: ctx.paths, client: client() }, "anthropic");
+  if (state === "broken") throw new UserError(says.replace(/\.$/, ""));
+}
+
+export async function cmdLogin(ctx: Ctx): Promise<void> {
+  if (ctx.flags.browser) {
+    await signIn(ctx.paths);
+    useClient(createClient());
+    await checkAnthropic(ctx);
+    out(`${mark.ok()} You are signed in to Anthropic.`);
+    return;
   }
+  heading("Accounts");
+  for (const of of ACCOUNTS) {
+    const { state, says } = await checkAccount({ paths: ctx.paths, client: client() }, of);
+    out(`  ${{ works: mark.ok(), broken: mark.fail(), unsure: mark.warn(), none: mark.info() }[state]} ${ACCOUNT_TEXT[of].title.padEnd(10)} ${says}`);
+  }
+  out(`  ${isReady(ctx.paths) ? mark.ok() : mark.info()} ${"Google".padEnd(10)} ${isReady(ctx.paths) ? "Connected." : "Not connected."} (run: everloop gpu)`);
+  out();
+  out(`Sign in to Anthropic with your browser: ${c.bold("everloop login --browser")}`);
+  out("Enter keys in the office or the live screen, under Settings, Accounts. They are tried first, and kept in the .env file of this folder, which git ignores.");
+  out(c.dim("Set an organization spend limit in the Claude Console as the outer safety net (see docs/budget-management.md)."));
+  out(c.dim("Set EVERLOOP_WORKSPACE in .env to your Console workspace's ID so session links open in the right place."));
 }
 
 export async function cmdDoctor(ctx: Ctx): Promise<void> {
@@ -194,7 +189,7 @@ export async function cmdDoctor(ctx: Ctx): Promise<void> {
   } else checks.push(["warn", "Python 3.10+ not found (only needed for the offline demo and harness tests)"]);
 
   const cred = credentialHint();
-  if (cred === "none found") checks.push(["warn", "no Anthropic credentials found (run: ant auth login); offline demo still works"]);
+  if (cred === "none found") checks.push(["warn", "not connected to Anthropic (run: everloop login); the offline demo still works"]);
   else {
     try {
       await client().models.retrieve("claude-opus-5-6");
@@ -978,7 +973,7 @@ function sessionToken(ctx: Ctx, project: LoadedProject, dryRun: boolean): string
   const token = ctx.flags["no-repo"] ? undefined : resultsToken(project);
   if (repo && !token && !ctx.flags["no-repo"]) {
     const problem = `${repo.token_env} is not set, so the team could not publish to ${repo.url}`;
-    if (!dryRun) throw new UserError(`${problem}\n  Put the token in .env, or pass --no-repo to run without publishing.`);
+    if (!dryRun) throw new UserError(`${problem}\n  Or pass --no-repo to run without publishing.`);
     out(`${mark.warn()} ${problem}`);
   }
   return token;

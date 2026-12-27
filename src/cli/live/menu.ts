@@ -1,6 +1,8 @@
 /**
  * Where each command is found in the live screen's menus. The menus take their
- * labels from here, and a test checks that no command is missing.
+ * labels from here, and a test checks that no command is missing. The office
+ * has the same names in the same order; what is elsewhere there is in
+ * `office/world/places.ts`.
  */
 
 export const MENUS = {
@@ -9,15 +11,17 @@ export const MENUS = {
   session: "Raise, stop or start another",
   builds: "Builds",
   research: "Research",
-  team: "Team and settings",
+  settings: "Settings",
   floors: "Floors",
+  spending: "Spending",
   automatic: "Automatic sessions",
-  tools: "More tools",
+  tools: "Tools",
 } as const;
 
-const AUTOMATIC = `${MENUS.team} › ${MENUS.automatic}`;
-const TOOLS = `${MENUS.team} › ${MENUS.tools}`;
-const FLOORS = `${MENUS.team} › ${MENUS.floors}`;
+const FLOORS = `${MENUS.settings} › ${MENUS.floors}`;
+const SPENDING = `${MENUS.settings} › ${MENUS.spending}`;
+const AUTOMATIC = `${MENUS.settings} › ${MENUS.automatic}`;
+const TOOLS = `${MENUS.settings} › ${MENUS.tools}`;
 
 export interface Place {
   /** The menu it is in, with the ones on the way there; none means the first one. */
@@ -39,7 +43,7 @@ export const PLACES = {
 
   build: { label: MENUS.builds },
   "build new": { menu: MENUS.builds, label: "Start a new build" },
-  preview: { menu: MENUS.builds, label: "Preview it in the browser" },
+  preview: { menu: MENUS.builds, label: "Website preview" },
 
   ideas: { menu: MENUS.research, label: "Ideas found so far" },
   experiments: { menu: MENUS.research, label: "Experiments" },
@@ -50,44 +54,44 @@ export const PLACES = {
   topic: { menu: MENUS.research, label: "Switch topic" },
   "topic new": { menu: MENUS.research, label: "Create a topic" },
 
-  floors: { menu: MENUS.team, label: MENUS.floors },
+  floors: { menu: MENUS.settings, label: MENUS.floors },
   floor: { menu: FLOORS, label: "Add a floor" },
   models: { menu: FLOORS, label: "Models and prices" },
   /** In the menu of each agent. */
   skills: { menu: `${FLOORS} › an agent`, label: "Skills" },
-  limits: { menu: MENUS.team, label: "Spending limits" },
-  gpu: { menu: MENUS.team, label: "GPU time" },
-  rules: { menu: MENUS.team, label: "Rules for the team" },
-  provision: { menu: MENUS.team, label: "Set up or update the team" },
-  costs: { menu: MENUS.team, label: "Spending per session" },
-  doctor: { menu: MENUS.team, label: "Check that everything works" },
+  limits: { menu: SPENDING, label: "Limits" },
+  costs: { menu: SPENDING, label: "Sessions" },
 
-  schedule: { menu: AUTOMATIC, label: "Plan for automatic sessions" },
-  "schedule --apply": { menu: AUTOMATIC, label: "Turn on automatic sessions" },
+  "schedule --apply": { menu: AUTOMATIC, label: "Turn them on" },
+  schedule: { menu: AUTOMATIC, label: "The plan and its cost" },
   pause: { menu: AUTOMATIC, label: "Pause this topic" },
   resume: { menu: AUTOMATIC, label: "Resume this topic" },
 
+  rules: { menu: MENUS.settings, label: "Rules for the team" },
+  gpu: { menu: MENUS.settings, label: "GPU time" },
+  login: { menu: MENUS.settings, label: "Accounts" },
+
+  doctor: { menu: TOOLS, label: "Check that everything works" },
+  provision: { menu: TOOLS, label: "Update the team" },
   status: { menu: TOOLS, label: "Overview of team and sessions" },
-  prompt: { menu: TOOLS, label: "Read the team's instructions" },
+  prompt: { menu: TOOLS, label: "What each agent is told" },
   agents: { menu: TOOLS, label: "Agents in your account" },
-  login: { menu: TOOLS, label: "Sign-in to Anthropic" },
-  init: { menu: TOOLS, label: "Where things are stored" },
   sync: { menu: TOOLS, label: "Copy everything to this computer" },
   demo: { menu: TOOLS, label: "Try an experiment offline" },
-  providers: { menu: TOOLS, label: "GPU options and prices" },
-  schema: { menu: TOOLS, label: "Write the record format file" },
 } as const satisfies Record<string, Place>;
+
+/** In no menu, because the owner has no use for them there: the folders, prices of GPUs that are switched off, a file for developers. */
+export const TYPED_ONLY = ["init", "providers", "schema"];
 
 export type Command = keyof typeof PLACES;
 
 /** Messages name commands to type. In the live screen, name the menu line instead. */
-export function inMenu(text: string, topics: string[]): string {
+export function inMenu(text: string, topics: string[], places: Partial<Record<string, Place>> = PLACES): string {
   const names = topics.map((t) => `|${t}`).join("");
   const argument = ` (?:--[a-z-]+|\\d+|"[^"]*"|<[^>]+>|(?:EXP|IDEA)-\\w+|new|switch|list|plan|approve|change|continue|manager|researcher|designer|developer|tester${names})(?![\\w-])`;
   const command = new RegExp(`(["\`]?)(?:npm run everloop -- |(?<=^|[^\\w/-]|\\x1b\\[\\d+m)everloop )([a-z]+)((?:${argument})*)\\1`, "gm");
   return text
     .replace(command, (all, _quote, name: string, args: string) => {
-      const places: Record<string, Place> = PLACES;
       const place = places[`${name}${args.startsWith(" new") ? " new" : args.includes(" --apply") ? " --apply" : ""}`] ?? places[name];
       return place ? `"${place.menu ? `${place.menu} › ` : ""}${place.label}"` : all;
     })

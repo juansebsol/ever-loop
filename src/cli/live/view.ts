@@ -58,7 +58,7 @@ export interface HomeView {
 /** The lower part of the screen: a list to choose from, or a line to type in. */
 export type PanelView =
   | { kind: "list"; title?: string; items: ListItem[]; cursor: number; keys: string; /** May cover the agents and the log. */ tall?: boolean; /** The entry under the cursor is shown in full above the list. */ detailed?: boolean }
-  | { kind: "text"; title: string; hint?: string; value: string; cursor: number };
+  | { kind: "text"; title: string; hint?: string; value: string; cursor: number; /** Such as a key: only dots are shown. */ secret?: boolean };
 
 export interface Notice {
   kind: "ok" | "error" | "busy";
@@ -188,7 +188,7 @@ function panelLines(p: PanelView, notice: Notice | null, columns: number, rows: 
   const head = [c.dim("─".repeat(columns)), ...(notice ? [...say(notice.text).map((l) => color(l)), ""] : []), ...(p.title ? say(p.title).map((l) => c.bold(l)) : [])];
 
   if (p.kind === "text") {
-    const lines = inputLines(p.value, p.cursor, columns - 4, Math.max(1, Math.min(12, rows - head.length - 5)));
+    const lines = inputLines(p.secret ? p.value.replace(/./gsu, "•") : p.value, p.cursor, columns - 4, Math.max(1, Math.min(12, rows - head.length - 5)));
     return [...head, ...lines.map((l, i) => ` ${i ? " " : c.cyan(">")} ${l}`), ...(p.hint ? say(p.hint).map((l) => c.dim(l)) : []), "", c.dim(" Enter to continue   Esc to cancel")];
   }
 

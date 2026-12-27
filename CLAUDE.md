@@ -52,12 +52,13 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 
 - `src/` TypeScript CLI (`src/cli/main.ts` entry, `commands.ts` all commands,
   `live/` the live screen: `app.ts` state, menus and actions, `floors.ts` the menus about
-  floors, `menu.ts` where each command is in the menus, `view.ts` pure drawing, `activity.ts` events to
+  floors, `accounts.ts` the menu for keys, `menu.ts` where each command is in the menus, `view.ts` pure drawing, `activity.ts` events to
   clock, log and steps, `gpu.ts` the menu for GPU time, `terminal.ts`).
   `floors.ts` (floors, their agents, the ready-made `TEAMS`), `building.ts` (limits and
   spend of all floors, `moneyLeft`), `topics.ts` (active topic, direction, ideas), `builds.ts` (new builds, their
   files, `approvalOf`), `rules.ts` (the owner's rules), `skills.ts` (skills of single agents), `github.ts` (repo check),
-  `previews.ts` (a build's website on Vercel).
+  `previews.ts` (a build's website on Vercel), `accounts.ts` (the owner's accounts: try, keep and remove a key,
+  sign in), `env.ts` (reading and changing `.env`).
   Modules: `config` (schema, YAML loading, cron math), `budget` (policy,
   preflight, spend ledger), `anthropic` (client, provision, sessions,
   deployments, prompt rendering, `roster.ts` (the team as the manager reads it), `seats.ts` (which copy of an agent is which employee), `changes.ts` (what changed since a session began), upload of
@@ -92,20 +93,20 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 - `office/` the team in 3D in a browser (December 2026), with
   its own `package.json`. `server.ts` is a Node server on 127.0.0.1 only: `server/`
   answers `/api/*` by importing `../src` directly, Next.js draws the page. `world/` is who
-  walks where and says what, the floor plan, the games (`rally.ts`, `race.ts`) and the light of each hour (no graphics,
-  tested). `scene/` draws it with three.js: `Building.tsx` the building
-  from outside, `building/` its designs (one file each, listed in `building/index.ts`), `Room.tsx` furniture, `boards.tsx` the board on the wall, `BoardGame.tsx` the game in the lounge, `people/` and
+  walks where and says what, the floor plan, the games (`rally.ts`, `race.ts`), what people do when they rest (`pastimes.ts`) and the light of each hour (no graphics,
+  tested), and `places.ts` where a command is in the office's menus. `scene/` draws it with three.js: `Building.tsx` the building
+  from outside, `building/` its designs (one file each, listed in `building/index.ts`), `Room.tsx` furniture, `boards.tsx` the board on the wall, `BoardGame.tsx` the table with the board game, `people/` and
   `Person.tsx` people, `limbs.ts` how arms and legs reach a place, `portrait.ts` their pictures in the list, `Light.tsx` and
   `picture.ts` light and the finished picture, `fuse.ts` makes one mesh of all parts that
   never move. `server/screens.ts` keeps what was on the team's computers. `ui/` has the panels
-  (`floors.tsx`: building, floors, agents, models, limits; `Gpu.tsx`: GPU time; `Phone.tsx`, `Voices.tsx`) and the opening (`Opening.tsx`; its times are in `world/opening.ts`), `app/globals.css` all colors and sizes. `src/` knows nothing about it.
+  (`floors.tsx`: building, floors, agents, models, limits; `settings.tsx`: settings, spending, appearance, accounts, tools; `Gpu.tsx`: GPU time; `Phone.tsx`, `Voices.tsx`) and the opening (`Opening.tsx`; its times are in `world/opening.ts`), `app/globals.css` all colors and sizes. `src/` knows nothing about it.
 - The phone, in the office only: `prompts/phone.md` is what the one who answers is told, `server/phone/`
   has the notes they read (`notes.ts`), the answers and their cost (`phone.ts`), the chats and the voices
   (`elevenlabs.ts`, `free.ts`, `voices.ts` chooses). In the browser, `ui/call.ts` is one call, `ui/line.ts`
   keeps it while the owner looks elsewhere, `world/ears.ts` notices when the owner speaks, `world/speech.ts`
   cuts answers into sentences, `public/ears.js` reads the microphone. `src/budget/phone.ts` is the money.
 - `README.md` is short, for visitors; how to use each part is in `docs/guide.md`. `docs/images/` has
-  the logo and the pictures.
+  the logo and the pictures, `docs/video/everloop.mp4` the film (73 seconds, 1080p, for Product Hunt and the like).
 - `.everloop/` local state (git-ignored): `active-topic`,
   `topics/<name>/state.json` (resource ids, fingerprints, applied schedule),
   demo memory, mirror, outputs.
@@ -127,7 +128,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   give the owner: nothing is installed globally.
 - Text from agents goes through `clean()` before it reaches the live screen.
 - A new command needs a line in `PLACES` (`live/menu.ts`) and an entry in a menu
-  of `app.ts`; a test fails otherwise. A menu entry has an `about` (what it does,
+  of `app.ts`, or a line in `TYPED_ONLY` if it is of no use in a menu; a test fails otherwise. A menu entry has an `about` (what it does,
   shown in full below the list while the cursor is on it) and only for facts, such
   as an amount or a state, a `hint` beside it. The live screen runs commands through
   `capture()` and shows what they print as a page, and `inMenu()` turns their
@@ -137,7 +138,8 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 - The office: `npm --prefix office start` (builds first), `run dev` while changing it, `run check`
   for its types and tests. Actions go through `server/actions.ts`, which calls the same functions as the
   CLI, so all limits hold there; the page asks for a yes that names the amount. It
-  takes its menu names from `PLACES`, and a test fails if a command has no place in it.
+  takes its menu names from `PLACES` (`HERE` in `world/places.ts` where a menu differs), and a test fails if a
+  command has no place in it.
   Try actions with `tests/fake-client.ts` and a copied workspace, never on the real account.
   `planFor()` in `world/plan.ts` places the desks for any team (up to 12 besides the manager),
   and `Stage` opens one floor at a time (`going`, `lid`). In `Room.tsx`, anything that moves or changes its look needs `userData={LIVE}`, or it
@@ -244,7 +246,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 - Money is shown in two places on purpose: a floor shows its own, "The building" shows all
   (the owner found both on one screen confusing). Limits for a day and a month belong to the
   building only (the owner, December 2026); a floor has at most a limit for one session. They are
-  on one page, "Spending limits", with the daily one first. When it is reached, the office and
+  on one page, "Spending", with the daily one first and what each session cost below. When it is reached, the office and
   the live screen say so. The owner sets the amounts in the app; do not change them in `lab.yaml`.
 - Cost rules in the prompts (December 2026, after measuring the first session):
   the manager is woken only by finished work (developers keep `progress.md`
@@ -272,7 +274,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   remember commands or letter shortcuts. Every action that raises what may be
   spent asks for a yes there, with the cursor starting on No. The first menu has at
   most 7 entries (the owner found 14 too long; a test checks it): what there is to do
-  now, then always Builds, Research, Team and settings, Close. Everything that starts
+  now, then always Builds, Research, Settings, Close. Everything that starts
   a session is under "Start something". Research and automatic sessions are about the
   active topic (`#topic`), also while a build runs (`#project` is what is on screen). The end of a session cannot be
   predicted; the screen shows how long the money lasts at the average pace.
@@ -281,6 +283,18 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   headline and one or two plain sentences; `digest()` in `activity.ts` reads
   them, and falls back to the first telling sentences of older messages. No
   model call summarizes anything.
+- Menus (December 2026: the owner found "Team and settings" too big, with "so much text to read" and entries that are
+  useless to them, and approved a clickable draft of these): one line for each entry with what it is set to on the
+  right, no sentences; what something is for stands on its own page. "Team" is about one floor and shows the agents
+  at once. "Settings" is about the building: Spending, Automatic sessions, Rules, GPU time, Accounts, Appearance
+  (building, team and wall board as three tabs), Tools. The live screen has the same names and order, but
+  its "Floors", with their teams, are the first line of Settings, and there is no Appearance. Commands the owner called useless
+  (`init`, `providers`, `schema`, and the dry runs) are only typed. Do not bring them back into a menu.
+- Accounts (same request: "add our Anthropic key, our GitHub key, so everything's on the front end"): one page
+  for all five. `useKey()` tries a key first and keeps it only if it works, `keepSetting()` changes only its line in `.env`, and
+  the server never sends a key to the browser. A variable of the shell wins and cannot be changed in the app. With a
+  key of another workspace the team and its notes would seem to be gone, so such a key is refused. After another
+  key or sign-in for Anthropic a new client is needed (`Office.client`, `useClient()`). The browser sign-in runs `ant auth login`.
 - The office (December 2026, asked for by the owner as a test: "a Sims kind of UI" beside
   the CLI): messages between agents are acted out as walks and
   speech bubbles with their headline. Only messages of the last 90 seconds are acted out
@@ -290,7 +304,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 - The building has four designs (December 2026: the owner called the first building
   "depressive", found the first proposals "a bit too colorfull", like a child's building blocks,
   and kept all four of the second round): Brick works is the default, the others are chosen
-  under "Team and settings", "Building design". The choice is about looks only, so it stays in
+  under "Settings", "Appearance". The choice is about looks only, so it stays in
   the browser (localStorage), and `src/` does not know it. Names and texts are in
   `world/designs.ts`, the pictures of the cards in `public/buildings/`; make a new picture when
   a design changes. The owner wants to see people move around outside: `Passer.tsx` walks them
@@ -301,8 +315,8 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   a floor is chosen by its name beside it (the owner's choice, after clicks on the house
   reached people inside).
 - The people have five styles (December 2026: the owner asked for people "a bit better, more
-  stylistic", chose Animated film out of five drafts and kept the others as a choice): "Team and
-  settings", "How the team looks", kept in the browser like the building. Names and texts are in
+  stylistic", chose Animated film out of five drafts and kept the others as a choice): "Settings",
+  "Appearance", kept in the browser like the building. Names and texts are in
   `world/designs.ts`, one file per style in `scene/people/`, the pictures of the cards in
   `public/people/`. All styles have the same joints (`style.ts`), so `Person.tsx` moves them all.
   Bodies, clothes and hair are formulas melted together (`sculpt.ts`), shaped once in the browser
@@ -315,14 +329,20 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   A player asks for their next move on every frame, also while they get ready: when they did not, both missed
   each other for good after any short pause of the page, and stood there frozen.
 - Whoever rests has something to do (December 2026: the owner found people "just randomly sitting" weird). Only the
-  real team of the floor does it: never add somebody for a game. `pastimes()` in `world/plan.ts` says what, by how
-  many rest: one reads, two or three play the board game, from four on two of them play table tennis, and after six
-  they read, play on a console or chat over a coffee. Nobody is left alone in a game, and as few as possible change
-  what they do when somebody comes or goes (`#share` in `world.ts`). In the board game everybody has a track of their
+  real team of the floor does it: never add somebody for a game. Nobody is left alone in a game,
+  and as few as possible change what they do when somebody comes or goes.
+  They do something else now and then (the owner, December 2026: "a little bit less monotony", but never everyone at
+  the same time). `world/pastimes.ts` chooses how many do what next, `#rotate` and `#share` in `world.ts` when and who.
+  A game or a chat ends for all who are in it, everybody else has a time of their own, and at least 11 seconds are
+  between two changes. A board game is played until somebody wins, table tennis until a ball goes into the net
+  (`last` and `over` of `Race` and `Rally`). There is no change with reduced motion, or for somebody on the phone.
+  In the board game everybody has a track of their
   own at their edge of the table, because the arms of the Toys style are 30 cm long. `Race` counts only time that is shown.
+  The game has a table and stools of its own between the lounge and the desks: it stood in the lounge first, instead of
+  the oval coffee table, and the owner wanted that one back because it makes the lounge look clean. Leave the lounge as it is.
 - The board on the wall (December 2026: the owner found the whiteboard "a bit silly", chose two of
   five drafts and wanted to switch between them): "Wall screen" is the default, "Split-flap board" the
-  other, under "Team and settings", "The board on the wall", kept in the browser like the building. Both are in
+  other, under "Settings", "Appearance", kept in the browser like the building. Both are in
   `scene/boards.tsx`, their names in `world/designs.ts`, the pictures of the cards in `public/boards/`. What is on
   it is `Stage.news`: only messages of the manager to everybody, once they have said them, with the newest
   picture of that moment. Nothing is cut off: long texts get smaller letters on the screen and more pages on
@@ -398,7 +418,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   click skips it, and with reduced motion there is none. A script in `app/layout.tsx` sets day or
   night before the first picture, so that the sheet does not change its color.
 - README (December 2026, the owner: "needs to look professional", like RePixel's): logo, one line
-  on what it is, a picture, short features. That line and the text below it are the owner's choice
+  on what it is, the film, short features. That line and the text below it are the owner's choice
   after many drafts: "orchestration" and "managed by one human" stay, jokes, slogans and the word "play" were
   rejected. The owner thinks of it as a child of The Sims and RollerCoaster Tycoon, found "a team of AI agents that
   works in the cloud" so generic that it "could be any agent", and wants their own ideas put into
@@ -406,7 +426,11 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   Pictures come from a practice office with a pretend account and made-up work, never from a real
   build, which may be client work, and the README says so. Make new ones when the office changes
   a lot. The owner asked for a walkthrough GIF instead of a picture of the terminal: recorded in a
-  hidden Chrome, cut and captioned with `sharp`, kept under 10 MB (camera moves cost most of it). No badge for something that does not exist, such as CI or a release.
+  hidden Chrome, cut and captioned with `sharp`, kept under 10 MB (camera moves cost most of it).
+  The film replaced the picture at the top (the owner, December 2026: "just a single image, doesn't show anything").
+  GitHub plays only videos that were uploaded to it, up to 10 MB on a free plan, and removes a video tag that points to a
+  file of the repository. So the README has the address of a smaller copy, attached to issue 1 (closed; do not
+  delete it). That copy begins with a picture of the building, because GitHub shows the first picture until somebody presses play. No badge for something that does not exist, such as CI or a release.
 - Computers in the office (same request as the previews): a click shows the pictures, files, commands
   and pages of that person. They come from the steps that the office loads anyway: no model call,
   no live video. Only png, jpeg, gif and webp are served. Watched again, a computer
@@ -480,8 +504,8 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 163 TypeScript and 45
-Python tests, `npm --prefix office run check` 87 more.
+repository) and the live screen. `npm run check` runs 169 TypeScript and 45
+Python tests, `npm --prefix office run check` 93 more.
 
 The phone (December 2026) is tested with a pretend account and a pretend ElevenLabs; the free voices are real:
 downloaded, and a call held with recorded speech in Chrome on a Mac. Not tried: a real answer from Claude, a real
@@ -492,6 +516,9 @@ Floors, agents of your own, skills, several sessions at once and the building in
 existing agents are word for word the same as before (compared). The research and exploration
 teams still wait for an update because of earlier changes to rules and prompts. No agent of
 the owner's own and no job has been through a real session yet.
+
+Accounts (December 2026) are tested with pretend services only: no real key was entered in the app, and the browser
+sign-in was not tried with the real `ant`.
 
 GPU time (December 2026) is tested with a pretend Google and a pretend account only: nobody has
 signed in yet, and no agent has used a real machine. The first real try is "Try whether it works".

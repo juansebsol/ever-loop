@@ -379,7 +379,7 @@ function MoreMoney({ info }: { info: PhoneInfo }) {
   const [asking, setAsking] = useState(false);
   const more = Math.min(MORE_USD, Math.floor(info.mayAddUsd * 100) / 100);
   const daily = state.building?.dailyUsd;
-  if (more < 0.5) return <p className="broke">Your limit for the month is reached, so nobody can answer. You can raise it under Spending limits.</p>;
+  if (more < 0.5) return <p className="broke">Your limit for the month is reached, so nobody can answer. You can raise it under Settings, Spending.</p>;
   if (!asking) {
     return (
       <div className="broke">

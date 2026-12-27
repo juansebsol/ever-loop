@@ -85,6 +85,8 @@ const between = (a: Place, b: Place, part: number, up = 0): Place => {
 };
 
 export class Race {
+  /** They finish this game, and then no other one begins. */
+  last = false;
   readonly players: [Player | null, Player | null, Player | null, Player | null] = [null, null, null, null];
   #turn: Turn | null = null;
   /** Who has just won. */
@@ -136,12 +138,17 @@ export class Race {
         }
       }
     }
-    if (this.players.filter((p) => p?.plays).length < 2) return;
+    if (this.over || this.players.filter((p) => p?.plays).length < 2) return;
     const next = this.#after(this.#last).find((c) => this.players[c]?.plays)!;
     const p = this.players[next]!;
     const after = this.#thrown(next);
     this.#turn = { chair: next, from: p.field, to: Math.min(FIELDS - 1, p.field + after.shows), before: p.die, after };
     this.#since = 0;
+  }
+
+  /** True once the last game has ended, and the pieces are back where they began. */
+  get over(): boolean {
+    return this.last && !this.#turn && this.winner === null && this.players.every((p) => !p?.field);
   }
 
   /** All chairs, beginning with the one after this. */

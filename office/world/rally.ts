@@ -69,12 +69,57 @@ export function fly(from: Place, to: Place, part: number): Place {
   };
 }
 
+/** Beats after the last hit: the ball is in the net, somebody is glad, and it is over. */
+const NET = 0.46;
+const GLAD = 0.8;
+const OVER = 4.6;
+
+/** From a paddle into the net, and from there back on the table. `since` is in beats. */
+export function netted(from: Place, since: number): Place {
+  const way = Math.sign(FURNITURE.tennis.x - from.x);
+  const net = { x: FURNITURE.tennis.x - way * (BALL + 0.004), y: 0.83, z: from.z + (FURNITURE.tennis.z - from.z) * 0.45 };
+  const fall = (GRAVITY / 2) * BEAT ** 2;
+  if (since < NET) {
+    const k = since / NET;
+    return { x: from.x + (net.x - from.x) * k, y: from.y + (net.y - from.y) * k + fall * NET ** 2 * k * (1 - k), z: from.z + (net.z - from.z) * k };
+  }
+  // It drops, jumps a little twice, and rolls until it lies still.
+  let t = since - NET;
+  const rolls = 1 - Math.exp(-1.3 * t);
+  let y = net.y - fall * t ** 2;
+  let up = Math.sqrt((net.y - LOW) / fall);
+  if (t > up) {
+    t -= up;
+    y = LOW;
+    for (up *= 1.1; up > 0.05; t -= up, up *= 0.55) {
+      if (t >= up) continue;
+      y = LOW + fall * t * (up - t);
+      break;
+    }
+  }
+  return { x: net.x - way * 0.3 * rolls, y, z: net.z + (net.z - from.z) * 0.25 * rolls };
+}
+
 export class Rally {
+  /** They end this game, and then no other one begins. */
+  last = false;
   /** The number of the first hit, or null while somebody is missing. Player 0 has the even ones. */
   #first: number | null = null;
+  /** The number of the last hit, which goes into the net. */
+  #end: number | null = null;
   /** Where the paddle is at each of the latest and next hits. */
   readonly #meets = new Map<number, Place>();
   readonly #seen: [number, number] = [-Infinity, -Infinity];
+  readonly #random: () => number;
+
+  constructor(random: () => number = Math.random) {
+    this.#random = random;
+  }
+
+  /** True once the last game has ended. */
+  get over(): boolean {
+    return this.last && this.#first === null;
+  }
 
   /**
    * Whoever stands there with a paddle asks on every frame, also while they wait, and whoever stops
@@ -84,10 +129,11 @@ export class Rally {
   move(side: Side, seconds: number, meet: (move: Move) => Place): Move {
     const now = seconds / BEAT;
     this.#seen[side] = now;
-    if (now - this.#seen[side ? 0 : 1] > 0.5) {
-      this.#first = null;
+    if (now - this.#seen[side ? 0 : 1] > 0.5 || now > (this.#end ?? Infinity) + OVER) {
+      this.#first = this.#end = null;
       this.#meets.clear();
-    } else this.#first ??= Math.ceil(now) + 2;
+    } else if (!this.last) this.#first ??= Math.ceil(now) + 2;
+    else if (this.#first !== null) this.#end ??= Math.max(this.#first, Math.ceil(now) + 2) + Math.round(this.#random());
 
     const last = Math.floor((now - side) / 2) * 2 + side;
     const next = last + 2;
@@ -95,21 +141,33 @@ export class Rally {
     const wait = waiting(seconds);
     const first = this.#first;
     if (first === null) return wait;
-    const aim = (hit: number): Move => (hit < first ? { ...wait, swing: 0 } : { swing: 0, across: across(hit), high: high(hit), to: across(hit), plays: true });
-    for (const hit of [last, next]) if (hit >= first && !this.#meets.has(hit)) this.#meets.set(hit, meet(aim(hit)));
-    this.#meets.delete(last - 2);
+    const end = this.#end ?? Infinity;
+    const aim = (hit: number): Move => (hit < first || hit > end ? { ...wait, swing: 0 } : { swing: 0, across: across(hit), high: high(hit), to: across(hit), plays: true });
+    for (const hit of [last, next]) if (hit >= first && hit <= end && !this.#meets.has(hit)) this.#meets.set(hit, meet(aim(hit)));
+    if (last - 2 < end) this.#meets.delete(last - 2);
 
     const [a, b] = [aim(last), aim(next)];
     const goes = smooth((since - LEAVE) / 0.67);
-    // They begin to swing a moment before the first ball.
-    const begun = smooth(now - first + 2);
-    return { swing: begun * swingAt(since) + (1 - begun) * wait.swing, across: a.across + (b.across - a.across) * goes, high: a.high + (b.high - a.high) * goes, to: since < LEAVE ? a.to : b.to, plays: true };
+    // They begin to swing a moment before the first ball, and stop after the last one.
+    const begun = smooth(now - first + 2) * smooth(end + 1.4 - now);
+    return { swing: begun * swingAt(since) + (1 - begun) * wait.swing, across: a.across + (b.across - a.across) * goes, high: a.high + (b.high - a.high) * goes, to: since < LEAVE ? a.to : b.to, plays: now < end + GLAD };
+  }
+
+  /** 1 while somebody is glad that they won, and 0 before and after that. */
+  glad(side: Side, seconds: number): number {
+    if (this.#end === null || this.#end % 2 === side) return 0;
+    const since = seconds / BEAT - this.#end;
+    return smooth((since - GLAD) / 0.5) * smooth((OVER - since) / 0.7);
   }
 
   /** Where the ball is, or null while nobody plays. */
   ball(seconds: number): Place | null {
     const now = seconds / BEAT;
     if (this.#first === null || now < this.#first || now - Math.min(...this.#seen) > 0.5) return null;
+    if (this.#end !== null && now >= this.#end) {
+      const from = this.#meets.get(this.#end);
+      return from ? netted(from, now - this.#end) : null;
+    }
     const hit = Math.floor(now);
     const [from, to] = [this.#meets.get(hit), this.#meets.get(hit + 1)];
     return from && to ? fly(from, to, now - hit) : null;

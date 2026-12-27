@@ -2,8 +2,9 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type Anthropic from "@anthropic-ai/sdk";
-import { describeApiError, sessionUrl } from "../../anthropic/client.ts";
-import { planSchedule } from "../../anthropic/deployments.ts";
+import { ACCOUNTS, hasAccount } from "../../accounts.ts";
+import { createClient, describeApiError, sessionUrl } from "../../anthropic/client.ts";
+import { automaticState, planSchedule } from "../../anthropic/deployments.ts";
 import { staleResources } from "../../anthropic/provision.ts";
 import { agentIds, displayName, ROLES, type Role } from "../../anthropic/resources.ts";
 import { Seats } from "../../anthropic/seats.ts";
@@ -24,7 +25,8 @@ import { addRule, ensureRules, listRules, readRules, removeRule, ROLE_PLURAL } f
 import { readState } from "../../state.ts";
 import { activeTopic, addDirection, EXPLORATION_TOPIC, FEEDBACK_PATH, IDEAS_PATH, markIdea, markText, orderIdeas, parseIdeas, parseMarks, readDirection, VERDICT_TEXT, type Idea, type IdeaMark } from "../../topics.ts";
 import { capture, err, out } from "../ui.ts";
-import { previewOptions, requireTopic, resultsToken, writeBrief } from "../commands.ts";
+import { previewOptions, requireTopic, resultsToken, useClient, writeBrief } from "../commands.ts";
+import { accountsMenu, type AskingAccounts } from "./accounts.ts";
 import { Activity, agentName, SESSION_EVENTS, THREAD_EVENTS } from "./activity.ts";
 import { isReady } from "../../colab/connection.ts";
 import { SessionReader, watchMachines, worthWatching } from "../../colab/machines.ts";
@@ -57,7 +59,7 @@ interface Page {
 /** A question on screen. Its answer is null when the owner cancels. */
 type Prompt =
   | { kind: "list"; title: string; items: ListItem[]; cursor: number; answer(index: number | null): void }
-  | { kind: "text"; title: string; hint?: string; value: string; cursor: number; /** Line breaks in pasted text are kept. */ long?: boolean; answer(value: string | null): void };
+  | { kind: "text"; title: string; hint?: string; value: string; cursor: number; /** Line breaks in pasted text are kept. */ long?: boolean; secret?: boolean; answer(value: string | null): void };
 
 export interface Entry extends ListItem {
   id: string;
@@ -81,8 +83,10 @@ export interface LiveOptions {
   command(argv: string[]): Promise<number>;
   /** Show a folder in the computer's file manager, or open a file in its usual app. */
   openPath(path: string): void;
-  /** For tests: what answers for Google. */
+  /** For tests: what answers for Google and the accounts. */
   fetcher?: typeof fetch;
+  /** Another key or sign-in needs a new client. */
+  connect?(): Anthropic;
 }
 
 export function parseUsd(text: string): number | null {
@@ -551,16 +555,16 @@ export class LiveScreen {
   // -------------------------------------------------------------------------
   // Questions
 
-  #ask(title: string, opts: { value?: string; hint?: string; long?: boolean } = {}): Promise<string | null> {
+  #ask(title: string, opts: { value?: string; hint?: string; long?: boolean; secret?: boolean } = {}): Promise<string | null> {
     const value = opts.value ?? "";
-    return new Promise((answer) => this.#show({ kind: "text", title, hint: opts.hint, long: opts.long, value, cursor: [...value].length, answer }));
+    return new Promise((answer) => this.#show({ kind: "text", title, hint: opts.hint, long: opts.long, secret: opts.secret, value, cursor: [...value].length, answer }));
   }
 
   /** Ask until the answer is fine. `problem` says what is wrong with it, which is then shown as the hint. */
-  async #askValid(title: string, hint: string, problem: (value: string) => Promise<string | null> | string | null, long = false): Promise<string | null> {
+  async #askValid(title: string, hint: string, problem: (value: string) => Promise<string | null> | string | null, opts: { long?: boolean; secret?: boolean } = {}): Promise<string | null> {
     let value = "";
     for (let wrong: string | null = null; ; ) {
-      const answer = await this.#ask(title, { value, long, hint: wrong ? `${wrong.charAt(0).toUpperCase()}${wrong.slice(1)}.` : hint });
+      const answer = await this.#ask(title, { ...opts, value, hint: wrong ? `${wrong.charAt(0).toUpperCase()}${wrong.slice(1)}.` : hint });
       if (answer === null) return null;
       wrong = await problem(answer);
       if (!wrong) return answer;
@@ -744,7 +748,7 @@ export class LiveScreen {
       ...now,
       { id: "builds", label: MENUS.builds, hint: this.#buildsWaiting(), about: "Websites, apps and tools the team makes for you.", gap: now.length > 0, run: () => this.#builds() },
       this.#submenu("research", "Ideas, experiments and notes, and what your topic is.", () => this.#researchMenu(), this.#topic?.config.name),
-      this.#submenu("team", "Floors, agents and their models, your rules, limits and spending.", () => this.#teamMenu()),
+      this.#submenu("settings", "Floors and their teams, spending, rules, accounts and tools.", () => this.#settingsMenu()),
       { id: "close", label: "Close", about: running ? (this.#atWork().length > 1 ? "The sessions keep running." : "The session keeps running.") : "Nothing is running.", run: () => this.#quit() },
     ];
   }
@@ -772,7 +776,7 @@ export class LiveScreen {
       ...(s
         ? [
             entry("brief", running ? "What the team has written so far, in plain words." : "What the last session did, in plain words.", () => this.#openBrief()),
-            { id: "updates", label: "The updates", about: "What they told each other. Open any message in full.", run: () => this.#updates() },
+            { id: "updates", label: "Updates", about: "What they told each other. Open any message in full.", run: () => this.#updates() },
             entry("watch", running ? "Every message and step, as it happens." : "Every message and step of the last session.", () => this.#openLog()),
             entry("memory", "What the team wrote down for its next sessions.", () => this.#notes(loadProject(this.#o.paths, s.topic!))),
           ]
@@ -836,22 +840,26 @@ export class LiveScreen {
     ];
   }
 
-  #teamMenu(): Entry[] {
+  #settingsMenu(): Entry[] {
+    const { paths } = this.#o;
+    const topic = this.#topic?.config.name;
+    const own = ACCOUNTS.filter((of) => hasAccount(paths, of)).length + Number(isReady(paths));
     return [
-      this.#floorsEntry(),
-      entry("rules", "What each role must always do, such as which frameworks to use.", () => this.#rules()),
-      ...(this.#project ? [entry("provision", "Free. If something changed, it is also offered before a session starts.", () => this.#provision())] : []),
-      { ...entry("limits", "What all floors together may spend in a day and in a month, and the most for one session.", () => limitsMenu(this.#asking())), hint: `${usdText(readLimits(this.#o.paths).dailyUsd)} a day`, gap: true },
-      { ...entry("gpu", "The graphics cards that your Google plan includes, for the team's experiments.", () => gpuMenu(this.#askingGoogle())), hint: isReady(this.#o.paths) ? "Connected" : "Off" },
-      ...(this.#project ? [entry("costs", "Against your daily and monthly limits.", () => this.#output("Spending", ["costs", this.#name()]))] : []),
-      ...(this.#topic ? [this.#submenu("automatic", "Sessions that start without you. Off unless you turn them on.", () => this.#automaticMenu(), this.#topic.config.name)] : []),
-      { ...entry("doctor", "Tools, sign-in, settings, results repository.", () => this.#output("Health check", ["doctor", ...(this.#project ? [this.#name()] : [])])), gap: true },
-      this.#submenu("tools", "Rarely needed: details about the team, your account and this computer.", () => this.#toolsMenu()),
+      entry("floors", "Every floor has a team of its own: its agents, their models and skills, and its house rules.", () => floorsMenu(this.#asking())),
+      { ...this.#submenu("spending", "What all floors together may spend, and what each session cost.", () => this.#spendingMenu()), hint: `${usdText(readLimits(paths).dailyUsd)} a day`, gap: true },
+      ...(topic ? [{ ...this.#submenu("automatic", "Sessions that start without you.", () => this.#automaticMenu(), topic), hint: automaticState(paths, topic) }] : []),
+      { ...entry("rules", "What each role must always do, such as which frameworks to use.", () => this.#rules()), gap: true },
+      { ...entry("gpu", "The graphics cards that your Google plan includes, for the team's experiments.", () => gpuMenu(this.#askingGoogle())), hint: isReady(paths) ? "Connected" : "Off" },
+      { ...entry("login", "Your keys and sign-ins, all in one place.", () => accountsMenu(this.#askingAccounts())), hint: `${own} of ${ACCOUNTS.length + 1}` },
+      { ...this.#submenu("tools", "Rarely needed.", () => this.#toolsMenu()), gap: true },
     ];
   }
 
-  #floorsEntry(): Entry {
-    return entry("floors", "Every floor has a team of its own. Add floors and agents, choose their models, and see who is at work.", () => floorsMenu(this.#asking()));
+  #spendingMenu(): Entry[] {
+    return [
+      { ...entry("limits", "For a day and a month, and the most for one session.", () => limitsMenu(this.#asking())), hint: `${usdText(readLimits(this.#o.paths).dailyUsd)} a day` },
+      ...(this.#project ? [entry("costs", "What each one cost, against your limits.", () => this.#output("Spending", ["costs", this.#name()]))] : []),
+    ];
   }
 
   /** What the menus of the building need from this screen. */
@@ -880,13 +888,27 @@ export class LiveScreen {
       askValid: (title: string, hint: string, problem: (value: string) => string | null) => this.#askValid(title, hint, problem),
       open: (url: string) => this.#o.openPath(url),
       send: <T>(text: string, change: () => Promise<T>) => this.#send(text, change),
-      wait: async (title: string, again: { label: string; run(): void }, done: Promise<unknown>) => {
+      wait: async (title: string, again: { label: string; run(): void } | null, done: Promise<unknown>) => {
         const through = done.then(() => true);
         for (;;) {
-          const choice = await Promise.race([through, this.#choose(title, [{ label: again.label }, { label: "Cancel" }])]).finally(() => (this.#prompt = null));
-          if (choice !== 0) return choice === true;
+          const choice = await Promise.race([through, this.#choose(title, [...(again ? [{ label: again.label }] : []), { label: "Cancel" }])]).finally(() => (this.#prompt = null));
+          if (choice !== 0 || !again) return choice === true;
           again.run();
         }
+      },
+    };
+  }
+
+  #askingAccounts(): AskingAccounts {
+    const { paths, fetcher, connect = createClient } = this.#o;
+    return {
+      ...this.#askingGoogle(),
+      askKey: (title, hint, problem) => this.#askValid(title, hint, problem, { secret: true }),
+      accounts: () => ({ paths, client: this.#o.client, fetcher }),
+      renew: () => {
+        this.#o.client = connect();
+        useClient(this.#o.client);
+        this.#sessionAt = 0; // whatever could not be read is read again
       },
     };
   }
@@ -895,8 +917,8 @@ export class LiveScreen {
     const topic = this.#topic!;
     const { name } = topic.config;
     return [
-      entry("schedule", "When they would run and what they could cost. Changes nothing.", () => this.#output("Automatic sessions", ["schedule", name])),
       entry("schedule --apply", "It shows what they can cost a month, and asks first.", () => this.#scheduleOn(name)),
+      entry("schedule", "When they would run and what they could cost. Changes nothing.", () => this.#output("Automatic sessions", ["schedule", name])),
       readState(this.#o.paths, name).paused
         ? entry("resume", "Allow sessions again.", () => this.#pause(name, false))
         : entry("pause", "No new sessions until you resume it, not even ones you start.", () => this.#pause(name, true)),
@@ -904,23 +926,14 @@ export class LiveScreen {
   }
 
   #toolsMenu(): Entry[] {
-    const topic = this.#topic?.config.name;
-    const ofTeam = (name: string): Entry[] => [
-      entry("status", "Ids, budget and recent sessions.", () => this.#output("Overview", ["status", name])),
-      { id: "provision-plan", label: "What an update would change", about: "Compares the team with your settings. Changes nothing.", run: () => this.#output("What an update would change", ["provision", name, "--dry-run"]) },
-      entry("prompt", "What each agent is told.", () => this.#instructions()),
-      { id: "preview", label: "Preview a session", about: "The exact request, not sent.", run: () => this.#output("Preview, not sent", ["run", name, "--dry-run"]) },
-    ];
+    const name = this.#project?.config.name;
     return [
-      ...(this.#project ? ofTeam(this.#name()) : []),
-      entry("agents", "All agents EverLoop created.", () => this.#output("Agents", ["agents"])),
-      { ...entry("login", "How it works, and whether it does.", () => this.#output("Sign-in", ["login"])), gap: true },
-      entry("init", "Folders and topics on this computer.", () => this.#output("Where things are stored", ["init"])),
-      ...(this.#project ? [entry("sync", "The notes, and the files sessions produced.", () => this.#output("Copied to this computer", ["sync", this.#name()], { changes: "Copying. This can take a minute" }))] : []),
-      ...(topic ? [{ ...entry("demo", "Runs on this computer, free.", () => this.#demo()), gap: true }] : []),
-      entry("providers", "For later: rented GPUs are switched off.", () => this.#output("GPU options", ["providers"])),
-      { id: "gpu-try", label: "Try the GPU queue", about: "Simulated, free.", run: () => this.#output("GPU queue, simulated", ["providers", "simulate"]) },
-      entry("schema", "For developers: what an experiment record contains.", () => this.#output("Record format", ["schema"])),
+      entry("doctor", "Tools, accounts, settings and the results repository.", () => this.#output("Health check", ["doctor", ...(name ? [name] : [])])),
+      ...(name ? [entry("provision", "Free. If something changed, it is also offered before a session starts.", () => this.#provision())] : []),
+      ...(name ? [{ ...entry("status", "Ids, budget and recent sessions.", () => this.#output("Overview", ["status", name])), gap: true }, entry("prompt", "Its instructions, with your rules in them.", () => this.#instructions())] : []),
+      { ...entry("agents", "All agents EverLoop created.", () => this.#output("Agents", ["agents"])), gap: !name },
+      ...(name ? [entry("sync", "The notes, and the files sessions produced.", () => this.#output("Copied to this computer", ["sync", name], { changes: "Copying. This can take a minute" }))] : []),
+      ...(this.#topic ? [{ ...entry("demo", "Runs on this computer, free.", () => this.#demo()), gap: true }] : []),
     ];
   }
 
@@ -955,7 +968,7 @@ export class LiveScreen {
     const repo = project.config.results_repository;
     const token = resultsToken(project);
     if (!repo || token) return { resultsToken: token };
-    return (await this.#confirm(`${repo.token_env} is not set in .env, so the team cannot publish to ${repo.url}.`, "Start without publishing")) ? {} : null;
+    return (await this.#confirm(`${repo.token_env} is not set, so the team cannot publish to ${repo.url}. You can enter it under "${PLACES.login.menu} › ${PLACES.login.label}".`, "Start without publishing")) ? {} : null;
   }
 
   async #continue(): Promise<void> {
@@ -1319,7 +1332,7 @@ export class LiveScreen {
       floor.work === "software" ? "What should the team build?" : `What should the team on ${floor.name} do?`,
       "What it is, who it is for, what it must have, and sites or styles you like. Write as much as you want, or paste your whole prompt.",
       (v) => (v.length < 20 ? "please say a little more, in a sentence or two" : v.length > 20_000 ? "that is too long. Put the long version into a file, and attach it in a moment" : null),
-      true,
+      { long: true },
     );
     if (!goal) return;
     const name = await this.#askValid("A short name for it, such as bakery-site:", "Lowercase letters, numbers and dashes.", (v) => nameProblem(paths, v));
@@ -1344,7 +1357,7 @@ export class LiveScreen {
   /** Which team gets the job. Not asked while there is only one that takes jobs. */
   async #askFloor(): Promise<Floor | null> {
     const floors = listFloors(this.#o.paths).filter((f) => f.work !== "research");
-    if (!floors.length) throw new Error(`no floor takes such jobs. Add one under "${MENUS.team} › ${MENUS.floors}"`);
+    if (!floors.length) throw new Error(`no floor takes such jobs. Add one under "${MENUS.settings} › ${MENUS.floors}"`);
     if (floors.length === 1) return floors[0]!;
     const team = (f: Floor) => ["Manager", ...Object.values(f.agents).map((a) => (a.count > 1 ? `${a.count} × ${a.name}` : a.name))].join(", ");
     const at = await this.#choose("Which floor should do it?", floors.map((f) => ({ label: f.name, hint: team(f) })));

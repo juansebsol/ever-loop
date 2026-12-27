@@ -1,8 +1,14 @@
 import { createContext, useContext } from "react";
+import type { Account } from "../../src/accounts.ts";
 import type { Action } from "../server/actions.ts";
 import type { FloorInfo, OfficeState, SessionInfo } from "../server/types.ts";
 import type { BoardId, DesignId, StyleId } from "../world/designs.ts";
 import type { Stage } from "../world/stage.ts";
+
+/** What has a limit: a day, a month, or one session. */
+export type LimitOf = "day" | "month" | "session";
+/** What can look different. */
+export type Look = "building" | "team" | "board";
 
 /** What the panel on the right can show. */
 export type View =
@@ -12,8 +18,13 @@ export type View =
   /** `onBoard`: opened with a click on the board, so the camera goes there. */
   | { at: "updates"; onBoard?: true }
   | { at: "start" | "new-build" | "continue" | "read" | "log" | "sessions" | "session" | "raise" | "wrap-up" | "stop" }
-  | { at: "builds" | "research" | "ideas" | "topics" | "new-topic" | "team" | "costs" | "rules" | "automatic" | "tools" | "instructions" }
-  | { at: "floors" | "add-floor" | "models" | "limits" | "crew" | "hire" | "house-rules" | "floor-limit" | "close-floor" | "design" | "style" | "board" | "gpu" }
+  | { at: "builds" | "research" | "ideas" | "topics" | "new-topic" }
+  | { at: "team" | "hire" | "house-rules" | "floor-limit" | "close-floor" | "add-floor" | "models" }
+  | { at: "settings" | "spending" | "automatic" | "rules" | "gpu" | "accounts" | "tools" | "instructions" }
+  | { at: "limit"; of: LimitOf }
+  | { at: "account"; of: Account | "elevenlabs" }
+  /** What is chosen decides where the camera looks. */
+  | { at: "appearance"; tab: Look }
   | { at: "phone" }
   | { at: "voices" }
   | { at: "chat" | "call"; name: string }
@@ -39,6 +50,8 @@ export interface OfficeTools {
   go(view: View): void;
   /** Instead of what is open now. */
   open(view: View): void;
+  /** The same step, but showing something else. */
+  swap(view: View): void;
   back(): void;
   /** There is something to go back to. */
   deep: boolean;

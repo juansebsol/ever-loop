@@ -14,7 +14,7 @@ const KEY_PAGE = "https://elevenlabs.io/app/developers/api-keys";
 type Do = (action: Action) => Promise<boolean>;
 
 /** How the team sounds in calls: with the owner's ElevenLabs account, or with free voices on this computer. */
-export function Voices({ floor }: { floor: FloorInfo }) {
+export function Voices({ floor, only }: { floor: FloorInfo; only?: "elevenlabs" }) {
   const line = useLine();
   const info = line.voices.get(floor.id);
   const [problem, setProblem] = useState<string | null>(null);
@@ -43,20 +43,27 @@ export function Voices({ floor }: { floor: FloorInfo }) {
   if (!info) return problem ? <p className="note">{problem}</p> : <p className="loading">Loading</p>;
   return (
     <div className="gpu voices">
-      <p>Claude writes what your team says, but it has no voice of its own. The voices come from your ElevenLabs account, or free from this computer.</p>
+      {!only && <p>Claude writes what your team says, but it has no voice of its own. The voices come from your ElevenLabs account, or free from this computer.</p>}
       {problem && (
         <p className="note" role="alert">
           {problem}
         </p>
       )}
-      {info.engine && <Everybody floor={floor} info={info} ask={ask} onProblem={setProblem} />}
-      <ElevenLabs info={info} ask={ask} />
-      <Free info={info} ask={ask} />
+      {!only && info.engine && <Everybody floor={floor} info={info} ask={ask} onProblem={setProblem} />}
+      <ElevenLabs info={info} ask={ask} alone={only !== undefined} />
+      {!only && <Free info={info} ask={ask} />}
     </div>
   );
 }
 
-function ElevenLabs({ info: { elevenlabs: e, engine }, ask }: { info: VoicesInfo; ask: Do }) {
+/** Only the key, for the list of accounts. The voices of the building are the same on every floor. */
+export function ElevenLabsAccount() {
+  const { state, floor } = useOffice();
+  const any = floor ?? state.building?.floors.find((f) => !f.closed);
+  return any ? <Voices floor={any} only="elevenlabs" /> : <p>Add a floor first.</p>;
+}
+
+function ElevenLabs({ info: { elevenlabs: e, engine }, ask, alone }: { info: VoicesInfo; ask: Do; /** The page is about nothing else, and says so already. */ alone: boolean }) {
   const { state } = useOffice();
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
@@ -66,7 +73,7 @@ function ElevenLabs({ info: { elevenlabs: e, engine }, ask }: { info: VoicesInfo
   if (e.connected) {
     return (
       <section>
-        <h3>ElevenLabs</h3>
+        {!alone && <h3>ElevenLabs</h3>}
         {e.problem && <p className="note">{e.problem.charAt(0).toUpperCase() + e.problem.slice(1)}{engine === "free" && ". The free voices speak meanwhile."}</p>}
         {account && (
           <div className="credits">
@@ -92,7 +99,7 @@ function ElevenLabs({ info: { elevenlabs: e, engine }, ask }: { info: VoicesInfo
   }
   return (
     <section>
-      <h3>ElevenLabs</h3>
+      {!alone && <h3>ElevenLabs</h3>}
       <p>The most natural voices, one for everybody. It uses the credits of your subscription.</p>
       <ol className="how">
         <li>

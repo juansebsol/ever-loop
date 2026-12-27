@@ -46,7 +46,7 @@ export function Preview({ name }: { name: string }) {
     <Loaded from={preview}>
       {(info) =>
         !info.key ? (
-          <NoKey info={info} again={again} />
+          <NoKey />
         ) : (
           <div className="form preview">
             {works ? (
@@ -104,25 +104,13 @@ export function Preview({ name }: { name: string }) {
 }
 
 /** Once, before the first preview. */
-function NoKey({ info, again }: { info: PreviewInfo; again(): void }) {
+function NoKey() {
+  const { go } = useOffice();
   return (
     <div className="form preview">
       <p>Previews run on Vercel, which needs a key of yours. You do this once.</p>
-      <ol>
-        <li>
-          Create a key on{" "}
-          <a href={info.keyPage} target="_blank" rel="noreferrer noopener">
-            Vercel's token page
-          </a>
-          . A free account is enough for your own projects. For paid client work, Vercel asks for its paid plan.
-        </li>
-        <li>
-          Put it into the file <code>.env</code> in your EverLoop folder, on a line of its own: <code>{info.keyName}=your key</code>
-        </li>
-      </ol>
-      <p>The key stays on this computer. The team never gets it.</p>
-      <button type="button" className="primary wide" onClick={again}>
-        Done, look again
+      <button type="button" className="primary wide" onClick={() => go({ at: "account", of: "vercel" })}>
+        Connect Vercel
       </button>
     </div>
   );

@@ -1,9 +1,13 @@
 import { existsSync } from "node:fs";
+import { z } from "zod";
+import { ACCOUNT_TEXT, ACCOUNTS, checkAccount, howConnected, isOwnKey } from "../../src/accounts.ts";
 import { changesSince } from "../../src/anthropic/changes.ts";
 import { planSchedule } from "../../src/anthropic/deployments.ts";
 import { codePlace, filesDir } from "../../src/builds.ts";
 import { resultsToken } from "../../src/cli/commands.ts";
+import { PLACES } from "../../src/cli/live/menu.ts";
 import { clean } from "../../src/cli/live/text.ts";
+import { isReady } from "../../src/colab/connection.ts";
 import { floorIdOf, listBuilds, listTopics, loadProject } from "../../src/config/load.ts";
 import { loadLedger } from "../../src/experiments/ledger.ts";
 import { layoutFor, PLAN_PATH } from "../../src/memory/layout.ts";
@@ -15,7 +19,7 @@ import { listSkills, SKILL_GROUPS, SUITS } from "../../src/skills.ts";
 import { readState } from "../../src/state.ts";
 import { activeTopic, EXPLORATION_TOPIC, FEEDBACK_PATH, IDEAS_PATH, orderIdeas, parseIdeas, parseMarks, readDirection } from "../../src/topics.ts";
 import type { Office } from "./office.ts";
-import type { BuildInfo, BuildRow, IdeaRow, Page, SkillInfo } from "./types.ts";
+import type { AccountInfo, AccountRow, BuildInfo, BuildRow, IdeaRow, Page, SkillInfo } from "./types.ts";
 
 /** What the panels of the office show. Nothing here changes anything. */
 
@@ -49,22 +53,15 @@ const PAGES: Record<string, (o: Office, q: Query) => Promise<Page>> = {
   report: output("Report", (_o, q) => ["report", need(q, "topic")], "markdown"),
   experiment: output("Experiment", (_o, q) => ["results", need(q, "topic"), need(q, "id")]),
   audit: output("All experiments, with checks", (_o, q) => ["experiments", need(q, "topic"), "--audit"]),
-  costs: output("Spending per session", (o, q) => ["costs", project(o, q)]),
   doctor: output("Check that everything works", (o, q) => ["doctor", ...(o.any ? [project(o, q)] : [])]),
-  schedule: output("Plan for automatic sessions", (_o, q) => ["schedule", need(q, "topic")]),
+  schedule: output("The plan and its cost", (_o, q) => ["schedule", need(q, "topic")]),
   status: output("Overview of team and sessions", (o, q) => ["status", project(o, q)]),
-  "update-plan": output("What an update would change", (o, q) => ["provision", project(o, q), "--dry-run"]),
   instructions: output("Instructions", (o, q) => {
     const agent = need(q, "agent");
     if (!agentIds(loadProject(o.paths, project(o, q)).config).includes(agent)) throw new Error(`this team has no ${agent}`);
     return ["prompt", project(o, q), agent];
   }, "markdown"),
-  preview: output("Preview, not sent", (o, q) => ["run", project(o, q), "--dry-run"]),
   agents: output("Agents in your account", () => ["agents"]),
-  login: output("Sign-in to Anthropic", () => ["login"]),
-  init: output("Where things are stored", () => ["init"]),
-  providers: output("GPU options and prices", () => ["providers"]),
-  "gpu-try": output("GPU queue, simulated", () => ["providers", "simulate"]),
 };
 
 export async function readPage(o: Office, q: Query): Promise<Page> {
@@ -167,6 +164,19 @@ const LISTS = {
       running: sessions.some(isActive),
       lastSession: sessions[0]?.id ?? null,
     };
+  },
+
+  /** Which ones there are. Asks nobody. */
+  accounts: async (o: Office): Promise<AccountRow[]> => [
+    ...ACCOUNTS.map((id) => ({ id, title: ACCOUNT_TEXT[id].title, for: ACCOUNT_TEXT[id].for, how: howConnected(o.paths, id) })),
+    { id: "google", title: "Google", for: PLACES.gpu.label, how: isReady(o.paths) ? "Connected" : null },
+    { id: "elevenlabs", title: "ElevenLabs", for: "Voices for calls", how: o.voices.connected ? "Connected" : null },
+  ],
+  /** Whether one of them works. */
+  account: async (o: Office, q: Query): Promise<AccountInfo> => {
+    const id = z.enum(ACCOUNTS).parse(need(q, "name"));
+    const { state, says } = await checkAccount(o.accounts, id);
+    return { id, state, says: o.say(says), own: isOwnKey(o.paths, id), signedIn: howConnected(o.paths, id) === "Signed in", page: ACCOUNT_TEXT[id].page, steps: ACCOUNT_TEXT[id].steps };
   },
 
   gpu: async (o: Office) => o.gpu(),
