@@ -75,7 +75,7 @@ export function ConnectChannel({ onReady }: { onReady(): void }) {
 /** YouTube wants these links wherever its services are used. */
 const Policies = () => (
   <p className="facts policies">
-    By connecting a channel, you agree to <At href="https://www.youtube.com/t/terms">YouTube's terms</At>. What happens with your data is in the privacy policies of <At href={`https://${PRIVACY}`}>EverLoop</At> and <At href="https://policies.google.com/privacy">Google</At>.
+    By connecting a channel, you agree to <At href="https://www.youtube.com/t/terms">YouTube's terms</At>. What happens with your data is in the privacy policies of <At href={PRIVACY}>EverLoop</At> and <At href="https://policies.google.com/privacy">Google</At>.
   </p>
 );
 
@@ -104,8 +104,8 @@ const At = ({ href, children }: { href: string; children: ReactNode }) => (
 );
 
 const CONSOLE = "https://console.cloud.google.com";
-/** Google wants both links from every app that is published. */
-const HOME = "github.com/juansebsol/ever-loop";
+/** Google wants both links from every app that is published, and their domain. A logo would make it check the app first. */
+const HOME = "https://github.com/juansebsol/ever-loop";
 const PRIVACY = `${HOME}/blob/main/PRIVACY.md`;
 /** What the app is called that Google shows when somebody signs in. In the short way, Google chooses the name. */
 const APP = "ever-loop-app";
@@ -133,22 +133,25 @@ const KEYS: Record<Whose, { page?: string; steps: ReactNode[] }> = {
         <At href={`${CONSOLE}/auth/overview`}>Set up the app</At>. Choose the project <b>ever-loop</b> at the top of the page, then "Get started". The name is <Name>{APP}</Name>, the audience "External". Where it asks for an email, use yours.
       </>,
       <>
-        <At href={`${CONSOLE}/auth/branding`}>Add the links</At> that Google asks for, and save:
+        <At href={`${CONSOLE}/auth/branding`}>Fill in "Branding"</At> from top to bottom, and save.
         <dl className="fields">
+          <dt>App logo</dt>
+          <dd>Leave empty</dd>
+          <dt>Home page</dt>
+          <dd>
+            <Name copy={HOME}>Copy link</Name>
+          </dd>
+          <dt>Privacy policy</dt>
+          <dd>
+            <Name copy={PRIVACY}>Copy link</Name>
+          </dd>
+          <dt>Terms of service</dt>
+          <dd>Leave empty</dd>
           <dt>Authorized domain</dt>
           <dd>
             <Name>github.com</Name>
           </dd>
-          <dt>Home page</dt>
-          <dd>
-            <Name copy={`https://${HOME}`}>{HOME}</Name>
-          </dd>
-          <dt>Privacy policy</dt>
-          <dd>
-            <Name copy={`https://${PRIVACY}`}>{PRIVACY}</Name>
-          </dd>
         </dl>
-        Leave out the logo, or Google wants to check the app first.
       </>,
       <>
         <At href={`${CONSOLE}/auth/audience`}>Publish it</At> with "Publish app". Otherwise Google ends the sign-in after 7 days.

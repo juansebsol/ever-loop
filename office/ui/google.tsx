@@ -47,7 +47,7 @@ export function Outside({ href, main = true, children }: { href: string; main?: 
   );
 }
 
-/** A name to enter at Google. It is always ours, so that everybody knows later which one is meant. A click copies it, or `copy` instead. */
+/** A name to enter at Google. It is always ours, so that everybody knows later which one is meant. A click copies it, or `copy` for something too long to show. */
 export function Name({ children, copy = children }: { children: string; copy?: string }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -57,7 +57,7 @@ export function Name({ children, copy = children }: { children: string; copy?: s
   }, [copied]);
   const Icon = copied ? Check : Copy;
   return (
-    <button type="button" className="name" aria-label={copied ? `${children} is copied` : `Copy ${children}`} title="Copy" onClick={() => void navigator.clipboard.writeText(copy).then(() => setCopied(true), () => {})}>
+    <button type="button" className="name" aria-label={copied ? `${copy} is copied` : `Copy ${copy}`} title={copy === children ? "Copy" : copy} onClick={() => void navigator.clipboard.writeText(copy).then(() => setCopied(true), () => {})}>
       {children}
       <Icon size={13} strokeWidth={2.2} aria-hidden />
     </button>
