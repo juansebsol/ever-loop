@@ -63,8 +63,8 @@ export class World {
   readonly away = new Set<string>();
   /** Goes up when someone comes or goes. */
   version = 0;
-  /** What the manager told everyone last. It is on the whiteboard. */
-  board = "";
+  /** The id of what the manager told everyone last. It is on the board. */
+  board: string | null = null;
   /** How fast time passes. */
   pace = 1;
   /** Places instead of walks, for people who prefer less motion. */
@@ -276,7 +276,7 @@ export class World {
         t.left = Math.min(9, Math.max(3.5, t.text.length * 0.075));
         const speaker = from ?? to;
         if (speaker) speaker.bubble = { id: t.id, text: t.text, owner: !from };
-        if (from && !to) this.board = t.text;
+        if (from?.role === "manager" && !to) this.board = t.id;
       } else {
         t.left -= dt;
         if (t.left <= 0) for (const a of [from, to]) if (a?.bubble?.id === t.id) a.bubble = null;

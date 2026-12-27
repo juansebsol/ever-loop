@@ -183,15 +183,19 @@ export const LOUNGE: RestSpot[] = [
   { kind: "coffee", x: -7.75, z: 0.35, face: FACE.left },
 ];
 
+/** The middle of the free wall, between the wood and the shelf, where the board hangs. */
+export const WALL = -1.8;
+
 /** Where the manager goes while the others work. */
 export const STROLL: RestSpot[] = [
   { kind: "coffee", x: -7.75, z: -0.55, face: FACE.left },
   { kind: "window", x: -8.3, z: -2.2, face: FACE.left },
-  { kind: "board", x: -2.2, z: -4.8, face: FACE.back },
+  { kind: "board", x: WALL, z: -4.8, face: FACE.back },
   { kind: "desk", ...MANAGER_DESK.sit },
 ];
 
-export const BOARD: Spot = { x: -0.95, z: -5.25, face: -0.35 };
+/** Beside the board, for whoever says something to everybody. */
+export const BOARD: Spot = { x: 0.45, z: -5.2, face: -0.35 };
 export const DOOR = { z: 4.6, inside: { x: -8.3, z: 4.6, face: FACE.right }, outside: { x: -10.4, z: 4.6, face: FACE.right } };
 
 interface Box extends Point {

@@ -4,7 +4,7 @@ import { EFFORT_NOTES, MODEL_NOTES, MODEL_PRICES, modelTitle } from "../../src/a
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
 import type { Action } from "../server/actions.ts";
 import type { Ability, AgentInfo, BuildingInfo, FloorInfo, Role, Work } from "../server/types.ts";
-import { DESIGNS, STYLES } from "../world/designs.ts";
+import { BOARDS, DESIGNS, STYLES } from "../world/designs.ts";
 import { readList } from "./api.ts";
 import { Item, Loaded, Menu, Portrait, usd, usdShort, useLoaded } from "./bits.tsx";
 import { useOffice } from "./context.ts";
@@ -223,6 +223,15 @@ export function TeamStyle() {
   return (
     <Looks all={STYLES} pictures="people" chosen={style} onChoose={restyle}>
       For everybody in the building. Their names, colors and work stay as they are.
+    </Looks>
+  );
+}
+
+export function BoardChoice() {
+  const { board, rehang } = useOffice();
+  return (
+    <Looks all={BOARDS} pictures="boards" chosen={board} onChoose={rehang}>
+      It shows what the manager told everybody last, on every floor.
     </Looks>
   );
 }

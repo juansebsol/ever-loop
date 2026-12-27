@@ -48,7 +48,9 @@ void main() {
   float spin = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
   float near = shade(p, n, .28, spin);
   float wide = shade(p, n, 1.15, spin);
-  gl_FragColor = vec4(clamp(1. - near * .16 - wide * .62, 0., 1.));
+  // Up close the same shadow covers many more pixels, and would look like soot.
+  float much = mix(.3, 1., smoothstep(12., 34., -p.z));
+  gl_FragColor = vec4(clamp(1. - (near * .16 + wide * .62) * much, 0., 1.));
 }`;
 
 /** Smooth, but not across edges. */

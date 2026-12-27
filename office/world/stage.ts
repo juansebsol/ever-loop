@@ -36,6 +36,23 @@ export interface Seen extends Wanted {
   stopped: boolean;
 }
 
+/** What is on the board on the wall. */
+export interface News {
+  /** The session it is from, and what that worked on. Null when nothing was ever done on the floor. */
+  session: string | null;
+  topic: string | null;
+  from: number;
+  /** Null while the team works. */
+  ended: number | null;
+  /** What the manager told everybody, oldest first. The last one is the news. */
+  told: Array<{ at: number; text: string }>;
+  /** The newest picture on the team's computers when it was said. */
+  picture: string | null;
+}
+
+/** Whether the manager said this to everybody. */
+const isNews = (f: FeedItem) => Boolean(f.headline) && f.who === "Manager" && !f.to;
+
 export class Stage {
   readonly world: World;
   state: OfficeState | null = null;
@@ -100,6 +117,25 @@ export class Stage {
   /** What was said and done up to the moment shown. */
   get history(): FeedItem[] {
     return this.replay ? this.replay.feed.slice(0, this.#next) : this.feed;
+  }
+
+  /** For the board. What the manager is still on the way to say is not there yet. */
+  get news(): News {
+    const { session, replay, history } = this;
+    if (!session) return { session: null, topic: null, from: 0, ended: null, told: [], picture: null };
+    const all = history.filter(isNews);
+    const told = all.slice(0, all.findIndex((f) => f.id === this.world.board) + 1);
+    const last = told.at(-1);
+    const from = Date.parse(session.people[0]?.joinedAt ?? session.createdAt);
+    const over = replay ? replay.at >= replay.to : !session.running;
+    return {
+      session: session.id,
+      topic: session.topic,
+      from,
+      ended: over ? (replay?.to ?? Date.parse(history.at(-1)?.at ?? session.createdAt)) : null,
+      told: told.map((f) => ({ at: Date.parse(f.at), text: f.headline! })),
+      picture: last ? (newestPicture(replay?.screens ?? this.#screens, Date.parse(last.at))?.id ?? null) : null,
+    };
   }
 
   /** How much of `screens` is known already. */
@@ -200,7 +236,7 @@ export class Stage {
       if (!placed) this.world.want(people.filter((p) => this.world.actors.has(p.name)), true);
     }
     this.world.want(people, placed);
-    if (placed) this.world.board = this.history.findLast((f) => f.headline && f.who === "Manager" && !f.to)?.headline ?? "";
+    if (placed) this.world.board = this.history.findLast(isNews)?.id ?? null;
   }
 
   #tell(item: FeedItem, aloud: boolean): void {
@@ -209,7 +245,7 @@ export class Stage {
     const owner = item.who === "You";
     if (!owner && !this.people.some((p) => p.name === item.who)) return;
     if (aloud) this.world.say({ id: item.id, from: owner ? null : item.who, to: item.to ?? (owner ? "Manager" : null), text: item.headline });
-    else if (item.who === "Manager" && !item.to) this.world.board = item.headline;
+    else if (isNews(item)) this.world.board = item.id;
   }
 
   // -------------------------------------------------------------------------
@@ -301,6 +337,9 @@ function lastPictures(screens: readonly ScreenItem[], until = Infinity): Map<str
   for (const i of screens) if (i.kind === "picture" && Date.parse(i.at) <= until && i.at >= (last.get(i.who)?.at ?? "")) last.set(i.who, i);
   return last;
 }
+
+const newestPicture = (screens: readonly ScreenItem[], until: number): ScreenItem | null =>
+  screens.reduce<ScreenItem | null>((best, i) => (i.kind === "picture" && Date.parse(i.at) <= until && i.at >= (best?.at ?? "") ? i : best), null);
 
 const kind = ({ agent, role, color }: Kind): Kind => ({ agent, role, color });
 const who = (p: Person) => ({ name: p.name, ...kind(p) });

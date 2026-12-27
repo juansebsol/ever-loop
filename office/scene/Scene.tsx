@@ -8,10 +8,10 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { pictureAt } from "../ui/api.ts";
 import { StepIcon } from "../ui/bits.tsx";
 import type { FloorInfo } from "../server/types.ts";
-import type { DesignId, StyleId } from "../world/designs.ts";
+import type { BoardId, DesignId, StyleId } from "../world/designs.ts";
 import { isDark, type Light } from "../world/light.ts";
 import { colorOf } from "../world/look.ts";
-import { LEVEL, ROOM } from "../world/plan.ts";
+import { LEVEL, ROOM, WALL } from "../world/plan.ts";
 import type { Stage } from "../world/stage.ts";
 import { ADD, beside, Building, groundOf, heightOf } from "./Building.tsx";
 import { LAND, X, Z } from "./building/shapes.tsx";
@@ -36,7 +36,10 @@ export interface SceneProps {
   daylight: Light;
   design: DesignId;
   style: StyleId;
+  board: BoardId;
   chosen: string | null;
+  /** The owner chooses another board, so the camera goes to it. */
+  facing: boolean;
   /** Fewer movements, for people who asked their computer for that. */
   still: boolean;
   /** While the office opens: how near the camera still is, from 1 to 0. */
@@ -132,7 +135,9 @@ export function Scene(props: SceneProps) {
             busy={new Set([...world.actors.values()].flatMap((a) => (a.desk && a.state === "working" ? [a.desk.id] : [])))}
             level={stage.level + 1}
             name={stage.floor?.name ?? ""}
-            board={world.board}
+            board={props.board}
+            news={stage.news}
+            timeZone={stage.state?.timeZone ?? "UTC"}
             font={font}
             computers={computers}
             onThing={props.onThing}
@@ -348,8 +353,13 @@ function wholeOf(stage: Stage, design: DesignId, width: number, height: number):
 }
 const OUTSIDE = new Vector3().setFromSphericalCoords(1, 1.2, 0.66);
 
-/** The camera: shows the whole office or building, or goes to someone who was chosen. */
-function Rig({ stage, design, insets, chosen, still, near, home, onMoved }: Pick<SceneProps, "stage" | "design" | "insets" | "chosen" | "still" | "near" | "home" | "onMoved">) {
+/** The wall with the board, as someone sees it who stands in the room. */
+const AT_BOARD: Pick<Whole, "middle" | "from"> = { middle: new Vector3(WALL, 1.45, ROOM.back), from: new Vector3().setFromSphericalCoords(1, 1.3, 0.34) };
+/** So many meters of the wall are seen. */
+const AROUND = { wide: 4.6, high: 3 };
+
+/** The camera: shows the whole office or building, or goes to someone who was chosen, or to the board. */
+function Rig({ stage, design, insets, chosen, facing, still, near, home, onMoved }: Pick<SceneProps, "stage" | "design" | "insets" | "chosen" | "facing" | "still" | "near" | "home" | "onMoved">) {
   const { gl, size } = useThree();
   const camera = useThree((s) => s.camera) as PerspectiveCamera;
   const controls = useRef<OrbitControls | null>(null);
@@ -402,7 +412,7 @@ function Rig({ stage, design, insets, chosen, still, near, home, onMoved }: Pick
   useEffect(() => {
     goal.current = { name: chosen };
     onMoved(false);
-  }, [chosen, home, going, onMoved]);
+  }, [chosen, facing, home, going, onMoved]);
   // Another size or another panel: show the whole office again, unless the owner looks at something.
   useEffect(() => void (goal.current ??= first.current ? { name: null } : null), [size.width, size.height]);
 
@@ -425,8 +435,10 @@ function Rig({ stage, design, insets, chosen, still, near, home, onMoved }: Pick
     camera.setViewOffset(size.width, size.height, o.x * (1 - opening), o.y * (1 - opening), size.width, size.height);
     if (goal.current) {
       const a = goal.current.name === null ? undefined : stage.world.actors.get(goal.current.name);
-      const whole = wholeOf(stage, design, size.width, size.height);
-      const all = fit(whole, size.width - insets.right - insets.left, size.height - insets.top - insets.bottom, size.height, camera.fov);
+      const free = { width: size.width - insets.right - insets.left, height: size.height - insets.top - insets.bottom };
+      const perMeter = size.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
+      const whole = facing ? AT_BOARD : wholeOf(stage, design, size.width, size.height);
+      const all = "corners" in whole ? fit(whole, free.width, free.height, size.height, camera.fov) : { middle: whole.middle, distance: Math.max((AROUND.wide * perMeter) / free.width, (AROUND.high * perMeter) / free.height, 8) };
       const target = a ? new Vector3(a.x, 0.8, a.z) : all.middle;
       const distance = a ? 14 : all.distance;
       const from = camera.position.clone().sub(c.target);

@@ -2,9 +2,11 @@ import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BoxGeometry, BufferGeometry, Color, CylinderGeometry, Euler, Group, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, PlaneGeometry, Quaternion, Vector3 } from "three";
 import type { Kind } from "../server/types.ts";
+import type { BoardId } from "../world/designs.ts";
 import { colorOf } from "../world/look.ts";
-import { DOOR, FACE, FURNITURE as F, LOUNGE, ROOM, TABLE, type Desk, type Plan, type Rug as Under } from "../world/plan.ts";
+import { DOOR, FACE, FURNITURE as F, LOUNGE, ROOM, TABLE, WALL, type Desk, type Plan, type Rug as Under } from "../world/plan.ts";
 import type { World } from "../world/world.ts";
+import { Board, type BoardProps } from "./boards.tsx";
 import { background, drawDesktop, painted, partsIn } from "./desktop.ts";
 import { fuse, LIVE } from "./fuse.ts";
 import { Ball, Box, dice, drawn, Many, once, paint, Rod, Shell, Turned, Wire, type Vec } from "./kit.tsx";
@@ -771,43 +773,6 @@ function TableTennis({ world }: { world: World }) {
   );
 }
 
-function WhiteBoard({ text, font }: { text: string; font: string }) {
-  const texture = useMemo(
-    () =>
-      drawn(1536, 768, (c) => {
-        c.fillStyle = "#f6f6f4";
-        c.fillRect(0, 0, 1536, 768);
-        c.fillStyle = "#23272e";
-        const size = text.length > 90 ? 84 : 104;
-        c.font = `600 ${size}px ${font}`;
-        c.letterSpacing = "-2px";
-        c.textBaseline = "top";
-        const lines: string[] = [];
-        for (const word of (text || "Nothing planned yet").split(" ")) {
-          const longer = lines.length ? `${lines.at(-1)} ${word}` : word;
-          if (!lines.length || c.measureText(longer).width > 1330) lines.push(word);
-          else lines[lines.length - 1] = longer;
-        }
-        lines.slice(0, 6).forEach((l, i) => c.fillText(l, 92, 88 + i * size * 1.16));
-      }),
-    [text, font],
-  );
-  useEffect(() => () => texture.dispose(), [texture]);
-  return (
-    <group position={[-2.3, 0.82, ROOM.back]}>
-      <Box at={[0, 0, 0.03]} size={[2.96, 1.48, 0.03]} color={STEEL} finish="metal" round={0.008} />
-      <mesh position={[0, 0.74, 0.0465]} receiveShadow>
-        <planeGeometry args={[2.92, 1.44]} />
-        <meshPhysicalMaterial map={texture} roughness={0.25} clearcoat={0.5} clearcoatRoughness={0.1} />
-      </mesh>
-      <Box at={[0, -0.05, 0.07]} size={[0.9, 0.018, 0.08]} color={STEEL} finish="metal" round={0.005} />
-      {[INK, "#b8465e", PETROL].map((c, i) => (
-        <Rod key={c} at={[-0.24 + i * 0.17, -0.09, 0.08]} r={0.011} h={0.13} color={c} finish="satin" rotation-z={Math.PI / 2} sides={12} />
-      ))}
-    </group>
-  );
-}
-
 function PinBoard() {
   const notes: ReadonlyArray<readonly [number, number, number, number, string]> = [[-0.5, 0.5, 0.26, 0.34, PAPER], [-0.18, 0.56, 0.24, 0.24, "#e2bd74"], [0.16, 0.48, 0.3, 0.38, "#dfe5e6"], [0.52, 0.58, 0.22, 0.22, "#c98f7c"], [-0.46, 0.14, 0.3, 0.24, "#9fb1a4"], [-0.06, 0.12, 0.24, 0.3, PAPER], [0.42, 0.14, 0.34, 0.3, "#e6dfd2"]];
   return (
@@ -893,7 +858,10 @@ export interface RoomProps {
   /** The number of the floor, and what it is called. */
   level: number;
   name: string;
-  board: string;
+  /** What hangs on the wall, and what is on it. */
+  board: BoardId;
+  news: BoardProps["news"];
+  timeZone: string;
   font: string;
   onThing(thing: Thing): void;
   onComputer(name: string): void;
@@ -901,7 +869,7 @@ export interface RoomProps {
   onDesk(desk: string | null): void;
 }
 
-export function Room({ world, busy, computers, level, name, board, font, onThing, onComputer, onHover, onDesk }: RoomProps) {
+export function Room({ world, busy, computers, level, name, board, news, timeZone, font, onThing, onComputer, onHover, onDesk }: RoomProps) {
   const thing = (which: Thing, children: ReactNode) => (
     <group
       onClick={(e: ThreeEvent<MouseEvent>) => {
@@ -922,12 +890,13 @@ export function Room({ world, busy, computers, level, name, board, font, onThing
         <Fixed world={world} />
         <Level level={level} name={name} font={font} />
         {thing("door", <Door world={world} />)}
-        {thing("board", <WhiteBoard text={board} font={font} />)}
         {thing("shelf", <Shelf />)}
         {thing("ideas", <PinBoard />)}
         {thing("safe", <Safe />)}
         {thing("phone", <Phone />)}
       </Fused>
+      {/* Not one with the walls, because the owner can choose another one. */}
+      {thing("board", <Board look={board} news={news} floor={name} timeZone={timeZone} font={font} still={world.still} />)}
       {/* The desks are put up anew when the team changes. */}
       <Fused key={plan.key}>
         <Rugs plan={plan} />
@@ -959,7 +928,7 @@ function Fused({ children }: { children: ReactNode }) {
 /** Where the name of a thing is shown. */
 export const THING_AT: Record<Thing, Vec> = {
   door: [ROOM.left, 2.35, DOOR.z],
-  board: [-2.3, 2.42, ROOM.back],
+  board: [WALL, 2.45, ROOM.back],
   shelf: [F.shelf.x, 2.45, F.shelf.z],
   ideas: [ROOM.left, 2.15, -4.55],
   safe: [F.safe.x, 1.25, F.safe.z],
