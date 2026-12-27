@@ -1,8 +1,8 @@
 <div align="center">
   <img src="docs/images/everloop-logo.svg" alt="EverLoop logo: a robot whose eyes are an infinity sign" width="120">
   <h1>EverLoop</h1>
-  <p><strong>AI orchestration in a tiny 3D office.</strong><br>
-  Full of real AI agents, managed by one human.<br>
+  <h3>AI orchestration in a tiny 3D office</h3>
+  <p>A whole team of real AI agents, managed by one human.<br>
   You hire them, run the building and inspect the finished projects.</p>
   <p>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache-2.0"></a>
