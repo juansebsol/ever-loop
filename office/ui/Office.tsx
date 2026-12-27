@@ -7,7 +7,7 @@ import { Scene } from "../scene/Scene.tsx";
 import type { Thing } from "../scene/Room.tsx";
 import type { Action } from "../server/actions.ts";
 import type { BuildingInfo, FeedItem, FloorInfo, OfficeState, SessionInfo } from "../server/types.ts";
-import { designOf, styleOf, type DesignId, type StyleId } from "../world/designs.ts";
+import { boardOf, designOf, styleOf, type BoardId, type DesignId, type StyleId } from "../world/designs.ts";
 import { DAY_OUTSIDE, hourIn, isDark, lightAt, MIDNIGHT, NOON } from "../world/light.ts";
 import { Stage, teamOf, type Replay, type Seen } from "../world/stage.ts";
 import { readState, readStory, send } from "./api.ts";
@@ -70,7 +70,7 @@ function useLight(at: number, timeZone: string) {
   return { light, daylight, dark, turn };
 }
 
-/** How the building and the people look is kept in this browser, like the light. */
+/** How the building, the people and the board look is kept in this browser, like the light. */
 function useKept<T extends string>(key: string, read: (kept: string | null) => T): [T, (to: T) => void] {
   const [value, setValue] = useState(() => read(localStorage.getItem(key)));
   const keep = useCallback(
@@ -219,6 +219,7 @@ export function Office() {
   const composer = useRef<HTMLTextAreaElement>(null);
   const [design, setDesign] = useKept("office building", designOf);
   const [style, setStyle] = useKept("office people", styleOf);
+  const [board, setBoard] = useKept("office board", boardOf);
   /** From inside nothing of it can be seen, so the owner steps out. The choice stays open beside it, where there is room for both. */
   const redesign = (to: DesignId) => {
     setDesign(to);
@@ -229,6 +230,11 @@ export function Office() {
   const restyle = (to: StyleId) => {
     setStyle(to);
     if (small) setViews([]);
+  };
+  /** It hangs inside, so the owner goes back to the floor that was open last. */
+  const rehang = (to: BoardId) => {
+    setBoard(to);
+    if (stage.going === null && stage.floor) goTo(stage.floor.id);
   };
   const { light, daylight, dark, turn } = useLight(stage.replay?.at ?? Date.now(), state?.timeZone ?? HERE);
   const measure = useCallback((el: HTMLElement | null) => heightOf(el, setDock), []);
@@ -264,7 +270,7 @@ export function Office() {
     setViews([]);
     composer.current?.focus();
   };
-  const tools: OfficeTools = { stage, state, floor, visit, session, go: (v) => setViews((all) => [...all, v]), open, back, deep: views.length > 1, close, act, busy, watch, compose, design, redesign, style, restyle };
+  const tools: OfficeTools = { stage, state, floor, visit, session, go: (v) => setViews((all) => [...all, v]), open, back, deep: views.length > 1, close, act, busy, watch, compose, design, redesign, style, restyle, board, rehang };
 
   const things: Record<Thing, string> = {
     door: running ? MENUS.session : begin.label,
@@ -306,7 +312,9 @@ export function Office() {
               daylight={daylight}
               design={design}
               style={style}
+              board={board}
               chosen={visited}
+              facing={view?.at === "board" && !outside}
               still={still}
               near={near}
               things={things}

@@ -354,7 +354,7 @@ function wholeOf(stage: Stage, design: DesignId, width: number, height: number):
 const OUTSIDE = new Vector3().setFromSphericalCoords(1, 1.2, 0.66);
 
 /** The wall with the board, as someone sees it who stands in the room. */
-const AT_BOARD: Pick<Whole, "middle" | "from"> = { middle: new Vector3(WALL, 1.45, ROOM.back), from: new Vector3().setFromSphericalCoords(1, 1.3, 0.34) };
+const AT_BOARD = { middle: new Vector3(WALL, 1.45, ROOM.back), from: new Vector3().setFromSphericalCoords(1, 1.3, 0.34) };
 /** So many meters of the wall are seen. */
 const AROUND = { wide: 4.6, high: 3 };
 
@@ -437,12 +437,12 @@ function Rig({ stage, design, insets, chosen, facing, still, near, home, onMoved
       const a = goal.current.name === null ? undefined : stage.world.actors.get(goal.current.name);
       const free = { width: size.width - insets.right - insets.left, height: size.height - insets.top - insets.bottom };
       const perMeter = size.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
-      const whole = facing ? AT_BOARD : wholeOf(stage, design, size.width, size.height);
-      const all = "corners" in whole ? fit(whole, free.width, free.height, size.height, camera.fov) : { middle: whole.middle, distance: Math.max((AROUND.wide * perMeter) / free.width, (AROUND.high * perMeter) / free.height, 8) };
+      const whole = wholeOf(stage, design, size.width, size.height);
+      const all = facing ? { middle: AT_BOARD.middle, distance: Math.max((AROUND.wide * perMeter) / free.width, (AROUND.high * perMeter) / free.height, 8) } : fit(whole, free.width, free.height, size.height, camera.fov);
       const target = a ? new Vector3(a.x, 0.8, a.z) : all.middle;
       const distance = a ? 14 : all.distance;
       const from = camera.position.clone().sub(c.target);
-      if (!a) from.normalize().lerp(whole.from, ease).setLength(camera.position.distanceTo(c.target));
+      if (!a) from.normalize().lerp(facing ? AT_BOARD.from : whole.from, ease).setLength(camera.position.distanceTo(c.target));
       c.target.lerp(target, ease);
       from.setLength(from.length() + (distance - from.length()) * ease);
       camera.position.copy(c.target).add(from);

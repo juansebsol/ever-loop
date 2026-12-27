@@ -42,6 +42,10 @@ are gone while a floor is open.
 The team comes in five styles: Animated film, Art toys, Oversized, Wooden figures and
 Clankers. Choose one under "Team and settings", "How the team looks".
 
+The board on the wall shows what the manager told everybody last. It is a slim screen, with a
+picture from that moment and a line with all updates of the session, or the split-flap board of
+an old train station. Choose under "Team and settings", "The board on the wall".
+
 Click a computer to open it. It is a small desktop with four programs: the pictures someone
 looked at, the files they wrote, the commands they ran and the pages they opened. It changes
 while they work, and costs nothing.

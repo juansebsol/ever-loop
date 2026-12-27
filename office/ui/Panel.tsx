@@ -1,16 +1,16 @@
 import {
   Activity, BookMarked, Bot, Building2, CalendarClock, CalendarCheck, CircleDollarSign, CirclePause, CirclePlay, ClipboardCheck, Compass, Cpu, DollarSign, DoorClosed, Download, Eye, FileText, FlaskConical, FolderOpen, Gauge, HeartPulse, History, KeyRound, Lightbulb, ListChecks,
-  MapPin, MessageCircle, Phone as Handset, NotebookText, Monitor, MonitorPlay, OctagonX, PackageCheck, Palette, PersonStanding, Plus, RefreshCw, RotateCw, ScrollText, Search, Server, Signpost, SquarePen, TrendingUp, Users, Wrench,
+  MapPin, MessageCircle, Phone as Handset, NotebookText, Monitor, MonitorPlay, OctagonX, PackageCheck, Palette, PersonStanding, Presentation, Plus, RefreshCw, RotateCw, ScrollText, Search, Server, Signpost, SquarePen, TrendingUp, Users, Wrench,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
 import type { FeedItem, Role } from "../server/types.ts";
-import { DESIGNS, STYLES } from "../world/designs.ts";
+import { BOARDS, DESIGNS, STYLES } from "../world/designs.ts";
 import { pictureAt, readList, readPage } from "./api.ts";
 import { clock, day, Loaded, Menu, minutes, nameOf, Portrait, Prose, Sections, usd, usdShort, useLoaded } from "./bits.tsx";
 import { useOffice, type OfficeTools, type View } from "./context.ts";
 import { Answer, BuildView, Builds, jobOn, NewBuild, StartOn } from "./builds.tsx";
-import { AddFloor, AgentSettings, BuildingDesign, CloseFloor, FloorLimit, Floors, FloorTeam, HireAgent, HouseRules, Limits, Models, priceOf, ROLE_JOBS, TeamStyle, thinks } from "./floors.tsx";
+import { AddFloor, AgentSettings, BoardChoice, BuildingDesign, CloseFloor, FloorLimit, Floors, FloorTeam, HireAgent, HouseRules, Limits, Models, priceOf, ROLE_JOBS, TeamStyle, thinks } from "./floors.tsx";
 import { Computer } from "./Computer.tsx";
 import { Choices, Confirm, SendButton, Spend, TextField } from "./forms.tsx";
 import { doingOf } from "./Office.tsx";
@@ -66,6 +66,7 @@ const TITLES: Partial<Record<View["at"], string>> = {
   "close-floor": "Close this floor",
   design: "Building design",
   style: "How the team looks",
+  board: "The board on the wall",
 };
 
 export function titleOf(view: View, { state, floor }: OfficeTools): string {
@@ -97,7 +98,7 @@ export function titleOf(view: View, { state, floor }: OfficeTools): string {
 }
 
 export function Panel({ view }: { view: View }) {
-  const { stage, state, floor, session, go, act, design, style } = useOffice();
+  const { stage, state, floor, session, go, act, design, style, board } = useOffice();
   const topic = state.topic?.name;
   /** Whose team and notes the menus are about. */
   const about = session?.topic ?? (!floor || floor.work === "research" ? topic : undefined);
@@ -246,6 +247,7 @@ export function Panel({ view }: { view: View }) {
               { label: PLACES.floors.label, icon: Building2, about: "Go to one, add one, compare models.", onChoose: () => go({ at: "floors" }) },
               { label: "Building design", hint: DESIGNS[design].name, icon: Palette, about: "How the building looks from outside.", onChoose: () => go({ at: "design" }) },
               { label: "How the team looks", hint: STYLES[style].name, icon: PersonStanding, about: "Film characters, art toys, wooden figures or robots, on every floor.", onChoose: () => go({ at: "style" }) },
+              { label: "The board on the wall", hint: BOARDS[board].name, icon: Presentation, about: "Where the last update is shown: a slim screen, or the flaps of a train station.", onChoose: () => go({ at: "board" }) },
               { label: PLACES.rules.label, icon: ListChecks, about: "What each role must always do on every floor, such as which frameworks to use.", onChoose: () => go({ at: "rules" }) },
               { label: PLACES.limits.label, hint: state.building ? `${usdShort(state.building.dailyUsd)} a day` : undefined, icon: Gauge, about: "What all floors together may spend in a day and in a month, and the most for one session.", onChoose: () => go({ at: "limits" }) },
               { label: PLACES.gpu.label, hint: state.gpu ? "Connected" : "Off", icon: Cpu, about: "The graphics cards that your Google plan includes, for the team's experiments.", onChoose: () => go({ at: "gpu" }) },
@@ -265,6 +267,8 @@ export function Panel({ view }: { view: View }) {
       return <BuildingDesign />;
     case "style":
       return <TeamStyle />;
+    case "board":
+      return <BoardChoice />;
     case "models":
       return <Models />;
     case "limits":

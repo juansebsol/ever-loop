@@ -217,6 +217,32 @@ const floor = (id: string, team: Team): FloorInfo =>
 const FLOORS = [floor("websites", WEBSITES), floor("marketing", TEAMS["agents of the owner"]!)];
 const on = (id: string, patch: Partial<OfficeState> = {}) => state({ floor: id, building: { floors: FLOORS } as OfficeState["building"], session: null, ...patch });
 
+test("the board shows what the manager told everybody, when they have said it, with the picture of that moment", () => {
+  const s = new Stage(office());
+  const say = (seq: number, seconds: number, text: string, more: Partial<FeedItem> = {}): FeedItem => ({ seq, id: `n${seq}`, at: at(seconds), who: "Manager", text, headline: text, ...more });
+  const shot = (id: string, seconds: number): ScreenItem => ({ id, at: at(seconds), who: "Developer", kind: "picture", title: id });
+  s.receive(state({ session: null }));
+  assert.deepEqual([s.news.session, s.news.told], [null, []]);
+
+  const feed = [say(1, 60, "The plan is ready"), say(2, 70, "Build the page", { to: "Developer" }), say(3, 300, "The page stands"), say(4, 310, "Go on", { who: "You" })];
+  s.receive(state({ feed, screens: [shot("p2", 500), shot("p1", 200)] }), Date.parse(at(1000)));
+  assert.deepEqual(s.news.told.map((u) => u.text), ["The plan is ready", "The page stands"]);
+  assert.deepEqual([s.news.topic, s.news.ended, s.news.picture], ["bakery", null, "p1"], "a picture from later belongs to the next update");
+
+  // Said just now: the manager walks to the board first.
+  s.receive(state({ feed: [say(5, 1500, "All is checked")] }), Date.parse(at(1505)));
+  assert.equal(s.news.told.at(-1)!.text, "The page stands");
+  run(s, 20);
+  assert.deepEqual([s.news.told.at(-1), s.news.picture], [{ at: Date.parse(at(1500)), text: "All is checked" }, "p2"]);
+  s.receive(state({ session: { ...SESSION, running: false } }), Date.parse(at(1600)));
+  assert.equal(s.news.ended, Date.parse(at(1500)));
+
+  s.watch({ session: SESSION, feed: s.feed, screens: [shot("p1", 200)] });
+  assert.deepEqual([s.news.told, s.news.ended], [[], null], "watched again, it is empty at first");
+  s.seek(Date.parse(at(400)));
+  assert.deepEqual([s.news.told.length, s.news.picture], [2, "p1"]);
+});
+
 test("going to another floor closes one, opens the other, and shows its own team at its own desks", () => {
   const s = new Stage(office());
   s.receive(on("websites"));

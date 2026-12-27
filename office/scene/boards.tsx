@@ -231,6 +231,8 @@ const CELL = { w: 96, h: 160 };
 const CELLS = COLUMNS * ROWS;
 /** How long one flap falls, in seconds. */
 const FALL = 0.075;
+/** How long a page of a long text stays. */
+const PAGE_MS = 9_000;
 
 const PLAIN = { upper: ["#343941", "#2a2e35"], lower: ["#23272d", "#2c3138"] } as const;
 const WORK = { upper: ["#f7b04f", "#ee9d38"], lower: ["#e08f2b", "#ec9a35"] } as const;
@@ -278,7 +280,17 @@ function drawCell(c: CanvasRenderingContext2D, font: string, i: number, was: str
 function FlapBoard({ news, floor, timeZone, font, still }: BoardProps) {
   const words = wordsOf(news, floor, timeZone);
   // Without the day of the week there is more room for the name.
-  const text = flapsFor({ lit: words.working, when: words.today ? words.when : words.when.replace(/^\w+, /, ""), title: words.title, text: words.text });
+  const pages = flapsFor({ lit: words.working, when: words.today ? words.when : words.when.replace(/^\w+, /, ""), title: words.title, text: words.text });
+  const all = pages.join("");
+  const [turned, setTurned] = useState({ of: all, pages: 0 });
+  useEffect(() => {
+    setTurned({ of: all, pages: 0 });
+    if (all.length === CELLS) return;
+    const t = setInterval(() => setTurned((now) => ({ of: all, pages: now.pages + 1 })), PAGE_MS);
+    return () => clearInterval(t);
+  }, [all]);
+  // A new text starts with its first page.
+  const text = pages[turned.of === all ? turned.pages % pages.length : 0]!;
   const board = useMemo(
     () => ({
       texture: drawn(COLUMNS * CELL.w, ROWS * CELL.h, () => {}),

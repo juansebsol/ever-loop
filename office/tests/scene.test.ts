@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { BoxGeometry, Group, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from "three";
 import { fuse, LIVE } from "../scene/fuse.ts";
 import { ball, sculpt } from "../scene/people/sculpt.ts";
-import { designOf, DESIGNS, styleOf, STYLES } from "../world/designs.ts";
+import { boardOf, BOARDS, designOf, DESIGNS, styleOf, STYLES } from "../world/designs.ts";
+import { COLUMNS, flapsFor, LIT, ROWS } from "../world/flaps.ts";
 import { DAY_OUTSIDE, DAY_ROUND, hourIn, isDark, lightAt, mix } from "../world/light.ts";
 
 test("the light goes around the day without jumps", () => {
@@ -38,6 +39,40 @@ test("the people are from an animated film until the owner chooses, and each sty
   assert.equal(styleOf("clankers"), "clankers");
   for (const gone of ["a style from before", "toString", ""]) assert.equal(styleOf(gone), "film");
   for (const id of Object.keys(STYLES)) assert.ok(existsSync(join(import.meta.dirname, `../public/people/${id}.jpg`)), id);
+});
+
+test("the board is the wall screen until the owner chooses, and each board has its picture", () => {
+  assert.equal(boardOf(null), "screen");
+  assert.equal(boardOf("flaps"), "flaps");
+  for (const gone of ["whiteboard", "toString", ""]) assert.equal(boardOf(gone), "screen");
+  for (const id of Object.keys(BOARDS)) assert.ok(existsSync(join(import.meta.dirname, `../public/boards/${id}.jpg`)), id);
+});
+
+test("the flaps show whole words, and always the same number of letters", () => {
+  const pages = (text: string, title = "Stillwater cabins", when = "11:47 AM", lit = true) =>
+    flapsFor({ lit, when, title, text }).map((page) => {
+      assert.equal(page.length, COLUMNS * ROWS);
+      return Array.from({ length: ROWS }, (_, i) => page.slice(i * COLUMNS, (i + 1) * COLUMNS));
+    });
+  const rows = (...of: Parameters<typeof pages>) => {
+    assert.equal(pages(...of).length, 1);
+    return pages(...of)[0]!;
+  };
+  const said = rows("The try-out found four faults, and two are repaired");
+  assert.equal(said[0], `${LIT} 11:47 AM  STILLWATER`, "of the name as many whole words as fit");
+  assert.deepEqual(said.slice(1).map((r) => r.trimEnd()), ["", "THE TRY-OUT FOUND FOUR", "FAULTS, AND TWO ARE", "REPAIRED", ""]);
+  assert.equal(rows("Done", "Video upscaling", "Dec 22", false)[0], "DEC 22 VIDEO UPSCALING");
+  assert.equal(rows("Done", "Fernandosolanoswebsite")[0]!.trimEnd(), `${LIT} 11:47 AM`, "a name that does not fit at all is left out");
+  assert.match(rows("Le café à Málaga 🚀 «ouvert»")[2]!, /^LE CAFÉ À MÁLAGA *$/);
+
+  assert.notEqual(rows("The page is finished ".repeat(5))[1]!.trim(), "", "five lines use the empty row too");
+  const long = "The try-out by a stranger found four faults, two of them serious, and the developer has repaired both. The other two wait";
+  const read = pages(long);
+  assert.equal(read.length, 2);
+  assert.deepEqual(read.map((r) => r[0]), [said[0], said[0]]);
+  assert.equal(read.flatMap((r) => r.slice(1)).map((r) => r.trimEnd()).filter(Boolean).join(" "), long.toUpperCase(), "nothing is cut off");
+  assert.equal(rows("Pneumonoultramicroscopicsilicovolcanoconiosis")[2], "PNEUMONOULTRAMICROSCOP", "a word that is too long goes on in the next row");
+  assert.deepEqual(rows("")[2], " ".repeat(COLUMNS));
 });
 
 test("a sculpted shape is closed, lies on its surface, and faces outward", () => {

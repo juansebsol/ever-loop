@@ -94,7 +94,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   answers `/api/*` by importing `../src` directly, Next.js draws the page. `world/` is who
   walks where and says what, the floor plan and the light of each hour (no graphics,
   tested). `scene/` draws it with three.js: `Building.tsx` the building
-  from outside, `building/` its designs (one file each, listed in `building/index.ts`), `Room.tsx` furniture, `people/` and
+  from outside, `building/` its designs (one file each, listed in `building/index.ts`), `Room.tsx` furniture, `boards.tsx` the board on the wall, `people/` and
   `Person.tsx` people, `portrait.ts` their pictures in the list, `Light.tsx` and
   `picture.ts` light and the finished picture, `fuse.ts` makes one mesh of all parts that
   never move. `server/screens.ts` keeps what was on the team's computers. `ui/` has the panels
@@ -299,6 +299,13 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   `public/people/`. All styles have the same joints (`style.ts`), so `Person.tsx` moves them all.
   Bodies, clothes and hair are formulas melted together (`sculpt.ts`), shaped once in the browser
   while the office opens.
+- The board on the wall (December 2026: the owner found the whiteboard "a bit silly", chose two of
+  five drafts and wanted to switch between them): "Wall screen" is the default, "Split-flap board" the
+  other, under "Team and settings", "The board on the wall", kept in the browser like the building. Both are in
+  `scene/boards.tsx`, their names in `world/designs.ts`, the pictures of the cards in `public/boards/`. What is on
+  it is `Stage.news`: only messages of the manager to everybody, once they have said them, with the newest
+  picture of that moment. Nothing is cut off: long texts get smaller letters on the screen and more pages on
+  the flaps (`world/flaps.ts`). While the owner chooses, the camera goes to the board.
 - How the office looks (December 2026, after the owner called the first version "wack"
   and asked for "high end app"): a photographed architect's model with real materials.
   The light follows the owner's clock (a button switches it, a session watched again has
@@ -449,7 +456,7 @@ Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
 repository) and the live screen. `npm run check` runs 157 TypeScript and 45
-Python tests, `npm --prefix office run check` 74 more.
+Python tests, `npm --prefix office run check` 77 more.
 
 The phone (December 2026) is tested with a pretend account and a pretend ElevenLabs; the free voices are real:
 downloaded, and a call held with recorded speech in Chrome on a Mac. Not tried: a real answer from Claude, a real

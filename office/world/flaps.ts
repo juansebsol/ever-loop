@@ -18,20 +18,22 @@ function linesOf(text: string): string[] {
   return lines;
 }
 
-/** Every letter of the board, row after row: when and on what in the first one, below it what was said. */
-export function flapsFor({ lit, when, title, text }: { lit: boolean; when: string; title: string; text: string }): string {
+/**
+ * Every letter of the board, row after row: when and on what in the first one, below it what was said.
+ * What does not fit is on further pages.
+ */
+export function flapsFor({ lit, when, title, text }: { lit: boolean; when: string; title: string; text: string }): string[] {
   const left = `${lit ? `${LIT} ` : ""}${when.toUpperCase()}`;
   let name = linesOf(title).join(" ");
   // Whole words only, as many as there is room for.
   while (name && left.length + 1 + name.length > COLUMNS) name = name.includes(" ") ? name.slice(0, name.lastIndexOf(" ")) : "";
+  const first = left + name.padStart(COLUMNS - left.length);
   const lines = linesOf(text);
-  const most = ROWS - 1;
-  if (lines.length > most) {
-    lines.length = most;
-    let last = lines[most - 1]!;
-    while (last.length >= COLUMNS) last = last.includes(" ") ? last.slice(0, last.lastIndexOf(" ")) : last.slice(0, -1);
-    lines[most - 1] = `${last}…`;
-  }
-  const rows = [left + name.padStart(COLUMNS - left.length), ...(lines.length < most ? [""] : []), ...lines];
-  return Array.from({ length: ROWS }, (_, i) => (rows[i] ?? "").padEnd(COLUMNS)).join("");
+  // The second row stays empty, unless all of it fits with that row.
+  const gap = lines.length === ROWS - 1 ? [] : [""];
+  const each = ROWS - 1 - gap.length;
+  return Array.from({ length: Math.max(1, Math.ceil(lines.length / each)) }, (_, page) => {
+    const rows = [first, ...gap, ...lines.slice(page * each, (page + 1) * each)];
+    return Array.from({ length: ROWS }, (_, i) => (rows[i] ?? "").padEnd(COLUMNS)).join("");
+  });
 }
