@@ -1,5 +1,6 @@
 import type { Kind } from "../server/types.ts";
-import { BOARD, DOOR, LOUNGE, pastimes, planFor, STROLL, type Desk, type Pastime, type Plan, type Point, type Rest, type RestSpot, type Spot } from "./plan.ts";
+import { choose, count, LASTS, together, type Counts } from "./pastimes.ts";
+import { BOARD, DOOR, LOUNGE, planFor, STROLL, type Desk, type Pastime, type Plan, type Point, type Rest, type RestSpot, type Spot } from "./plan.ts";
 import { Race } from "./race.ts";
 import { Rally } from "./rally.ts";
 
@@ -39,8 +40,10 @@ export interface Actor extends Spot, Kind {
   desk: Desk | null;
   /** Where they do something else, while there is no work for them. */
   rest: RestSpot<Pastime> | null;
-  /** Until when the manager stays where it is while waiting. */
+  /** Until when they do that, or until when the manager stays where it is while waiting. */
   restUntil: number;
+  /** When they get up to do something else. */
+  getsUp: number;
 }
 
 interface Goal extends Spot {
@@ -59,6 +62,8 @@ interface Active extends Talk {
 const WALK = 1.9;
 /** The places at the board game. */
 const GAMERS = LOUNGE.filter((s) => s.kind === "board game");
+/** Seconds in which somebody who reads or plays alone would stop anyway, so they come along if others ask. */
+const SOON = 45;
 const same = (a: Spot | null, b: Spot | null) => a !== null && b !== null && a.x === b.x && a.z === b.z;
 
 export class World {
@@ -72,7 +77,7 @@ export class World {
   /** The id of what the manager told everyone last. It is on the board. */
   board: string | null = null;
   /** The games of those who have nothing to do. */
-  readonly rally = new Rally();
+  readonly rally: Rally;
   readonly race: Race;
   /** Who is on the phone with the owner. They need a hand for it, so they do not play. */
   phone: string | null = null;
@@ -84,11 +89,14 @@ export class World {
   #queue: Talk[] = [];
   #active: Active[] = [];
   #now = 0;
+  /** Before that, nobody else who rests begins with something new. */
+  #calm = 0;
   readonly #random: () => number;
 
   constructor(random: () => number = Math.random, plan = planFor([])) {
     this.#random = random;
     this.race = new Race(random);
+    this.rally = new Rally(random);
     this.plan = plan;
   }
 
@@ -128,16 +136,16 @@ export class World {
         a.doing = p.doing;
         if (a.state !== p.state) {
           a.state = p.state;
-          a.restUntil = 0;
+          a.restUntil = a.getsUp = 0;
           if (p.state === "done") a.desk = null;
         }
       } else if (placed || p.state !== "done" || !this.away.has(p.name)) {
-        this.actors.set(p.name, { ...DOOR.outside, ...p, pose: "stand", bubble: null, path: [], goal: null, desk: null, rest: null, restUntil: 0 });
+        this.actors.set(p.name, { ...DOOR.outside, ...p, pose: "stand", bubble: null, path: [], goal: null, desk: null, rest: null, restUntil: 0, getsUp: 0 });
         this.away.delete(p.name);
         this.version++;
       }
     }
-    this.#share();
+    this.#share([], placed);
     if (!placed && !this.still) return;
     if (placed) this.hush();
     // Those at work choose their desks before the others look for a place to rest.
@@ -167,9 +175,10 @@ export class World {
         this.#turn(a, goal.face, dt);
       }
     }
+    this.#rotate();
     this.race.tick(this.still ? 0 : Math.min(seconds, 0.1), GAMERS.map((s) => {
       const a = [...this.actors.values()].find((x) => same(x, s));
-      return a ? { name: a.name, plays: a.pose === "board game" && a.name !== this.phone } : null;
+      return a ? { name: a.name, plays: a.pose === "board game" && a.rest === s && a.name !== this.phone } : null;
     }));
   }
 
@@ -209,26 +218,100 @@ export class World {
       a.restUntil = this.#now + 18 + this.#random() * 14;
       return { ...spot, pose: kind };
     }
+    if (a.goal && this.#now < a.getsUp) return a.goal;
     if (!a.rest) return { ...DOOR.outside, pose: "stand", leaves: true };
     const { x, z, face, kind } = a.rest;
     return { x, z, face, pose: kind };
   }
 
-  /** Finds something to do for those who rest. As few as possible change what they do. */
-  #share(): void {
-    const all = [...this.actors.values()];
-    const resting = this.#wanted.map((p) => this.actors.get(p.name)).filter((a) => a?.state === "done") as Actor[];
-    for (const a of all) if (a.state !== "done") a.rest = null;
-    const chat = !all.some((a) => a.state !== "done" && LOUNGE.some((s) => s.kind === "chat" && same(a.goal, s)));
-    const many = pastimes(Math.min(resting.length, LOUNGE.length), chat);
-    const open: Array<RestSpot<Pastime>> = [];
-    for (const [kind, n] of Object.entries(many) as Array<[Pastime, number]>) {
-      const there = resting.filter((a) => a.rest?.kind === kind);
-      for (const a of there.slice(n)) a.rest = null;
-      const free = LOUNGE.filter((s) => s.kind === kind && !there.some((a) => a.rest === s));
-      open.push(...free.slice(0, Math.max(0, n - there.length)));
+  /** Now and then somebody has had enough of what they do. A game ends for all who play it, and there is always some time between two changes. */
+  #rotate(): void {
+    const resting = [...this.actors.values()].filter((a) => a.state === "done" && a.rest);
+    const who = (kind: Pastime) => resting.filter((a) => a.rest!.kind === kind);
+    const enough = (a: Actor) => a.restUntil <= this.#now;
+    const players = who("table tennis");
+    this.race.last = who("board game").some(enough);
+    this.rally.last = players.some(enough) || players.length < 2 || !players.every((a) => a.pose === "table tennis" && same(a, a.rest));
+    if (this.still || this.#now < this.#calm) return;
+    for (const a of resting.filter(enough).sort((x, y) => x.restUntil - y.restUntil)) {
+      const { kind } = a.rest!;
+      const group = together(kind) ? who(kind) : [a];
+      if ((kind === "board game" && !this.race.over) || (kind === "table tennis" && !this.rally.over) || group.some((x) => this.#busy(x))) continue;
+      if (!this.#share(group)) for (const x of group) x.restUntil = this.#now + 30;
+      this.#calm = this.#now + 11 + this.#random() * 11;
+      return;
     }
-    for (const a of resting) a.rest ??= open.shift() ?? null;
+  }
+
+  /** On the way, in a conversation or on the phone. */
+  #busy(a: Actor): boolean {
+    return a.path.length > 0 || a.name === this.phone || this.#active.some((t) => t.from === a.name || t.to === a.name);
+  }
+
+  /** Finds something to do for those who rest and have nothing, and something else for those who have had `enough`. False if there is nothing else. */
+  #share(enough: Actor[] = [], placed = false): boolean {
+    const all = [...this.actors.values()];
+    for (const a of all) if (a.state !== "done") a.rest = null;
+    const resting = this.#wanted.map((p) => this.actors.get(p.name)).filter((a) => a?.state === "done") as Actor[];
+    const coffee = !all.some((a) => a.state !== "done" && LOUNGE.some((s) => s.kind === "chat" && same(a.goal, s)));
+    const n = Math.min(resting.length, LOUNGE.filter((s) => coffee || s.kind !== "chat").length);
+    const having = resting.filter((a) => a.rest && !enough.includes(a));
+    // Nobody is left alone in a game.
+    let stay = having.filter((a) => !together(a.rest!.kind) || having.some((b) => b !== a && b.rest!.kind === a.rest!.kind));
+    if (stay.length >= n) return true;
+
+    const tired = enough[0]?.rest?.kind;
+    const counted = (people: Actor[]) => count(people.map((a) => a.rest!.kind));
+    const now = counted(stay);
+    const free = stay.filter((a) => !this.#busy(a));
+    const ways = (asks: Counts, joins = !this.race.last) => choose(n, now, { tired, asks, joins, coffee }, this.#random);
+    // On a full floor there is only room if somebody else gets up too.
+    const way = ways(counted(free.filter((a) => a.restUntil - this.#now < SOON))) ?? ways(counted(free)) ?? (tired ? null : ways(now, true));
+    if (!way) return false;
+
+    const asked: Actor[] = [];
+    for (const kind of ["book", "console"] as const) {
+      const here = stay.filter((a) => a.rest!.kind === kind).sort((a, b) => Number(this.#busy(a)) - Number(this.#busy(b)) || a.restUntil - b.restUntil);
+      asked.push(...here.slice(0, way.asked[kind]));
+    }
+    stay = stay.filter((a) => !asked.includes(a));
+    // What the others have had enough of comes first, because those who were asked choose first.
+    const open = (Object.entries(way.to) as Array<[Pastime, number]>)
+      .sort(([a], [b]) => Number(b === tired) - Number(a === tired))
+      .flatMap(([kind, many]) => {
+        const there = stay.filter((a) => a.rest!.kind === kind);
+        const places = LOUNGE.filter((s) => s.kind === kind && !there.some((a) => a.rest === s));
+        const until = there[0]?.restUntil ?? this.#until(kind, placed);
+        return (together(kind) ? places : this.#mixed(places)).slice(0, many - there.length).map((spot) => ({ spot, until: together(kind) ? until : this.#until(kind, placed) }));
+      });
+    const others = resting.filter((a) => !stay.includes(a) && !asked.includes(a));
+    const chosen = [...asked, ...this.#mixed(others.slice(0, open.length - asked.length))];
+    for (const a of others) {
+      // Whoever only lost the others stays, if somebody else comes.
+      const mine = tired ? -1 : open.findIndex((o) => o.spot === a.rest);
+      a.rest = mine < 0 ? null : a.rest;
+      if (mine >= 0) a.restUntil = open.splice(mine, 1)[0]!.until;
+    }
+    let up = 0;
+    for (const a of chosen) {
+      if (a.rest && !asked.includes(a)) continue;
+      const { spot, until } = open.shift()!;
+      Object.assign(a, { rest: spot, restUntil: until });
+      // Not all in the same moment.
+      if (tired) a.getsUp = this.#now + (up++ + this.#random()) * 0.5;
+    }
+    return true;
+  }
+
+  /** When they will have had enough of it. Those who were here before the owner looked have done it for a while. */
+  #until(kind: Pastime, placed: boolean): number {
+    const [least, most] = LASTS[kind];
+    const lasts = least + this.#random() * (most - least);
+    return this.#now + (placed ? lasts * (0.2 + 0.8 * this.#random()) : lasts);
+  }
+
+  #mixed<T>(list: readonly T[]): T[] {
+    return list.map((value) => ({ value, at: this.#random() })).sort((a, b) => a.at - b.at).map((x) => x.value);
   }
 
   #taken(spot: Spot, by: Actor): boolean {

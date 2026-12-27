@@ -92,7 +92,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 - `office/` the team in 3D in a browser (December 2026), with
   its own `package.json`. `server.ts` is a Node server on 127.0.0.1 only: `server/`
   answers `/api/*` by importing `../src` directly, Next.js draws the page. `world/` is who
-  walks where and says what, the floor plan, the games (`rally.ts`, `race.ts`) and the light of each hour (no graphics,
+  walks where and says what, the floor plan, the games (`rally.ts`, `race.ts`), what people do when they rest (`pastimes.ts`) and the light of each hour (no graphics,
   tested). `scene/` draws it with three.js: `Building.tsx` the building
   from outside, `building/` its designs (one file each, listed in `building/index.ts`), `Room.tsx` furniture, `boards.tsx` the board on the wall, `BoardGame.tsx` the table with the board game, `people/` and
   `Person.tsx` people, `limbs.ts` how arms and legs reach a place, `portrait.ts` their pictures in the list, `Light.tsx` and
@@ -315,10 +315,14 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   A player asks for their next move on every frame, also while they get ready: when they did not, both missed
   each other for good after any short pause of the page, and stood there frozen.
 - Whoever rests has something to do (December 2026: the owner found people "just randomly sitting" weird). Only the
-  real team of the floor does it: never add somebody for a game. `pastimes()` in `world/plan.ts` says what, by how
-  many rest: one reads, two or three play the board game, from four on two of them play table tennis, and after six
-  they read, play on a console or chat over a coffee. Nobody is left alone in a game, and as few as possible change
-  what they do when somebody comes or goes (`#share` in `world.ts`). In the board game everybody has a track of their
+  real team of the floor does it: never add somebody for a game. Nobody is left alone in a game,
+  and as few as possible change what they do when somebody comes or goes.
+  They do something else now and then (the owner, December 2026: "a little bit less monotony", but never everyone at
+  the same time). `world/pastimes.ts` chooses how many do what next, `#rotate` and `#share` in `world.ts` when and who.
+  A game or a chat ends for all who are in it, everybody else has a time of their own, and at least 11 seconds are
+  between two changes. A board game is played until somebody wins, table tennis until a ball goes into the net
+  (`last` and `over` of `Race` and `Rally`). There is no change with reduced motion, or for somebody on the phone.
+  In the board game everybody has a track of their
   own at their edge of the table, because the arms of the Toys style are 30 cm long. `Race` counts only time that is shown.
   The game has a table and stools of its own between the lounge and the desks: it stood in the lounge first, instead of
   the oval coffee table, and the owner wanted that one back because it makes the lounge look clean. Leave the lounge as it is.
@@ -483,7 +487,7 @@ Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
 repository) and the live screen. `npm run check` runs 163 TypeScript and 45
-Python tests, `npm --prefix office run check` 87 more.
+Python tests, `npm --prefix office run check` 92 more.
 
 The phone (December 2026) is tested with a pretend account and a pretend ElevenLabs; the free voices are real:
 downloaded, and a call held with recorded speech in Chrome on a Mac. Not tried: a real answer from Claude, a real

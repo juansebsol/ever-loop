@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DOOR, LOUNGE, MAX_DESKS, pastimes, planFor, STROLL, type Point, type Team } from "../world/plan.ts";
+import { count, together } from "../world/pastimes.ts";
+import { DOOR, LOUNGE, MAX_DESKS, planFor, STROLL, type Point, type Team } from "../world/plan.ts";
 import { ENDS, openingAt, SEEN } from "../world/opening.ts";
 import { Stage, teamOf } from "../world/stage.ts";
 import { World, type Wanted } from "../world/world.ts";
@@ -133,31 +134,108 @@ test("nobody is in two conversations at once, and all of them are held in order"
   assert.equal(w.talks, 0);
 });
 
+/** The same numbers every time. */
+const numbers = (seed: number) => () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+const resting = (n: number, busy: number[] = []) => Array.from({ length: n }, (_, i): Wanted => ({ ...(i ? { ...DEVELOPER, name: `Developer ${i}` } : MANAGER), state: busy.includes(i) ? "working" : "done" }));
+const doing = (w: World) => count([...w.actors.values()].flatMap((a) => (a.rest ? [a.rest.kind] : [])));
+/** Nobody alone in a game or a chat, and nobody on somebody else's place. */
+function fits(w: World, n: number): void {
+  const all = doing(w);
+  for (const kind of ["board game", "table tennis", "chat"] as const) assert.notEqual(all[kind], 1, `${n} people: ${kind}`);
+  const places = [...w.actors.values()].flatMap((a) => a.rest ?? []);
+  assert.equal(places.length, n);
+  assert.equal(new Set(places).size, n);
+}
+
 test("whoever rests has something to do, nobody is added for it, and nobody is left alone in a game", () => {
-  const team = (n: number, busy: number[] = []) => Array.from({ length: n }, (_, i): Wanted => (i ? { ...DEVELOPER, name: `Developer ${i}`, state: busy.includes(i) ? "working" : "done" } : { ...MANAGER, state: busy.includes(0) ? "working" : "done" }));
-  const doing = (w: World) => [...w.actors.values()].reduce<Record<string, number>>((all, a) => ({ ...all, [a.pose]: (all[a.pose] ?? 0) + 1 }), {});
   for (let n = 1; n <= LOUNGE.length; n++) {
-    const w = office();
-    w.want(team(n), true);
-    assert.equal(w.actors.size, n);
-    const all = doing(w);
-    assert.deepEqual(all, Object.fromEntries(Object.entries(pastimes(n)).filter(([, many]) => many)));
-    for (const together of ["board game", "table tennis", "chat"]) assert.notEqual(all[together], 1, `${n} people: ${together}`);
+    for (let seed = 1; seed < 9; seed++) {
+      const w = new World(numbers(seed), planFor(WEBSITES));
+      w.want(resting(n), true);
+      assert.equal(w.actors.size, n);
+      fits(w, n);
+      for (const a of w.actors.values()) assert.equal(a.pose, a.rest!.kind);
+    }
   }
-  // Four rest. One table tennis player gets work: the other one goes over to the board game.
-  const w = office();
-  w.want(team(4), true);
-  assert.deepEqual(doing(w), { "board game": 2, "table tennis": 2 });
-  const player = [...w.actors.values()].find((a) => a.pose === "table tennis")!;
-  const stays = [...w.actors.values()].filter((a) => a.pose === "board game").map((a) => [a, a.x, a.z] as const);
-  const number = player.role === "manager" ? 0 : Number(player.name.slice(-1));
-  w.want(team(4, [number]));
-  run(w, 14);
-  assert.deepEqual(doing(w), { "board game": 3, type: 1 });
-  for (const [a, x, z] of stays) assert.deepEqual([a.x, a.z], [x, z], "the others stay where they are");
-  w.want(team(4));
-  run(w, 14);
-  assert.deepEqual(doing(w), { "board game": 2, "table tennis": 2 });
+});
+
+test("when somebody gets work, only those who played with them do something else", () => {
+  for (let seed = 1; seed < 40; seed++) {
+    const w = new World(numbers(seed), planFor(WEBSITES));
+    w.want(resting(5), true);
+    const before = new Map([...w.actors.values()].map((a) => [a, a.rest!]));
+    const called = [...w.actors.values()][seed % 5]!;
+    const number = called.role === "manager" ? 0 : Number(called.name.slice(-1));
+    w.want(resting(5, [number]));
+    assert.equal(called.rest, null);
+    fits(w, 4);
+    const { kind } = before.get(called)!;
+    const left = together(kind) ? [...before].filter(([a, r]) => a !== called && r.kind === kind).length : 0;
+    // One who is left alone may ask somebody along who reads or plays alone.
+    for (const [a, rest] of before) if (a !== called && left !== 1) assert.equal(a.rest, rest);
+    for (const [a, rest] of before) if (a !== called && a.rest !== rest) assert.ok(rest.kind === kind || !together(rest.kind));
+    w.want(resting(5));
+    fits(w, 5);
+  }
+});
+
+test("they do something else now and then: a game ends for all who play it, and never two things at once", () => {
+  for (const n of [1, 2, 4, 7, 13]) {
+    const w = new World(numbers(n), planFor(WEBSITES));
+    w.want(resting(n), true);
+    const did = new Map([...w.actors.values()].map((a) => [a, new Set([a.rest!.kind])]));
+    let before = new Map([...w.actors.values()].map((a) => [a, a.rest!]));
+    let last = -Infinity;
+    let changes = 0;
+    for (let i = 0; i < 60 * 60 * 20; i++) {
+      w.tick(1 / 60);
+      const moved = [...before].filter(([a, rest]) => a.rest !== rest);
+      if (!moved.length) continue;
+      const now = i / 60;
+      fits(w, n);
+      assert.ok(now - last > 10, `${n} people: two changes in ${(now - last).toFixed(1)} seconds`);
+      // Everybody in a game stops with it, and nobody leaves one that goes on.
+      const over = new Set(moved.map(([, rest]) => rest.kind).filter(together));
+      assert.ok(over.size <= 1);
+      for (const [a, rest] of before) if (over.has(rest.kind)) assert.notEqual(a.rest!.kind, rest.kind);
+      for (const [a] of moved) did.get(a)!.add(a.rest!.kind);
+      [before, last] = [new Map([...before.keys()].map((a) => [a, a.rest!])), now];
+      changes++;
+    }
+    assert.ok(changes > 10, `${changes} changes in 20 minutes`);
+    for (const [a, kinds] of did) assert.ok(kinds.size >= (n === 1 ? 2 : 4), `${a.name} only did ${[...kinds].join(", ")}`);
+  }
+});
+
+test("nobody gets up in the middle of a board game, on the phone, or when less motion is wanted", () => {
+  const w = new World(numbers(3), planFor(WEBSITES));
+  w.want(resting(6), true);
+  const players = () => [...w.actors.values()].filter((a) => a.rest?.kind === "board game");
+  while (players().length < 2) run(w, 5);
+  const group = players();
+  run(w, 8);
+  for (const a of group) a.restUntil = 0;
+  const wins = { seen: false };
+  for (let i = 0; i < 60 * 200 && group.every((a) => a.rest!.kind === "board game"); i++) {
+    w.tick(1 / 60);
+    wins.seen ||= w.race.winner !== null;
+  }
+  assert.ok(wins.seen, "somebody has won before");
+  assert.ok(group.every((a) => a.rest!.kind !== "board game"));
+
+  const alone = new World(numbers(1), planFor(WEBSITES));
+  alone.want(resting(1), true);
+  const [a] = [...alone.actors.values()];
+  const { rest } = a!;
+  alone.phone = a!.name;
+  run(alone, 300);
+  assert.equal(a!.rest, rest);
+  [alone.phone, alone.still] = [null, true];
+  run(alone, 300);
+  assert.equal(a!.rest, rest);
+  alone.still = false;
+  run(alone, 5);
+  assert.notEqual(a!.rest, rest);
 });
 
 test("when the lounge is full, the others go home, and come back for new work", () => {
