@@ -1,9 +1,9 @@
 <div align="center">
   <img src="docs/images/everloop-logo.svg" alt="EverLoop logo: a robot whose eyes are an infinity sign" width="120">
   <h1>EverLoop</h1>
-  <p><strong>The tycoon game where the work is real.</strong><br>
-  Imagine The Sims had a child with RollerCoaster Tycoon, and everyone in it was a real AI agent.<br>
-  Build the floors, hire the team, hand out the jobs. They make real websites, apps and research.</p>
+  <p><strong>A management sim where the staff are real AI agents.</strong><br>
+  Open a floor, hire a team and give them a job. They sit down, talk it through,<br>
+  and hand you a finished website, app or piece of research.</p>
   <p>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache-2.0"></a>
     <a href="#quick-start"><img src="https://img.shields.io/badge/node-24%2B-3c873a" alt="Node 24 or newer"></a>
@@ -25,9 +25,10 @@
 
 <sub>The pictures show a practice team with made-up work.</sub>
 
-EverLoop is gamified AI orchestration. Your agents have desks, walk over to each other to talk,
-and play table tennis or a board game when there is nothing to do. You run the building: who works there, on
-which model, on what, and for how much.
+If you grew up on The Sims and RollerCoaster Tycoon, you already know how to run EverLoop. It
+turns AI orchestration into a building you own: every team has a floor, every agent has a desk.
+They walk over to each other to talk, and when there is nothing to do, they play table tennis
+or a board game. You decide who works there, on which model, and what it may cost.
 
 Behind the game is a real team, built on Claude Managed Agents. A manager leads researchers,
 designers, developers and testers. They work in Anthropic's cloud, also while your computer is
@@ -180,4 +181,4 @@ npm --prefix office run check        # the same for the office
 ## License
 
 [Apache-2.0](LICENSE). EverLoop is an independent project, not made by Anthropic
-or by the makers of the games it is compared to.
+or by the makers of the games it mentions.
