@@ -44,7 +44,8 @@ Clankers. Choose one under "Team and settings", "How the team looks".
 
 The board on the wall shows what the manager told everybody last. It is a slim screen, with a
 picture from that moment and a line with all updates of the session, or the split-flap board of
-an old train station. Choose under "Team and settings", "The board on the wall".
+an old train station. Choose under "Team and settings", "The board on the wall". Click the board to go
+up to it, with all updates beside it.
 
 Click a computer to open it. It is a small desktop with four programs: the pictures someone
 looked at, the files they wrote, the commands they ran and the pages they opened. It changes

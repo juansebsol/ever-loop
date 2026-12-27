@@ -283,7 +283,11 @@ export function Office() {
   const onThing = (thing: Thing) => {
     const notes = session?.topic ?? (research ? state.topic?.name : undefined);
     if (thing === "door") open(running ? { at: "session" } : begin.view);
-    else if (thing === "board") open({ at: "updates" });
+    else if (thing === "board") {
+      open({ at: "updates", onBoard: true });
+      // Also when the owner looked away since the last click.
+      setHome((n) => n + 1);
+    }
     else if (thing === "shelf") notes && open({ at: "notes", topic: notes });
     else if (thing === "ideas") open({ at: "ideas" });
     else if (thing === "safe") open({ at: "costs" });
@@ -299,6 +303,8 @@ export function Office() {
   const chosen = view?.at === "person" || view?.at === "screen" || view?.at === "chat" ? view.name : view?.at === "call" ? (onLine?.who ?? null) : null;
   // The camera goes to a person who was chosen or is on the phone, and stays there while their computer is open.
   const visited = chosen !== null && (view?.at === "call" || views.some((v) => v.at === "person" && v.name === chosen)) ? chosen : null;
+  // It goes to the board while another one is chosen, and after a click on it, also while one of its updates is read.
+  const facing = !outside && (view?.at === "board" || views.some((v) => v.at === "updates" && v.onBoard));
 
   return (
     <>
@@ -314,7 +320,7 @@ export function Office() {
               style={style}
               board={board}
               chosen={visited}
-              facing={view?.at === "board" && !outside}
+              facing={facing}
               still={still}
               near={near}
               things={things}

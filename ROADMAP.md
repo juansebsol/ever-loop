@@ -29,7 +29,7 @@ As of 24 December 2026.
 | Offline demonstration (`npm run everloop -- demo`) | done |
 | CLI commands | done |
 | Live screen (`npm start`) to follow and control sessions | done; its actions on a running session not yet tried on a real one |
-| Office: the team in 3D in the browser, with everything the live screen can do | done, on trial; its actions tried with a pretend account only |
+| Office: the team in 3D in the browser, with everything the live screen can do | done; its actions tried with a pretend account only |
 | Scheduled deployments (plan by default, `--apply` to create) | done, not yet run against the API |
 | **Milestone:** a session started from the Mac runs EXP-0001 in the cloud, saves and publishes it, and a later session continues with the Mac off | first part done; the later session needs your approval |
 

@@ -89,7 +89,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   `experiments/EXP-0001.json` is the first pre-registered experiment.
 - `research/exploration/papers.py` collects recent papers for exploration sessions
   (standard library only); it reaches the sandbox as that topic's `harness`.
-- `office/` the team in 3D in a browser (branch `dev/office`, on trial, December 2026), with
+- `office/` the team in 3D in a browser (December 2026), with
   its own `package.json`. `server.ts` is a Node server on 127.0.0.1 only: `server/`
   answers `/api/*` by importing `../src` directly, Next.js draws the page. `world/` is who
   walks where and says what, the floor plan and the light of each hour (no graphics,
@@ -274,7 +274,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   them, and falls back to the first telling sentences of older messages. No
   model call summarizes anything.
 - The office (December 2026, asked for by the owner as a test: "a Sims kind of UI" beside
-  the CLI, on its own branch): messages between agents are acted out as walks and
+  the CLI): messages between agents are acted out as walks and
   speech bubbles with their headline. Only messages of the last 90 seconds are acted out
   live; finished sessions can be watched again with a time slider, without cost. No
   model call, and nothing that has to stay on: it reads what the live screen reads,
@@ -305,7 +305,8 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   `scene/boards.tsx`, their names in `world/designs.ts`, the pictures of the cards in `public/boards/`. What is on
   it is `Stage.news`: only messages of the manager to everybody, once they have said them, with the newest
   picture of that moment. Nothing is cut off: long texts get smaller letters on the screen and more pages on
-  the flaps (`world/flaps.ts`). While the owner chooses, the camera goes to the board.
+  the flaps (`world/flaps.ts`). The camera goes to the board
+  while the owner chooses, and after a click on it, which also opens the updates (`onBoard`, asked for by the owner).
 - How the office looks (December 2026, after the owner called the first version "wack"
   and asked for "high end app"): a photographed architect's model with real materials.
   The light follows the owner's clock (a button switches it, a session watched again has
@@ -433,8 +434,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   sessions with measured rates, and the app says that it is an estimate. A session starts also when
   Google does not answer; the team is told that it has none. Without a connection, the
   instructions and requests are the same as before (compared).
-- The phone (December 2026, asked for by the owner: "call in like live chat with my office", on its own
-  branch `dev/phone`). Only the manager of a session can be written to, so a second Claude (Sonnet 5.6,
+- The phone (December 2026, asked for by the owner: "call in like live chat with my office"). Only the manager of a session can be written to, so a second Claude (Sonnet 5.6,
   low effort, through the Messages API) answers for the person from their notes. It has no tools. It may
   propose a text for the manager (`<pass_on>`), and only the owner's click sends it: `messageSession()`
   while the team works, else `extendDirection()`, which adds to the direction in force instead of replacing it.

@@ -225,7 +225,7 @@ src/
                                  trusted benchmark registry
   reports/                       topic report and session brief
 floors/<floor>.yaml              one floor: its team, models and session limit
-office/                          the building in 3D in a browser, on trial
+office/                          the building in 3D in a browser
 prompts/                         instructions per role, session protocols, kickoff messages
 rules/<role>.md                  the owner's own rules, added to the instructions
 skills/<skill>/SKILL.md          know-how for single agents, copied from others (catalog.yaml: from whom)

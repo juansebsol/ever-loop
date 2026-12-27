@@ -38,7 +38,7 @@ export interface SceneProps {
   style: StyleId;
   board: BoardId;
   chosen: string | null;
-  /** The owner chooses another board, so the camera goes to it. */
+  /** The camera goes to the board on the wall. */
   facing: boolean;
   /** Fewer movements, for people who asked their computer for that. */
   still: boolean;
