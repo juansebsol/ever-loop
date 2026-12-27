@@ -21,6 +21,7 @@ export const toys: Style = {
   sit: 0.05,
   dangles: true,
   rocks: 0.13,
+  hits: [-2.2, -0.22, 0.82],
   eyes: 0.97,
   tall: 1.38,
   portrait: 1.04,

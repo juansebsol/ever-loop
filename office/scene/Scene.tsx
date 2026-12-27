@@ -146,7 +146,7 @@ export function Scene(props: SceneProps) {
             onDesk={setDesk}
           />
           {[...world.actors.values()].map((a) => (
-            <Person key={a.name} actor={a} style={PEOPLE[props.style]} chosen={a.name === chosen} call={props.call?.who !== a.name ? null : props.call.caption === null ? "listens" : "speaks"} still={props.still} onChoose={() => onChoose(a.name)} onHover={(over) => setHovered(over ? a.name : null)} />
+            <Person key={a.name} actor={a} style={PEOPLE[props.style]} rally={world.rally} chosen={a.name === chosen} call={props.call?.who !== a.name ? null : props.call.caption === null ? "listens" : "speaks"} still={props.still} onChoose={() => onChoose(a.name)} onHover={(over) => setHovered(over ? a.name : null)} />
           ))}
         </Inside>
       </Canvas>

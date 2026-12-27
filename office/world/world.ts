@@ -1,5 +1,6 @@
 import type { Kind } from "../server/types.ts";
 import { BOARD, DOOR, LOUNGE, planFor, STROLL, type Desk, type Plan, type Point, type Rest, type Spot } from "./plan.ts";
+import { Rally } from "./rally.ts";
 
 /**
  * The people in the office and what they are doing there. It knows nothing
@@ -65,6 +66,8 @@ export class World {
   version = 0;
   /** The id of what the manager told everyone last. It is on the board. */
   board: string | null = null;
+  /** The game of those who have nothing to do. */
+  readonly rally = new Rally();
   /** How fast time passes. */
   pace = 1;
   /** Places instead of walks, for people who prefer less motion. */

@@ -307,6 +307,10 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   `public/people/`. All styles have the same joints (`style.ts`), so `Person.tsx` moves them all.
   Bodies, clothes and hair are formulas melted together (`sculpt.ts`), shaped once in the browser
   while the office opens.
+- Table tennis (December 2026: the owner saw the ball go into the players and wanted a real hit, if it stays
+  light): the paddle decides, not the ball. `scene/tennis.ts` works out where a player's paddle will be at
+  the next hit, and `world/rally.ts` lets the ball fly exactly there, with one touch of the table. A new style needs its own
+  `hits` (arm angles); look at it from close by, big heads and short arms get in the way. It costs 0.4 microseconds per frame.
 - The board on the wall (December 2026: the owner found the whiteboard "a bit silly", chose two of
   five drafts and wanted to switch between them): "Wall screen" is the default, "Split-flap board" the
   other, under "Team and settings", "The board on the wall", kept in the browser like the building. Both are in
@@ -464,7 +468,7 @@ Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
 repository) and the live screen. `npm run check` runs 163 TypeScript and 45
-Python tests, `npm --prefix office run check` 78 more.
+Python tests, `npm --prefix office run check` 81 more.
 
 The phone (December 2026) is tested with a pretend account and a pretend ElevenLabs; the free voices are real:
 downloaded, and a call held with recorded speech in Chrome on a Mac. Not tried: a real answer from Claude, a real

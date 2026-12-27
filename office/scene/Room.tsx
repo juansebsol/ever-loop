@@ -4,6 +4,7 @@ import { BoxGeometry, BufferGeometry, Color, CylinderGeometry, Euler, Group, Mat
 import type { Kind } from "../server/types.ts";
 import type { BoardId } from "../world/designs.ts";
 import { colorOf } from "../world/look.ts";
+import { BALL } from "../world/rally.ts";
 import { DOOR, FACE, FURNITURE as F, LOUNGE, ROOM, TABLE, WALL, type Desk, type Plan, type Rug as Under } from "../world/plan.ts";
 import type { World } from "../world/world.ts";
 import { Board, type BoardProps } from "./boards.tsx";
@@ -744,12 +745,9 @@ function ArcLamp() {
 function TableTennis({ world }: { world: World }) {
   const ball = useRef<Mesh>(null!);
   useFrame(({ clock }) => {
-    const players = [...world.actors.values()].filter((a) => a.pose === "table tennis");
-    ball.current.visible = players.length === 2 && !world.still;
-    const t = clock.elapsedTime * 1.25;
-    const there = t % 2 < 1;
-    const p = t % 1;
-    ball.current.position.set((there ? -1 : 1) * (1.15 - 2.3 * p), 0.8 + Math.abs(Math.sin(p * Math.PI * 1.5)) * 0.34, Math.sin(Math.floor(t) * 2.3) * 0.3 * p + Math.sin((Math.floor(t) - 1) * 2.3) * 0.3 * (1 - p));
+    const at = world.rally.ball(clock.elapsedTime);
+    ball.current.visible = at !== null;
+    if (at) ball.current.position.set(at.x - F.tennis.x, at.y, at.z - F.tennis.z);
   });
   const green = "#2f4c46";
   return (
@@ -768,7 +766,7 @@ function TableTennis({ world }: { world: World }) {
           <Box at={[0, 0.62, 0]} size={[0.04, 0.05, 0.8]} color={OAK} finish="wood" round={0.008} />
         </group>
       ))}
-      <Ball ref={ball} r={0.022} color="#ffffff" userData={LIVE} />
+      <Ball ref={ball} r={BALL} color="#ffffff" userData={LIVE} />
     </group>
   );
 }

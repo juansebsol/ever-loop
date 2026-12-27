@@ -41,6 +41,7 @@ export const film: Style = {
   hip: BONES.hip,
   sit: 0,
   rocks: 0,
+  hits: [-0.32, -1.33],
   eyes: 1.46,
   tall: 1.76,
   portrait: 0.66,

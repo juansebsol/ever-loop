@@ -3,8 +3,10 @@ import { useEffect, useMemo, useRef } from "react";
 import type { Mesh } from "three";
 import { LOUNGE, type Rest } from "../world/plan.ts";
 import { lookOf } from "../world/look.ts";
+import { sideOf, type Rally } from "../world/rally.ts";
 import type { Actor } from "../world/world.ts";
 import type { Style } from "./people/style.ts";
+import { hold, LEAN, meets, stand, stroke } from "./tennis.ts";
 
 /** What someone sits on, or null when standing. */
 export function seatOf(a: Actor): Seat | null {
@@ -27,11 +29,21 @@ export const topOf = (a: Actor, style: Style): number => {
   return style.tall + 0.1 - (seat ? style.hip - HEIGHT[seat] - style.sit : 0);
 };
 
-export function Person({ actor, style, chosen, call, still, onChoose, onHover }: { actor: Actor; style: Style; chosen: boolean; /** On the phone with the owner. */ call: "speaks" | "listens" | null; still: boolean; onChoose(): void; onHover(over: boolean): void }) {
+export function Person({ actor, style, rally, chosen, call, still, onChoose, onHover }: { actor: Actor; style: Style; rally: Rally; chosen: boolean; /** On the phone with the owner. */ call: "speaks" | "listens" | null; still: boolean; onChoose(): void; onHover(over: boolean): void }) {
   const { name, role, color } = actor;
   const figure = useMemo(() => style.build(lookOf(name, role), { role, color }), [style, name, role, color]);
-  useEffect(() => figure.letGo, [figure]);
+  /** How far the arm with the paddle is from the body, always and in a game. */
+  const [usual, spread] = useMemo(() => [figure.arms[1].rotation.z, style.hits[2] ?? figure.arms[1].rotation.z], [figure, style]);
+  useEffect(() => {
+    hold(figure, style, spread);
+    ready.current = 0;
+    return figure.letGo;
+  }, [figure, style, spread]);
   const ring = useRef<Mesh>(null);
+  /** 1 once they have taken the paddle and stand ready to play. */
+  const ready = useRef(0);
+  /** How far beside and behind their place they are. */
+  const away = useRef<Pair>([0, 0]);
   const pace = paceOf(style);
   const offset = useMemo(() => actor.name.length * 1.7 + actor.name.charCodeAt(actor.name.length - 1), [actor.name]);
 
@@ -39,8 +51,8 @@ export function Person({ actor, style, chosen, call, still, onChoose, onHover }:
     const a = actor;
     const f = figure;
     const t = (still ? 0 : clock.elapsedTime) + offset;
-    f.root.position.set(a.x, 0, a.z);
-    f.root.rotation.y = a.face;
+    const plays = a.pose === "table tennis" && !call;
+    ready.current = plays ? Math.min(1, ready.current + delta * 2) : 0;
 
     const seat = seatOf(a);
     const breath = Math.sin(t * 1.7);
@@ -56,6 +68,7 @@ export function Person({ actor, style, chosen, call, still, onChoose, onHover }:
     let twist = 0;
     let lift = breath * 0.003;
     let rock = 0;
+    let [side, back] = [0, 0];
 
     if (seat) {
       leg = [-1.5, -1.5];
@@ -120,15 +133,22 @@ export function Person({ actor, style, chosen, call, still, onChoose, onHover }:
         nod = -sip * 0.12;
         break;
       }
-      case "table tennis":
-        arm = [-0.35, -0.6 + Math.sin(t * 5) * 0.4];
-        elbow = [-1.1, -1.0 + Math.sin(t * 5) * 0.3];
+      case "table tennis": {
+        const game = ready.current === 1 && !still;
+        const s = stroke(style, game ? rally.move(sideOf(a), clock.elapsedTime, (hit) => meets(f, style, spread, a, hit)) : { swing: 0, across: 0, high: 0, hop: 0 });
+        arm = [-0.35, s.arm];
+        elbow = [-1.1, s.elbow];
         knee = [0.35, 0.35];
         leg = [-0.2, -0.2];
-        lift = -0.03 + Math.abs(Math.sin(t * 5)) * 0.02;
-        lean = 0.14;
-        twist = Math.sin(t * 5) * 0.14;
+        lean = LEAN;
+        ({ lift, twist, side, back } = s);
+        // Eyes on the ball.
+        const ball = game ? rally.ball(clock.elapsedTime) : null;
+        const [dx, dz] = ball ? [ball.x - a.x, ball.z - a.z] : [Math.sin(a.face), Math.cos(a.face)];
+        shake = Math.max(-0.6, Math.min(0.6, Math.sin(Math.atan2(dx, dz) - a.face)));
+        nod = ball ? Math.max(0, Math.min(0.3, Math.atan2(style.eyes - ball.y, Math.hypot(dx, dz)) * 0.5)) : 0.1;
         break;
+      }
       case "window":
       case "board":
         // Hands in the pockets.
@@ -148,25 +168,30 @@ export function Person({ actor, style, chosen, call, still, onChoose, onHover }:
     }
 
     const ease = still ? 1 : 1 - Math.exp(-delta * (a.pose === "walk" ? 16 : 9));
-    const to = (from: number, goal: number) => from + (goal - from) * ease;
+    // In a game the arm is exactly where the ball goes.
+    const exact = plays ? Math.max(ease, ready.current) : ease;
+    const to = (from: number, goal: number, by = exact) => from + (goal - from) * by;
     // Fingers on keys are quicker than the easing would let through.
-    const quick = still ? 1 : a.pose === "type" || a.pose === "table tennis" ? 0.4 : ease;
+    const quick = still ? 1 : a.pose === "type" ? 0.4 : exact;
     for (const i of [0, 1] as const) {
       f.arms[i].rotation.x = to(f.arms[i].rotation.x, arm[i]);
       f.elbows[i].rotation.x += (elbow[i] - f.elbows[i].rotation.x) * quick;
       f.legs[i].rotation.x = to(f.legs[i].rotation.x, leg[i]);
       f.knees[i].rotation.x = to(f.knees[i].rotation.x, knee[i]);
     }
+    f.arms[1].rotation.z = to(f.arms[1].rotation.z, plays ? spread : usual);
     f.body.position.y = to(f.body.position.y, (seat ? HEIGHT[seat] + style.sit : style.hip) + lift);
     f.body.rotation.z = to(f.body.rotation.z, rock);
     f.torso.rotation.set(to(f.torso.rotation.x, lean), to(f.torso.rotation.y, twist), 0);
-    f.torso.scale.y = 1 + breath * 0.004;
-    f.head.rotation.set(to(f.head.rotation.x, nod - lean * 0.7), to(f.head.rotation.y, shake - twist), -rock * 0.6);
+    f.torso.scale.y = plays ? 1 : 1 + breath * 0.004;
+    f.head.rotation.set(to(f.head.rotation.x, nod - lean * 0.7, ease), to(f.head.rotation.y, shake - twist, ease), -rock * 0.6);
     f.face(t, { talks: a.pose === "talk" || call === "speaks", works: a.state === "working" });
     f.mug.visible = a.pose === "coffee" && !call;
-    f.paddle.visible = a.pose === "table tennis" && !call;
+    f.paddle.visible = plays;
     f.phone.visible = call !== null || (a.pose === "listen" && a.bubble?.owner === true);
-    ring.current?.position.set(a.x, 0.032, a.z);
+    away.current = [to(away.current[0], side), to(away.current[1], back)];
+    stand(f, a, ...away.current);
+    ring.current?.position.set(f.root.position.x, 0.032, f.root.position.z);
   });
 
   const choose = (e: ThreeEvent<MouseEvent>) => {

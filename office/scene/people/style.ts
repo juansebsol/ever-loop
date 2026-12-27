@@ -40,6 +40,8 @@ export interface Style {
   dangles?: true;
   /** How much they rock from side to side when they walk. */
   rocks: number;
+  /** The angles of arm and elbow that bring a paddle to a ball above the edge of the table, and how far the arm is from the body then, if that is not as always. */
+  hits: [arm: number, elbow: number, spread?: number];
   /** The heights of the eyes and of the top, with the hair. */
   eyes: number;
   tall: number;

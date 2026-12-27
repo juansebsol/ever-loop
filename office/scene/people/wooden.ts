@@ -113,6 +113,7 @@ export const wooden: Style = {
   hip: BONES.hip,
   sit: 0.01,
   rocks: 0.05,
+  hits: [-0.46, -1.86],
   eyes: 1.24,
   tall: 1.5,
   portrait: 0.6,

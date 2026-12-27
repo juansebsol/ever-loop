@@ -52,6 +52,7 @@ export const clankers: Style = {
   hip: BONES.hip,
   sit: 0.02,
   rocks: 0.07,
+  hits: [-0.89, -1.59],
   eyes: 1.18,
   tall: 1.5,
   portrait: 0.74,

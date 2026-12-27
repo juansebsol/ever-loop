@@ -2,6 +2,7 @@ import { CatmullRomCurve3, Color, CylinderGeometry, Group, Mesh, MeshPhysicalMat
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { fuse, LIVE } from "../fuse.ts";
 import { dice, drawn, once, paint, type Vec } from "../kit.tsx";
+import { BLADE } from "../tennis.ts";
 import { frontOf, type Shape } from "./sculpt.ts";
 import type { Figure } from "./style.ts";
 
@@ -70,11 +71,15 @@ export function skeleton(b: Bones, size: number) {
 /** What they hold now and then, and fewer parts to draw. */
 export function finish(joints: ReturnType<typeof skeleton>, hand: Vec, face: Figure["face"]): Figure {
   const [x, y, z] = hand;
-  const [mug, paddle, phone] = [group(joints.elbows[1], x, y, z), group(joints.elbows[1], x, y - 0.08), group(joints.elbows[1], x, y - 0.02, z - 0.02)];
+  const [mug, paddle, phone] = [group(joints.elbows[1], x, y, z), group(joints.elbows[1], x, y, z * 0.4), group(joints.elbows[1], x, y - 0.02, z - 0.02)];
   const china = paint("#f3f0ea", "gloss");
   put(mug, once("p-mug", () => new CylinderGeometry(0.04, 0.034, 0.085, 28)), china, [0, 0, 0.01], 1, [Math.PI / 2, 0, 0]);
   put(mug, once("p-handle", () => new TorusGeometry(0.024, 0.006, 8, 20)), china, [0, -0.045, 0.01], 1, [0, Math.PI / 2, 0]);
-  put(paddle, once("p-paddle", () => new CylinderGeometry(0.08, 0.08, 0.014, 28)), paint("#a83a34"), [0, 0, 0], 1, [0, 0, Math.PI / 2]);
+  // Red to the front, black behind.
+  const side = once("p-paddle", () => new CylinderGeometry(0.078, 0.078, BLADE.half, 36));
+  put(paddle, side, paint("#a83a34"), [0, BLADE.up, BLADE.half / 2], 1, [Math.PI / 2, 0, 0]);
+  put(paddle, side, paint(INK), [0, BLADE.up, -BLADE.half / 2], 1, [Math.PI / 2, 0, 0]);
+  put(paddle, once("p-handle of a paddle", () => new RoundedBoxGeometry(0.024, 0.06, 0.018, 3, 0.008)), paint("#b98a55"), [0, 0.032, 0]);
   put(phone, once("p-phone", () => new RoundedBoxGeometry(0.07, 0.145, 0.012, 4, 0.006)), paint(INK, "gloss"));
   mug.visible = paddle.visible = phone.visible = false;
   return { ...joints, mug, paddle, phone, face, letGo: fuse(joints.root, true) };

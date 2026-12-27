@@ -22,6 +22,7 @@ export const oversized: Style = {
   hip: BONES.hip,
   sit: 0.03,
   rocks: 0,
+  hits: [-0.28, -0.96],
   eyes: 1.69,
   tall: 1.92,
   portrait: 0.48,
