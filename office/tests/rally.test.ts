@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Group } from "three";
+import { Group, Vector3 } from "three";
 import type { Figure, Style } from "../scene/people/style.ts";
-import { hold, LEAN, meets, stand, stroke, BLADE } from "../scene/tennis.ts";
+import { BLADE, Feet, hold, LEAN, meets, stand, stroke } from "../scene/tennis.ts";
 import { FURNITURE, LOUNGE } from "../world/plan.ts";
 import { BALL, BEAT, fly, Rally, sideOf, type Move, type Place, type Side } from "../world/rally.ts";
 import type { Actor } from "../world/world.ts";
@@ -54,23 +54,62 @@ test("a game begins when two stand ready, and ends when one is called away", () 
   assert.equal(rally.ball(now), null, "nothing hangs in the air after a pause");
 });
 
-test("the paddle is where the ball is, with long arms and short ones", () => {
-  const person = (style: Style, size: number, spread: number): Figure => {
-    const inside = (parent: Group, x = 0, y = 0, z = 0) => {
-      const g = new Group();
-      g.position.set(x, y, z);
-      parent.add(g);
-      return g;
-    };
-    const root = new Group();
-    root.scale.setScalar(size);
-    const body = inside(root, 0, style.hip);
-    const torso = inside(body);
-    const arms = [-1, 1].map((s) => inside(torso, s * 0.15, 0.35)) as Figure["arms"];
-    arms[1].rotation.z = spread;
-    const elbows = arms.map((a) => inside(a, 0, -0.2)) as Figure["elbows"];
-    return { root, body, torso, arms, elbows, paddle: inside(elbows[1], 0, -0.22, 0.02) } as Figure;
+/** Only the joints. */
+function person(style: Style, size: number, spread: number): Figure {
+  const inside = (parent: Group, x = 0, y = 0, z = 0) => {
+    const g = new Group();
+    g.position.set(x, y, z);
+    parent.add(g);
+    return g;
   };
+  const root = new Group();
+  root.scale.setScalar(size);
+  const body = inside(root, 0, style.hip);
+  const legs = [-1, 1].map((s) => inside(body, s * 0.08)) as Figure["legs"];
+  const knees = legs.map((leg) => inside(leg, 0, -0.42 * style.hip)) as Figure["knees"];
+  const torso = inside(body);
+  const arms = [-1, 1].map((s) => inside(torso, s * 0.15, 0.35)) as Figure["arms"];
+  arms[1].rotation.z = spread;
+  const elbows = arms.map((a) => inside(a, 0, -0.2)) as Figure["elbows"];
+  return { root, body, legs, knees, torso, arms, elbows, paddle: inside(elbows[1], 0, -0.22, 0.02) } as Figure;
+}
+
+test("the feet stay on the floor and step one after the other", () => {
+  for (const hip of [1, 0.8, 0.36]) {
+    const style = { hip, hits: [-0.3, -1.3] as Style["hits"] } as Style;
+    const f = person(style, 1.04, 0.2);
+    const a = { ...LOUNGE.find((s) => s.kind === "table tennis")! } as unknown as Actor;
+    const rally = new Rally();
+    const feet = new Feet();
+    let before: Vector3[] = [];
+    let steps = 0;
+    let up = [false, false];
+    for (let frame = 0; frame < 60 * 30; frame++) {
+      const now = 50 + frame * FRAME;
+      rally.move(1, now, () => ({ x: middle + 1.1, y: 1, z: center }));
+      const s = stroke(style, rally.move(0, now, (m) => meets(f, style, 0.2, a, m)));
+      stand(f, a, s.side, s.back);
+      f.body.position.y = hip + s.lift;
+      const { leg, knee, apart } = feet.angles(f, style, a, s.to, s.back, FRAME);
+      for (const i of [0, 1] as const) {
+        f.legs[i].rotation.set(leg[i], 0, apart[i]);
+        f.knees[i].rotation.x = knee[i];
+        assert.ok(knee[i] > 0.1 && knee[i] < 1.5 && Math.abs(apart[i]) < 0.45, `a leg at ${[leg[i], knee[i], apart[i]].map((n) => n.toFixed(2))}`);
+      }
+      f.root.updateMatrixWorld(true);
+      const soles = f.knees.map((k) => k.localToWorld(new Vector3(0, -0.58 * hip, 0)));
+      const air = soles.map((p) => p.y > 1e-6);
+      assert.ok(soles.every((p) => p.y > -1e-6), "not through the floor");
+      assert.ok(!(air[0] && air[1]), "one foot is always on the floor");
+      if (before.length) for (const i of [0, 1]) if (!air[i] && !up[i]) assert.ok(soles[i]!.distanceTo(before[i]!) < 1e-6, "a foot on the floor does not slide");
+      steps += air.filter((is, i) => is && !up[i]).length;
+      [before, up] = [soles, air];
+    }
+    assert.ok(steps > 20, `${steps} steps in half a minute`);
+  }
+});
+
+test("the paddle is where the ball is, with long arms and short ones", () => {
   const places = LOUNGE.filter((s) => s.kind === "table tennis");
   assert.deepEqual(places.map(sideOf), [0, 1]);
   const players = ([[0.8, [-0.32, -1.33]], [0.36, [-2.2, -0.22, 0.82]]] as Array<[number, Style["hits"]]>).map(([hip, hits], side) => {

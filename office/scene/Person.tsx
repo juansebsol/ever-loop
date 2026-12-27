@@ -3,10 +3,10 @@ import { useEffect, useMemo, useRef } from "react";
 import type { Mesh } from "three";
 import { LOUNGE, type Rest } from "../world/plan.ts";
 import { lookOf } from "../world/look.ts";
-import { sideOf, type Rally } from "../world/rally.ts";
+import { sideOf, waiting, type Rally } from "../world/rally.ts";
 import type { Actor } from "../world/world.ts";
 import type { Style } from "./people/style.ts";
-import { hold, LEAN, meets, stand, stroke } from "./tennis.ts";
+import { Feet, hold, LEAN, meets, stand, stroke } from "./tennis.ts";
 
 /** What someone sits on, or null when standing. */
 export function seatOf(a: Actor): Seat | null {
@@ -42,6 +42,8 @@ export function Person({ actor, style, rally, chosen, call, still, onChoose, onH
   const ring = useRef<Mesh>(null);
   /** 1 once they have taken the paddle and stand ready to play. */
   const ready = useRef(0);
+  const inGame = useRef(false);
+  const feet = useMemo(() => new Feet(), []);
   /** How far beside and behind their place they are. */
   const away = useRef<Pair>([0, 0]);
   const pace = paceOf(style);
@@ -68,7 +70,7 @@ export function Person({ actor, style, rally, chosen, call, still, onChoose, onH
     let twist = 0;
     let lift = breath * 0.003;
     let rock = 0;
-    let [side, back] = [0, 0];
+    let [side, back, going] = [0, 0, 0];
 
     if (seat) {
       leg = [-1.5, -1.5];
@@ -135,13 +137,15 @@ export function Person({ actor, style, rally, chosen, call, still, onChoose, onH
       }
       case "table tennis": {
         const game = ready.current === 1 && !still;
-        const s = stroke(style, game ? rally.move(sideOf(a), clock.elapsedTime, (hit) => meets(f, style, spread, a, hit)) : { swing: 0, across: 0, high: 0, hop: 0 });
+        const move = game ? rally.move(sideOf(a), clock.elapsedTime, (hit) => meets(f, style, spread, a, hit)) : waiting(still ? 0 : clock.elapsedTime);
+        // When the other one is called away, they calm down instead of standing still at once.
+        if (inGame.current && !move.plays) ready.current = 0;
+        inGame.current = move.plays;
+        const s = stroke(style, move);
         arm = [-0.35, s.arm];
         elbow = [-1.1, s.elbow];
-        knee = [0.35, 0.35];
-        leg = [-0.2, -0.2];
         lean = LEAN;
-        ({ lift, twist, side, back } = s);
+        ({ lift, twist, side, back, to: going } = s);
         // Eyes on the ball.
         const ball = game ? rally.ball(clock.elapsedTime) : null;
         const [dx, dz] = ball ? [ball.x - a.x, ball.z - a.z] : [Math.sin(a.face), Math.cos(a.face)];
@@ -173,14 +177,20 @@ export function Person({ actor, style, rally, chosen, call, still, onChoose, onH
     const to = (from: number, goal: number, by = exact) => from + (goal - from) * by;
     // Fingers on keys are quicker than the easing would let through.
     const quick = still ? 1 : a.pose === "type" ? 0.4 : exact;
+    f.body.position.y = to(f.body.position.y, (seat ? HEIGHT[seat] + style.sit : style.hip) + lift);
+    away.current = [to(away.current[0], side), to(away.current[1], back)];
+    stand(f, a, ...away.current);
+    let apart: Pair = [0, 0];
+    if (plays) ({ leg, knee, apart } = feet.angles(f, style, a, going, back, still ? Infinity : delta));
+    else feet.leave();
     for (const i of [0, 1] as const) {
       f.arms[i].rotation.x = to(f.arms[i].rotation.x, arm[i]);
       f.elbows[i].rotation.x += (elbow[i] - f.elbows[i].rotation.x) * quick;
       f.legs[i].rotation.x = to(f.legs[i].rotation.x, leg[i]);
+      f.legs[i].rotation.z = to(f.legs[i].rotation.z, apart[i]);
       f.knees[i].rotation.x = to(f.knees[i].rotation.x, knee[i]);
     }
     f.arms[1].rotation.z = to(f.arms[1].rotation.z, plays ? spread : usual);
-    f.body.position.y = to(f.body.position.y, (seat ? HEIGHT[seat] + style.sit : style.hip) + lift);
     f.body.rotation.z = to(f.body.rotation.z, rock);
     f.torso.rotation.set(to(f.torso.rotation.x, lean), to(f.torso.rotation.y, twist), 0);
     f.torso.scale.y = plays ? 1 : 1 + breath * 0.004;
@@ -189,8 +199,6 @@ export function Person({ actor, style, rally, chosen, call, still, onChoose, onH
     f.mug.visible = a.pose === "coffee" && !call;
     f.paddle.visible = plays;
     f.phone.visible = call !== null || (a.pose === "listen" && a.bubble?.owner === true);
-    away.current = [to(away.current[0], side), to(away.current[1], back)];
-    stand(f, a, ...away.current);
     ring.current?.position.set(f.root.position.x, 0.032, f.root.position.z);
   });
 

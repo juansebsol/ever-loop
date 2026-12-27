@@ -21,9 +21,14 @@ export interface Move {
   /** How far to the side and how high they hit, from -1 to 1. */
   across: number;
   high: number;
-  /** A small jump to the next place, from 0 to 1. */
-  hop: number;
+  /** Where they are going to the side, for the feet, which are there first. */
+  to: number;
+  /** False while they wait for somebody to play with. */
+  plays: boolean;
 }
+
+/** Waiting for the game, never quite still. */
+export const waiting = (seconds: number): Move => ({ swing: 0.2 * Math.sin(seconds * 1.5), across: 0, high: 0, to: 0, plays: false });
 
 /** Seconds from one hit to the next. */
 export const BEAT = 0.72;
@@ -38,6 +43,9 @@ const STROKE = 0.38;
 
 const limit = (n: number) => Math.min(1, Math.max(0, n));
 const smooth = (n: number) => limit(n) ** 2 * (3 - 2 * limit(n));
+
+/** When they go to the place of their next hit: soon after the last one. */
+const LEAVE = 0.42;
 
 /** Hits are different, and always the same for the same number. */
 const across = (hit: number) => Math.sin(hit * 2.3);
@@ -83,17 +91,18 @@ export class Rally {
     const last = Math.floor((now - side) / 2) * 2 + side;
     const next = last + 2;
     const since = now - last;
-    // They begin to swing a moment before the first ball. Alone, they only keep moving a bit.
-    const plays = this.#first === null ? 0 : smooth(now - this.#first + 2);
-    const goes = smooth((since - 0.7) / 0.6);
-    const aim = (of: (hit: number) => number) => plays * (of(last) + (of(next) - of(last)) * goes);
-    if (this.#first !== null) {
-      for (const hit of [last, next]) {
-        if (hit >= this.#first && !this.#meets.has(hit)) this.#meets.set(hit, meet({ swing: 0, across: across(hit), high: high(hit), hop: 0 }));
-      }
-      this.#meets.delete(last - 2);
-    }
-    return { swing: plays * swingAt(since) + (1 - plays) * 0.2 * Math.sin(now * 1.1), across: aim(across), high: aim(high), hop: plays * Math.sin(Math.PI * limit((since - 0.7) / 0.6)) };
+    const wait = waiting(seconds);
+    const first = this.#first;
+    if (first === null) return wait;
+    const aim = (hit: number): Move => (hit < first ? { ...wait, swing: 0 } : { swing: 0, across: across(hit), high: high(hit), to: across(hit), plays: true });
+    for (const hit of [last, next]) if (hit >= first && !this.#meets.has(hit)) this.#meets.set(hit, meet(aim(hit)));
+    this.#meets.delete(last - 2);
+
+    const [a, b] = [aim(last), aim(next)];
+    const goes = smooth((since - LEAVE) / 0.67);
+    // They begin to swing a moment before the first ball.
+    const begun = smooth(now - first + 2);
+    return { swing: begun * swingAt(since) + (1 - begun) * wait.swing, across: a.across + (b.across - a.across) * goes, high: a.high + (b.high - a.high) * goes, to: since < LEAVE ? a.to : b.to, plays: true };
   }
 
   /** Where the ball is, or null while nobody plays. */
