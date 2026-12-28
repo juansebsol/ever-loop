@@ -6,6 +6,7 @@ import { projectConfigSchema, type ProjectConfig } from "./schema.ts";
 import { colabOn } from "../colab/connection.ts";
 import { handsIn } from "../posts/channel.ts";
 import { checkBudgetConfig, type Finding } from "../budget/policy.ts";
+import { writesScripts } from "../desk/writer.ts";
 import { floorAsConfig, FloorError, readFloor, starterFloor, type Floor } from "../floors.ts";
 import { CONFIG_FILE, projectDir, type Paths } from "../paths.ts";
 import { skillProblems } from "../skills.ts";
@@ -111,6 +112,7 @@ export function parseProjectConfig(p: Paths, text: string, source = CONFIG_FILE,
   const config = result.data;
   config.compute.colab = colabOn(p, floor.id);
   config.hands_in_videos = config.mode === "build" && handsIn(p, floor.id);
+  config.hands_in_scripts = config.mode === "build" && writesScripts(config.team.agents);
   const used = new Set([config.team.manager, ...Object.values(config.team.agents)].flatMap((a) => a.skills ?? []));
   // Only a warning, because a session can still be read and stopped. An update of the team refuses it.
   const skills = skillProblems(p, [...used]).map((message): Finding => ({ severity: "warning", code: "skills.unusable", message }));

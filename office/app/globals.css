@@ -1052,6 +1052,319 @@ button.link:hover {
   text-align: center;
 }
 
+/* Four of them can be dragged, and the sheet with all apps puts others in their place. */
+.side nav [data-place] {
+  position: relative;
+}
+
+.side nav button[data-place] {
+  touch-action: none;
+}
+
+.side nav .gap {
+  display: flex;
+  align-items: center;
+  height: 37.5px;
+  padding: 0 12px;
+  color: var(--soft);
+  font-size: 13.5px;
+}
+
+.side nav[data-all="true"] button[data-place] {
+  cursor: grab;
+}
+
+.side nav .gap,
+.side nav[data-held="true"] button[data-place] {
+  border-radius: 10px;
+  outline: 1.5px dashed color-mix(in srgb, var(--soft) 45%, transparent);
+  outline-offset: -2px;
+}
+
+.office:has(nav[data-held="true"]) * {
+  cursor: grabbing;
+}
+
+.side nav button[data-state="held"][data-state="held"] {
+  outline: 0;
+  background: var(--ink);
+  color: var(--space);
+}
+
+.side nav button[data-state="held"] svg {
+  color: var(--space);
+}
+
+/* ---- All apps ---- */
+
+/* The office stays behind it, out of focus. The menu does not, because apps are dragged onto it. */
+.veil {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  background: color-mix(in srgb, var(--space) 26%, transparent);
+  backdrop-filter: blur(13px) saturate(1.1);
+}
+
+.office[data-all="true"] .side {
+  z-index: 7;
+}
+
+.apps {
+  position: absolute;
+  top: 50%;
+  left: calc(50% + 150px);
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  width: min(596px, calc(100% - 340px));
+  max-height: calc(100% - 28px);
+  border-radius: 26px;
+  background: var(--solid);
+  box-shadow: inset 0 0 0 1px var(--rim), var(--shadow);
+  transform: translate(-50%, -50%);
+}
+
+.apps > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px 18px 6px 30px;
+}
+
+.apps h2 {
+  font-size: 21px;
+  line-height: 1.2;
+}
+
+.apps ul {
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  gap: 8px 4px;
+  margin: 0;
+  padding: 8px 22px 18px;
+  list-style: none;
+  overflow: auto;
+}
+
+.apps li {
+  position: relative;
+}
+
+.launch {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  width: 100%;
+  min-height: 124px;
+  padding: 14px 4px 8px;
+  border-radius: 20px;
+  text-align: center;
+  touch-action: none;
+}
+
+.launch:hover {
+  background: var(--fill);
+}
+
+.launch:active,
+li[data-choosing="true"] .launch {
+  background: var(--fill-more);
+}
+
+.launch b {
+  margin-top: 9px;
+  font-size: 14.5px;
+  font-weight: 560;
+  line-height: 1.3;
+}
+
+.launch small {
+  color: var(--soft);
+  font-size: 12.5px;
+  line-height: 1.3;
+}
+
+.tile {
+  --high: #fff;
+  --low: #e9edf0;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  background: linear-gradient(var(--high), var(--low));
+  box-shadow: inset 0 0 0 1px var(--line), inset 0 1px 0 rgb(255 255 255 / 0.2), 0 1px 2px rgb(24 34 48 / 0.1), 0 7px 16px -7px rgb(24 34 48 / 0.32);
+  color: var(--ink);
+}
+
+:root[data-light="night"] .tile {
+  --high: #394254;
+  --low: #283040;
+}
+
+/* The pinned ones, and the one that is held. */
+.office :is(li[data-pinned="true"], .ghost) .tile {
+  --high: color-mix(in srgb, var(--ink) 86%, #fff);
+  --low: var(--ink);
+  color: var(--space);
+}
+
+li[data-idle="true"] .tile svg,
+.no-one .tile svg {
+  opacity: 0.4;
+}
+
+.date {
+  align-content: center;
+  font-size: 27px;
+  font-weight: 600;
+  font-stretch: 104%;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.date small {
+  margin-bottom: 2px;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 560;
+  letter-spacing: 0;
+  opacity: 0.66;
+}
+
+li[data-away="true"] .tile {
+  opacity: 0.25;
+}
+
+.tack {
+  position: absolute;
+  top: 7px;
+  left: calc(50% - 45px);
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--solid);
+  box-shadow: 0 0 0 1px var(--line), 0 2px 6px rgb(24 34 48 / 0.2);
+  color: var(--ink);
+  opacity: 0;
+}
+
+.tack[aria-pressed="true"] svg {
+  fill: currentColor;
+}
+
+.tack[aria-pressed="true"],
+.apps li:is(:hover, :focus-within, [data-choosing="true"]) .tack {
+  opacity: 1;
+}
+
+.tack:hover {
+  background: var(--ink);
+  color: var(--space);
+}
+
+/* A finger does not hover. */
+@media (hover: none) {
+  .tack {
+    opacity: 1;
+  }
+}
+
+.waits {
+  position: absolute;
+  top: 7px;
+  left: calc(50% + 21px);
+  min-width: 22px;
+  padding: 0 6px;
+  border-radius: 11px;
+  background: var(--lamp);
+  box-shadow: 0 0 0 2px var(--solid);
+  color: var(--space);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 22px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.apps > footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 14px;
+  min-height: 62px;
+  padding: 12px 30px 14px;
+  border-top: 1px solid var(--line);
+  color: var(--soft);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.apps > footer div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.apps > footer div button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px 7px 8px;
+  border-radius: 10px;
+  background: var(--fill-more);
+  color: var(--ink);
+  font-weight: 540;
+  white-space: nowrap;
+}
+
+.apps > footer div button:hover {
+  background: color-mix(in srgb, var(--ink) 17%, transparent);
+}
+
+.apps > footer div svg {
+  color: var(--soft);
+}
+
+.apps > footer div .quiet {
+  padding-left: 11px;
+  background: none;
+  color: var(--soft);
+}
+
+.ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 9;
+  pointer-events: none;
+}
+
+.ghost .tile {
+  box-shadow: 0 18px 34px -8px rgb(16 22 34 / 0.6);
+}
+
+/* An app that nobody on the floor works with. */
+.no-one {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  padding: 44px 20px 0;
+  text-align: center;
+  text-wrap: pretty;
+}
+
+.no-one button {
+  padding: 10px 18px 11px;
+  border-radius: 12px;
+  font-weight: 580;
+}
+
 .money {
   display: grid;
   gap: 3px;
@@ -4317,6 +4630,281 @@ img[data-known="false"] {
   gap: 12px;
 }
 
+/* ---- Calendar, scripts and ideas ---- */
+
+.month > header,
+.plans > header {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.month > header h3,
+.plans > header h3 {
+  flex: 1;
+}
+
+.month > div {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  margin: 6px -6px 0;
+  text-align: center;
+}
+
+.month > div span {
+  padding: 3px 0 5px;
+  color: var(--soft);
+  font-size: 12.5px;
+}
+
+.month > div button {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  height: 46px;
+  padding-top: 7px;
+  border-radius: 12px;
+  font-size: 14.5px;
+  line-height: 1.35;
+}
+
+.month > div button:hover {
+  background: var(--fill);
+}
+
+.month > div button[data-today="true"] {
+  background: var(--fill-more);
+  font-weight: 640;
+}
+
+.month > div button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--space);
+}
+
+.month i {
+  display: flex;
+  gap: 3px;
+  height: 6px;
+  margin-top: 4px;
+}
+
+/* Amber waits for the owner, ink is planned, and grey is over. */
+em[data-kind] {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+em[data-kind="waits"] {
+  background: var(--lamp);
+}
+
+em[data-kind="done"] {
+  background: color-mix(in srgb, var(--soft) 50%, transparent);
+}
+
+.plans {
+  display: grid;
+  gap: 6px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.plans > header .link {
+  font-size: 13.5px;
+}
+
+.plans ul,
+.papers {
+  display: grid;
+  margin: 0 -12px;
+  padding: 0;
+  list-style: none;
+}
+
+.plans li button {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 12px 10px;
+  border-radius: 13px;
+}
+
+.plans li button:hover,
+.papers button:hover {
+  background: var(--fill);
+}
+
+.plans em {
+  position: relative;
+  top: -2px;
+}
+
+.plans li span {
+  flex: 1;
+  min-width: 0;
+}
+
+.plans b {
+  display: block;
+  font-weight: 570;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.plans small {
+  flex: none;
+  color: var(--soft);
+  font-size: 13.5px;
+}
+
+.papers {
+  gap: 4px;
+}
+
+.papers button {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  padding: 12px 12px 13px;
+  border-radius: 14px;
+}
+
+.papers b {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.papers q {
+  line-height: 1.45;
+  quotes: none;
+}
+
+.papers small {
+  margin-top: 2px;
+  color: var(--soft);
+  font-size: 13.5px;
+}
+
+/* What is said, and below it what is seen meanwhile. */
+.shots {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shots li {
+  display: grid;
+  grid-template-columns: 46px 1fr;
+  padding: 11px 0 12px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.shots time {
+  color: var(--soft);
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+
+.shots p {
+  line-height: 1.45;
+  white-space: pre-line;
+}
+
+.shots small {
+  color: var(--soft);
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+
+.jot {
+  display: flex;
+  gap: 8px;
+}
+
+.jot > input[aria-label] {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.jot button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  border-radius: 12px;
+}
+
+.thoughts {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.thoughts li {
+  padding: 14px 0 15px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.thoughts li:first-child {
+  padding-top: 2px;
+  border: 0;
+}
+
+.thoughts h3 {
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+.thoughts p {
+  margin-top: 3px;
+  color: var(--soft);
+  line-height: 1.45;
+  white-space: pre-line;
+}
+
+.thoughts footer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.thoughts footer small {
+  flex: 1;
+  color: var(--soft);
+  font-size: 13.5px;
+}
+
+.thoughts footer button {
+  padding: 5px 12px 6px;
+  border-radius: 10px;
+  color: var(--soft);
+  font-size: 14px;
+  font-weight: 550;
+}
+
+.thoughts footer button:last-child {
+  background: var(--fill-more);
+  color: var(--ink);
+}
+
+.thoughts footer button:hover {
+  background: color-mix(in srgb, var(--ink) 15%, transparent);
+  color: var(--ink);
+}
+
 /* ---- Buttons and forms ---- */
 
 .starts > button,
@@ -4411,6 +4999,7 @@ fieldset legend {
 }
 
 .field :is(input, textarea),
+.jot input,
 .amounts > div > input {
   width: 100%;
   margin-top: 7px;
@@ -4423,6 +5012,7 @@ fieldset legend {
 }
 
 .field :is(input, textarea):focus,
+.jot input:focus,
 .amounts > div > input:focus {
   box-shadow: inset 0 0 0 1.5px var(--ink);
 }
@@ -4940,7 +5530,8 @@ div.models .price-head {
 }
 
 @media (max-height: 700px) {
-  .money .limit {
+  .money .limit,
+  .money:not(:has(.spent)) {
     display: none;
   }
 }
@@ -5086,6 +5677,40 @@ div.models .price-head {
     right: 22%;
   }
 
+  .side nav .gap {
+    flex: 1;
+    justify-content: center;
+    height: auto;
+    padding: 0 4px;
+    font-size: 11.5px;
+    line-height: 1.2;
+    text-align: center;
+  }
+
+  /* Close to the thumb, and solid, because nothing behind it is blurred here. */
+  .apps {
+    inset: auto 8px 84px;
+    width: auto;
+    max-height: calc(100% - 92px);
+    border-radius: 20px;
+    background: linear-gradient(var(--solid), var(--solid)), var(--space);
+    transform: none;
+  }
+
+  .apps > header {
+    padding: 14px 12px 4px 20px;
+  }
+
+  .apps ul {
+    flex: 1;
+    align-content: start;
+    padding: 6px 8px 12px;
+  }
+
+  .apps > footer {
+    padding: 10px 20px 12px;
+  }
+
   .office .console.console,
   .office[data-panel="true"] .console {
     bottom: 84px;
@@ -5179,6 +5804,37 @@ div.models .price-head {
 
   .corner > * {
     animation: appear 0.2s;
+  }
+
+  .veil {
+    animation: appear 0.2s;
+  }
+
+  .apps {
+    animation: open-up 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  @keyframes open-up {
+    from {
+      opacity: 0;
+      scale: 0.965;
+    }
+  }
+
+  .tack {
+    transition: opacity 0.12s;
+  }
+
+  /* It has just been put there. */
+  .side nav button[data-state="fresh"] {
+    animation: land 0.7s ease-out;
+  }
+
+  @keyframes land {
+    from {
+      background: var(--ink);
+      color: var(--space);
+    }
   }
 
   /* Taken out, and held up. */

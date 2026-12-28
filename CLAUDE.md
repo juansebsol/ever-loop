@@ -67,7 +67,8 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   to Google, `connection.ts` the steps of connecting and the vault, `machines.ts` use, limit and stopping),
   `google.ts` (signing in at Google with the owner's own key, for `colab` and `posts`), `posts` (videos for the owner's
   YouTube channel: `handin.ts` takes in what a team left in its outputs, `posts.ts` what waits, when it goes out and
-  sending it, `channel.ts` the channel and its settings, `youtube.ts` every call to YouTube), `memory` (remote
+  sending it, `channel.ts` the channel and its settings, `youtube.ts` every call to YouTube), `desk` (what else a team
+  hands in: `scripts.ts`, `ideas.ts`, `writer.ts` who writes scripts), `handin.ts` (reading files from a session's outputs once), `memory` (remote
   and local backends, layout), `experiments` (record schema, ledger audit),
   `providers` (GPU interface, catalog, local simulation, trusted registry),
   `reports`.
@@ -108,7 +109,10 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   (`elevenlabs.ts`, `free.ts`, `voices.ts` chooses). In the browser, `ui/call.ts` is one call, `ui/line.ts`
   keeps it while the owner looks elsewhere, `world/ears.ts` notices when the owner speaks, `world/speech.ts`
   cuts answers into sentences, `public/ears.js` reads the microphone. `src/budget/phone.ts` is the money.
-- Posts, in the office only: `server/posts.ts` collects, uploads and answers, `ui/Posts.tsx` has the videos,
+- The menu, in the office only: `world/apps.ts` has the apps and the rules for pins (tested), `ui/Launcher.tsx` the menu on the left,
+  "All apps", dragging and the page of an app nobody works with. `server/inbox.ts` looks for what teams handed in (videos, scripts,
+  ideas), `server/desk.ts` makes the lists of `ui/Scripts.tsx`, `ui/Ideas.tsx` and `ui/Calendar.tsx`.
+- Posts, in the office only: `server/posts.ts` uploads and answers, `ui/Posts.tsx` has the videos,
   `ui/Channel.tsx` connecting and settings, `ui/google.tsx` the steps shared with GPU time, `ui/film.ts` the one
   `<video>` that the panel shows and `scene/boards.tsx` puts on the wall screen, `world/when.ts` how times are said.
 - `README.md` is short, for visitors; how to use each part is in `docs/guide.md`. `docs/images/` has
@@ -534,6 +538,18 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   only when the channel is connected and the floor is chosen (`hands_in_videos`), so other instructions stay the same.
   The owner approved a clickable draft first. Next, each only after the owner's yes: Buffer for TikTok and Instagram, and a
   video team that makes pictures, clips and voices with paid services, which needs a hard limit first.
+- The menu on the left (December 2026, the owner: with every new app "that menu is going to be huge", so "how on Mac you have the
+  launcher"; approved as a clickable draft): four pins, "All apps", and Settings, which never moves. All floors have the same twelve apps in
+  the same order; the pins are per floor, in the browser (localStorage), and start with what suits the team. An app nobody on the floor
+  works with stays where it is, says "Nobody here" and opens with the way to somebody who does. A new app comes in only once it
+  works: no empty icons. Left out on purpose: Pipeline, and Channels until more than one is connected. "Ideas", not "Idea bank".
+- Scripts, ideas and the calendar (same request, "for a production team"): files in the outputs again, `script-<name>.json` and
+  `ideas-<name>.json`, kept in `.everloop/scripts.json` and `ideas.json`. Only the manager and the script writers of a floor with a script
+  writer are told about it (`hands_in_scripts`, filled in from the team), so all other instructions stay the same. A script is approved without cost;
+  making the video goes through `answerBuild()` with an amount and a yes, and the approved text is sent word for word, because a new
+  session does not have the files of the last one. While the team works on a plan that is not approved, it cannot be told to make
+  anything: it has only the money for planning. On such floors a new job starts with "Show me the script first". The calendar only
+  collects what has a date elsewhere; nothing is planned in it. In the live screen, approving a plan does not mark its scripts.
 - Other GPU providers: only `local-sim` implemented. Modal and Salad are refused by config
   validation until implemented with provider-side hard caps.
 
@@ -542,12 +558,15 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 184 TypeScript and 45
-Python tests, `npm --prefix office run check` 96 more.
+repository) and the live screen. `npm run check` runs 191 TypeScript and 45
+Python tests, `npm --prefix office run check` 103 more.
 
 Posts (December 2026) are tested with a pretend Google and a pretend account only: the owner reached
 Google's sign-in page with a real key on 2026-12-27, which refused their brand channel. The ordinary key for it is not tried yet, nothing
 was uploaded, and no team has handed in a video.
+
+The menu with pins, scripts, ideas and the calendar (December 2026) are tested with a pretend account only: no real team has handed in a
+script or an idea yet.
 
 The phone (December 2026) is tested with a pretend account and a pretend ElevenLabs; the free voices are real:
 downloaded, and a call held with recorded speech in Chrome on a Mac. Not tried: a real answer from Claude, a real

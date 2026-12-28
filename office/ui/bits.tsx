@@ -1,5 +1,5 @@
 import { BookOpen, ChevronRight, Coffee, Globe, Hourglass, PenLine, Search, SquareTerminal, type LucideIcon } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
 import type { Kind } from "../server/types.ts";
@@ -53,10 +53,10 @@ export function Portrait({ name, kind: { role, color }, state, size = 36 }: { na
   );
 }
 
-/** One line of the menu on the left. */
-export function Item({ icon: Icon, label, on, badge, onClick }: { icon: LucideIcon; label: string; on: boolean; badge?: number; onClick(): void }) {
+/** One line of the menu on the left. Those with a `place` can be dragged. */
+export function Item({ icon: Icon, label, on, badge, place, state, id, expanded, onPointerDown, onClick }: { icon: LucideIcon; label: string; on: boolean; badge?: number; place?: number; state?: "held" | "fresh"; id?: string; expanded?: boolean; onPointerDown?(e: PointerEvent): void; onClick(): void }) {
   return (
-    <button type="button" aria-pressed={on} onClick={onClick}>
+    <button type="button" id={id} aria-pressed={on} aria-expanded={expanded} data-place={place} data-state={state} onPointerDown={onPointerDown} onClick={onClick}>
       <Icon size={18} strokeWidth={1.7} aria-hidden />
       <span>{label}</span>
       {badge ? <b aria-label={`${badge} waiting for your answer`}>{badge}</b> : null}

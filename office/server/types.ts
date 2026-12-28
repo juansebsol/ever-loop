@@ -156,6 +156,10 @@ export interface FloorInfo {
   waiting: string[];
   /** Its team hands in videos for the channel. */
   handsIn: boolean;
+  /** Somebody here writes scripts for videos. */
+  writes: boolean;
+  /** The jobs of the scripts that the owner has not read yet, once for each script. */
+  toRead: string[];
   /** Whether anything was ever given to it. An empty floor is removed when it is closed. */
   used: boolean;
 }
@@ -388,6 +392,50 @@ export interface PostsInfo {
   /** What a team handed in that cannot be used. */
   problems: string[];
   posts: PostInfo[];
+}
+
+/** A script for a video, handed in by a team. */
+export interface ScriptInfo {
+  id: string;
+  /** `making`: the team is making the video, or has made it. */
+  state: "read" | "changing" | "approved" | "making";
+  title: string;
+  seconds: number | null;
+  shots: Array<{ at: number | null; say: string; see: string }>;
+  note: string;
+  when: string | null;
+  by: string;
+  /** The job it comes from, if that is still there. */
+  job: string | null;
+  /** The plan of that job waits for the owner, too. One yes is enough for both. */
+  planning: boolean;
+  /** The team is at work on that job now. */
+  running: boolean;
+}
+
+export interface ScriptsInfo {
+  /** What a team handed in that cannot be shown. */
+  problems: string[];
+  scripts: ScriptInfo[];
+}
+
+/** Ideas of a floor that nobody has decided about. */
+export interface FloorIdeas {
+  problems: string[];
+  /** `by`: null for those of the owner. */
+  ideas: Array<{ id: string; title: string; why: string; by: string | null }>;
+}
+
+/** Something with a date. */
+export interface CalendarItem {
+  id: string;
+  at: string;
+  /** `waits`: for the owner. */
+  kind: "waits" | "planned" | "done";
+  title: string;
+  /** What it is, or how far it is. */
+  what: string;
+  opens: { at: "post" | "script" | "session" | "brief"; id: string } | { at: "automatic" };
 }
 
 /** What has to be true before a session can start. */

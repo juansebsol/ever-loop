@@ -6,23 +6,28 @@ import { useEffect, useState } from "react";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
 import type { Change } from "../../src/anthropic/changes.ts";
 import type { FeedItem, Role } from "../server/types.ts";
+import { isIdle } from "../world/apps.ts";
 import { calledOn, fromTo } from "../world/look.ts";
 import { APPEARANCE, TEAM } from "../world/places.ts";
 import { pictureAt, readList, readPage } from "./api.ts";
 import { clock, day, Loaded, Menu, minutes, nameOf, Portrait, Prose, Sections, usd, usdShort, useLoaded } from "./bits.tsx";
-import { useOffice, type OfficeTools, type View } from "./context.ts";
+import { useOffice, type OfficeTools, type Seed, type View } from "./context.ts";
 import { Answer, BuildView, Builds, jobOn, NewBuild, StartOn } from "./builds.tsx";
 import { AddFloor, AgentSettings, CloseFloor, FloorLimit, FloorTeam, HireAgent, HouseRules, Models, priceOf, ROLE_JOBS, thinks } from "./floors.tsx";
+import { Calendar } from "./Calendar.tsx";
 import { Channel, CHANNEL_PARTS } from "./Channel.tsx";
 import { Computer } from "./Computer.tsx";
 import { Choices, Confirm, SendButton, Spend, TextField } from "./forms.tsx";
 import { doingOf } from "./Office.tsx";
 import { Gpu } from "./Gpu.tsx";
+import { Ideas } from "./Ideas.tsx";
+import { Idle } from "./Launcher.tsx";
 import { useLine } from "./line.ts";
 import { Phone, useRing } from "./Phone.tsx";
 import { Picture } from "./Picture.tsx";
 import { ChangePost, LeavePost, Posts, PostView } from "./Posts.tsx";
 import { Preview } from "./Preview.tsx";
+import { DropScript, Scripts, ScriptView } from "./Scripts.tsx";
 import { AccountPage, Accounts, Appearance, Limit, limitTitle, Settings, Spending, Tools } from "./settings.tsx";
 import { ElevenLabsAccount, Voices } from "./Voices.tsx";
 
@@ -43,7 +48,7 @@ const TITLES: Partial<Record<View["at"], string>> = {
   "wrap-up": "Wrap up",
   stop: PLACES.stop.label,
   research: MENUS.research,
-  ideas: PLACES.ideas.label,
+  ideas: "Ideas",
   topics: PLACES.topic.label,
   "new-topic": PLACES["topic new"].label,
   team: TEAM,
@@ -69,6 +74,10 @@ const TITLES: Partial<Record<View["at"], string>> = {
   preview: PLACES.preview.label,
   posts: "Posts",
   post: "Video",
+  calendar: "Calendar",
+  scripts: "Scripts",
+  script: "Script",
+  "script-drop": "Do not make it",
   phone: "Phone",
   voices: "Voices for calls",
 };
@@ -99,7 +108,7 @@ export function titleOf(view: View, { state, floor }: OfficeTools): string {
     case "build":
       return view.name;
     case "answer":
-      return view.post ? "Ask for changes" : view.name;
+      return view.post || view.script ? "Ask for changes" : view.scripts ? (view.scripts.length === 1 ? "Make the video" : "Make the videos") : view.name;
     case "post-change":
       return POST[view.what];
     case "post-leave":
@@ -156,7 +165,7 @@ export function Panel({ view }: { view: View }) {
     case "start-on":
       return <StartOn topic={view.topic} />;
     case "new-build":
-      return floor ? <NewBuild floor={floor} /> : nowhere;
+      return floor ? <NewBuild floor={floor} from={view.from} /> : nowhere;
     case "continue":
       return <SessionList continuable />;
     case "continue-one":
@@ -213,13 +222,25 @@ export function Panel({ view }: { view: View }) {
 
     // Builds
     case "builds":
-      return floor ? <Builds floor={floor} /> : nowhere;
+      return floor ? isIdle("work", floor) ? <Idle app="work" /> : <Builds floor={floor} /> : nowhere;
     case "build":
       return <BuildView name={view.name} />;
     case "preview":
       return <Preview name={view.name} />;
     case "answer":
-      return <Answer name={view.name} kind={view.kind} approved={view.approved} post={view.post} />;
+      return <Answer name={view.name} kind={view.kind} approved={view.approved} post={view.post} script={view.script} scripts={view.scripts} />;
+
+    // Scripts, ideas and dates
+    case "calendar":
+      return floor ? <Calendar key={floor.id} floor={floor} /> : nowhere;
+    case "ideas":
+      return floor ? <Ideas key={floor.id} floor={floor} /> : nowhere;
+    case "scripts":
+      return floor ? isIdle("scripts", floor) ? <Idle app="scripts" /> : <Scripts floor={floor} tab={view.tab} /> : nowhere;
+    case "script":
+      return floor ? <ScriptView floor={floor} id={view.id} /> : nowhere;
+    case "script-drop":
+      return floor ? <DropScript floor={floor} id={view.id} /> : nowhere;
 
     // Videos for the channel
     case "posts":
@@ -235,6 +256,7 @@ export function Panel({ view }: { view: View }) {
 
     // Research
     case "research":
+      if (floor && isIdle("research", floor)) return <Idle app="research" />;
       return (
         <>
           <Menu
@@ -254,8 +276,6 @@ export function Panel({ view }: { view: View }) {
           />
         </>
       );
-    case "ideas":
-      return <Ideas />;
     case "experiments":
       return <Experiments topic={view.topic} />;
     case "direction":
@@ -263,7 +283,7 @@ export function Panel({ view }: { view: View }) {
     case "topics":
       return <Topics />;
     case "new-topic":
-      return <NewTopic />;
+      return <NewTopic from={view.from} />;
 
     // The team of this floor
     case "team":
@@ -719,14 +739,16 @@ const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(
 // ---------------------------------------------------------------------------
 // Research
 
-function Ideas() {
+/** What exploring found. `heading`: something else is above it. */
+export function FoundIdeas({ heading }: { heading: boolean }) {
   const ideas = useLoaded(() => readList("ideas"), "ideas");
   return (
     <Loaded from={ideas}>
       {({ ideas: list, problem }) => (
         <>
+          {heading && list.length > 0 && <h3>Found by the team</h3>}
           {problem && <p className="note">{problem}</p>}
-          {!list.length && !problem && <p>There are no ideas yet. "{PLACES.explore.label}" starts a session that searches for some.</p>}
+          {!list.length && !problem && !heading && <p>There are no ideas yet. "{PLACES.explore.label}" starts a session that searches for some.</p>}
           {list.map((idea) => (
             <Idea key={idea.id} idea={idea} again={ideas.again} />
           ))}
@@ -881,13 +903,13 @@ function Topics() {
   );
 }
 
-function NewTopic() {
+function NewTopic({ from }: { from?: Seed }) {
   const { act } = useOffice();
-  const [name, setName] = useState("");
-  const [goal, setGoal] = useState("");
+  const [name, setName] = useState(from?.name ?? "");
+  const [goal, setGoal] = useState(from?.goal ?? "");
   const missing = !/^[a-z][a-z0-9-]+$/.test(name) ? "Give it a short name first" : goal.trim().length < 20 ? "Describe the goal first" : null;
   return (
-    <form className="form" onSubmit={(e) => (e.preventDefault(), missing || void act({ action: "new-topic", name, goal }))}>
+    <form className="form" onSubmit={(e) => (e.preventDefault(), missing || void act({ action: "new-topic", name, goal, idea: from?.idea }))}>
       <TextField label="A short name" hint="Lowercase letters, numbers and dashes." placeholder="battery-life" value={name} onChange={(v) => setName(asName(v))} />
       <TextField label="What do you want to find out?" hint="One or two sentences. The team works towards this." long={5} value={goal} onChange={setGoal} />
       <SendButton label="Create the topic" missing={missing} />

@@ -147,6 +147,8 @@ export const projectConfigSchema = z
     house_rules: houseRules.optional(),
     /** The team hands in videos for the owner's channel. Not a setting: it is filled in from the connection to YouTube. */
     hands_in_videos: z.boolean().default(false),
+    /** Somebody on the team writes scripts, so the owner reads them before a video is made. Filled in from the team. */
+    hands_in_scripts: z.boolean().default(false),
 
     team: z.object({ manager: managerSchema, agents: agentsSchema }).strict(),
 

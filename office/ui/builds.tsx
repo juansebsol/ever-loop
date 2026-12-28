@@ -4,7 +4,7 @@ import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
 import type { FloorInfo, Ready } from "../server/types.ts";
 import { readList } from "./api.ts";
 import { Loaded, Menu, nameOf, Prose, Sections, usd, useLoaded } from "./bits.tsx";
-import { useOffice } from "./context.ts";
+import { useOffice, type Seed } from "./context.ts";
 import { Choices, SendButton, Spend, TextField } from "./forms.tsx";
 import { asName } from "./Panel.tsx";
 
@@ -24,14 +24,14 @@ export function Builds({ floor }: { floor: FloorInfo }) {
   );
 }
 
-export function NewBuild({ floor }: { floor: FloorInfo }) {
+export function NewBuild({ floor, from }: { floor: FloorInfo; from?: Seed }) {
   const word = jobOn(floor).one;
   const { state, act, go } = useOffice();
-  const [goal, setGoal] = useState("");
-  const [name, setName] = useState("");
+  const [goal, setGoal] = useState(from?.goal ?? "");
+  const [name, setName] = useState(from?.name ?? "");
   const [place, setPlace] = useState<"shared" | "own">("shared");
   const [repository, setRepository] = useState("");
-  const [way, setWay] = useState<"whole" | "plan">("whole");
+  const [way, setWay] = useState<"whole" | "plan">(floor.writes && !from?.whole ? "plan" : "whole");
   const missing =
     goal.trim().length < 20 ? "Describe the job first"
     : !/^[a-z][a-z0-9-]+$/.test(name) ? "Give it a short name first"
@@ -43,7 +43,7 @@ export function NewBuild({ floor }: { floor: FloorInfo }) {
       onSubmit={(e) => {
         e.preventDefault();
         if (missing) return;
-        void act({ action: "new-build", floor: floor.id, name, goal, askFirst: way === "plan", ...(place === "own" ? { repository: repository.trim() } : {}) }, "back").then((ok) => ok && go({ at: "build", name }));
+        void act({ action: "new-build", floor: floor.id, name, goal, askFirst: way === "plan", idea: from?.idea, ...(place === "own" ? { repository: repository.trim() } : {}) }, "back").then((ok) => ok && go({ at: "build", name }));
       }}
     >
       <TextField label={word === "job" ? "What should the team do?" : "What should the team build?"} hint={word === "job" ? "What you need, what it is for, who will read it, and anything it must know. Write as much as you want." : "What it is, who it is for, what it must have, and sites or styles you like. Write as much as you want, or paste your whole prompt."} long={9} value={goal} onChange={setGoal} />
@@ -54,7 +54,9 @@ export function NewBuild({ floor }: { floor: FloorInfo }) {
         onChange={setWay}
         options={[
           { value: "whole", label: "From start to finish", about: "The manager decides and delivers. Nobody asks you anything" },
-          { value: "plan", label: "Show me the plan first", about: "The team plans, then stops until you say yes" },
+          floor.writes
+            ? { value: "plan", label: "Show me the script first", about: "The team writes and plans, then stops until you say yes" }
+            : { value: "plan", label: "Show me the plan first", about: "The team plans, then stops until you say yes" },
         ]}
       />
       <Choices
@@ -178,13 +180,15 @@ export function StartOn({ topic }: { topic: string }) {
   );
 }
 
-/** `post`: it is about this video for the channel. */
-export function Answer({ name, kind, approved, post }: { name: string; kind: "approve" | "change" | "more"; approved: boolean; post?: string }) {
+/** `post` or `script`: it is about this one. `scripts`: the videos to make. */
+export function Answer({ name, kind, approved, post, script, scripts }: { name: string; kind: "approve" | "change" | "more"; approved: boolean; post?: string; script?: string; scripts?: string[] }) {
   const { act, back } = useOffice();
   const [note, setNote] = useState("");
-  const ask = {
+  const videos = scripts?.length === 1 ? "this video" : `these ${scripts?.length} videos`;
+  const make = scripts && { label: "Anything to add?", hint: "The team gets what you approved, word for word. Leave it empty if that is all.", question: (n: number) => `Let the team make ${videos} for up to ${usd(n)}?`, yes: "Yes, go ahead", button: scripts.length === 1 ? "Make the video" : "Make the videos", suggested: undefined };
+  const ask = make ?? {
     approve: { label: "Anything to add, or answers to its questions?", hint: "Leave it empty to go with the plan and what it suggests.", question: (n: number) => `Approve the plan and let the team make ${name} for up to ${usd(n)}?`, yes: "Yes, go ahead", button: "Approve the plan", suggested: undefined },
-    change: { label: post ? "What should be different?" : approved ? "What should change?" : "What should change in the plan?", hint: "Name everything at once. The team reads this as it is.", question: (n: number) => `Let the team ${approved ? "make these changes" : "change the plan"} for up to ${usd(n)}?`, yes: "Yes, go on", button: "Ask for the changes", suggested: approved ? 5 : 2 },
+    change: { label: post || script ? "What should be different?" : approved ? "What should change?" : "What should change in the plan?", hint: "Name everything at once. The team reads this as it is.", question: (n: number) => `Let the team ${script ? "change the script" : approved ? "make these changes" : "change the plan"} for up to ${usd(n)}?`, yes: "Yes, go on", button: "Ask for the changes", suggested: approved && !script ? 5 : 2 },
     more: { label: "Anything it should do first?", hint: "Leave it empty to let it go on where it stopped.", question: (n: number) => `Let the team ${approved ? "go on" : "go on planning"} for up to ${usd(n)}?`, yes: "Yes, go on", button: approved ? "Go on" : "Go on planning", suggested: approved ? 5 : 2 },
   }[kind];
   return (
@@ -192,14 +196,14 @@ export function Answer({ name, kind, approved, post }: { name: string; kind: "ap
       {(ready) => (
         <Spend
           money={ready.money}
-          label={kind === "approve" ? "How much may the work cost at most?" : "How much may that cost at most?"}
+          label={kind === "approve" || make ? "How much may the work cost at most?" : "How much may that cost at most?"}
           suggested={ask.suggested}
           question={ask.question}
           yes={ask.yes}
           button={ask.button}
           missing={kind === "change" && !note.trim() ? "Say what should change first" : null}
           warning={without(ready)}
-          onSpend={(amount, overDaily) => void act({ action: "answer", build: name, kind, note: note || undefined, post, usd: amount, overDaily, withoutPublishing: ready.publishing !== null }).then((ok) => ok || back())}
+          onSpend={(amount, overDaily) => void act({ action: "answer", build: name, kind, note: note || undefined, post, script, scripts, usd: amount, overDaily, withoutPublishing: ready.publishing !== null }).then((ok) => ok || back())}
         >
           <TextField label={ask.label} hint={ask.hint} long={5} value={note} onChange={setNote} />
         </Spend>

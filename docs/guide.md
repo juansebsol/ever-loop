@@ -35,6 +35,11 @@ scroll to get closer.
 
 ![The office from outside: a brick building with three floors, two of them lit, and what the whole building spent today and this month](images/building.jpg)
 
+The menu on the left has four apps of your choice. **All apps** opens the rest: drag one onto the menu,
+or click its pin. Every floor has its own four, and starts with those that suit its team. An app that nobody
+on a floor works with says "Nobody here", and shows where to go instead. An orange number is how many
+things wait for you.
+
 The building comes in four designs: Brick works, Timber house, Bronze tower and Stone
 hall. Choose one under "Settings", "Appearance"; floors and teams stay as
 they are. The people on the plaza and the roof are only decoration, and
@@ -66,14 +71,14 @@ npm --prefix office install   # once
 npm --prefix office start     # then open http://localhost:4310
 ```
 
-Looking is free. Under "Read", "All sessions", you can watch any session of the last weeks
+Looking is free. Under "All apps", "Read", "All sessions", you can watch any session of the last weeks
 again. The office only answers your own computer, uses the same limits as the
 CLI, and asks before it spends anything, except for answers on the phone, which cost about
 a cent. Closing it does not stop a session.
 
 ### The phone
 
-Text or call anyone on a floor: "Phone" in the menu, the phone on the wall, or the buttons on a
+Text or call anyone on a floor: "Phone" under "All apps", the phone on the wall, or the buttons on a
 person's page.
 
 ![A call with the designer: the office shows the person on the phone, and the phone shows what was said and a picture from their computer](images/phone.jpg)
@@ -339,12 +344,36 @@ npm run everloop -- gpu plan ai-pro --limit 150          # the plan, and how muc
 npm run everloop -- gpu stop                             # stops all machines of the team
 ```
 
+## Scripts, ideas and the calendar
+
+Three apps of the office, on every floor under "All apps". They cost nothing themselves.
+
+**Scripts.** On a floor with a Script Writer, such as Production, you read what will be said and seen before
+a video is made, because making one costs many times more than writing.
+
+1. Give the team a job. "Show me the script first" is chosen already: the team writes and plans, for a small
+   amount, and stops.
+2. "Scripts" shows a number. Read it, approve it, ask for changes or leave it out. Approving costs nothing
+   and starts nothing.
+3. "Let the team make the video" asks what it may cost at most. The team gets exactly the text you approved.
+
+With "From start to finish" nobody waits for you, and the scripts are under "Approved" to read.
+
+**Ideas.** Write one down whenever you have it. "Make it" turns it into a job, and on the research floor
+"Look into it" turns it into a topic. "Let the team look for ideas" fills in a job that finds some; you still
+choose what it may cost. What you take off the list does not come back.
+
+**Calendar.** What goes out and when, scripts with a date, and sessions with what they cost. On the
+research floor also the automatic sessions to come. Orange waits for you.
+
+Scripts and ideas are kept in `.everloop/`, only on your computer.
+
 ## Videos for YouTube
 
 A team can hand in videos for your YouTube channel. You watch each one in the office and decide.
 Nothing goes out before your yes, and no agent ever gets your sign-in.
 
-Connect the channel once, in the office: "Posts". It goes through four steps like
+Connect the channel once, in the office: "Posts" under "All apps". It goes through four steps like
 [GPU time](#gpu-time): get a key from Google, sign in, turn on "YouTube Data API v3" for the key,
 and say how many videos may go out in a day and which floors hand them in. Make a key of its own for
 it: Google wants one for agents (GPU time) and another for the app itself.

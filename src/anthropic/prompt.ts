@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ProjectConfig, ReadyMade } from "../config/schema.ts";
 import type { Approval } from "../builds.ts";
+import { isWriter } from "../desk/writer.ts";
 import { ROLE_PLURAL } from "../rules.ts";
 import { MACHINE_PREFIX } from "../colab/google.ts";
 import { agentName, colabTools, displayName, jobWord, MANAGER, member, RESULTS_MOUNT, roleOf, skillsOf, teamIds, toolsOf, type Role } from "./resources.ts";
@@ -278,7 +279,7 @@ export function renderInstructions(promptsDir: string, c: ProjectConfig, id: str
     Object.assign(vars, { protocol: part(`protocol-${c.work === "anything" ? "job" : c.mode}`), cost_rules: part("shared-cost"), money_rules: part("shared-money"), safety_rules: part("shared-safety") });
   }
   // The owner's text is added afterwards, so that nothing in it is taken for a placeholder.
-  return [renderTemplate(read(template), vars).trim(), ...gpuSection(c, id), ...videoSection(c, id), ...floorSections(c, id), ...skillSection(c, id, ctx.skills ?? {}), ...ownerRules(c, role, ctx.rules ?? {})].join("\n\n") + "\n";
+  return [renderTemplate(read(template), vars).trim(), ...gpuSection(c, id), ...videoSection(c, id), ...scriptSection(c, id), ...floorSections(c, id), ...skillSection(c, id, ctx.skills ?? {}), ...ownerRules(c, role, ctx.rules ?? {})].join("\n\n") + "\n";
 }
 
 /** How to use the GPUs of the owner's Google plan. Teams without them are told nothing. */
@@ -349,6 +350,50 @@ ${
 - Check before: that \`ffprobe\` finds picture and sound with the same length, that single pictures from the beginning, the middle and the end are what they should be, and that no text is cut off.
 - Use only music, pictures, clips and voices whose license allows a commercial video, and name them in the description if the license asks for it. A copied clip can cost the owner the channel.
 - YouTube does not pay for videos that look mass-produced. One good video is worth more than several of the same kind.`,
+  ];
+}
+
+/**
+ * How scripts and ideas get to the owner. Only floors with somebody who writes
+ * scripts are told about it. `desk/scripts.ts` and `desk/ideas.ts` read what they write.
+ */
+function scriptSection(c: ProjectConfig, id: string): string[] {
+  const boss = id === MANAGER;
+  if (!c.hands_in_scripts || !(boss || isWriter(member(c, id)))) return [];
+  const writers = Object.values(c.team.agents).filter(isWriter).map((a) => a.name);
+  const by = boss ? writers[0] : displayName(c, id);
+  return [
+    `# Scripts and ideas for the owner
+
+The owner reads the script of a video before the video is made, because making costs many times more than writing. Scripts and ideas are handed in as small files, which the owner reads in EverLoop. One that is only in memory or in a message does not reach them.
+
+${
+  boss
+    ? `- The script comes first in every job that makes a video. ${writers.join(" or ")} writes it and hands it in, you check it, and nothing is made from it before.
+- "Not approved yet" in \`approval.md\`: the scripts are part of the plan, and the exception to "no finished pieces". Hand in one for every video, then stop. The owner answers.
+- "Left to you": hand them in all the same, with \`"going_on": true\`, and go on without waiting. The owner may still write to you.
+- When the owner approves a script, make the video from exactly that text. If something in it cannot be made, change as little as possible, hand in the new version, and say so in the brief.
+- If the job only asks for scripts or ideas, hand them in and stop there.`
+    : "- Hand in what your task asks for, and only that. The manager checks it."
+}
+- A script is \`/mnt/session/outputs/script-<name>.json\`, one for each video:
+
+\`\`\`json
+{"title": "Bread in five steps", "seconds": 38, "note": "...", "by": "${by}", "shots": [{"at": 0, "say": "You need four things for this bread.", "see": "Four bowls on a table, from above"}]}
+\`\`\`
+
+- \`shots\` are in order. \`at\` is the second a shot begins, \`say\` what is said, word for word, and \`see\` what is seen. One of the two can be \`""\`.
+- \`seconds\`: how long the video will be. Read what is said out loud at about 150 words a minute, and make it fit.
+- \`note\`: at most 60 words for the owner, who reads it above the script. Why it begins the way it does, what they should check, and where claims come from.
+- \`when\` is optional, such as \`"2027-01-15 18:00"\` in the owner's time (${c.schedule.timezone}), for a video that belongs to a date.
+- To hand in a better version, write the file again under the same name. It replaces the old one.
+- Ideas are handed in only if the job asks for some, the best one first: \`/mnt/session/outputs/ideas-<name>.json\`
+
+\`\`\`json
+{"by": "${by}", "ideas": [{"title": "Why bread from the shop never gets hard", "why": "Everybody has wondered about it, and nobody explains it in under a minute."}]}
+\`\`\`
+
+- \`title\`: what the video would be, at most 12 words. \`why\`: one or two sentences on who would watch it and why. Do nothing with them: the owner chooses.`,
   ];
 }
 

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { parse, stringify } from "yaml";
 import { z } from "zod";
 import { AGENT_COLORS, agentsSchema, houseRules, managerSchema, RESERVED_IDS, WORK, type AgentSettings, type Work } from "./config/schema.ts";
+import { SCRIPT_WRITER } from "./desk/writer.ts";
 import type { Paths } from "./paths.ts";
 import { requireSkill } from "./skills.ts";
 
@@ -99,9 +100,7 @@ export const TEAMS = {
       manager: { name: "Studio Manager", ...manager },
       agents: {
         "script-writer": {
-          name: "Script Writer",
-          job: "Turns an idea into a script that keeps people watching: the opening line, what is said, and a list of shots with their length and what is seen. Decides first whom it is for and what they get out of it. Writes the way people talk, never invents facts, and names the source of every claim.",
-          can: ["web", "files"], count: 1, model: OPUS, effort: "medium", color: "pink",
+          ...SCRIPT_WRITER, count: 1, model: OPUS, effort: "medium", color: "pink",
         },
         "generative-artist": {
           name: "Generative Artist",

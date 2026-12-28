@@ -2,6 +2,7 @@ import { BookMarked, Building2, CircleDollarSign, DoorClosed, Phone, Plus, Slide
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { EFFORT_NOTES, MODEL_NOTES, MODEL_PRICES, modelTitle } from "../../src/anthropic/pricing.ts";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
+import { SCRIPT_WRITER } from "../../src/desk/writer.ts";
 import type { Action } from "../server/actions.ts";
 import type { Ability, AgentInfo, BuildingInfo, FloorInfo, Role } from "../server/types.ts";
 import { calledOn } from "../world/look.ts";
@@ -438,16 +439,19 @@ function CanField({ value, onChange }: { value: Ability[]; onChange(can: Ability
 
 const JOB_HINT = "What it is good at, what it must watch out for, what it never does. A few sentences are enough.";
 
-/** Offered on the page with the videos. The owner can change every word before saving. */
-const SOCIAL = {
-  name: "Social media manager",
-  job: "Looks after the YouTube channel. Writes a title that says what the video shows, a short description, and a note for the owner. Checks every video before handing it in: nothing is cut off, picture and sound fit together, and the license of music, clips and voices allows it. Sends back what looks mass-produced or promises what it does not show.",
-  can: ["web", "files", "programs"] as Ability[],
+/** Offered where somebody like that is missing. The owner can change every word before saving. */
+const READY = {
+  script: SCRIPT_WRITER,
+  social: {
+    name: "Social media manager",
+    job: "Looks after the YouTube channel. Writes a title that says what the video shows, a short description, and a note for the owner. Checks every video before handing it in: nothing is cut off, picture and sound fit together, and the license of music, clips and voices allows it. Sends back what looks mass-produced or promises what it does not show.",
+    can: ["web", "files", "programs"] as Ability[],
+  },
 };
 
 /** Somebody new. */
-export function HireAgent({ floor, as }: { floor: FloorInfo; as?: "social" }) {
-  const ready = as && SOCIAL;
+export function HireAgent({ floor, as }: { floor: FloorInfo; as?: keyof typeof READY }) {
+  const ready = as && READY[as];
   const { act } = useOffice();
   const [like, setLike] = useState<ReadyMade | "own">("own");
   const [name, setName] = useState(ready?.name ?? "");

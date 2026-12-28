@@ -207,7 +207,7 @@ export function PostView({ id }: { id: string }) {
             </p>
           )}
           <Deciding post={p} refresh={refresh} />
-          {p.note && p.by && (p.state === "check" || p.state === "changing") && <From post={p} />}
+          {p.note && p.by && (p.state === "check" || p.state === "changing") && <From by={p.by} note={p.note} floor={p.floor} />}
         </>
       )}
     </WithPost>
@@ -306,17 +306,17 @@ const Count = ({ what, n }: { what: string; n: number }) => (
   </div>
 );
 
-/** Whoever handed it in, and what they say about it. */
-function From({ post: p }: { post: PostInfo }) {
+/** What whoever handed it in wants the owner to know. */
+export function From({ by, note, floor: id }: { by: string; note: string; floor: string | null }) {
   const { state } = useOffice();
-  const floor = state.building?.floors.find((f) => f.id === p.floor);
-  const agent = floor?.agents.find((a) => a.name === p.by);
+  const floor = state.building?.floors.find((f) => f.id === id);
+  const agent = floor?.agents.find((a) => a.name === by);
   return (
     <div className="from">
       {agent && <Portrait name={agent.name} kind={agent} />}
       <p>
-        <b>{p.by && calledOn(floor)(p.by)}</b>
-        {p.note}
+        <b>{calledOn(floor)(by)}</b>
+        {note}
       </p>
     </div>
   );

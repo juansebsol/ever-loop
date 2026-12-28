@@ -1,36 +1,35 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import type { Readable } from "node:stream";
 import { describeApiError } from "../../src/anthropic/client.ts";
-import { CONTINUE_WITHIN_DAYS, isActive, type SessionSpend } from "../../src/budget/ledger.ts";
 import { clean } from "../../src/cli/live/text.ts";
 import { floorIdOf } from "../../src/config/load.ts";
 import { allFloors } from "../../src/floors.ts";
 import { GoogleError, type SigningIn } from "../../src/google.ts";
+import type { Taker } from "../../src/handin.ts";
 import { isBuild, type Paths } from "../../src/paths.ts";
 import { access, disconnect, findChannel, handsIn, isReady, readSettings, startSignIn, stepOf } from "../../src/posts/channel.ts";
-import { collectPosts } from "../../src/posts/handin.ts";
+import { takeVideos, type Collected } from "../../src/posts/handin.ts";
 import { addPost, approvePost, forgetSent, isLive, listPosts, sendPost, timeFor, timesFor, type Post, type PostContext } from "../../src/posts/posts.ts";
 import { readVideos, textProblem, youtubePage, type VideoFacts } from "../../src/posts/youtube.ts";
 import type { ChannelInfo, PostInfo, PostsInfo } from "./types.ts";
 
 /**
- * Videos for the owner's channel: it looks for what the teams handed in,
- * uploads what the owner said yes to, and keeps an eye on both while the
- * office is open. What may go out, and when, is decided in `src/posts/`.
+ * Videos for the owner's channel: it uploads what the owner said yes to, and
+ * keeps an eye on it while the office is open. What the teams handed in comes
+ * from `inbox.ts`. What may go out, and when, is decided in `src/posts/`.
  */
 
 /** How long to wait before trying again when YouTube cannot be reached. */
 const AGAIN_MS = 30_000;
 /** How often to ask how the videos are doing, while somebody looks. */
 const FACTS_EVERY_MS = 60_000;
-/** Files can appear a little after a session has ended. */
-const AFTER_END_MS = 60_000;
 
 export interface PostsOffice {
   readonly client: Anthropic;
   readonly paths: Paths;
-  readonly sessions: SessionSpend[];
   readonly timeZone: string;
+  /** Look for what the teams handed in. */
+  look(): Promise<void>;
 }
 
 export class Posts {
@@ -41,13 +40,6 @@ export class Posts {
   #problem: string | null = null;
   #askedAt = 0;
   #sending: Promise<void> | null = null;
-  /** Of each session, the files that were looked at already. */
-  readonly #seen = new Map<string, Set<string>>();
-  /** When a session was first found to have ended. Zero: it had ended before the office was opened. */
-  readonly #ended = new Map<string, number>();
-  /** Sessions of which everything was looked at, and what they had cost by then. One that goes on costs more. */
-  readonly #complete = new Map<string, string>();
-  #collecting: Promise<void> | null = null;
   #unusable: string[] = [];
   /** What YouTube said about the videos. Only in memory, because it may not be kept for long. */
   #facts = new Map<string, VideoFacts>();
@@ -105,7 +97,7 @@ export class Posts {
     this.#cancelSignIn();
     const way = (this.#signingIn = await startSignIn(this.context));
     way.done
-      .then(() => this.look())
+      .then(() => this.#o.look())
       .catch((e: unknown) => {
         if (this.#signingIn === way) this.#problem = describeApiError(e);
       })
@@ -225,37 +217,16 @@ export class Posts {
     return this.#sending ? this.#sending.then(() => this.sent) : Promise.resolve();
   }
 
-  /** Look for what the teams handed in. */
-  look(): Promise<void> {
-    this.#collecting ??= this.#look().finally(() => (this.#collecting = null));
-    return this.#collecting;
+  /** What takes in the videos of a floor, or null if it hands in none. */
+  taker(floor: string, out: Collected): Taker | null {
+    const { paths, timeZone } = this.#o;
+    return isReady(paths) && handsIn(paths, floor) ? takeVideos({ paths, timeZone }, out) : null;
   }
 
-  async #look(): Promise<void> {
-    const { client, paths, sessions, timeZone } = this.#o;
-    if (!isReady(paths)) return;
-    this.send();
-    const since = Date.now() - CONTINUE_WITHIN_DAYS * 86_400_000;
-    for (const s of sessions) {
-      if (!s.topic || Date.parse(s.createdAt) < since || !handsIn(paths, floorIdOf(paths, s.topic) ?? "")) continue;
-      const cost = `${s.listCostUsd} ${s.continued.length}`;
-      if (isActive(s)) {
-        this.#ended.set(s.id, Infinity);
-      } else {
-        if (this.#complete.get(s.id) === cost) continue;
-        if (this.#ended.get(s.id) === Infinity || this.#complete.delete(s.id)) this.#ended.set(s.id, Date.now());
-      }
-      const seen = this.#seen.get(s.id) ?? new Set<string>();
-      this.#seen.set(s.id, seen);
-      try {
-        const { added, problems } = await collectPosts({ client, paths, timeZone }, { id: s.id, topic: s.topic }, seen);
-        this.#unusable = [...problems, ...this.#unusable].slice(0, 3);
-        for (const post of added) this.#unasked(post);
-        if (!isActive(s) && Date.now() - (this.#ended.get(s.id) ?? 0) > AFTER_END_MS) this.#complete.set(s.id, cost);
-      } catch {
-        // The next look tries it again.
-      }
-    }
+  /** What came of it. */
+  took({ added, problems }: Collected): void {
+    this.#unusable = [...problems, ...this.#unusable].slice(0, 3);
+    for (const post of added) this.#unasked(post);
   }
 
   /** The owner can allow the team to post without a question. The limit for a day holds all the same. */

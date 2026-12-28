@@ -15,6 +15,8 @@ import { projectStateDir } from "../../src/paths.ts";
 import { allowPhone } from "../../src/budget/phone.ts";
 import { changeLimits, closeFloorSafely, phoneMoney } from "../../src/building.ts";
 import { ABILITIES, EFFORT_LEVELS, MODEL_IDS, READY_MADE, skillId } from "../../src/config/schema.ts";
+import { addIdea, dropIdea, ideaMade } from "../../src/desk/ideas.ts";
+import { approvedText, listScripts, markScripts, readScript } from "../../src/desk/scripts.ts";
 import { addAgent, addFloor, changeAgent, changeFloor, openFloor, readFloor, removeAgent, TEAMS, type TeamKind } from "../../src/floors.ts";
 import { addRule, ensureRules, listRules, removeRule } from "../../src/rules.ts";
 import { ROLES } from "../../src/anthropic/resources.ts";
@@ -56,7 +58,7 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("stop"), session: z.string() }),
   z.object({ action: z.literal("start"), topic: name, note, ...spend }),
   z.object({ action: z.literal("continue"), session: z.string(), wrapUp: z.boolean(), note, usd: spend.usd, overDaily: spend.overDaily }),
-  z.object({ action: z.literal("answer"), build: name, kind: z.enum(["approve", "change", "more"]), note, /** The video that should change. */ post: z.string().optional(), ...spend }),
+  z.object({ action: z.literal("answer"), build: name, kind: z.enum(["approve", "change", "more"]), note, /** The video or script that should change. */ post: z.string().optional(), script: z.string().optional(), /** The scripts that should be made. */ scripts: z.array(z.string()).max(50).optional(), ...spend }),
   z.object({ action: z.literal("add-floor"), name: text(40).min(2, "give it a name first"), kind: z.enum(Object.keys(TEAMS) as [TeamKind, ...TeamKind[]]) }),
   z.object({ action: z.literal("change-floor"), floor: name, name: text(40).optional(), houseRules: text(8000).optional(), sessionUsd: limit }),
   z.object({ action: z.literal("close-floor"), floor: name }),
@@ -65,11 +67,11 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("change-agent"), floor: name, agent, ...describes, name: describes.name.optional(), model: thinks.model.optional(), effort: thinks.effort.optional() }),
   z.object({ action: z.literal("dismiss"), floor: name, agent }),
   z.object({ action: z.literal("limits"), sessionUsd: z.number(), dailyUsd: z.number(), monthlyUsd: z.number() }),
-  z.object({ action: z.literal("new-build"), floor: name.optional(), name, goal: text(20_000).min(20, "please say a little more, in a sentence or two"), repository: z.string().optional(), askFirst: z.boolean() }),
+  z.object({ action: z.literal("new-build"), floor: name.optional(), name, goal: text(20_000).min(20, "please say a little more, in a sentence or two"), repository: z.string().optional(), askFirst: z.boolean(), /** The one it was made from. */ idea: z.string().optional() }),
   z.object({ action: z.literal("update-team"), topic: name }),
   z.object({ action: z.literal("mark-idea"), id: z.string(), verdict: z.enum(["more", "no"]).nullable(), note }),
   z.object({ action: z.literal("idea-to-topic"), id: z.string() }),
-  z.object({ action: z.literal("new-topic"), name, goal: text(4000).min(20, "please say a little more, in a sentence or two") }),
+  z.object({ action: z.literal("new-topic"), name, goal: text(4000).min(20, "please say a little more, in a sentence or two"), idea: z.string().optional() }),
   z.object({ action: z.literal("switch-topic"), topic: name }),
   z.object({ action: z.literal("steer"), topic: name, text: text(20_000).min(1) }),
   z.object({ action: z.literal("add-rule"), role: z.enum(ROLES), text: text(2000).min(1) }),
@@ -92,6 +94,13 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("post-yes"), id: z.string(), when: time }),
   z.object({ action: z.literal("post-drop"), id: z.string() }),
   z.object({ action: z.literal("post-back"), id: z.string() }),
+  z.object({ action: z.literal("script-yes"), id: z.string() }),
+  z.object({ action: z.literal("script-back"), id: z.string() }),
+  z.object({ action: z.literal("script-drop"), id: z.string() }),
+  z.object({ action: z.literal("script-tell"), id: z.string(), text: text(4000).min(1, "say what should change") }),
+  z.object({ action: z.literal("script-make"), ids: z.array(z.string()).min(1).max(50) }),
+  z.object({ action: z.literal("note-add"), floor: name, title: text(200).min(3, "write a few words first") }),
+  z.object({ action: z.literal("note-drop"), id: z.string() }),
   z.object({ action: z.literal("phone-pass"), floor: name, message: z.string(), session: z.string(), text: text(4000).min(1, "say what the manager should know") }),
   z.object({ action: z.literal("phone-money"), usd: z.number().min(0.5).max(20) }),
   z.object({ action: z.literal("voice-key"), key: text(200).min(8, "paste the key from ElevenLabs first").regex(/^[\w-]+$/, "that is not a key from ElevenLabs") }),
@@ -156,9 +165,16 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       const project = await getReady(o, a.build, a.withoutPublishing);
       if (a.kind === "change" && !a.note) throw new Error("say what should change");
       const video = a.post ? readPost(paths, a.post) : null;
-      const note = video?.from ? `This is about the video "${video.title}", which you handed in as \`${video.from.name}\`. Hand in the new one under the same name. ${a.note}` : a.note;
+      const script = a.script ? readScript(paths, a.script) : null;
+      const approved = scriptsFor(o, a.build, a.scripts ?? []);
+      const about = video?.from ? aboutThe("video", video.title, video.from.name) : script ? aboutThe("script", script.title, script.from.name) : approved.length ? `${approvedText(approved, o.timeZone)}\n\n` : "";
+      const note = `${about}${a.note ?? ""}`.trim();
       await answerBuild({ client, paths, project, kind: a.kind, note: note || undefined, usd: a.usd, resultsToken: resultsToken(project), ignoreDaily: a.overDaily });
       if (video) askedForChanges(paths, video.id);
+      if (script) markScripts(paths, [script.id], "changing");
+      // A yes to the whole plan is one to the scripts that came with it.
+      const made = a.kind === "approve" && !approved.length ? listScripts(paths).filter((s) => s.from.topic === a.build && (s.state === "read" || s.state === "approved")) : approved;
+      markScripts(paths, made.map((s) => s.id), "making");
       return `The team is at work, for up to ${usd(a.usd)}. You can close this page at any time.`;
     }
 
@@ -166,6 +182,7 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       const problem = nameProblem(paths, a.name) ?? (a.repository ? await repositoryProblem(a.repository) : null);
       if (problem) throw new Error(problem);
       createBuild(paths, { name: a.name, floor: a.floor, goal: a.goal, repository: a.repository || undefined, askFirst: a.askFirst });
+      if (a.idea) ideaMade(paths, a.idea);
       return `${a.name} is saved. Nothing has started yet.`;
     }
 
@@ -224,6 +241,7 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
 
     case "new-topic":
       await o.run(["topic", "new", a.name, "--goal", a.goal]);
+      if (a.idea) ideaMade(paths, a.idea);
       return `The topic ${a.name} is created. Switch to it when you want the team to work on it.`;
 
     case "switch-topic": {
@@ -331,7 +349,7 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
     case "channel-connect":
       for (const id of a.floors) readFloor(paths, id);
       connect(paths, { a_day: a.aDay, floors: a.floors });
-      void o.posts.look();
+      void o.look();
       return "YouTube is connected.";
 
     case "channel-change":
@@ -361,6 +379,46 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
     case "post-back":
       await takeBack(o.posts.context, a.id);
       return "It is back with the videos to check.";
+
+    case "script-yes":
+      markScripts(paths, [readScript(paths, a.id).id], "approved");
+      o.recount();
+      return "Approved.";
+
+    case "script-back":
+      markScripts(paths, [readScript(paths, a.id).id], "read");
+      o.recount();
+      return "It is back with the scripts to read.";
+
+    case "script-drop":
+      markScripts(paths, [readScript(paths, a.id).id], "dropped");
+      o.recount();
+      return "Left out. Nothing is made from it.";
+
+    case "script-tell": {
+      const script = readScript(paths, a.id);
+      await messageSession(client, atWorkOn(o, script.from.topic).id, `${aboutThe("script", script.title, script.from.name)}${a.text}`, { now: false });
+      markScripts(paths, [script.id], "changing");
+      return "Sent. The manager reads it at its next step.";
+    }
+
+    case "script-make": {
+      const first = readScript(paths, a.ids[0]!);
+      const s = atWorkOn(o, first.from.topic);
+      if (o.approval(first.from.topic) === "needed") throw new Error("the team is still planning, and has only the money for that. You can let it make the video when it has stopped");
+      const scripts = scriptsFor(o, first.from.topic, a.ids);
+      await messageSession(client, s.id, approvedText(scripts, o.timeZone), { now: false });
+      markScripts(paths, a.ids, "making");
+      return "Sent. The manager reads it at its next step.";
+    }
+
+    case "note-add":
+      addIdea(paths, readFloor(paths, a.floor).id, a.title);
+      return "Written down.";
+
+    case "note-drop":
+      dropIdea(paths, a.id);
+      return "Taken off the list.";
 
     case "open-results":
       for (const s of o.sessions.filter((x) => x.topic === a.topic)) {
@@ -408,6 +466,23 @@ function running(o: Office, id: string) {
   const s = o.sessions.find((x) => x.id === id && isActive(x));
   if (!s) throw new Error("that session is not running any more");
   return s;
+}
+
+/** The session that works on a job. */
+function atWorkOn(o: Office, topic: string) {
+  const s = o.sessions.find((x) => x.topic === topic && isActive(x));
+  if (!s) throw new Error("the team has stopped meanwhile. Open the page again to go on");
+  return s;
+}
+
+/** So that the team knows which one is meant. */
+const aboutThe = (what: "video" | "script", title: string, file: string) => `This is about the ${what} "${title}", which you handed in as \`${file}\`. Hand in the new one under the same name. `;
+
+/** The scripts with these ids, which have to belong to one job. */
+function scriptsFor(o: Office, topic: string, ids: string[]) {
+  const scripts = ids.map((id) => readScript(o.paths, id));
+  if (scripts.some((s) => s.from.topic !== topic)) throw new Error("these scripts belong to different jobs");
+  return scripts;
 }
 
 async function getReady(o: Office, topic: string, withoutPublishing: boolean): Promise<LoadedProject> {

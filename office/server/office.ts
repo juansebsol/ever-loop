@@ -26,6 +26,7 @@ import { moneyLastsMs } from "../../src/cli/live/view.ts";
 import { capture } from "../../src/cli/ui.ts";
 import { floorIdOf, listProjects, listTopics, loadProject, type LoadedProject } from "../../src/config/load.ts";
 import type { ProjectConfig } from "../../src/config/schema.ts";
+import { writesScripts } from "../../src/desk/writer.ts";
 import { allFloors, managerName, type Floor } from "../../src/floors.ts";
 import { RemoteMemoryBackend } from "../../src/memory/backend.ts";
 import { PLAN_PATH } from "../../src/memory/layout.ts";
@@ -37,6 +38,8 @@ import { readState } from "../../src/state.ts";
 import { activeTopic, EXPLORATION_TOPIC } from "../../src/topics.ts";
 import { Phone } from "./phone/phone.ts";
 import { Voices } from "./phone/voices.ts";
+import { toRead } from "./desk.ts";
+import { Inbox } from "./inbox.ts";
 import { Posts } from "./posts.ts";
 import { Screens } from "./screens.ts";
 import type { AgentInfo, BuildingInfo, FeedItem, FloorInfo, GpuInfo, Kind, Money, OfficeState, Person, PreviewInfo, Ready, SessionInfo, SessionRow, Story } from "./types.ts";
@@ -213,6 +216,7 @@ export class Office {
   readonly phone: Phone;
   readonly voices: Voices;
   readonly posts: Posts;
+  readonly inbox: Inbox;
   readonly #o: OfficeOptions;
   sessions: SessionSpend[] = [];
   /** The active research topic. */
@@ -244,6 +248,7 @@ export class Office {
     this.phone = new Phone(this);
     this.voices = new Voices(options.paths, options.fetcher);
     this.posts = new Posts(this, options.fetcher);
+    this.inbox = new Inbox(this);
   }
 
   // -------------------------------------------------------------------------
@@ -304,6 +309,11 @@ export class Office {
     }
   }
 
+  /** Something on this computer has changed, and nothing at Anthropic. */
+  recount(): void {
+    this.#building = null;
+  }
+
   /** Load again at once, after something was changed. */
   async reload(): Promise<void> {
     await this.#refreshing;
@@ -334,7 +344,12 @@ export class Office {
     this.#overviewAt = Date.now();
     this.#building = null;
     if (worthWatching(paths, this.sessions)) void this.#watchMachines();
-    void this.posts.look();
+    void this.look();
+  }
+
+  /** Look for what the teams handed in. */
+  look(): Promise<void> {
+    return this.inbox.look();
   }
 
   /** Read a session again when it is time to. */
@@ -516,6 +531,7 @@ export class Office {
       { agent: MANAGER, role: MANAGER, color: null, ...floor.manager, name: "Manager", job: null, can: [], count: 1, skills: floor.manager.skills ?? [] },
       ...Object.entries(floor.agents).map(([id, a]) => ({ ...kindOf(floor, id), name: a.name, job: a.job ?? null, can: a.can ?? [], count: a.count, model: a.model, effort: a.effort, skills: a.skills ?? [] })),
     ];
+    const writes = floor.work !== "research" && writesScripts(floor.agents);
     return {
       id: floor.id,
       name: floor.name,
@@ -524,16 +540,18 @@ export class Office {
       closed: floor.closed ?? null,
       agents,
       houseRules: floor.house_rules ?? "",
-      atWork: atWork.map((s) => ({ id: s.id, title: this.#titleOf(s.topic!), costUsd: s.listCostUsd, capUsd: s.budgetUsd })),
+      atWork: atWork.map((s) => ({ id: s.id, title: this.titleOf(s.topic!), costUsd: s.listCostUsd, capUsd: s.budgetUsd })),
       ...spend,
       sessionUsd: floor.budget.session_usd ?? null,
       waiting: projects.filter((name) => isBuild(this.paths, name) && this.planWaits(name)),
       handsIn: floor.work !== "research" && handsIn(this.paths, floor.id),
+      writes,
+      toRead: writes ? toRead(this.paths, floor.id) : [],
       used: projects.length > 0,
     };
   }
 
-  #titleOf(name: string): string {
+  titleOf(name: string): string {
     try {
       return loadProject(this.paths, name).config.title;
     } catch {
