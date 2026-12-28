@@ -24,7 +24,7 @@ const JUNK = /^(\.DS_Store|Thumbs\.db|.*\.tmp)$/;
 export const CONNECTED: Record<string, string[]> = {
   [CONNECTIONS.colab]: ["ended", "read_at", "tier", "cards", "plan", "units", "limit", "floors", "vault_id", "credential_id"],
   [CONNECTIONS.youtube]: ["ended", "connected", "a_day", "time", "kids", "unasked", "floors"],
-  "media.json": ["google.limit", "google.credential_id", "vault_id", "tool"],
+  "media.json": ["google.limit", "google.credential_id", "elevenlabs.credential_id", "elevenlabs.since", "speaks", "vault_id", "tool"],
   "voices.json": ["chosen"],
 };
 

@@ -1,9 +1,11 @@
 import { GoogleError, json, reach, type Net } from "../google.ts";
 import { offerOf, TRY } from "./offers.ts";
+import { SPEECH } from "./voices.ts";
 
 /**
- * Google's Gemini API, as far as EverLoop calls it itself: to try a key, and to
- * make one picture when the owner wants to see that it works. The team makes its
+ * Google's Gemini API, as far as EverLoop calls it itself: to try a key, to make
+ * one picture when the owner wants to see that it works, and to let a voice say
+ * a sentence before it is chosen. The team makes its
  * clips and pictures in the sandbox, with `tools/media.py`, which asks in the same way.
  *
  * https://aistudio.google.com/docs, read in December 2026.
@@ -48,9 +50,40 @@ export async function tryPicture(net: Net, key: string, onMade: () => void): Pro
   );
   if (!res.ok) throw await problemOf(res);
   onMade();
-  const said = await json(res);
+  const picture = madeOf(await json(res), "image");
+  if (!picture) throw new GoogleError("Google answered without a picture");
+  return picture;
+}
+
+/** What is in an answer, if it is there. */
+function madeOf(said: any, type: "image" | "audio"): Buffer | null {
   const parts = (Array.isArray(said?.steps) ? said.steps : []).filter((s: any) => s?.type === "model_output").flatMap((s: any) => s.content ?? []);
-  const { data } = parts.find((c: any) => c?.type === "image") ?? {};
-  if (typeof data !== "string") throw new GoogleError("Google answered without a picture");
-  return Buffer.from(data, "base64");
+  const { data } = parts.find((c: any) => c?.type === type) ?? {};
+  return typeof data === "string" ? Buffer.from(data, "base64") : null;
+}
+
+/** 24,000 samples a second with 16 bits, which is what Google makes unless it is told otherwise. */
+const BYTES_A_SECOND = 48_000;
+
+/** Let a voice say something. Returns a WAV file. Costs money at Google, a fraction of a cent for a sentence. */
+export async function sayGoogle(net: Net, key: string, voice: string, text: string): Promise<{ audio: Buffer; seconds: number }> {
+  const res = await reach(
+    net,
+    `${API}/interactions`,
+    {
+      method: "POST",
+      headers: { ...auth(key), "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: SPEECH.google.model,
+        input: [{ type: "user_input", content: [{ type: "text", text }] }],
+        response_format: { type: "audio", mime_type: "audio/wav" },
+        generation_config: { speech_config: [{ voice }] },
+      }),
+    },
+    60_000,
+  );
+  if (!res.ok) throw await problemOf(res);
+  const audio = madeOf(await json(res), "audio");
+  if (!audio?.length) throw new GoogleError("Google answered without a voice");
+  return { audio, seconds: Math.round((audio.length / BYTES_A_SECOND) * 10) / 10 };
 }

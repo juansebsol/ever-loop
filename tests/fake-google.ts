@@ -30,6 +30,25 @@ export interface FakeGoogle {
 /** What a clip, a picture and a song consist of here. */
 export const MADE = { video: "a clip", image: "a picture", audio: "a song" };
 
+/** So many seconds of silence, as Google sends speech: 24,000 samples a second with 16 bits. */
+export function wav(seconds: number): Buffer {
+  const size = seconds * 48_000;
+  const head = Buffer.alloc(44);
+  head.write("RIFF", 0);
+  head.writeUInt32LE(36 + size, 4);
+  head.write("WAVEfmt ", 8);
+  head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20);
+  head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(24_000, 24);
+  head.writeUInt32LE(48_000, 28);
+  head.writeUInt16LE(2, 32);
+  head.writeUInt16LE(16, 34);
+  head.write("data", 36);
+  head.writeUInt32LE(size, 40);
+  return Buffer.concat([head, Buffer.alloc(size)]);
+}
+
 /** What the account allows: Colab and YouTube. */
 const SCOPE = "https://www.googleapis.com/auth/colaboratory https://www.googleapis.com/auth/youtube";
 export const KEY_FILE = JSON.stringify({ installed: { client_id: "123-abc.apps.googleusercontent.com", project_id: "personal-mode-app-1", client_secret: "secret-of-the-key", auth_uri: "https://evil.example/auth", token_uri: "https://evil.example/token" } });
@@ -117,7 +136,7 @@ export function fakeGoogle(): FakeGoogle {
     s.asked.push(body);
     const type = /omni/.test(body.model) ? "video" : /banana/.test(body.model) ? "image" : "audio";
     // A clip is somewhere else, and an address that is not Google's must not be followed.
-    const content = type === "video" ? { type, uri: "https://evil.example/v1beta/files/clip-1" } : { type, data: Buffer.from(MADE[type]).toString("base64") };
+    const content = type === "video" ? { type, uri: "https://evil.example/v1beta/files/clip-1" } : { type, data: (/tts/.test(body.model) ? wav(2) : Buffer.from(MADE[type])).toString("base64") };
     return say({ steps: [{ type: "thought" }, { type: "model_output", content: [{ type: "text", text: "Here it is." }, content] }] });
   };
 

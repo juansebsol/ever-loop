@@ -4,7 +4,7 @@ import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { projectConfigSchema, type ProjectConfig } from "./schema.ts";
 import { colabOn } from "../colab/connection.ts";
-import { servicesOn } from "../media/connection.ts";
+import { servicesOn, voicesOn } from "../media/connection.ts";
 import { handsIn } from "../posts/channel.ts";
 import { checkBudgetConfig, type Finding } from "../budget/policy.ts";
 import { writesScripts } from "../desk/writer.ts";
@@ -115,6 +115,7 @@ export function parseProjectConfig(p: Paths, text: string, source = CONFIG_FILE,
   config.hands_in_videos = config.mode === "build" && handsIn(p, floor.id);
   config.hands_in_scripts = config.mode === "build" && writesScripts(config.team.agents);
   config.media_services = config.mode === "build" ? servicesOn(p) : [];
+  config.voice_services = config.media_services.length ? voicesOn(p) : [];
   const used = new Set([config.team.manager, ...Object.values(config.team.agents)].flatMap((a) => a.skills ?? []));
   // Only a warning, because a session can still be read and stopped. An update of the team refuses it.
   const skills = skillProblems(p, [...used]).map((message): Finding => ({ severity: "warning", code: "skills.unusable", message }));

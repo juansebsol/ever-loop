@@ -22,11 +22,12 @@ import { addAgent, addFloor, changeAgent, changeFloor, hireType, managerName, op
 import { AGENT_TYPES } from "../people.ts";
 import { settle } from "../setup.ts";
 import { listSkills, readSkill, SKILL_GROUPS } from "../skills.ts";
-import { connectMedia, disconnectMedia, limitMedia, mediaStep, readMedia, useMediaKey } from "../media/connection.ts";
+import { connectMedia, connectVoices, disconnectMedia, disconnectVoices, limitMedia, listVoices, mediaStep, readMedia, useMediaKey, voicesOn } from "../media/connection.ts";
 import { KIND_TEXT, KINDS, OFFER_IDS, offerOf, priceText, SERVICE_TEXT, TRY_USD, type MediaChoice, type OfferId } from "../media/offers.ts";
 import { chooseMediaPeople, mediaPeople } from "../media/people.ts";
 import { mediaUse, readMediaUse, tryMedia } from "../media/use.ts";
-import { approvalOf, codePlace, createBuild, pathFromInput } from "../builds.ts";
+import { ELEVENLABS, LETTERS_PER_START, SPEECH, speaksText, voiceKey, type Speaks } from "../media/voices.ts";
+import { approvalOf, changeSpeaks, codePlace, createBuild, pathFromInput } from "../builds.ts";
 import { choosePlan, chooseFloors, disconnect, isReady, planTitle, readConnection, readPlan, saveKey, startSignIn, stepOf } from "../colab/connection.ts";
 import { colabPage } from "../colab/google.ts";
 import { GoogleError } from "../google.ts";
@@ -439,19 +440,22 @@ export async function cmdExplore(ctx: Ctx): Promise<void> {
 
 const BUILD_USAGE = `usage:
   everloop build                                      your builds
-  everloop build new <name> --goal "what to build and for whom" [--floor ID] [--title T] [--must "TEXT"] [--style "TEXT"] [--files FOLDER] [--repo URL] [--ask-first]
+  everloop build new <name> --goal "what to build and for whom" [--floor ID] [--title T] [--must "TEXT"] [--style "TEXT"] [--files FOLDER] [--repo URL] [--voice NAME|clips] [--ask-first]
   everloop build plan <name>                          read the plan
   everloop build change <name> "what should change" --cap 5
   everloop build continue <name> --cap 10 [--note "TEXT"]
   everloop build approve <name> --cap 15 [--note "TEXT"]   only with --ask-first
+  everloop build voice <name> [NAME|clips]            who speaks in its videos: a narrator, or only the clips
 
---media-cap 10 lets a team that makes AI clips, pictures or music spend up to $10 at Google besides`;
+--media-cap 10 lets a team that makes AI clips, pictures or music spend up to $10 at Google besides
+A narrator from ElevenLabs may read up to ${LETTERS_PER_START.toLocaleString("en-US")} letters there each time you start the team`;
 const ANSWERS = { approve: "approve", change: "change", continue: "more" } as const;
 
 export async function cmdBuild(ctx: Ctx): Promise<void> {
   const [sub, name, ...rest] = ctx.args;
   if ((sub === undefined || sub === "list") && !name) return printBuilds(ctx);
   if (sub === "new" && name && !rest.length) return newBuild(ctx, name);
+  if (sub === "voice" && name && rest.length <= 1) return speaksOf(ctx, name, rest[0]);
   if (!name || !["plan", ...Object.keys(ANSWERS)].includes(sub!) || rest.length !== (sub === "change" ? 1 : 0)) throw new UserError(BUILD_USAGE);
   if (!isBuild(ctx.paths, name)) throw new UserError(`no build named "${name}" (builds: ${listBuilds(ctx.paths).join(", ") || "none"})`);
   const project = requireTopic(name, ctx.paths);
@@ -523,6 +527,7 @@ async function newBuild(ctx: Ctx, name: string): Promise<void> {
   const goal = textFlag(ctx, "goal");
   if (!goal) throw new UserError(BUILD_USAGE);
   const files = textFlag(ctx, "files");
+  const voice = textFlag(ctx, "voice");
   const { dir, findings } = createBuild(ctx.paths, {
     name,
     goal,
@@ -532,6 +537,7 @@ async function newBuild(ctx: Ctx, name: string): Promise<void> {
     style: textFlag(ctx, "style"),
     files: files && pathFromInput(files),
     repository: textFlag(ctx, "repo"),
+    speaks: voice === undefined ? undefined : await speaksCalled(ctx.paths, voice),
     askFirst: Boolean(ctx.flags["ask-first"]),
   });
   out(`${mark.ok()} created ${dir}`);
@@ -539,6 +545,25 @@ async function newBuild(ctx: Ctx, name: string): Promise<void> {
   out("Next:");
   out(`  everloop provision ${name}${c.dim("     creates its team and memory (free)")}`);
   out(`  everloop run ${name} --cap ${ctx.flags["ask-first"] ? `5${c.dim("   the team plans, then waits for your yes (billed)")}` : `20${c.dim("  the team works from start to finish (billed)")}`}`);
+}
+
+/** Who is meant by a name, such as "Kore", or "clips" for no narrator. */
+async function speaksCalled(paths: Paths, text: string): Promise<Speaks> {
+  if (text.toLowerCase() === "clips") return "clips";
+  const { voices, problem } = await listVoices({ paths });
+  const found = voices.filter((v) => [v.name, v.id, voiceKey(v)].some((x) => x.toLowerCase() === text.toLowerCase()));
+  if (found.length === 1) return { service: found[0]!.service, id: found[0]!.id, name: found[0]!.name };
+  if (found.length) throw new UserError(`several voices are called ${text}. Say which: ${found.map(voiceKey).join(", ")}`);
+  throw new UserError(problem ?? (voices.length ? `there is no voice called ${text} (see: everloop media voices)` : "no voice is there yet. Connect a service first (run: everloop media)"));
+}
+
+async function speaksOf(ctx: Ctx, name: string, wanted: string | undefined): Promise<void> {
+  if (!isBuild(ctx.paths, name)) throw new UserError(`no build named "${name}" (builds: ${listBuilds(ctx.paths).join(", ") || "none"})`);
+  const project = requireTopic(name, ctx.paths);
+  if (wanted === undefined) return out(project.config.build?.speaks ? speaksText(project.config.build.speaks) : "Nothing is chosen. The team decides.");
+  const speaks = await speaksCalled(ctx.paths, wanted);
+  changeSpeaks(ctx.paths, project, speaks);
+  out(`${mark.ok()} ${speaksText(speaks)}. That counts from the next time the team starts.`);
 }
 
 // ---------------------------------------------------------------------------
@@ -899,7 +924,7 @@ function printGpu(paths: Paths): void {
 // ---------------------------------------------------------------------------
 // Clips, pictures and music
 
-export const MEDIA_USAGE = "media | media connect | media limit USD | media agents [FLOOR/AGENT ...|none] | media try [--yes] | media disconnect [--yes]";
+export const MEDIA_USAGE = "media | media connect | media limit USD | media agents [FLOOR/AGENT ...|none] | media voices [connect|disconnect] | media try [--yes] | media disconnect [--yes]";
 
 export async function cmdMedia(ctx: Ctx): Promise<void> {
   const { paths } = ctx;
@@ -923,6 +948,7 @@ export async function cmdMedia(ctx: Ctx): Promise<void> {
     out(`  The real lock is at ${google.title}. Set the same amount there, under "Monthly spend cap": ${google.capPage}`);
     return mediaStep(readMedia(paths)) === "ready" ? undefined : out("Then: everloop media connect");
   }
+  if (sub === "voices" && rest.length <= 1) return mediaVoices(ctx, rest[0]);
   if (rest.length) throw new UserError(`usage: everloop ${MEDIA_USAGE}`);
   switch (sub) {
     case undefined:
@@ -960,13 +986,41 @@ export async function cmdMedia(ctx: Ctx): Promise<void> {
   }
 }
 
+/** The voices for a narrator, and those of ElevenLabs among them. */
+async function mediaVoices(ctx: Ctx, what: string | undefined): Promise<void> {
+  const { paths } = ctx;
+  if (what === "connect") {
+    heading(`Get a key from ${ELEVENLABS.title}`);
+    out(`  Open ${ELEVENLABS.keyPage}`);
+    ELEVENLABS.keySteps.forEach((text, i) => out(`  ${i + 1}. ${text}`));
+    const key = await askSecret("The key (it is not shown):");
+    if (!key) return;
+    await connectVoices({ client: client(), paths }, key);
+    return out(`${mark.ok()} Your team can use the voices of your ${ELEVENLABS.title} account`);
+  }
+  if (what === "disconnect") {
+    if (!voicesOn(paths).includes("elevenlabs")) return out(`${ELEVENLABS.title} is not connected for your team.`);
+    if (!ctx.flags.yes && !(await confirm(`Take the voices of ${ELEVENLABS.title} away from your team?`))) throw new UserError("cancelled; nothing changed");
+    await disconnectVoices({ client: client(), paths });
+    return out(`${mark.ok()} disconnected. The key is forgotten here and at Anthropic; you can delete it at ${ELEVENLABS.title} too.`);
+  }
+  if (what) throw new UserError(`usage: everloop ${MEDIA_USAGE}`);
+  const { voices, problem } = await listVoices({ paths });
+  if (problem) out(`${mark.warn()} ${problem}`);
+  if (!voices.length) return out("No voices yet. They come with the service for clips and pictures: everloop media connect");
+  table(["VOICE", "HOW IT SOUNDS", "FROM"], voices.map((v) => [v.name, v.about, SPEECH[v.service].title]));
+  out(c.dim("Choose one for a video: everloop build voice <name> <voice>"));
+  if (!voicesOn(paths).includes("elevenlabs")) out(c.dim(`With an account at ${ELEVENLABS.title}, its voices can be here too: everloop media voices connect`));
+}
+
 function printMedia(paths: Paths, sessions: SessionSpend[]): void {
   heading("AI clips, pictures and music");
   if (mediaStep(readMedia(paths)) !== "ready") return out(`  Not connected. ${SERVICE_TEXT.google.title} can make them from your credits there: everloop media connect`);
-  const { used, reserved, limit, byKind } = mediaUse(paths, sessions, readLimits(paths).timeZone);
+  const { used, reserved, limit, byKind, letters } = mediaUse(paths, sessions, readLimits(paths).timeZone);
   kv([
     ["this month", `${money(used)} of ${money(limit)}${reserved ? `, and sessions may still use ${money(reserved)}` : ""}`],
-    ["for", KINDS.map((k) => `${KIND_TEXT[k].title.toLowerCase()} ${money(byKind[k].usd)}`).join(", ")],
+    ["for", [...KINDS.map((k) => `${KIND_TEXT[k].title.toLowerCase()} ${money(byKind[k].usd)}`), `voices ${money(byKind.voice.usd)}`].join(", ")],
+    ...(letters || voicesOn(paths).includes("elevenlabs") ? [["read at ElevenLabs", `${letters.toLocaleString("en-US")} letters`] as [string, string]] : []),
     ["who uses it", mediaPeople(paths).filter((x) => x.on).map((x) => `${x.name} (${x.floor}/${x.agent})`).join(", ") || "nobody"],
   ]);
   out();

@@ -1,10 +1,10 @@
 import { z } from "zod";
-import type { VoiceInfo } from "../types.ts";
 
 /**
- * Voices from the owner's own ElevenLabs account. Everything that is sent
- * there is here: the sentences the team says, and what the owner says in a
- * call, to have it written down. The key stays on this computer.
+ * Voices from the owner's own ElevenLabs account. Everything that this
+ * computer sends there is here: the sentences the team says in a call, and what
+ * the owner says, to have it written down. A narrator for videos speaks in the
+ * sandbox, with `tools/media.py`.
  */
 
 const API = "https://api.elevenlabs.io";
@@ -24,10 +24,17 @@ export class VoiceError extends Error {
 }
 
 const accountSchema = z.object({ tier: z.string(), character_count: z.number(), character_limit: z.number(), next_character_count_reset_unix: z.number().nullish() });
-const voicesSchema = z.object({ voices: z.array(z.object({ voice_id: z.string(), name: z.string().nullish(), category: z.string().nullish(), labels: z.record(z.string(), z.string()).nullish() })) });
+const voicesSchema = z.object({ voices: z.array(z.object({ voice_id: z.string(), name: z.string().nullish(), category: z.string().nullish(), labels: z.record(z.string(), z.string()).nullish(), preview_url: z.string().nullish() })) });
 
 export type Account = { plan: string; used: number; limit: number; resetsAt: string | null };
-export type OwnVoice = VoiceInfo & { sounds: "higher" | "deeper" | null };
+export interface OwnVoice {
+  id: string;
+  name: string;
+  about: string;
+  sounds: "higher" | "deeper" | null;
+  /** Where ElevenLabs has a recording of it. */
+  sample?: string;
+}
 
 export class ElevenLabs {
   readonly #key: string;
@@ -66,6 +73,7 @@ export class ElevenLabs {
         name: (v.name ?? "A voice").split(" - ")[0]!,
         about: [l.accent && l.accent.charAt(0).toUpperCase() + l.accent.slice(1), l.age?.replaceAll("_", " "), v.name?.split(" - ")[1] ?? l.descriptive].filter(Boolean).join(", "),
         sounds: l.gender === "female" ? "higher" : l.gender === "male" ? "deeper" : null,
+        ...(v.preview_url ? { sample: v.preview_url } : {}),
       };
     });
   }

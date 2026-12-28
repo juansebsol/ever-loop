@@ -128,6 +128,9 @@ The team size, experiments per session, the time target and the wind-down at
   before every start, and a job at work counts with its whole amount. But that agents use only this program is
   an instruction, not a lock. The lock is the monthly spend cap that you set at Google, and Google can notice
   it up to 10 minutes late.
+- **A narrator from ElevenLabs** takes credits of your plan there, not dollars. The same program stops at 10,000
+  letters each time you start the team; a session that you only continue keeps what it had left. The lock is
+  the credit limit of the key at ElevenLabs. A narrator from Google is paid from the amount of the job.
 - **Paid GPU providers.** None is enabled. Each will need a provider-side hard cap
   first; until then the configuration check refuses it.
 

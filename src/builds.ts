@@ -2,7 +2,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, st
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { stringify } from "yaml";
+import { parseDocument, stringify } from "yaml";
 import { FILES_DIR, FILES_EXCLUDES, isExcluded, listFiles } from "./anthropic/attachment.ts";
 import { listProjects, parseProjectConfig, type LoadedProject } from "./config/load.ts";
 import type { ProjectConfig } from "./config/schema.ts";
@@ -10,6 +10,8 @@ import { localDate } from "./budget/ledger.ts";
 import { changeFloor, isNew, listFloors, readFloor } from "./floors.ts";
 import type { Finding } from "./budget/policy.ts";
 import type { MemoryBackend } from "./memory/backend.ts";
+import { changeMedia } from "./media/connection.ts";
+import type { Speaks } from "./media/voices.ts";
 import { APPROVAL_PATH, LEFT_TO_TEAM, NOT_APPROVED, PLAN_PATH } from "./memory/layout.ts";
 import { CONFIG_FILE, type Paths } from "./paths.ts";
 import { TopicError } from "./topics.ts";
@@ -120,6 +122,8 @@ export interface NewBuild {
   askFirst?: boolean;
   /** A file or folder to copy for the team. */
   files?: string;
+  /** Who speaks, if it is a video. */
+  speaks?: Speaks;
   /** Its own repository. Default: a folder in the shared results repository. */
   repository?: string;
 }
@@ -159,6 +163,7 @@ ${stringify(
       ask_first: b.askFirst ?? false,
       ...(b.mustHave?.trim() ? { must_have: b.mustHave.trim() } : {}),
       ...(b.style?.trim() ? { style: b.style.trim() } : {}),
+      ...(b.speaks ? { speaks: b.speaks } : {}),
     },
     ...(b.repository ? { results_repository: { url: b.repository } } : {}),
   },
@@ -177,5 +182,17 @@ environment:
   mkdirSync(dirname(file), { recursive: true });
   const files = b.files ? addFiles(b.files, dir) : 0;
   writeFileSync(file, text);
+  if (b.speaks) changeMedia(p, { speaks: b.speaks }); // the next one begins with it
   return { dir, findings, files };
+}
+
+/** Choose who speaks in the videos of a build. Whoever wrote something into its file keeps it. */
+export function changeSpeaks(p: Paths, project: LoadedProject, speaks: Speaks): void {
+  const file = join(project.dir, CONFIG_FILE);
+  const doc = parseDocument(readFileSync(file, "utf8"));
+  doc.setIn(["build", "speaks"], doc.createNode(speaks));
+  const text = doc.toString({ lineWidth: 80 });
+  parseProjectConfig(p, text, file);
+  writeFileSync(file, text);
+  changeMedia(p, { speaks });
 }

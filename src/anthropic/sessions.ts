@@ -14,16 +14,17 @@ import { RemoteMemoryBackend } from "../memory/backend.ts";
 import { readConnection } from "../colab/connection.ts";
 import { gpuForSession, gpuProblem } from "../colab/machines.ts";
 import { GoogleError } from "../google.ts";
-import { readMedia } from "../media/connection.ts";
+import { readMedia, voicesOn } from "../media/connection.ts";
 import { checkKey } from "../media/google.ts";
-import { ALLOWANCE_PATH, giveMedia, MEDIA_SAYS, mediaForSession, mediaProblem, newAllowance, readMediaUse, renderAllowance, restOf } from "../media/use.ts";
+import { ALLOWANCE_PATH, giveMedia, hadAnotherVoice, lettersLeft, MEDIA_SAYS, mediaForSession, mediaProblem, newAllowance, readMediaUse, renderAllowance, restOf, voiceSays, type Allowance } from "../media/use.ts";
+import { SPEECH, type Voice } from "../media/voices.ts";
 import { APPROVAL_PATH, DIRECTION_PATH, renderSessionContext } from "../memory/layout.ts";
 import { approvalOf, approvePlan, readApproval } from "../builds.ts";
 import { directedSince, otherTopics, readDirection } from "../topics.ts";
 import { attachmentOf } from "./attachment.ts";
 import { renderBuildAnswer, renderKickoff, renderWrapUp } from "./prompt.ts";
 import { staleResources } from "./provision.ts";
-import { buildSessionParams, mediaOffers, redact, trustedGpu } from "./resources.ts";
+import { buildSessionParams, mediaOffers, narratorOf, redact, trustedGpu } from "./resources.ts";
 import { Seats } from "./seats.ts";
 
 /** A session could not be started; the message is meant for the user. */
@@ -147,7 +148,9 @@ export async function startSession(opts: StartOptions): Promise<StartResult> {
   if (mediaUsd) await checkMedia({ client, paths, sessions, timeZone, usd: mediaUsd, able: offers.length > 0, fetcher: opts.fetcher });
   // While the team plans, it has no money for them. It can get some in the same session, and only a new one could get the key.
   const planning = approvalOf(project) === "needed";
-  const wantsMedia = offers.length > 0 && (mediaUsd > 0 || planning);
+  const narrator = narratorReady(paths, project);
+  // A voice from ElevenLabs needs no money from the other service.
+  const wantsMedia = offers.length > 0 && (mediaUsd > 0 || planning || narrator?.service === "elevenlabs");
 
   const notes = [
     opts.note,
@@ -180,6 +183,7 @@ export async function startSession(opts: StartOptions): Promise<StartResult> {
   if (!pf.allowed) throw new PreflightError(pf);
   if (!client) throw new StartError("no API client");
 
+  const allowance = newAllowance(mediaUsd, planning && !mediaUsd ? undefined : (narrator ?? undefined));
   // Tell the team the owner's direction and this session's money and limits through memory.
   const memory = new RemoteMemoryBackend(client, state.memory_store_id!);
   await memory.write(DIRECTION_PATH, readDirection(project.dir));
@@ -193,18 +197,32 @@ export async function startSession(opts: StartOptions): Promise<StartResult> {
       maxExperiments: c.mode === "build" ? null : c.limits.max_experiments_per_session,
       maxMinutes: c.limits.max_session_minutes,
       gpu: gpu ? gpu.says : trustedGpu(c),
-      media: offers.length ? (mediaUsd ? MEDIA_SAYS.some(mediaUsd) : planning ? MEDIA_SAYS.planning : MEDIA_SAYS.none) : undefined,
+      media: offers.length ? saysOf(allowance, planning) : undefined,
       generatedAt: new Date().toISOString(),
       trigger: "manual",
     }),
   );
 
-  const allowance = newAllowance(mediaUsd);
   if (offers.length) await memory.write(ALLOWANCE_PATH, renderAllowance(allowance, offers));
 
   const session = await client.beta.sessions.create(request);
   if (media) giveMedia(paths, session.id, c.name, allowance);
   return { sessionId: session.id, request: redact(request), preflight: pf, spendKnown, capUsd, noGpu };
+}
+
+/** The narrator of a job, whose voice has to be there: otherwise the team would find out in the middle of its work. */
+function narratorReady(paths: Paths, project: LoadedProject): Voice | null {
+  const voice = narratorOf(project.config);
+  if (voice && !voicesOn(paths).includes(voice.service)) {
+    throw new StartError(`${voice.name} was to read the script of ${project.config.name}, but ${SPEECH[voice.service].title} is not connected any more. Connect it again, or choose who speaks (run: everloop build voice ${project.config.name})`);
+  }
+  return voice;
+}
+
+/** What the team is told about its money for all of this. */
+function saysOf(a: Allowance, planning: boolean): string {
+  if (!a.usd && planning) return MEDIA_SAYS.planning;
+  return [a.usd ? MEDIA_SAYS.some(a.usd) : MEDIA_SAYS.none, a.voice && voiceSays(a)].filter(Boolean).join("; ");
 }
 
 /** Whether a session can have this much for clips, pictures and music. Reads what the others have used first. */
@@ -302,12 +320,20 @@ async function mediaToGoOn({ client, paths, project, mediaUsd, wrapUp, fetcher }
   if (mediaUsd) await checkMedia({ client, paths, sessions, timeZone, usd: mediaUsd, able: offers.length > 0, except: s.id, fetcher });
   else await readMediaUse({ client, paths, sessions });
   const usd = wrapUp || !offers.length ? 0 : (mediaUsd ?? restOf(paths, sessions, timeZone, s.id));
-  const allowance = newAllowance(usd);
+  const planning = mediaUsd === undefined && approvalOf(project) === "needed";
+  const narrator = wrapUp || planning ? null : narratorReady(paths, project);
+  if (narrator && lateFor(paths, narrator, s)) throw new StartError(`${SPEECH[narrator.service].title} was connected after this session began, so its team cannot use ${narrator.name}. Start a new one`);
+  const another = narrator && hadAnotherVoice(paths, s.id, narrator);
+  // All of it again only with a new yes that names it. One that just goes on keeps what it had left.
+  const allowance = newAllowance(usd, narrator ?? undefined, mediaUsd === undefined ? lettersLeft(paths, s.id) : undefined);
   await new RemoteMemoryBackend(client, readState(paths, c.name).memory_store_id!).write(ALLOWANCE_PATH, renderAllowance(allowance, offers));
   giveMedia(paths, s.id, c.name, allowance);
   if (wrapUp) return null;
-  return usd ? MEDIA_SAYS.some(usd) : mediaUsd === undefined && approvalOf(project) === "needed" ? MEDIA_SAYS.planning : MEDIA_SAYS.none;
+  return `${saysOf(allowance, planning)}${another ? ". The owner chose another voice for the narrator, and the program has it: make everything the narrator says again" : ""}`;
 }
+
+/** A session has the keys of the day it began. */
+const lateFor = (paths: Paths, voice: Voice, s: SessionSpend): boolean => voice.service === "elevenlabs" && (readMedia(paths).elevenlabs?.since ?? "") > s.createdAt;
 
 export type BuildAnswer = "approve" | "change" | "more";
 
@@ -332,8 +358,10 @@ export async function answerBuild(opts: { client: Anthropic; paths: Paths; proje
   // A session keeps the files and instructions it was created with, so newer ones need a new session.
   const state = readState(paths, name);
   const uploaded = attachmentOf(paths, project) ? state.harness?.uploaded_at : undefined;
-  // The key for clips, pictures and music is one of these things.
-  const current = last && !(mediaUsd && !last.media) && !(uploaded && uploaded > last.createdAt) && (last.agentVersion ?? state.agent_version) === state.agent_version;
+  // The keys for clips, pictures, music and voices are among these things.
+  const narrator = approvalOf(project) === "needed" ? null : narratorReady(paths, project);
+  const noKey = last && ((mediaUsd && !last.media) || (narrator?.service === "elevenlabs" && (!last.media || lateFor(paths, narrator, last))));
+  const current = last && !noKey && !(uploaded && uploaded > last.createdAt) && (last.agentVersion ?? state.agent_version) === state.agent_version;
   if (last && current && canContinue(last)) {
     const message = renderBuildAnswer(kind, { usd, approval: approvalOf(project), note, work: project.config.work });
     const r = await continueSession({ client, paths, project, sessionId: last.id, addUsd: usd, mediaUsd, message, ignoreDaily, fetcher });

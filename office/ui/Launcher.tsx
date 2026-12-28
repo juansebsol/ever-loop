@@ -54,7 +54,7 @@ const VIEWS: Record<AppId, View> = {
   spending: { at: "spending" },
 };
 /** An app is open while its first page or one of these is at the bottom of what is open. */
-const ALSO: Partial<Record<View["at"], AppId>> = { build: "work", "new-build": "work", script: "scripts", post: "posts", chat: "phone", call: "phone" };
+const ALSO: Partial<Record<View["at"], AppId>> = { build: "work", "build-speaks": "work", "new-build": "work", script: "scripts", post: "posts", chat: "phone", call: "phone" };
 
 const iconOf = (app: AppId, floor: FloorInfo) => (app === "work" ? (jobOn(floor).one === "job" ? ClipboardList : Hammer) : ICONS[app]);
 const nameOf = (app: AppId, floor: FloorInfo) => (app === "work" ? jobOn(floor).many : NAMES[app]);

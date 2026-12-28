@@ -6,7 +6,7 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { Paths } from "../../../src/paths.ts";
 import type { VoicesInfo } from "../types.ts";
-import type { OwnVoice } from "./elevenlabs.ts";
+import type { OwnVoice } from "../../../src/elevenlabs.ts";
 
 /**
  * Voices that cost nothing and work on any computer: they run right here, in

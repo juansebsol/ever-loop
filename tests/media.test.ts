@@ -10,17 +10,19 @@ import { provision, renderAgentPrompt, staleResources } from "../src/anthropic/p
 import { agentIds, buildAgentParams, buildEnvironmentParams } from "../src/anthropic/resources.ts";
 import { answerBuild, continueSession, startSession } from "../src/anthropic/sessions.ts";
 import { listLabSessions } from "../src/budget/ledger.ts";
-import { approvalOf, createBuild } from "../src/builds.ts";
+import { approvalOf, changeSpeaks, createBuild } from "../src/builds.ts";
 import { loadProject } from "../src/config/load.ts";
 import { addFloor, changeAgent, readFloor } from "../src/floors.ts";
-import { connectMedia, disconnectMedia, limitMedia, mediaStep, readMedia, servicesOn, useMediaKey } from "../src/media/connection.ts";
+import { connectMedia, connectVoices, disconnectMedia, disconnectVoices, limitMedia, listVoices, mediaStep, readMedia, servicesOn, useMediaKey, usualSpeaks, voicesOn } from "../src/media/connection.ts";
 import { OFFER_IDS, offerOf, reach, TRY_USD, USUAL } from "../src/media/offers.ts";
-import { chooseMediaPeople, mediaPeople } from "../src/media/people.ts";
-import { ALLOWANCE_PATH, mediaUse, readMediaUse, renderAllowance, tryMedia, worthReading } from "../src/media/use.ts";
+import { asksWhoSpeaks, chooseMediaPeople, mediaPeople } from "../src/media/people.ts";
+import { ALLOWANCE_PATH, hearVoice, mediaUse, newAllowance, readMediaUse, renderAllowance, tryMedia, worthReading } from "../src/media/use.ts";
+import { alsoAt, LETTERS_PER_START, type Speaks, type Voice } from "../src/media/voices.ts";
 import { PLAN_PATH } from "../src/memory/layout.ts";
 import { paths } from "../src/paths.ts";
 import { fakeClient, fakeSession } from "./fake-client.ts";
-import { fakeGoogle, MADE } from "./fake-google.ts";
+import { fakeElevenLabs } from "./fake-elevenlabs.ts";
+import { fakeGoogle, MADE, wav } from "./fake-google.ts";
 import { copyWorkspace, ROOT } from "./helpers.ts";
 
 const TZ = "UTC";
@@ -28,8 +30,10 @@ const TZ = "UTC";
 function lab() {
   const f = fakeClient();
   const g = fakeGoogle();
+  const xi = fakeElevenLabs();
   const p = paths(copyWorkspace({ harness: false }));
-  return { ...f, g, p, o: { client: f.client, paths: p, fetcher: g.fetcher } };
+  const fetcher = ((url: string, init?: RequestInit) => (/googleapis\.com$/.test(new URL(url).hostname) ? g : xi).fetcher(url, init)) as typeof fetch;
+  return { ...f, g, xi, p, o: { client: f.client, paths: p, fetcher } };
 }
 
 async function connected(limit = 25) {
@@ -41,9 +45,9 @@ async function connected(limit = 25) {
 }
 
 /** A floor for videos with one job, whose team is set up. */
-async function studio(l: Awaited<ReturnType<typeof connected>>, askFirst = false) {
+async function studio(l: Awaited<ReturnType<typeof connected>>, askFirst = false, speaks?: Speaks) {
   if (!mediaPeople(l.p).some((x) => x.suits)) addFloor(l.p, "Studio", "production");
-  createBuild(l.p, { name: "tour-video", goal: "A short video about the office.", floor: "studio", askFirst });
+  createBuild(l.p, { name: "tour-video", goal: "A short video about the office.", floor: "studio", askFirst, speaks });
   const project = () => loadProject(l.p, "tour-video");
   await provision({ client: l.client, paths: l.p, project: project() });
   const start = (mediaUsd?: number) => startSession({ ...l.o, project: project(), capUsd: 5, mediaUsd });
@@ -247,6 +251,167 @@ test("another choice is named to whoever continues, and the team is updated for 
   assert.match(JSON.stringify(await changesSince(l.client, l.p, s.project(), "sesn_new")), /no AI clips, pictures or music any more/);
 });
 
+// ---------------------------------------------------------------------------
+// Who speaks
+
+const KORE: Voice = { service: "google", id: "Kore", name: "Kore" };
+const ADA: Voice = { service: "elevenlabs", id: "v1", name: "Ada" };
+
+test("a narrator and the clips' own sound are two different jobs, and without a choice nothing is said about it", async () => {
+  const l = await connected();
+  const s = await studio(l);
+  const says = (id: string) => renderAgentPrompt(l.p, s.project(), id);
+  const team = agentIds(s.project().config);
+  const before = team.map(says);
+  assert.doesNotMatch(before.join(), /Who speaks in the videos|media\.py speak/);
+
+  changeSpeaks(l.p, s.project(), KORE);
+  for (const id of team) assert.match(says(id), /The owner wants a narrator/, id);
+  assert.match(says("generative-artist"), /media\.py speak --out voice\/03/);
+  assert.doesNotMatch(says("script-writer"), /media\.py/, "only who makes clips makes the voice");
+  assert.doesNotMatch(team.map(says).join(), /Kore/, "another voice needs no new team");
+  const narrated = team.map(says);
+  changeSpeaks(l.p, s.project(), { service: "google", id: "Puck", name: "Puck" });
+  assert.deepEqual(team.map(says), narrated);
+
+  changeSpeaks(l.p, s.project(), "clips");
+  for (const id of team) assert.match(says(id), /The owner wants no narrator/, id);
+  assert.doesNotMatch(team.map(says).join(), /media\.py speak/);
+  assert.match(readFileSync(join(l.p.builds, "tour-video", "everloop.yaml"), "utf8"), /^# A job for the team[\s\S]*speaks: clips/, "the rest of the file stays");
+  assert.equal(usualSpeaks(l.p), "clips", "the next job begins with it");
+  chooseMediaPeople(l.p, []);
+  assert.doesNotMatch(team.map(says).join(), /Who speaks/, "without anybody who makes clips there is nothing to say");
+});
+
+test("only floors for videos are asked who speaks, once a service is there", async () => {
+  const l = lab();
+  addFloor(l.p, "Studio", "production");
+  const asked = () => ["websites", "research", "studio"].filter((id) => asksWhoSpeaks(l.p, readFloor(l.p, id)));
+  assert.deepEqual([asked(), usualSpeaks(l.p)], [[], null]);
+  await useMediaKey(l.o, "good-key");
+  limitMedia(l.p, 25);
+  await connectMedia(l.o);
+  chooseMediaPeople(l.p, mediaPeople(l.p));
+  assert.deepEqual([asked(), (usualSpeaks(l.p) as Voice).id], [["studio"], "Charon"]);
+});
+
+test("the voices of ElevenLabs are there once their key is in the vault, and gone with it", async () => {
+  const l = lab();
+  await assert.rejects(connectVoices(l.o, l.xi.key), /connect Google first/);
+  const m = await connected();
+  assert.deepEqual([(await listVoices(m.o)).voices.length, voicesOn(m.p)], [30, ["google"]]);
+  await assert.rejects(connectVoices(m.o, "wrong-key"), /does not accept the key/);
+  assert.equal(readMedia(m.p).elevenlabs, undefined);
+  await connectVoices(m.o, m.xi.key);
+  const { op, params } = m.calls.findLast((c) => c.op.startsWith("vaults.credentials.create"))!;
+  assert.deepEqual([op, params.auth.secret_name, params.auth.networking.allowed_hosts, params.auth.injection_location], ["vaults.credentials.create vlt_1", "EVERLOOP_ELEVENLABS", ["api.elevenlabs.io"], { header: true }]);
+  const { voices, problem } = await listVoices(m.o);
+  assert.deepEqual([voices.length, voices[0]!.name, voices[0]!.service, problem], [36, "Ada", "elevenlabs", null]);
+  assert.deepEqual(usualSpeaks(m.p), ADA, "who connects it wants to use it");
+  await disconnectVoices(m.o);
+  assert.match(m.ops().at(-1)!, /^vaults\.credentials\.delete/);
+  assert.deepEqual([voicesOn(m.p), readMedia(m.p).elevenlabs, (usualSpeaks(m.p) as Voice).service, servicesOn(m.p)], [["google"], undefined, "google", ["google"]]);
+  assert.doesNotMatch(readFileSync(join(m.p.state, "media.json"), "utf8"), /xi_good/);
+});
+
+test("a voice is heard before it is chosen, and paid at most once", async () => {
+  const l = await connected();
+  const o = { ...l.o, sessions: [], timeZone: TZ };
+  assert.deepEqual(await hearVoice(o, KORE), wav(2));
+  assert.deepEqual(await hearVoice(o, KORE), wav(2));
+  assert.equal(l.g.studio.asked.length, 1);
+  const [asked] = l.g.studio.asked;
+  assert.deepEqual([asked.model, asked.generation_config, asked.input[0].type], ["gemini-3.8-flash-tts", { speech_config: [{ voice: "Kore" }] }, "user_input"]);
+  const { used, byKind } = mediaUse(l.p, [], TZ);
+  assert.ok(used > 0 && used < 0.005 && byKind.voice.many === 2, String(used));
+  await assert.rejects(hearVoice(o, { service: "google", id: "../../media.json" }), /not there any more/);
+  await connectVoices(l.o, l.xi.key);
+  assert.equal(String(await hearVoice(o, ADA)), "recording /v1.mp3");
+  assert.equal(l.xi.said.length, 0, "a recording of ElevenLabs takes no credits");
+});
+
+test("a narrator from Google is paid from the job's amount, one from ElevenLabs is counted in letters", async () => {
+  const l = await connected();
+  const s = await studio(l, false, KORE);
+  const context = () => l.memories.get("/state/session-context.md")!.content;
+  await s.start(0);
+  assert.deepEqual([s.created().vault_ids, s.allowance().usd], [undefined, 0]);
+  await s.start(10);
+  assert.deepEqual([s.allowance().voice.voice, s.allowance().voice.letters], ["Kore", undefined]);
+  assert.match(context(), /paid from the same amount, about 3 cents for a minute/);
+
+  await connectVoices(l.o, l.xi.key);
+  changeSpeaks(l.p, s.project(), ADA);
+  await s.start(0);
+  assert.deepEqual([s.created().vault_ids, s.created().metadata.everloop_media, s.allowance().voice.letters], [["vlt_1"], "on", LETTERS_PER_START]);
+  assert.match(context(), /but the narrator may read up to 10,000 letters at ElevenLabs/);
+  assert.doesNotMatch(secrets(l), /xi_good/);
+  s.runs();
+  s.made([call("a", s.allowance().id, { with: "voice-elevenlabs", usd: 0, seconds: 31, letters: 480 }), call("b", s.allowance().id, { with: "voice-google", usd: 1, seconds: 60 })]);
+  const sessions = await listLabSessions(l.client, l.p);
+  await readMediaUse({ client: l.client, paths: l.p, sessions });
+  const u = mediaUse(l.p, sessions, TZ);
+  assert.deepEqual([u.letters, u.used, u.byKind.voice.many], [480, 0.027, 60]);
+
+  await disconnectVoices(l.o);
+  await assert.rejects(s.start(5), /Ada was to read the script.*ElevenLabs is not connected any more/);
+});
+
+test("another voice reaches the same session, unless its key came later", async () => {
+  const l = await connected();
+  const s = await studio(l, false, KORE);
+  await s.start(5);
+  s.runs("idle", "50");
+  const goOn = () => continueSession({ ...l.o, project: s.project(), addUsd: 1 });
+  const told = () => JSON.stringify(l.calls.findLast((c) => c.op === "events.send sesn_new")!.params);
+  await goOn();
+  assert.doesNotMatch(told(), /another voice/);
+  changeSpeaks(l.p, s.project(), { service: "google", id: "Puck", name: "Puck" });
+  await goOn();
+  assert.match(told(), /chose another voice for the narrator/);
+  assert.equal(s.allowance().voice.voice, "Puck");
+  await goOn();
+  assert.doesNotMatch(told(), /another voice/, "said once");
+
+  await connectVoices(l.o, l.xi.key);
+  Object.assign(l.sessions.at(-1)!, { created_at: new Date(Date.now() - 60_000).toISOString() });
+  changeSpeaks(l.p, s.project(), ADA);
+  await assert.rejects(goOn(), /connected after this session began/);
+  const r = await answerBuild({ ...l.o, project: s.project(), kind: "change", note: "Use Ada", usd: 2 });
+  assert.equal(r.continued, false, "a new session has the key");
+});
+
+test("a session that just goes on keeps the letters it had left, and a new yes gives all of them", async () => {
+  const l = await connected();
+  await connectVoices(l.o, l.xi.key);
+  const s = await studio(l, false, ADA);
+  await s.start(0);
+  s.runs();
+  s.made([call("a", s.allowance().id, { with: "voice-elevenlabs", usd: 0, seconds: 300, letters: 4000 }), call("b", s.allowance().id, { with: "voice-elevenlabs", usd: 0, seconds: 300, letters: 4500 })]);
+  s.runs("idle", "50");
+  const context = () => JSON.stringify(l.calls.findLast((c) => c.op === "events.send sesn_new")!.params);
+  await continueSession({ ...l.o, project: s.project(), addUsd: 1 });
+  assert.equal(s.allowance().voice.letters, 1500);
+  assert.match(context(), /may read up to 1,500 letters/);
+  await answerBuild({ ...l.o, project: s.project(), kind: "change", note: "Slower", usd: 1, mediaUsd: 0 });
+  assert.equal(s.allowance().voice.letters, LETTERS_PER_START);
+});
+
+test("while the team plans, its narrator has nothing to read with", async () => {
+  const l = await connected();
+  const s = await studio(l, true, KORE);
+  await s.start();
+  assert.equal(s.allowance().voice, undefined);
+  s.runs("idle", "50");
+  l.memories.set(PLAN_PATH, { id: "mem_plan", path: PLAN_PATH, content: "# Plan\n\n## Done means\n\n- [ ] A video\n" });
+  assert.equal((await answerBuild({ ...l.o, project: s.project(), kind: "approve", usd: 3, mediaUsd: 5 })).continued, true);
+  assert.equal(s.allowance().voice.voice, "Kore");
+});
+
+test("a question about money names both services", () => {
+  assert.deepEqual([alsoAt(0, KORE), alsoAt(10, KORE), alsoAt(0, ADA), alsoAt(10, ADA)], ["", ", and up to $10.00 at Google", ", and up to 10,000 letters at ElevenLabs", ", and up to $10.00 at Google and 10,000 letters at ElevenLabs"]);
+});
+
 test("amounts are said as something one can imagine", () => {
   assert.equal(reach(10, ["omni-720p"]), "about 145 seconds of clips");
   assert.match(reach(5, ["banana-1k"]), /pictures/);
@@ -259,27 +424,29 @@ test("amounts are said as something one can imagine", () => {
 const PYTHON = process.env.EVERLOOP_PYTHON ?? join(ROOT, ".venv", "bin", "python");
 const skip = !existsSync(PYTHON) && "Python venv missing (npm run setup:python)";
 
-/** Runs `tools/media.py` against the pretend Google. */
-async function sandbox(t: TestContext, usd: number) {
+/** Runs `tools/media.py` against the pretend services. */
+async function sandbox(t: TestContext, usd: number, voice?: Voice) {
   const g = fakeGoogle();
+  const xi = fakeElevenLabs();
+  const { key } = xi;
   const dir = copyWorkspace({ harness: false });
   const server = createServer(async (req, res) => {
     let body = "";
     for await (const part of req) body += part;
-    const said = await g.fetcher(`https://generativelanguage.googleapis.com${req.url}`, { method: req.method, headers: req.headers as Record<string, string>, body: body || undefined });
+    const said = await (req.url!.startsWith("/v1/") ? xi : g).fetcher(`https://${req.url!.startsWith("/v1/") ? "api.elevenlabs.io" : "generativelanguage.googleapis.com"}${req.url}`, { method: req.method, headers: req.headers as Record<string, string>, body: body || undefined });
     res.writeHead(said.status, { "content-type": "application/json" }).end(Buffer.from(await said.arrayBuffer()));
   });
   await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
   t.after(() => server.close());
-  writeFileSync(join(dir, "allowance.json"), renderAllowance({ id: "one", usd }, ["omni-720p", "banana-1k", "lyria-4"]));
-  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1beta`;
-  const program = `import sys; sys.dont_write_bytecode = True; sys.path.insert(0, ${JSON.stringify(join(ROOT, "tools"))}); import media; sys.exit(media.main(sys.argv[1:], ${JSON.stringify(base)}, "allowance.json", "out/media-use.json", (0, 0)))`;
+  writeFileSync(join(dir, "allowance.json"), renderAllowance({ ...newAllowance(usd, voice), id: "one" }, ["omni-720p", "banana-1k", "lyria-4"]));
+  const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const program = `import sys; sys.dont_write_bytecode = True; sys.path.insert(0, ${JSON.stringify(join(ROOT, "tools"))}); import media; sys.exit(media.main(sys.argv[1:], "${at}/v1beta", "allowance.json", "out/media-use.json", (0, 0), "${at}/v1"))`;
   const run = (...args: string[]) =>
     new Promise<{ code: number; said: string }>((done) => {
-      execFile(PYTHON, ["-c", program, ...args], { cwd: dir, env: { ...process.env, EVERLOOP_GOOGLE_AI: "good-key", TMPDIR: dir } }, (e, stdout, stderr) => done({ code: Number(e?.code ?? 0), said: stdout + stderr }));
+      execFile(PYTHON, ["-c", program, ...args], { cwd: dir, env: { ...process.env, EVERLOOP_GOOGLE_AI: "good-key", EVERLOOP_ELEVENLABS: key, TMPDIR: dir } }, (e, stdout, stderr) => done({ code: Number(e?.code ?? 0), said: stdout + stderr }));
     });
-  const calls = () => JSON.parse(readFileSync(join(dir, "out/media-use.json"), "utf8")).calls as Array<{ usd: number; with: string }>;
-  return { g, dir, run, calls, file: (name: string) => readFileSync(join(dir, name), "utf8") };
+  const calls = () => JSON.parse(readFileSync(join(dir, "out/media-use.json"), "utf8")).calls as Array<{ usd: number; with: string; seconds: number | null; letters?: number }>;
+  return { g, xi, dir, run, calls, file: (name: string) => readFileSync(join(dir, name), "utf8") };
 }
 
 test("the program makes all three kinds, and writes down what they cost", { skip }, async (t) => {
@@ -314,4 +481,43 @@ test("the program stops at the amount, and what is refused costs nothing", { ski
   // Two at the same time cannot both have the last cents.
   const both = await Promise.all([clip(6, "b.mp4"), clip(6, "c.mp4")]);
   assert.deepEqual(both.map((r) => r.code).toSorted(), [0, 1]);
+});
+
+test("the narrator reads with a voice from Google, for what it really took", { skip }, async (t) => {
+  const s = await sandbox(t, 1, KORE);
+  const r = await s.run("speak", "--out", "voice/01.mp3", "--how", "calm, a little amused", "You need four things for this bread.");
+  assert.deepEqual([r.code, r.said.trim()], [0, "voice/01.wav: 2.0 seconds. $1.00 of $1.00 left."]);
+  assert.equal(statSync(join(s.dir, "voice/01.wav")).size, wav(2).length);
+  const { input, generation_config, response_format } = s.g.studio.asked[0];
+  assert.deepEqual([input, generation_config, response_format], [
+    [{ type: "user_input", content: [{ type: "text", text: "You need four things for this bread.", annotations: [{ type: "speech_metadata", style: "calm, a little amused" }] }] }],
+    { speech_config: [{ voice: "Kore" }] },
+    { type: "audio", mime_type: "audio/wav" },
+  ]);
+  s.g.studio.refuse = [400];
+  assert.equal((await s.run("speak", "--out", "voice/02", "No.")).code, 1);
+  assert.deepEqual(s.calls().map((c) => [c.with, c.seconds, c.usd]).slice(0, 1), [["voice-google", 2, 0.0009]]);
+  assert.equal(s.calls()[1]!.usd, 0, "what is refused costs nothing");
+  assert.doesNotMatch(s.file("out/media-use.json"), /bread/);
+
+  const poor = await sandbox(t, 0, KORE);
+  const no = await poor.run("speak", "--out", "a", "Hello there.");
+  assert.deepEqual([no.code, poor.g.studio.asked.length], [1, 0]);
+  assert.match((await (await sandbox(t, 1)).run("speak", "--out", "a", "Hello there.")).said, /no narrator's voice for this session/);
+});
+
+test("the narrator reads at ElevenLabs without dollars, and stops at the letters", { skip }, async (t) => {
+  const s = await sandbox(t, 0, ADA);
+  const r = await s.run("speak", "--out", "voice/01", "--before", "First the flour.", "Then the water.");
+  assert.match(r.said, /^voice\/01\.mp3: 0\.0 seconds\. \$0\.00 of \$0\.00 left\. The narrator may read 9985 more letters\./);
+  assert.deepEqual([s.file("voice/01.mp3"), s.xi.said], ["mp3", [{ voice: "v1", text: "Then the water.", model_id: "eleven_multilingual_v2", previous_text: "First the flour." }]]);
+  for (const out of ["a", "b"]) assert.equal((await s.run("speak", "--out", out, "x".repeat(4000))).code, 0);
+  assert.match((await s.run("speak", "--out", "c", "x".repeat(4000))).said, /4000 letters, and 1985 of 10000 are left/);
+  assert.match((await s.run("speak", "--out", "c", "x".repeat(4001))).said, /Make several files/);
+  s.xi.credits = false;
+  assert.match((await s.run("speak", "--out", "c", "Salt.")).said, /credits at ElevenLabs are used up/);
+  assert.match((await s.run("left")).said, /1985 more letters/, "what is refused is not counted");
+  s.xi.key = "xi_another";
+  assert.match((await s.run("speak", "--out", "c", "Salt.")).said, /does not accept the key/);
+  assert.match((await s.run("clip", "--with", "omni-720p", "--seconds", "3", "--out", "a.mp4", "A wave")).said, /costs \$0\.21, and \$0\.00 of \$0\.00 is left/);
 });

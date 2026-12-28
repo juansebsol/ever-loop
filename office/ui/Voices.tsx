@@ -1,14 +1,16 @@
-import { ExternalLink, Volume2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { AudioLines, ExternalLink, Volume2 } from "lucide-react";
+import { useEffect, useState } from "react";
 import type { Action } from "../server/actions.ts";
 import type { FloorInfo, VoicesInfo } from "../server/types.ts";
 import { calledOn } from "../world/look.ts";
 import { send, speech } from "./api.ts";
-import { day, Portrait } from "./bits.tsx";
+import { day, Menu, Portrait } from "./bits.tsx";
 import { useOffice } from "./context.ts";
 import { Confirm } from "./forms.tsx";
 import { useLine } from "./line.ts";
+import { MEDIA_PARTS } from "./Media.tsx";
 import { everybody } from "./Office.tsx";
+import { usePlayer } from "./sound.ts";
 
 const KEY_PAGE = "https://elevenlabs.io/app/developers/api-keys";
 
@@ -59,9 +61,15 @@ export function Voices({ floor, only }: { floor: FloorInfo; only?: "elevenlabs" 
 
 /** Only the key, for the list of accounts. The voices of the building are the same on every floor. */
 export function ElevenLabsAccount() {
-  const { state, floor } = useOffice();
+  const { state, floor, go } = useOffice();
   const any = floor ?? state.building?.floors.find((f) => !f.closed);
-  return any ? <Voices floor={any} only="elevenlabs" /> : <p>Add a floor first.</p>;
+  if (!any) return <p>Add a floor first.</p>;
+  return (
+    <>
+      <Voices floor={any} only="elevenlabs" />
+      {state.media && <Menu entries={[{ label: MEDIA_PARTS.voices, about: "The same account can read the script of your videos.", icon: AudioLines, onChoose: () => go({ at: "media-service", part: "voices" }) }]} />}
+    </>
+  );
 }
 
 function ElevenLabs({ info: { elevenlabs: e, engine }, ask, alone }: { info: VoicesInfo; ask: Do; /** The page is about nothing else, and says so already. */ alone: boolean }) {
@@ -89,7 +97,7 @@ function ElevenLabs({ info: { elevenlabs: e, engine }, ask, alone }: { info: Voi
         )}
         <p className="facts">Five minutes on the phone take about 2,000 to 3,000 credits. When none are left, the free voices go on, if you have them.</p>
         {leaving ? (
-          <Confirm question="Delete the key from this computer?" yes="Delete it" onNo={() => setLeaving(false)} onYes={() => void ask({ action: "voice-forget" })} />
+          <Confirm question={e.videos ? "Delete the key for calls from this computer? Your team keeps the one for videos." : "Delete the key from this computer?"} yes="Delete it" onNo={() => setLeaving(false)} onYes={() => void ask({ action: "voice-forget" })} />
         ) : (
           <button type="button" className="link" onClick={() => setLeaving(true)}>
             Disconnect ElevenLabs
@@ -166,40 +174,14 @@ function Free({ info: { free, elevenlabs }, ask }: { info: VoicesInfo; ask: Do }
 function Everybody({ floor, info, ask, onProblem }: { floor: FloorInfo; info: VoicesInfo; ask: Do; onProblem(problem: string | null): void }) {
   const { stage } = useOffice();
   const line = useLine();
-  const playing = useRef<AudioContext | null>(null);
-  const [hears, setHears] = useState<string | null>(null);
-  const stop = () => {
-    void playing.current?.close();
-    playing.current = null;
-  };
-  useEffect(() => stop, []);
-
-  const play = async (who: string, voice: string) => {
-    stop();
-    // Made in the click, or the browser keeps it silent.
-    const audio = (playing.current = new AudioContext());
-    setHears(who);
-    onProblem(null);
-    try {
+  const { hears, play: playSound } = usePlayer(onProblem);
+  const play = (who: string, voice: string) =>
+    playSound(who, async () => {
       const { sound, engine } = await speech({ floor: floor.id, who, text: `Hi, ${who} here. The first part works, and I have a good feeling about the rest.`, voice });
       // The free voices stepped in: the page says why.
       if (engine !== info.engine) void line.readVoices(floor.id).catch(() => {});
-      if (playing.current !== audio) return;
-      const source = new AudioBufferSourceNode(audio, { buffer: await audio.decodeAudioData(sound) });
-      source.connect(audio.destination);
-      source.onended = () => {
-        if (playing.current !== audio) return;
-        stop();
-        setHears(null);
-      };
-      source.start();
-    } catch (e) {
-      if (playing.current !== audio) return;
-      stop();
-      setHears(null);
-      onProblem((e as Error).message);
-    }
-  };
+      return sound;
+    });
 
   return (
     <section>

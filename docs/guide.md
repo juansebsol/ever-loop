@@ -120,7 +120,7 @@ All keys are in one place: "Settings", "Accounts", in the office and in the live
 | Vercel | [website previews](#see-the-website) | a key |
 | Google | [GPU time](#gpu-time) and [your YouTube channel](#videos-for-youtube) | sign in at Google |
 | Google AI Studio | [clips, pictures and music](#ai-media) | a key |
-| ElevenLabs | voices for calls, only in the office | a key |
+| ElevenLabs | voices for calls, only in the office, and for [a narrator](#who-speaks-in-a-video) | a key |
 
 Each page says where to make the key. EverLoop tries it first and keeps it only if it works. Keys
 stay on this computer, in `.env` and `.everloop/`, which Git ignores, and no page shows them again.
@@ -396,6 +396,35 @@ npm run everloop -- floor change studio generative-artist --media omni-1080p,ban
 npm run everloop -- build approve my-video --cap 15 --media-cap 10
 ```
 
+### Who speaks in a video
+
+A job for a team that makes videos asks "Who speaks?":
+
+- **A narrator** reads the script over the video. You choose the voice from one list, and the button beside it
+  lets you hear it first. The team makes the voice before the clips, so that every shot is as long as its words.
+- **The clips themselves:** only the speech and sounds that come with them. Google keeps no voice from one
+  clip to the next, so this is for short scenes and videos without much talking.
+
+You can change it later on the page of the job. It counts from the next time the team starts. EverLoop
+remembers your last choice for the next job.
+
+| Voices | What you need | What it costs |
+|---|---|---|
+| 30 from Google | nothing more than AI media | about 3 cents a minute, from the amount of the job |
+| Yours from ElevenLabs | a key, under "AI media", "Voices for a narrator" | credits of your plan |
+
+If you use ElevenLabs for calls already, one click takes the same key. It then goes into the vault of your
+Anthropic account too. Each time the team starts, a narrator may read up to 10,000 letters there, about ten
+minutes. EverLoop counts that itself. What really stops it is the credit limit of the key, so set one at
+ElevenLabs. Its free plan does not allow commercial videos.
+
+```bash
+npm run everloop -- media voices                 # all voices, and how they sound
+npm run everloop -- media voices connect         # asks for the key from ElevenLabs
+npm run everloop -- build voice my-video Kore    # a narrator with this voice
+npm run everloop -- build voice my-video clips   # no narrator
+```
+
 ## Scripts, ideas and the calendar
 
 Three apps of the office, on every floor under "All apps". They cost nothing themselves.
@@ -462,8 +491,8 @@ Manager, whom "Posts" offers to add and who writes the texts too.
   "Nobody asks". What the team finishes is then planned by itself, within the limit for a day. Uploads
   happen only while the office is open.
 - **What the team can make.** Screen recordings, animations, cuts and captions, with free tools in
-  its sandbox. It has no paid tools for pictures, clips or voices, and nobody on it can watch or hear a
-  video, so do that yourself.
+  its sandbox. With [AI media](#ai-media) also clips, pictures, music and a narrator. Nobody on it can watch
+  or hear a video, so do that yourself.
 - **What is kept.** The sign-in is in `.everloop/youtube.json` and the videos are in `.everloop/posts/`,
   only on your computer. "Disconnect" deletes both, except for videos that still wait for you, and ends
   the sign-in at Google too, unless GPU time uses the same key.
@@ -537,13 +566,13 @@ key that reaches only that one. Do not give your team's key access to it, or an 
 | `continue` | Finish up a stopped session, or give it more money |
 | `watch`, `tell`, `stop` | Follow a running session, send it a message, or stop it |
 | `topic`, `steer`, `ideas` | Choose what is researched |
-| `build` | Have something built: `new`, `plan`, `change`, `continue`, `approve` |
+| `build` | Have something built: `new`, `plan`, `change`, `continue`, `approve`, `voice` |
 | `preview` | See a build's website in the browser |
 | `floors`, `floor` | All floors; one floor and its team: `new`, `set`, `hire`, `change`, `dismiss`, `close`, `open` |
 | `models`, `limits` | What each model costs; how much all floors together may spend |
 | `rules` | Your own rules for each role |
 | `skills` | All skills, and who has them |
-| `media` | Clips, pictures and music with your account at Google: `connect`, `limit`, `agents`, `try`, `disconnect` |
+| `media` | Clips, pictures and music with your account at Google: `connect`, `limit`, `agents`, `voices`, `try`, `disconnect` |
 | `gpu` | GPU time from your Google plan: `connect`, `plan`, `floors`, `try`, `stop`, `disconnect` |
 | `brief` | What one session did |
 | `report`, `status` | The whole topic; team, budget and recent sessions |

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { OFFER_IDS, OFFERS, SERVICES, type MediaKind, type OfferId } from "../media/offers.ts";
+import { VOICE_SERVICES } from "../media/voices.ts";
 
 /**
  * Schema for a topic: `topics/<name>/everloop.yaml` merged over its floor and
@@ -68,6 +69,12 @@ const skills = z.array(skillId).max(20, "20 skills are the most one agent can ha
 
 /** The offers for one kind of media, as a choice. */
 const offer = (kind: MediaKind) => z.enum(OFFER_IDS.filter((id) => OFFERS[id].kind === kind) as [OfferId, ...OfferId[]]).optional();
+
+/** Who speaks in videos: a voice that reads the script, or only what comes with the clips. */
+export const speaksSchema = z.union([
+  z.literal("clips"),
+  z.object({ service: z.enum(VOICE_SERVICES), id: z.string().regex(/^[\w-]{1,80}$/), name: z.string().min(1).max(100) }).strict(),
+]);
 
 /** Which service somebody makes clips, pictures and music with. It has to run programs for that. */
 export const mediaSchema = z.object({ clips: offer("clips"), pictures: offer("pictures"), music: offer("music") }).strict();
@@ -144,6 +151,8 @@ export const projectConfigSchema = z
         must_have: z.string().max(4000).optional(),
         /** Sites, apps or styles the owner likes. */
         style: z.string().max(4000).optional(),
+        /** Who speaks, if it is a video and the team can make clips. */
+        speaks: speaksSchema.optional(),
       })
       .strict()
       .optional(),
@@ -159,6 +168,8 @@ export const projectConfigSchema = z
     hands_in_scripts: z.boolean().default(false),
     /** The services for clips, pictures and music that are connected. Filled in, too. */
     media_services: z.array(z.enum(SERVICES)).default([]),
+    /** Whose voices can read a script. Filled in, too. */
+    voice_services: z.array(z.enum(VOICE_SERVICES)).default([]),
 
     team: z.object({ manager: managerSchema, agents: agentsSchema }).strict(),
 

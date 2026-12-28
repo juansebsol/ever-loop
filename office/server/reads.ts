@@ -8,7 +8,8 @@ import { resultsToken } from "../../src/cli/commands.ts";
 import { PLACES } from "../../src/cli/live/menu.ts";
 import { clean } from "../../src/cli/live/text.ts";
 import { isReady } from "../../src/colab/connection.ts";
-import { servicesOn } from "../../src/media/connection.ts";
+import { servicesOn, voicesOn } from "../../src/media/connection.ts";
+import { asksWhoSpeaks } from "../../src/media/people.ts";
 import { floorIdOf, listBuilds, listTopics, loadProject } from "../../src/config/load.ts";
 import { loadLedger } from "../../src/experiments/ledger.ts";
 import { layoutFor, PLAN_PATH } from "../../src/memory/layout.ts";
@@ -146,7 +147,7 @@ const LISTS = {
 
   build: async (o: Office, q: Query): Promise<BuildInfo> => {
     const name = need(q, "name");
-    const { config, dir } = loadProject(o.paths, name);
+    const { config, dir, floor } = loadProject(o.paths, name);
     const sessions = o.sessions.filter((s) => s.topic === name);
     const spent = sessions.reduce((sum, s) => sum + (s.listCostUsd ?? 0), 0);
     const plan = readState(o.paths, name).memory_store_id ? await o.memory(name).read(PLAN_PATH) : null;
@@ -165,6 +166,7 @@ const LISTS = {
       needsApproval: o.approval(name) === "needed",
       running: sessions.some(isActive),
       lastSession: sessions[0]?.id ?? null,
+      ...(asksWhoSpeaks(o.paths, floor) ? { speaks: config.build!.speaks ?? null } : {}),
     };
   },
 
@@ -173,7 +175,7 @@ const LISTS = {
     ...ACCOUNTS.map((id) => ({ id, title: ACCOUNT_TEXT[id].title, for: ACCOUNT_TEXT[id].for, how: howConnected(o.paths, id) })),
     { id: "google", title: "Google", for: PLACES.gpu.label, how: isReady(o.paths) ? "Connected" : null },
     { id: "ai-studio", title: "Google AI Studio", for: PLACES.media.label, how: servicesOn(o.paths).length ? "Connected" : null },
-    { id: "elevenlabs", title: "ElevenLabs", for: "Voices for calls", how: o.voices.connected ? "Connected" : null },
+    { id: "elevenlabs", title: "ElevenLabs", for: "Voices for calls and videos", how: o.voices.connected || voicesOn(o.paths).includes("elevenlabs") ? "Connected" : null },
   ],
   /** Whether one of them works. */
   account: async (o: Office, q: Query): Promise<AccountInfo> => {
@@ -187,6 +189,7 @@ const LISTS = {
   backups: async (o: Office) => o.backups.list(),
 
   media: async (o: Office) => o.media(),
+  narrator: async (o: Office) => o.narrator(),
   gpu: async (o: Office) => o.gpu(),
   channel: async (o: Office) => o.posts.channel(),
   posts: async (o: Office) => o.posts.list(),

@@ -6,12 +6,14 @@ import { toFile } from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { localDate } from "../budget/dates.ts";
 import { isActive, type SessionSpend } from "../budget/ledger.ts";
+import { ElevenLabs } from "../elevenlabs.ts";
 import { collect } from "../handin.ts";
 import type { Paths } from "../paths.ts";
 import { fingerprint, type SessionMedia } from "../anthropic/resources.ts";
-import { changeMedia, MediaError, readMedia, servicesOn, vaultForSession, type MediaOptions } from "./connection.ts";
+import { changeMedia, listVoices, MediaError, readMedia, servicesOn, vaultForSession, type MediaOptions } from "./connection.ts";
+import { sayGoogle, tryPicture } from "./google.ts";
 import { KINDS, offerOf, OFFERS, priceText, SERVICE_TEXT, TRY, TRY_USD, type MediaKind, type OfferId } from "./offers.ts";
-import { tryPicture } from "./google.ts";
+import { LETTERS_PER_START, SAMPLE, sameVoice, SPEECH, voiceKey, type Voice, type VoiceService } from "./voices.ts";
 
 /**
  * What the teams make with the service, and what that costs. The service tells
@@ -26,10 +28,14 @@ const KEEP_DAYS = 100;
 /** Files can appear a little after a session has ended. */
 const AFTER_END_MS = 60_000;
 
-const callSchema = z.object({ id: z.string().max(40), allowance: z.string().max(40), at: z.iso.datetime(), with: z.string().max(40), usd: z.number().min(0).max(100), seconds: z.number().min(0).max(60).nullable() });
+const callSchema = z.object({ id: z.string().max(40), allowance: z.string().max(40), at: z.iso.datetime(), with: z.string().max(40), usd: z.number().min(0).max(100), seconds: z.number().min(0).max(1200).nullable(), /** What a narrator read, only at ElevenLabs. */ letters: z.number().int().min(0).max(5000).optional() });
 type Call = z.infer<typeof callSchema>;
 
-const givenSchema = z.object({ id: z.string(), usd: z.number(), at: z.string() });
+/** What the list says a narrator was made with. */
+const VOICES: Record<VoiceService, string> = { google: "voice-google", elevenlabs: "voice-elevenlabs" };
+const voiceOf = (c: Call): VoiceService | null => (c.with === VOICES.google ? "google" : c.with === VOICES.elevenlabs ? "elevenlabs" : null);
+
+const givenSchema = z.object({ id: z.string(), usd: z.number(), at: z.string(), /** The narrator's. */ voice: z.string().optional(), /** What it may read at ElevenLabs. */ letters: z.number().optional() });
 const fileSchema = z.record(
   z.string(),
   z.object({
@@ -75,6 +81,9 @@ function rest(u: Use | undefined): number {
   return last ? Math.max(0, last.usd - sum(u!.calls.filter((c) => c.allowance === last.id))) : 0;
 }
 
+/** What can be made: everything an agent chooses a model for, and speech. */
+export type MadeKind = MediaKind | "voice";
+
 export interface MediaUse {
   /** Of this calendar month. */
   used: number;
@@ -82,8 +91,10 @@ export interface MediaUse {
   reserved: number;
   limit: number;
   left: number;
-  /** `many`: seconds of clips, or how many pictures and songs. */
-  byKind: Record<MediaKind, { usd: number; many: number }>;
+  /** `many`: seconds of clips and speech, or how many pictures and songs. */
+  byKind: Record<MadeKind, { usd: number; many: number }>;
+  /** What narrators have read at ElevenLabs. It takes credits there, and no dollars. */
+  letters: number;
   /** The topics and jobs it went to, the most expensive first. Null: the owner tried it out. */
   by: Array<{ topic: string | null; usd: number }>;
 }
@@ -91,13 +102,15 @@ export interface MediaUse {
 /** `except`: a session whose amount is about to change. */
 export function mediaUse(p: Paths, sessions: SessionSpend[], timeZone: string, opts: { except?: string; now?: Date } = {}): MediaUse {
   const month = localDate(opts.now ?? new Date(), timeZone).slice(0, 7);
-  const byKind: MediaUse["byKind"] = { clips: { usd: 0, many: 0 }, pictures: { usd: 0, many: 0 }, music: { usd: 0, many: 0 } };
+  const byKind: MediaUse["byKind"] = { clips: { usd: 0, many: 0 }, pictures: { usd: 0, many: 0 }, music: { usd: 0, many: 0 }, voice: { usd: 0, many: 0 } };
+  let letters = 0;
   const by = new Map<string | null, number>();
   let reserved = 0;
   for (const [id, u] of Object.entries(readUses(p))) {
     for (const c of u.calls.filter((x) => localDate(x.at, timeZone).startsWith(month))) {
+      letters += c.letters ?? 0;
       if (!c.usd) continue;
-      const kind = byKind[Object.hasOwn(OFFERS, c.with) ? offerOf(c.with as OfferId).kind : "clips"];
+      const kind = byKind[voiceOf(c) ? "voice" : Object.hasOwn(OFFERS, c.with) ? offerOf(c.with as OfferId).kind : "clips"];
       kind.usd += c.usd;
       kind.many += c.seconds ?? 1;
       by.set(u.topic, (by.get(u.topic) ?? 0) + c.usd);
@@ -108,9 +121,9 @@ export function mediaUse(p: Paths, sessions: SessionSpend[], timeZone: string, o
     const counts = (s && isActive(s)) || (!settled && localDate(u.given.at(-1)?.at ?? new Date(0), timeZone).startsWith(month));
     if (counts && id !== opts.except) reserved += rest(u);
   }
-  const used = KINDS.reduce((n, k) => n + byKind[k].usd, 0);
+  const used = Object.values(byKind).reduce((n, k) => n + k.usd, 0);
   const limit = readMedia(p).google?.limit ?? 0;
-  return { used, reserved, limit, left: Math.max(0, limit - used - reserved), byKind, by: [...by].map(([topic, usd]) => ({ topic, usd })).sort((a, b) => b.usd - a.usd) };
+  return { used, reserved, limit, left: Math.max(0, limit - used - reserved), byKind, letters, by: [...by].map(([topic, usd]) => ({ topic, usd })).sort((a, b) => b.usd - a.usd) };
 }
 
 export interface UseOptions {
@@ -168,6 +181,8 @@ async function readAll({ client, paths, sessions }: UseOptions): Promise<void> {
 /** By our own prices, because the list comes from the sandbox. */
 function costOf(c: Call): number {
   if (!c.usd) return 0;
+  const voice = voiceOf(c);
+  if (voice) return Math.round(SPEECH[voice].usd * (c.seconds ?? 0) * 10_000) / 10_000;
   if (!Object.hasOwn(OFFERS, c.with)) return c.usd;
   const { kind, usd } = offerOf(c.with as OfferId);
   return Math.round(usd * (kind === "clips" ? (c.seconds ?? 0) : 1) * 10_000) / 10_000;
@@ -182,14 +197,19 @@ export const ALLOWANCE_PATH = "/state/media.json";
 export interface Allowance {
   id: string;
   usd: number;
+  /** Who reads the script, if this session has a narrator. */
+  voice?: Voice;
+  /** How much of it, where that takes credits instead of dollars. */
+  letters?: number;
 }
 
-export const newAllowance = (usd: number): Allowance => ({ id: randomBytes(6).toString("hex"), usd });
+export const newAllowance = (usd: number, voice?: Voice, letters = LETTERS_PER_START): Allowance => ({ id: randomBytes(6).toString("hex"), usd, ...(voice ? { voice } : {}), ...(voice?.service === "elevenlabs" ? { letters } : {}) });
 
 /** What the program in the sandbox has to know. It gets only what somebody on the team uses. */
-export function renderAllowance(a: Allowance, offers: OfferId[]): string {
+export function renderAllowance({ voice, letters, ...a }: Allowance, offers: OfferId[]): string {
   const known = Object.fromEntries([...new Set(offers)].map((id) => [id, (({ title: _, detail: __, ...o }) => o)(offerOf(id))]));
-  return JSON.stringify({ ...a, offers: known }, null, 2) + "\n";
+  const speaks = voice && { with: VOICES[voice.service], service: voice.service, voice: voice.id, model: SPEECH[voice.service].model, usd: SPEECH[voice.service].usd, letters };
+  return JSON.stringify({ ...a, offers: known, ...(speaks ? { voice: speaks } : {}) }, null, 2) + "\n";
 }
 
 /** Why a session cannot have this amount, or null. */
@@ -215,11 +235,24 @@ export async function mediaForSession(o: MediaOptions): Promise<SessionMedia> {
 }
 
 /** Give a session an amount. From now on it counts until the session has ended. */
-export function giveMedia(p: Paths, session: string, topic: string | null, a: Allowance): void {
+export function giveMedia(p: Paths, session: string, topic: string | null, { voice, ...a }: Allowance): void {
   edit(p, session, topic, (u) => {
-    u.given.push({ ...a, at: new Date().toISOString() });
+    u.given.push({ ...a, at: new Date().toISOString(), ...(voice ? { voice: voiceKey(voice) } : {}) });
     delete u.read;
   });
+}
+
+/** Whether a session has worked with another voice than this one. */
+export function hadAnotherVoice(p: Paths, session: string, voice: Voice): boolean {
+  const last = readUses(p)[session]?.given.findLast((x) => x.voice)?.voice;
+  return last !== undefined && last !== voiceKey(voice);
+}
+
+/** What its narrator may still read at ElevenLabs when a session just goes on. One that had none yet begins with all of it. */
+export function lettersLeft(p: Paths, session: string): number {
+  const u = readUses(p)[session];
+  const last = u?.given.findLast((x) => x.letters !== undefined);
+  return last ? Math.max(0, last.letters! - u!.calls.filter((c) => c.allowance === last.id).reduce((n, c) => n + (c.letters ?? 0), 0)) : LETTERS_PER_START;
 }
 
 /** What a stopped session may still use when it goes on. It gets no more than what is left this month. */
@@ -227,6 +260,16 @@ export function restOf(p: Paths, sessions: SessionSpend[], timeZone: string, ses
   const cents = Math.floor(Math.min(rest(readUses(p)[session]), mediaUse(p, sessions, timeZone, { except: session }).left) * 100);
   return cents >= 1 ? cents / 100 : 0;
 }
+
+/** For the team, about its narrator: from the same amount, or from credits at ElevenLabs. */
+export const voiceSays = ({ usd, voice, letters }: Allowance): string =>
+  voice?.service === "elevenlabs"
+    ? letters
+      ? `${usd ? "besides that amount" : "but"} the narrator may read up to ${letters.toLocaleString("en-US")} letters at ${SPEECH.elevenlabs.title}`
+      : `the narrator has read everything it may at ${SPEECH.elevenlabs.title}, so change nothing it says`
+    : usd
+      ? `the narrator is paid from the same amount, about ${Math.ceil(SPEECH.google.usd * 6000)} cents for a minute`
+      : "that goes for the narrator too";
 
 /** For the team: what it may spend, in the words of `state/session-context.md`. */
 export const MEDIA_SAYS = {
@@ -249,4 +292,42 @@ export async function tryMedia(o: MediaOptions & { sessions: SessionSpend[]; tim
   const picture = await tryPicture(o, key, () => edit(o.paths, OWNER, null, (u) => void u.calls.push(call)));
   writeFileSync(tryFile(o.paths), picture);
   return tryFile(o.paths);
+}
+
+/** What is heard before choosing: a recording ElevenLabs has, or one sentence, kept so that it is paid only once. */
+export async function hearVoice(o: Omit<MediaOptions, "client"> & { sessions: SessionSpend[]; timeZone: string }, wanted: Pick<Voice, "service" | "id">): Promise<Buffer> {
+  const { voices, problem } = await listVoices(o);
+  const voice = voices.find((v) => sameVoice(v, { ...wanted, name: "" }));
+  if (!voice) throw new MediaError(problem ?? "that voice is not there any more");
+  const dir = join(o.paths.state, "voice-samples");
+  const file = join(dir, `${voice.service}-${voice.id}`);
+  if (existsSync(file)) return readFileSync(file);
+  const sound = voice.service === "google" ? await sampleOfGoogle(o, voice) : ((await recordingAt(o, voice.sample)) ?? (await new ElevenLabs(readMedia(o.paths).elevenlabs!.key, o.fetcher).speak(voice.id, SAMPLE)).audio);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(file, sound);
+  return sound;
+}
+
+/** Costs a fraction of a cent, which counts like everything else. */
+async function sampleOfGoogle(o: Parameters<typeof hearVoice>[0], voice: Voice): Promise<Buffer> {
+  if (mediaUse(o.paths, o.sessions, o.timeZone).left < 0.01) throw new MediaError("this month's limit is used up");
+  const { audio, seconds } = await sayGoogle(o, readMedia(o.paths).google!.key, voice.id, SAMPLE);
+  const call: Call = { id: randomBytes(6).toString("hex"), allowance: OWNER, at: new Date().toISOString().replace(/\.\d+Z$/, "Z"), with: VOICES.google, seconds, usd: 0.0001 };
+  edit(o.paths, OWNER, null, (u) => void u.calls.push({ ...call, usd: Math.max(0.0001, costOf(call)) }));
+  return audio;
+}
+
+const LONGEST_SAMPLE = 5_000_000;
+
+/** From the address in the list of voices. The key is not sent there. */
+async function recordingAt(o: Parameters<typeof hearVoice>[0], address: string | undefined): Promise<Buffer | null> {
+  if (!address?.startsWith("https://")) return null;
+  try {
+    const res = await (o.fetcher ?? fetch)(address, { signal: AbortSignal.timeout(15_000) });
+    if (!res.ok || !/^(audio\/|application\/octet-stream)/.test(res.headers.get("content-type") ?? "")) return null;
+    const sound = Buffer.from(await res.arrayBuffer());
+    return sound.length && sound.length <= LONGEST_SAMPLE ? sound : null;
+  } catch {
+    return null;
+  }
 }

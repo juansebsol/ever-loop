@@ -26,8 +26,8 @@ EverLoop sends data only to services that you connect yourself, and only what th
 | Anthropic | your jobs, messages and files for the team, and what the team works on |
 | GitHub | finished work, in your own repository; and your backups, in a private one, if you turn them on |
 | Vercel | a website that you want to preview |
-| ElevenLabs | what is said in a call, if you use its voices |
-| Google AI Studio | what your team wants to have made: descriptions of clips, pictures and music, and pictures that belong to them |
+| ElevenLabs | what is said in a call, and the script of a video, if you use its voices for them |
+| Google AI Studio | what your team wants to have made: descriptions of clips, pictures and music, pictures that belong to them, and the script of a video if one of its voices reads it |
 | Google Colab | the programs that your team runs on its graphics cards |
 | YouTube | the videos you post, with their texts |
 

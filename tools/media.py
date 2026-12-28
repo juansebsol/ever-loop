@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Makes clips, pictures and songs with the service the owner connected to EverLoop.
+"""Makes clips, pictures, songs and speech with the services the owner connected to EverLoop.
 
     python3 media.py left
     python3 media.py clip --with omni-720p --seconds 6 --shape 9:16 --out shots/03.mp4 "What is seen and heard"
     python3 media.py picture --with banana-1k --shape 9:16 --out frames/03.jpg "What is on it"
     python3 media.py song --with lyria-4 --out music.mp3 "How it sounds, and how long it is"
+    python3 media.py speak --out voice/03 "The words the narrator reads"
 
 EverLoop mounts this file into the sandbox of a session. How much a session may
 spend is in its memory, in state/media.json. Every call is written down in the
 session's outputs before it is made, and one that would cost more than what is left
-is not made. The key is not here: the sandbox has a stand-in for it, which
+is not made. The keys are not here: the sandbox has a stand-in for each, which
 Anthropic replaces on the way to the service.
 
 Python 3.10 or newer, and nothing to install.
@@ -21,6 +22,7 @@ import contextlib
 import datetime
 import fcntl
 import glob
+import io
 import json
 import os
 import re
@@ -30,9 +32,11 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+import wave
 
 GOOGLE = "https://generativelanguage.googleapis.com/v1beta"
-SECRETS = {"google": "EVERLOOP_GOOGLE_AI"}
+ELEVENLABS = "https://api.elevenlabs.io/v1"
+SECRETS = {"google": "EVERLOOP_GOOGLE_AI", "elevenlabs": "EVERLOOP_ELEVENLABS"}
 ALLOWANCE = "/mnt/memory/*/state/media.json"
 LEDGER = "/mnt/session/outputs/media-use.json"
 
@@ -42,6 +46,12 @@ PICTURES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".
 # The service takes up to 20 MB in one request, and pictures get a third larger on the way.
 MOST_BYTES = 14_000_000
 WAIT = (15, 45, 90)
+# In one go. Longer texts are for several files anyway.
+MOST_LETTERS = 4000
+# Nobody reads more slowly than so many letters a second. Before a call, that says what it can cost at most.
+SLOWEST = 6
+# 24,000 samples with 16 bits, and MP3 with 128 kbit.
+WAV_BYTES, MP3_BYTES = 48_000, 16_000
 
 
 class Refused(Exception):
@@ -99,10 +109,10 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def google_key():
-    key = os.environ.get(SECRETS["google"])
+def key_for(service, name):
+    key = os.environ.get(SECRETS[service])
     if not key:
-        raise Refused("This session has no key for Google. Work without it, and say so in your report.")
+        raise Refused(f"This session has no key for {name}. Work without it, and say so in your report.")
     return key
 
 
@@ -114,8 +124,11 @@ def ask(url, headers, body=None, seconds=60):
 
 def why(error):
     try:
-        said = json.loads(error.read())["error"]
-        return " ".join(str(said.get(k)) for k in ("code", "message") if said.get(k))[:500]
+        said = json.loads(error.read())
+        said = said.get("error") or said["detail"]
+        if isinstance(said, str):
+            return said[:500]
+        return " ".join(str(said.get(k)) for k in ("code", "status", "message") if said.get(k))[:500]
     except Exception:
         return f"error {error.code}"
 
@@ -176,14 +189,18 @@ def google_request(what, offer, a):
     return body, dated
 
 
+def google_made(said, wanted):
+    parts = [c for s in said.get("steps", []) if s.get("type") == "model_output" for c in s.get("content") or []]
+    return parts, next((c for c in parts if c.get("type") == wanted), None)
+
+
 def google_make(what, offer, a, base, wait):
     """Returns what was made, as bytes."""
-    headers = {"x-goog-api-key": google_key()}
+    headers = {"x-goog-api-key": key_for("google", "Google")}
     body, more = google_request(what, offer, a)
     said = ask_google(f"{base}/interactions", {**headers, "Content-Type": "application/json", **more}, body, 900, wait)
     wanted = {"clip": "video", "picture": "image", "song": "audio"}[what]
-    parts = [c for s in said.get("steps", []) if s.get("type") == "model_output" for c in s.get("content") or []]
-    made = next((c for c in parts if c.get("type") == wanted), None)
+    parts, made = google_made(said, wanted)
     if made and made.get("data"):
         return base64.b64decode(made["data"])
     file = re.search(r"/files/([\w-]+)", (made or {}).get("uri") or "")
@@ -219,13 +236,75 @@ def download(address, headers, wait):
 
 
 # --------------------------------------------------------------------------
+# The narrator
+
+
+def google_speak(voice, a, base, wait):
+    """Returns what was said as a WAV file, and how many seconds it is."""
+    text = {"type": "text", "text": a.text}
+    if a.how:
+        text["annotations"] = [{"type": "speech_metadata", "style": a.how}]
+    body = {
+        "model": voice["model"],
+        "input": [{"type": "user_input", "content": [text]}],
+        "response_format": {"type": "audio", "mime_type": "audio/wav"},
+        "generation_config": {"speech_config": [{"voice": voice["voice"]}]},
+    }
+    headers = {"x-goog-api-key": key_for("google", "Google"), "Content-Type": "application/json"}
+    _, made = google_made(ask_google(f"{base}/interactions", headers, body, 300, wait), "audio")
+    if not made or not made.get("data"):
+        raise Refused("Google said nothing. It may not allow this text.", billed=True)
+    data = base64.b64decode(made["data"])
+    try:
+        with wave.open(io.BytesIO(data)) as w:
+            return data, w.getnframes() / w.getframerate()
+    except (wave.Error, EOFError, ZeroDivisionError):
+        return data, len(data) / WAV_BYTES
+
+
+def elevenlabs_speak(voice, a, base, wait):
+    """Returns what was said as an MP3 file, and about how many seconds it is."""
+    url = f"{base}/text-to-speech/{voice['voice']}?output_format=mp3_44100_128"
+    headers = {"xi-api-key": key_for("elevenlabs", "ElevenLabs"), "Content-Type": "application/json", "User-Agent": "media.py"}
+    body = {"text": a.text, "model_id": voice["model"]}
+    if a.before:
+        body["previous_text"] = a.before
+    for pause in (*wait, None):
+        try:
+            with ask(url, headers, body, 300) as response:
+                data = response.read()
+            if not data:
+                raise Refused("ElevenLabs said nothing.", billed=True)
+            return data, len(data) / MP3_BYTES
+        except urllib.error.HTTPError as e:
+            text = why(e)
+            if e.code == 402 or re.search(r"quota|credit", text, re.I):
+                raise Refused(f"The credits at ElevenLabs are used up, or the limit of the key is reached. Do not try again; work without the narrator. ({text})") from e
+            if e.code in (401, 403):
+                raise Refused(f"ElevenLabs does not accept the key, or it may not do this. Do not try again; say so in your report. ({text})") from e
+            if e.code != 429 and e.code < 500:
+                raise Refused(f"ElevenLabs refused it. ({text})") from e
+            if pause is None:
+                raise Refused(f"ElevenLabs is too busy. Try again later. ({text})") from e
+            print(f"ElevenLabs is busy, trying again in {pause} seconds.", file=sys.stderr, flush=True)
+            time.sleep(pause)
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+            raise Refused(f"ElevenLabs could not be reached, or did not answer in time ({e}).", billed=True) from e
+
+
+# --------------------------------------------------------------------------
 # From the command line
 
 
 def arguments(argv):
-    p = argparse.ArgumentParser(prog="media.py", description="Clips, pictures and songs for the team's work.")
+    p = argparse.ArgumentParser(prog="media.py", description="Clips, pictures, songs and speech for the team's work.")
     commands = p.add_subparsers(dest="what", required=True)
     commands.add_parser("left", help="how much may still be spent")
+    s = commands.add_parser("speak", help="the narrator reads a text")
+    s.add_argument("text", help="the words, and nothing else; - reads them from the input")
+    s.add_argument("--out", required=True, help="the file to write; the ending is added")
+    s.add_argument("--how", help="how it is read, such as: calm, a little amused")
+    s.add_argument("--before", help="what was said right before, so that it goes on naturally")
     for what in KINDS:
         c = commands.add_parser(what)
         c.add_argument("text", help="what it should be; - reads it from the input")
@@ -245,6 +324,10 @@ def arguments(argv):
         a.text = sys.stdin.read()
     if not a.text.strip():
         p.error("say what it should be")
+    if a.what == "speak":
+        if len(a.text) > MOST_LETTERS:
+            p.error(f"that is {len(a.text)} letters. Make several files, with at most {MOST_LETTERS} each")
+        return a
     if not a.out.lower().endswith(ENDINGS[a.what]):
         p.error(f"--out has to end in {' or '.join(ENDINGS[a.what])}")
     if a.what == "clip":
@@ -260,12 +343,72 @@ def arguments(argv):
     return a
 
 
-def make(a, base, allowance_at, ledger_at, wait):
+def letters_left(allowance, calls):
+    """What the narrator may still read, where letters are counted and not dollars."""
+    most = (allowance.get("voice") or {}).get("letters")
+    return None if most is None else max(0, most - sum(c.get("letters", 0) for c in calls if c["allowance"] == allowance["id"]))
+
+
+def now():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def write(path, data):
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path + ".part", "wb") as f:
+        f.write(data)
+    os.replace(path + ".part", path)
+
+
+def change(ledger_at, call, **what):
+    with ledger(ledger_at) as calls:
+        for c in calls:
+            if c["id"] == call["id"]:
+                c.update(what)
+
+
+def speak(a, allowance, bases, ledger_at, wait):
+    voice = allowance.get("voice")
+    if not voice:
+        raise Refused("There is no narrator's voice for this session. Make everything else, and say so in your report.")
+    counted = "letters" in voice
+    longest = len(a.text) / SLOWEST + 2
+    call = {"id": uuid.uuid4().hex[:12], "allowance": allowance["id"], "at": now(), "with": voice["with"], "seconds": round(longest, 1), "usd": round(voice["usd"] * longest, 4)}
+    if counted:
+        call["letters"] = len(a.text)
+    out = re.sub(r"\.(wav|mp3)$", "", a.out, flags=re.I) + {"google": ".wav", "elevenlabs": ".mp3"}[voice["service"]]
+    call["file"] = os.path.basename(out)
+    with ledger(ledger_at) as calls:
+        if counted and call["letters"] > letters_left(allowance, calls):
+            raise Refused(f"That is {call['letters']} letters, and {letters_left(allowance, calls)} of {voice['letters']} are left. Go on with what you have.")
+        if call["usd"] > left_of(allowance, calls) + 1e-9:
+            raise Refused(f"That can cost ${call['usd']:.3f}, and ${left_of(allowance, calls):.2f} of ${allowance['usd']:.2f} is left. Go on with what you have.")
+        calls.append(call)
+    try:
+        data, seconds = {"google": google_speak, "elevenlabs": elevenlabs_speak}[voice["service"]](voice, a, bases[voice["service"]], wait)
+    except Exception as e:
+        if not getattr(e, "billed", True):
+            change(ledger_at, call, usd=0, **({"letters": 0} if counted else {}))
+        raise
+    change(ledger_at, call, seconds=round(seconds, 1), usd=round(voice["usd"] * seconds, 4))
+    write(out, data)
+    with ledger(ledger_at) as calls:
+        print(f"{out}: {seconds:.1f} seconds. {left_text(allowance, calls)}")
+
+
+def left_text(allowance, calls):
+    letters = letters_left(allowance, calls)
+    return f"${left_of(allowance, calls):.2f} of ${allowance['usd']:.2f} left." + ("" if letters is None else f" The narrator may read {letters} more letters.")
+
+
+def make(a, bases, allowance_at, ledger_at, wait):
     allowance = read_allowance(allowance_at)
     if a.what == "left":
         with ledger(ledger_at) as calls:
-            print(f"${left_of(allowance, calls):.2f} of ${allowance['usd']:.2f} left.")
+            print(left_text(allowance, calls))
         return
+    if a.what == "speak":
+        return speak(a, allowance, bases, ledger_at, wait)
     offer = allowance.get("offers", {}).get(a.offer)
     if not offer or offer["kind"] != KINDS[a.what]:
         names = ", ".join(k for k, v in allowance.get("offers", {}).items() if v["kind"] == KINDS[a.what])
@@ -275,7 +418,7 @@ def make(a, base, allowance_at, ledger_at, wait):
     call = {
         "id": uuid.uuid4().hex[:12],
         "allowance": allowance["id"],
-        "at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "at": now(),
         "with": a.offer,
         "seconds": seconds,
         "usd": price,
@@ -288,27 +431,21 @@ def make(a, base, allowance_at, ledger_at, wait):
             raise Refused(f"That costs ${price:.2f}, and ${left:.2f} of ${allowance['usd']:.2f} is left. Go on with what you have.")
         calls.append(call)
     try:
-        data = {"google": google_make}[offer["service"]](a.what, offer, a, base, wait)
+        data = {"google": google_make}[offer["service"]](a.what, offer, a, bases[offer["service"]], wait)
     except Exception as e:
         if not getattr(e, "billed", True):
-            with ledger(ledger_at) as calls:
-                for c in calls:
-                    if c["id"] == call["id"]:
-                        c["usd"] = 0
+            change(ledger_at, call, usd=0)
         raise
-    os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
-    with open(a.out + ".part", "wb") as f:
-        f.write(data)
-    os.replace(a.out + ".part", a.out)
+    write(a.out, data)
     with ledger(ledger_at) as calls:
         left = left_of(allowance, calls)
     print(f"{a.out}: {f'{seconds} seconds, ' if seconds else ''}{len(data) / 1e6:.1f} MB, ${price:.2f}. ${left:.2f} of ${allowance['usd']:.2f} left.")
 
 
-def main(argv=None, base=GOOGLE, allowance_at=ALLOWANCE, ledger_at=LEDGER, wait=WAIT):
+def main(argv=None, base=GOOGLE, allowance_at=ALLOWANCE, ledger_at=LEDGER, wait=WAIT, voices=ELEVENLABS):
     a = arguments(argv)
     try:
-        make(a, base, allowance_at, ledger_at, wait)
+        make(a, {"google": base, "elevenlabs": voices}, allowance_at, ledger_at, wait)
         return 0
     except Refused as e:
         print(e, file=sys.stderr)

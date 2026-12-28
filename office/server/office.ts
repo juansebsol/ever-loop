@@ -4,7 +4,7 @@ import { stripVTControlCharacters } from "node:util";
 import type Anthropic from "@anthropic-ai/sdk";
 import { createClient, describeApiError, sessionUrl } from "../../src/anthropic/client.ts";
 import { staleResources } from "../../src/anthropic/provision.ts";
-import { agentIdIn, MANAGER, mediaOffers, ROLES, runsPrograms, type Role } from "../../src/anthropic/resources.ts";
+import { agentIdIn, MANAGER, mediaOffers, narratorOf, ROLES, runsPrograms, type Role } from "../../src/anthropic/resources.ts";
 import { Seats } from "../../src/anthropic/seats.ts";
 import { canContinue, downloadOutputs, isActive } from "../../src/anthropic/sessions.ts";
 import { listLabSessions, sessionsOn, type SessionSpend } from "../../src/budget/ledger.ts";
@@ -14,9 +14,10 @@ import { disconnect, isReady, readConnection, readPlan, startSignIn, stepOf, typ
 import { colabPage } from "../../src/colab/google.ts";
 import { GoogleError, type SigningIn } from "../../src/google.ts";
 import { allowance, cardsOf, runningNow, SessionReader, tryOut, watchMachines, worthWatching } from "../../src/colab/machines.ts";
-import { mediaStep, readMedia, servicesOn } from "../../src/media/connection.ts";
-import { mediaPeople } from "../../src/media/people.ts";
-import { mediaUse, readMediaUse, tryFile, tryMedia, worthReading } from "../../src/media/use.ts";
+import { connectVoices, listVoices, mediaStep, readMedia, servicesOn, usualSpeaks, voicesOn } from "../../src/media/connection.ts";
+import { asksWhoSpeaks, mediaPeople } from "../../src/media/people.ts";
+import { hearVoice, mediaUse, readMediaUse, tryFile, tryMedia, worthReading } from "../../src/media/use.ts";
+import { voiceKey, type Voice } from "../../src/media/voices.ts";
 import { previewOptions, resultsToken, useClient, writeBrief } from "../../src/cli/commands.ts";
 import { automaticState } from "../../src/anthropic/deployments.ts";
 import { HERE } from "../world/places.ts";
@@ -46,7 +47,7 @@ import { toRead } from "./desk.ts";
 import { Inbox } from "./inbox.ts";
 import { Posts } from "./posts.ts";
 import { Screens } from "./screens.ts";
-import type { AgentInfo, BuildingInfo, FeedItem, FloorInfo, GpuInfo, Kind, MediaInfo, Money, OfficeState, Person, PreviewInfo, Ready, SessionInfo, SessionRow, Story } from "./types.ts";
+import type { AgentInfo, BuildingInfo, FeedItem, FloorInfo, GpuInfo, Kind, MediaInfo, NarratorInfo, Money, OfficeState, Person, PreviewInfo, Ready, SessionInfo, SessionRow, Story } from "./types.ts";
 
 /**
  * What the teams are doing, for the browser. It reads the same things at the
@@ -571,6 +572,7 @@ export class Office {
       limit: c.google?.limit ?? null,
       use: mediaUse(paths, this.sessions, this.timeZone),
       people: mediaPeople(paths),
+      voices: voicesOn(paths),
       trying: this.#making,
       tried: existsSync(file) ? statSync(file).mtime.toISOString() : null,
     };
@@ -585,6 +587,30 @@ export class Office {
     } finally {
       this.#making = false;
     }
+  }
+
+  // Who speaks in videos
+
+  async narrator(): Promise<NarratorInfo> {
+    const { voices, problem } = await listVoices(this.colab);
+    return { voices: voices.map(({ sample: _, ...v }) => v), problem, usual: usualSpeaks(this.paths), elevenlabs: voicesOn(this.paths).includes("elevenlabs"), keyForCalls: this.voices.connected };
+  }
+
+  /** Without a key: with the one for calls. */
+  async connectNarrator(key?: string): Promise<void> {
+    const known = key ?? this.voices.key;
+    if (!known) throw new Error("paste the key from ElevenLabs first");
+    await connectVoices(this.colab, known);
+  }
+
+  /** Somebody who clicks twice does not pay twice. */
+  readonly #hearing = new Map<string, Promise<Buffer>>();
+
+  async hear(voice: Pick<Voice, "service" | "id">): Promise<Buffer> {
+    const id = voiceKey({ ...voice, name: "" });
+    const now = this.#hearing.get(id) ?? hearVoice({ ...this.colab, sessions: this.sessions, timeZone: this.timeZone }, voice).finally(() => this.#hearing.delete(id));
+    this.#hearing.set(id, now);
+    return now;
   }
 
   // -------------------------------------------------------------------------
@@ -639,6 +665,7 @@ export class Office {
       handsIn: hands,
       writes,
       videos: hands || (!research && makesVideos(floor)),
+      speaks: asksWhoSpeaks(this.paths, floor),
       toRead: writes ? toRead(this.paths, floor.id) : [],
       used: projects.length > 0,
     };
@@ -877,7 +904,7 @@ export class Office {
       money: this.moneyFor(project),
       publishing: repo && !resultsToken(project) ? `${repo.token_env} is not set in .env, so the team cannot publish to ${repo.url}.` : null,
       scheduledUsd: st.paused && st.deployment_id && st.schedule ? st.schedule.session_usd : null,
-      media: offers.length ? { offers, left: mediaUse(this.paths, this.sessions, this.timeZone).left } : null,
+      media: offers.length ? { offers, left: mediaUse(this.paths, this.sessions, this.timeZone).left, narrator: narratorOf(project.config) } : null,
     };
   }
 

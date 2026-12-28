@@ -5,6 +5,7 @@ import { z } from "zod";
 import { describeApiError } from "../../src/anthropic/client.ts";
 import { coverFile, readPost, videoFile } from "../../src/posts/posts.ts";
 import { tryFile } from "../../src/media/use.ts";
+import { VOICE_SERVICES } from "../../src/media/voices.ts";
 import { act, actionSchema } from "./actions.ts";
 import { answerBackup } from "./backup.ts";
 import type { Office } from "./office.ts";
@@ -98,6 +99,12 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
       if (!isOwnPage(req)) return send(res, 403, { error: "Only the office itself may do that" });
       return phone(req, res, url.pathname.slice("/api/phone/".length));
     }
+    // It can cost a fraction of a cent, so only a click in the office counts.
+    if (req.method === "POST" && url.pathname === "/api/narrator/hear") {
+      if (!isOwnPage(req)) return send(res, 403, { error: "Only the office itself may do that" });
+      const sound = await office.hear(hearSchema.parse(JSON.parse(await body(req))));
+      return void res.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Length": sound.length, "Cache-Control": "no-store" }).end(sound);
+    }
     if (req.method === "POST" && url.pathname.startsWith("/api/backup/")) {
       if (!isOwnPage(req)) return send(res, 403, { error: "Only the office itself may do that" });
       const what = url.pathname.slice("/api/backup/".length);
@@ -181,6 +188,7 @@ const ON_THEIR_OWN: ReadonlySet<string> = new Set(["account-key", "account-forge
 const floor = z.string().max(60);
 const who = z.string().max(80);
 const askSchema = z.object({ floor, session: z.string().max(100).nullable(), who, text: z.string().trim().min(1).max(4000), call: z.string().max(60).optional(), heard: z.string().max(4000).optional() });
+const hearSchema = z.object({ service: z.enum(VOICE_SERVICES), id: z.string().max(80) });
 const speakSchema = z.object({ floor, who, text: z.string().trim().min(1).max(1000), before: z.string().max(1000).optional(), voice: z.string().max(100).optional() });
 
 function queue() {

@@ -1,3 +1,4 @@
+import type { Voice } from "../../src/media/voices.ts";
 import type { Action } from "../server/actions.ts";
 import type { Lists } from "../server/reads.ts";
 import type { BackupList, OfficeState, Page, PhoneMessage, PhoneReply, Story, VoiceEngine } from "../server/types.ts";
@@ -108,6 +109,12 @@ export async function speech(q: { floor: string; who: string; text: string; befo
   const r = await reach("/api/phone/speak", { method: "POST", headers: { "Content-Type": "application/json", ...own }, body: JSON.stringify(q) });
   if (!r.ok) return answer(r);
   return { sound: await r.arrayBuffer(), engine: r.headers.get("X-Voice") as VoiceEngine };
+}
+
+/** One sentence with a narrator's voice. */
+export async function hearVoice({ service, id }: Pick<Voice, "service" | "id">): Promise<ArrayBuffer> {
+  const r = await reach("/api/narrator/hear", { method: "POST", headers: { "Content-Type": "application/json", ...own }, body: JSON.stringify({ service, id }) });
+  return r.ok ? r.arrayBuffer() : answer(r);
 }
 
 /** What the owner said, written down. */

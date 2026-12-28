@@ -1,7 +1,8 @@
-import { CircleDollarSign, Clapperboard, FlaskConical, Image, KeyRound, Music, Unplug, Users } from "lucide-react";
+import { AudioLines, CircleDollarSign, Clapperboard, FlaskConical, Image, KeyRound, Music, Unplug, Users } from "lucide-react";
 import { useId, useState } from "react";
 import { PLACES } from "../../src/cli/live/menu.ts";
 import { CLIPS_A_DAY, KEY_NAME, KIND_TEXT, KINDS, MONTHLY, offerOf, offersFor, PER_JOB, priceText, reach, SERVICE_TEXT, SERVICES, TRY_USD, type MediaChoice, type MediaKind, type OfferId } from "../../src/media/offers.ts";
+import { SPEECH, type Voice } from "../../src/media/voices.ts";
 import type { Action } from "../server/actions.ts";
 import type { AgentInfo, FloorInfo, MediaInfo } from "../server/types.ts";
 import { readList, send } from "./api.ts";
@@ -9,6 +10,7 @@ import { clock, day, Loaded, Menu, Portrait, usd, usdShort, useWatched } from ".
 import { useOffice } from "./context.ts";
 import { Amounts, Confirm, SendButton, useAmount } from "./forms.tsx";
 import { Name, Outside, Stages, Waiting } from "./google.tsx";
+import { LETTERS, NarratorVoices } from "./Narrator.tsx";
 
 /** The service that makes clips, pictures and music: connecting it, what it costs, and who uses which model. */
 
@@ -55,8 +57,8 @@ function FilmStrip({ done }: { done: number }) {
   );
 }
 
-export type MediaPart = "limit" | "people" | "try" | "key" | "leave";
-export const MEDIA_PARTS: Record<MediaPart, string> = { limit: "At most in a month", people: "Who uses it", try: "Try whether it works", key: "Use another key", leave: "Disconnect" };
+export type MediaPart = "limit" | "people" | "voices" | "try" | "key" | "leave";
+export const MEDIA_PARTS: Record<MediaPart, string> = { limit: "At most in a month", people: "Who uses it", voices: "Voices for a narrator", try: "Try whether it works", key: "Use another key", leave: "Disconnect" };
 
 /** `part`: one thing to change. Without it, everything as a menu. */
 export function MediaService({ part }: { part?: MediaPart }) {
@@ -67,7 +69,7 @@ export function MediaService({ part }: { part?: MediaPart }) {
 }
 
 /** What went wrong stays on the page. Not through `act`: the rest of the office can be used meanwhile. */
-function useAsk(refresh: () => Promise<void>) {
+export function useAsk(refresh: () => Promise<void>) {
   const [problem, setProblem] = useState<string | null>(null);
   const [doing, setDoing] = useState(false);
   const ask = async (action: Action) => {
@@ -215,7 +217,7 @@ const many = (kind: MediaKind, n: number) => (kind === "clips" ? `${Math.round(n
 
 function Connected({ info, refresh }: { info: MediaInfo; refresh(): Promise<void> }) {
   const { go, state } = useOffice();
-  const { used, reserved, byKind } = info.use;
+  const { used, reserved, byKind, letters } = info.use;
   const limit = info.limit!;
   const to = (part: MediaPart) => () => go({ at: "media-service", part });
   const on = info.people.filter((x) => x.on);
@@ -238,7 +240,7 @@ function Connected({ info, refresh }: { info: MediaInfo; refresh(): Promise<void
             {reserved >= 0.005 && <small>Jobs at work may still use {usd(reserved)}.</small>}
             {reached && <small>Nothing is left for another job until next month, or until you raise it.</small>}
           </div>
-          {made.length > 0 && (
+          {(made.length > 0 || byKind.voice.many > 0 || letters > 0) && (
             <dl className="made">
               {made.map((k) => (
                 <div key={k}>
@@ -247,6 +249,20 @@ function Connected({ info, refresh }: { info: MediaInfo; refresh(): Promise<void
                   <dd>{usd(byKind[k].usd)}</dd>
                 </div>
               ))}
+              {byKind.voice.many > 0 && (
+                <div>
+                  <dt>Voices</dt>
+                  <dd>{Math.round(byKind.voice.many)} seconds</dd>
+                  <dd>{usd(byKind.voice.usd)}</dd>
+                </div>
+              )}
+              {letters > 0 && (
+                <div>
+                  <dt>Voices from {SPEECH.elevenlabs.title}</dt>
+                  <dd>{letters.toLocaleString("en-US")} letters</dd>
+                  <dd>credits</dd>
+                </div>
+              )}
             </dl>
           )}
           <p className="facts">
@@ -274,6 +290,7 @@ function Connected({ info, refresh }: { info: MediaInfo; refresh(): Promise<void
         entries={[
           { label: MEDIA_PARTS.limit, hint: usdShort(limit), icon: CircleDollarSign, onChoose: to("limit") },
           { label: MEDIA_PARTS.people, hint: on.length === 1 ? on[0]!.name : on.length ? `${on.length} agents` : "Nobody", icon: Users, onChoose: to("people") },
+          { label: MEDIA_PARTS.voices, hint: info.voices.map((v) => SPEECH[v].title).join(" and "), icon: AudioLines, onChoose: to("voices") },
           !info.trying && { label: info.tried ? "Try it again" : MEDIA_PARTS.try, hint: priceText(TRY_USD), icon: FlaskConical, onChoose: to("try") },
         ]}
       />
@@ -303,6 +320,8 @@ function Change({ info, part, refresh }: { info: MediaInfo; part: MediaPart; ref
       );
     case "people":
       return <PeopleForm info={info} button="Save" busy={busy} onSave={(people) => void act({ action: "media-people", people }, "back")} />;
+    case "voices":
+      return <NarratorVoices info={info} refresh={refresh} />;
     case "leave":
       return <Confirm question={`Disconnect ${GOOGLE.title}? The team can make no clips, pictures and music with it then. What it made is kept.`} yes="Yes, disconnect" danger onNo={back} onYes={() => void act({ action: "media-disconnect" }, "back")} />;
     case "try":
@@ -437,6 +456,8 @@ export interface MediaMoney {
   offers: OfferId[];
   /** Of this month. */
   left: number;
+  /** Who reads the script. Google's voices are paid from this amount, too. */
+  narrator: Voice | null;
   /** What is chosen first, as far as it is left. */
   suggested: number;
 }
@@ -449,13 +470,13 @@ export const mediaMissing = (m: MediaMoney | null | undefined, amount: number | 
   !m ? null : amount === null || (amount > 0 && amount < 1) ? `For clips, enter at least ${usdShort(1)}` : amount > m.left + 1e-9 ? `Only ${usd(m.left)} is left for clips this month` : null;
 
 /** Beside what the team may cost: what it may spend at the service. */
-export function MediaAmounts({ money: { offers, left }, of }: { money: MediaMoney; of: ReturnType<typeof useAmount> }) {
+export function MediaAmounts({ money: { offers, left, narrator }, of }: { money: MediaMoney; of: ReturnType<typeof useAmount> }) {
   const { go } = useOffice();
   const { amount } = of;
   if (left < 1) {
     return (
       <p className="note">
-        Nothing is left for clips, pictures and music this month, so the team works without them. You can{" "}
+        Nothing is left for clips, pictures and music this month, so the team works without them{narrator?.service === "google" && ", and without the narrator"}. You can{" "}
         <button type="button" className="link" onClick={() => go({ at: "media-service", part: "limit" })}>
           raise the limit
         </button>
@@ -465,7 +486,8 @@ export function MediaAmounts({ money: { offers, left }, of }: { money: MediaMone
   }
   return (
     <Amounts label="And the clips, pictures and music?" about={`From your ${GOOGLE.title} credits. Left this month: ${usd(left)}.`} amounts={[0, ...PER_JOB.filter((a) => a <= left)]} of={of}>
-      {amount !== null && <p>{amount ? `${usdShort(amount)} is ${reach(amount, offers)}${offers.some((o) => offerOf(o).kind === "clips") ? ", and a shot often takes two or three tries" : ""}.` : "Only animation, and footage and music that is free."}</p>}
+      {amount !== null && <p>{amount ? `${usdShort(amount)} is ${reach(amount, offers)}${offers.some((o) => offerOf(o).kind === "clips") ? ", and a shot often takes two or three tries" : ""}.` : `Only animation, and footage and music that is free.${narrator?.service === "google" ? " And no narrator, because the voice is paid from this." : ""}`}</p>}
+      {narrator?.service === "elevenlabs" && <p>Besides, {narrator.name} may read up to {LETTERS}.</p>}
     </Amounts>
   );
 }

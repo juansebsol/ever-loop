@@ -1,7 +1,8 @@
 import { runsPrograms } from "../anthropic/resources.ts";
-import { makesMedia } from "../desk/writer.ts";
-import { changeAgent, listFloors } from "../floors.ts";
+import { makesMedia, makesVideos } from "../desk/writer.ts";
+import { changeAgent, listFloors, type Floor } from "../floors.ts";
 import type { Paths } from "../paths.ts";
+import { voicesOn } from "./connection.ts";
 import { USUAL } from "./offers.ts";
 
 /** Who makes clips, pictures and music with a service. Each agent has its own choice, in the file of its floor. */
@@ -21,6 +22,10 @@ export const mediaPeople = (p: Paths): MediaPerson[] =>
   listFloors(p)
     .filter((f) => f.work !== "research")
     .flatMap((f) => Object.entries(f.agents).filter(([, a]) => runsPrograms(a)).map(([agent, a]) => ({ floor: f.id, floorName: f.name, agent, name: a.name, on: a.media !== undefined, suits: makesMedia(a) })));
+
+/** Whether a new job on this floor is asked who speaks: it makes videos, and somebody has a service for them. */
+export const asksWhoSpeaks = (p: Paths, f: Pick<Floor, "manager" | "agents" | "work">): boolean =>
+  f.work !== "research" && makesVideos(f) && Object.values(f.agents).some((a) => runsPrograms(a) && Object.values(a.media ?? {}).some(Boolean)) && voicesOn(p).length > 0;
 
 export type MediaPersonId = Pick<MediaPerson, "floor" | "agent">;
 

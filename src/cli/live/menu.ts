@@ -89,7 +89,7 @@ export type Command = keyof typeof PLACES;
 /** Messages name commands to type. In the live screen, name the menu line instead. */
 export function inMenu(text: string, topics: string[], places: Partial<Record<string, Place>> = PLACES): string {
   const names = topics.map((t) => `|${t}`).join("");
-  const argument = ` (?:--[a-z-]+|\\d+|"[^"]*"|<[^>]+>|(?:EXP|IDEA)-\\w+|new|switch|list|plan|approve|change|continue|manager|researcher|designer|developer|tester${names})(?![\\w-])`;
+  const argument = ` (?:--[a-z-]+|\\d+|"[^"]*"|<[^>]+>|(?:EXP|IDEA)-\\w+|new|switch|list|plan|voice|approve|change|continue|manager|researcher|designer|developer|tester${names})(?![\\w-])`;
   const command = new RegExp(`(["\`]?)(?:npm run everloop -- |(?<=^|[^\\w/-]|\\x1b\\[\\d+m)everloop )([a-z]+)((?:${argument})*)\\1`, "gm");
   return text
     .replace(command, (all, _quote, name: string, args: string) => {

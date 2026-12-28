@@ -3,10 +3,13 @@ import { join } from "node:path";
 import { NotFoundError } from "@anthropic-ai/sdk";
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
+import { speaksSchema } from "../config/schema.ts";
+import { ElevenLabs } from "../elevenlabs.ts";
 import type { Net } from "../google.ts";
 import type { Paths } from "../paths.ts";
 import { checkKey } from "./google.ts";
 import { SERVICE_TEXT, SERVICES, type Service } from "./offers.ts";
+import { ELEVENLABS, GOOGLE_VOICES, type Speaks, type VoiceOption, type VoiceService } from "./voices.ts";
 
 /**
  * The owner's key for a service that makes clips, pictures and music. It is in
@@ -33,6 +36,18 @@ const schema = z
       })
       .strict()
       .optional(),
+    /** For a narrator only. Its credits are limited at ElevenLabs. */
+    elevenlabs: z
+      .object({
+        key: z.string(),
+        credential_id: z.string().optional(),
+        /** Sessions that began earlier do not have the key. */
+        since: z.string().optional(),
+      })
+      .strict()
+      .optional(),
+    /** Who speaks in the videos, as the owner chose it last. */
+    speaks: speaksSchema.optional(),
     vault_id: z.string().optional(),
     /** The program the team makes them with, as it was uploaded last. */
     tool: z.object({ file_id: z.string(), sha256: z.string() }).strict().optional(),
@@ -111,9 +126,9 @@ export async function connectMedia(o: MediaOptions, service: Service = "google")
   if (step === "people") await putIntoVault(o, service);
 }
 
-async function putIntoVault(o: MediaOptions, service: Service): Promise<string> {
+async function putIntoVault(o: MediaOptions, service: Service | "elevenlabs"): Promise<string> {
   const { vaults } = o.client.beta;
-  const { title, hosts, secret } = SERVICE_TEXT[service];
+  const { title, hosts, secret } = service === "elevenlabs" ? ELEVENLABS : SERVICE_TEXT[service];
   const c = readMedia(o.paths);
   const s = c[service]!;
   let vault = c.vault_id;
@@ -143,20 +158,24 @@ async function putIntoVault(o: MediaOptions, service: Service): Promise<string> 
     if (!(e instanceof NotFoundError)) throw e;
     credential = await make(); // the vault was deleted in the account
   }
-  changeMedia(o.paths, { [service]: { ...s, credential_id: credential.id } });
+  changeMedia(o.paths, { [service]: { ...s, credential_id: credential.id, ...(service === "elevenlabs" ? { since: new Date().toISOString() } : {}) } });
   return vault!;
 }
 
-/** The vault for a session that starts now. Made again if somebody deleted it in the account. */
-export async function vaultForSession(o: MediaOptions, service: Service = "google"): Promise<string> {
-  const c = readMedia(o.paths);
-  try {
-    await o.client.beta.vaults.credentials.retrieve(c[service]!.credential_id!, { vault_id: c.vault_id! });
-    return c.vault_id!;
-  } catch (e) {
-    if (!(e instanceof NotFoundError)) throw e;
-    return putIntoVault(o, service);
+/** The vault for a session that starts now. What somebody deleted in the account is made again. */
+export async function vaultForSession(o: MediaOptions): Promise<string> {
+  for (const service of ["google", "elevenlabs"] as const) {
+    const c = readMedia(o.paths);
+    const s = c[service];
+    if (!s) continue;
+    try {
+      await o.client.beta.vaults.credentials.retrieve(s.credential_id!, { vault_id: c.vault_id! });
+    } catch (e) {
+      if (!(e instanceof NotFoundError)) throw e;
+      await putIntoVault(o, service);
+    }
   }
+  return readMedia(o.paths).vault_id!;
 }
 
 /** Take the key out of the vault and forget it here. Sessions at work lose it a little later. */
@@ -168,4 +187,70 @@ export async function disconnectMedia(o: MediaOptions): Promise<void> {
     });
   }
   rmSync(fileOf(o.paths), { force: true });
+}
+
+// ---------------------------------------------------------------------------
+// Voices for a narrator
+
+/** Whose voices the teams can use now. */
+export function voicesOn(p: Paths): VoiceService[] {
+  if (!servicesOn(p).includes("google")) return [];
+  return readMedia(p).elevenlabs?.credential_id ? ["google", "elevenlabs"] : ["google"];
+}
+
+/** Let the teams use the voices of the owner's ElevenLabs account: the key goes into the vault, beside the one for Google. */
+export async function connectVoices(o: MediaOptions, key: string): Promise<void> {
+  if (!servicesOn(o.paths).includes("google")) throw new MediaError(`connect ${SERVICE_TEXT.google.title} first. The narrator is made with the same program as clips and pictures`);
+  const [first] = await new ElevenLabs(key, o.fetcher).voices(); // tries the key, too
+  if (!first) throw new MediaError("there is no voice in that ElevenLabs account");
+  const { elevenlabs, speaks } = readMedia(o.paths);
+  changeMedia(o.paths, { elevenlabs: { ...elevenlabs, key } });
+  try {
+    await putIntoVault(o, "elevenlabs");
+  } catch (e) {
+    changeMedia(o.paths, { elevenlabs });
+    throw e;
+  }
+  // They connected it to use it.
+  if (typeof speaks !== "object" || speaks.service !== "elevenlabs") changeMedia(o.paths, { speaks: { service: "elevenlabs", id: first.id, name: first.name.slice(0, 100) } });
+}
+
+/** Take the key for ElevenLabs out of the vault, and forget it here. */
+export async function disconnectVoices(o: MediaOptions): Promise<void> {
+  const { elevenlabs, vault_id, speaks } = readMedia(o.paths);
+  if (elevenlabs?.credential_id && vault_id) {
+    await o.client.beta.vaults.credentials.delete(elevenlabs.credential_id, { vault_id }).catch((e: unknown) => {
+      if (!(e instanceof NotFoundError)) throw e;
+    });
+  }
+  changeMedia(o.paths, { elevenlabs: undefined, ...(typeof speaks === "object" && speaks.service === "elevenlabs" ? { speaks: undefined } : {}) });
+}
+
+export interface VoiceList {
+  voices: Array<VoiceOption & { sample?: string }>;
+  /** Why those of ElevenLabs are missing. */
+  problem: string | null;
+}
+
+/** Every voice a narrator can have. Those of ElevenLabs come first: who connected it wants them. */
+export async function listVoices(o: Net & { paths: Paths }): Promise<VoiceList> {
+  const on = voicesOn(o.paths);
+  const google = on.includes("google") ? GOOGLE_VOICES : [];
+  if (!on.includes("elevenlabs")) return { voices: [...google], problem: null };
+  try {
+    const own = await new ElevenLabs(readMedia(o.paths).elevenlabs!.key, o.fetcher).voices();
+    return { voices: [...own.flatMap(({ id, name, about, sample }) => (/^[\w-]{1,80}$/.test(id) ? [{ service: "elevenlabs" as const, id, name: name.slice(0, 100), about, sample }] : [])), ...google], problem: null };
+  } catch (e) {
+    return { voices: [...google], problem: (e as Error).message };
+  }
+}
+
+/** What a new job begins with: what was chosen last, as long as it is there. Null: nobody can read a script. */
+export function usualSpeaks(p: Paths): Speaks | null {
+  const on = voicesOn(p);
+  if (!on.length) return null;
+  const { speaks } = readMedia(p);
+  if (speaks && (speaks === "clips" || on.includes(speaks.service))) return speaks;
+  const { service, id, name } = GOOGLE_VOICES[0]!;
+  return { service, id, name };
 }

@@ -68,7 +68,8 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   to Google, `connection.ts` the steps of connecting and the vault, `machines.ts` use, limit and stopping),
   `media` (clips, pictures and music with a service of the owner: `offers.ts` services, models and prices, also for the browser,
   `connection.ts` the key, the vault and the most for a month, `google.ts` trying a key and one clip, `use.ts` what was used and the amount of a
-  session, `people.ts` who uses it),
+  session, `people.ts` who uses it, `voices.ts` who speaks in a video, also for the browser), `elevenlabs.ts` (every call to
+  ElevenLabs, for narrators and for calls in the office),
   `backup` (`files.ts` what a backup has and how secrets are split off, `keys.ts` the key file, `github.ts` every call to GitHub,
   `backup.ts` making one, going back, starting fresh, `pages.ts` names and links, also for the browser),
   `google.ts` (signing in at Google with the owner's own key, for `colab` and `posts`), `posts` (videos for the owner's
@@ -78,7 +79,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   and local backends, layout), `experiments` (record schema, ledger audit),
   `providers` (GPU interface, catalog, local simulation, trusted registry),
   `reports`.
-- `tools/media.py`: the program with which agents make clips, pictures and songs (standard library only). It is mounted into a session
+- `tools/media.py`: the program with which agents make clips, pictures, songs and a narrator's voice (standard library only). It is mounted into a session
   that has an amount for it, and writes `media-use.json` into the outputs.
 - `prompts/`: `manager.md`, `researcher.md`, `developer.md` (system prompts),
   `protocol-{research,explore}.md` (rendered into the manager's), and
@@ -114,10 +115,10 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   `Person.tsx` people, `limbs.ts` how arms and legs reach a place, `portrait.ts` their pictures in the list, `Light.tsx` and
   `picture.ts` light and the finished picture, `fuse.ts` makes one mesh of all parts that
   never move. `server/screens.ts` keeps what was on the team's computers. `ui/` has the panels
-  (`floors.tsx`: building, floors, agents, models, limits; `settings.tsx`: settings, spending, appearance, accounts, tools; `Gpu.tsx`: GPU time; `Media.tsx`: AI media; `Phone.tsx`, `Voices.tsx`) and the opening (`Opening.tsx`; its times are in `world/opening.ts`), `app/globals.css` all colors and sizes. `src/` knows nothing about it.
+  (`floors.tsx`: building, floors, agents, models, limits; `settings.tsx`: settings, spending, appearance, accounts, tools; `Gpu.tsx`: GPU time; `Media.tsx`: AI media, `Narrator.tsx`: who speaks in a video; `Phone.tsx`, `Voices.tsx`) and the opening (`Opening.tsx`; its times are in `world/opening.ts`), `app/globals.css` all colors and sizes. `src/` knows nothing about it.
 - The phone, in the office only: `prompts/phone.md` is what the one who answers is told, `server/phone/`
   has the notes they read (`notes.ts`), the answers and their cost (`phone.ts`), the chats and the voices
-  (`elevenlabs.ts`, `free.ts`, `voices.ts` chooses). In the browser, `ui/call.ts` is one call, `ui/line.ts`
+  (`free.ts`, `voices.ts` chooses). In the browser, `ui/call.ts` is one call, `ui/line.ts`
   keeps it while the owner looks elsewhere, `world/ears.ts` notices when the owner speaks, `world/speech.ts`
   cuts answers into sentences, `public/ears.js` reads the microphone. `src/budget/phone.ts` is the money.
 - The menu, in the office only: `world/apps.ts` has the apps and the rules for pins (tested), `ui/Launcher.tsx` the menu on the left,
@@ -554,8 +555,17 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   The owner was told that Google's cap reacts up to 10 minutes late and is not exact, and wanted it anyway; it is off until they connect a key, and
   the page says where the real lock is. Money of its own beside the cap: each job gets an amount (`mediaUsd`), which counts
   as spent until the session ended and its list was read. `tools/media.py` writes a call down before it asks and refuses what is
-  too expensive; costs are computed again with our prices. A session without an amount gets no key; one that plans does, so that the same
+  too expensive; costs are computed again with our prices. A session without an amount gets no key, unless its narrator is from ElevenLabs; one that plans does, so that the same
   session can go on after the yes. Without a connection, or for whoever does not use it, instructions and requests are the same as before (compared).
+- Who speaks in a video (December 2026, the owner: "maybe we can select if we want a narrated video which uses ElevenLabs or
+  uses the audio that comes with the clips", and left the way to us): one question in a new job, "Who speaks?", a narrator or the
+  clips themselves (`build.speaks`), only on floors for videos where somebody uses AI media (`asksWhoSpeaks()`). One chooses a voice,
+  not a service: all voices are in one list, with a button to hear them. Google's come with the key for clips and are paid from the
+  amount of the job; ElevenLabs needs its key in the vault, only by a click, and takes credits, so letters are counted
+  (`LETTERS_PER_START`, named in the question). Going on with a session gives no new letters, an answer to a job does. The
+  voice itself stands in the allowance, not in the instructions, so another voice needs no update of the team. The narrator is made
+  before the clips, because the length of a sentence decides the length of a shot. Clips cannot keep a voice from one to the
+  next, and Google has no switch to turn their sound off, only words in the description. Jobs without an answer are told nothing about it.
 - The phone (December 2026, asked for by the owner: "call in like live chat with my office"). Only the manager of a session can be written to, so a second Claude (Sonnet 5.6,
   low effort, through the Messages API) answers for the person from their notes. It has no tools. It may
   propose a text for the manager (`<pass_on>`), and only the owner's click sends it: `messageSession()`
@@ -605,8 +615,8 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 214 TypeScript and 45
-Python tests, `npm --prefix office run check` 106 more.
+repository) and the live screen. `npm run check` runs 226 TypeScript and 45
+Python tests, `npm --prefix office run check` 107 more.
 
 Backup, the key file, going back, starting fresh and the new building (December 2026) are tested with a pretend GitHub and a
 pretend account, also by clicking through them in Chrome: every file came back the same. Nothing was sent to the real GitHub yet; not
@@ -615,6 +625,9 @@ known for sure is whether its contents endpoint takes the first file of an empty
 AI media (December 2026) is tested with a pretend Google and a pretend account only: no real key was entered, and nothing was made or paid. The
 first real try is "Try whether it works": a picture for $0.03, because the owner found a clip for $0.21 too expensive for a test.
 It does not show whether clips can be fetched.
+
+Narrators (December 2026) are tested with a pretend Google, ElevenLabs and account only: no real voice was made or heard. Not known: how
+long a text Google's speech takes at once (the program stops at 4,000 letters), and how many credits a letter costs at ElevenLabs.
 
 Posts (December 2026) are tested with a pretend Google and a pretend account only: the owner reached
 Google's sign-in page with a real key on 2026-12-27, which refused their brand channel. The ordinary key for it is not tried yet, nothing

@@ -6,7 +6,7 @@ import { readSkill } from "../skills.ts";
 import { readSkillUploads, readState, type SkillUploads } from "../state.ts";
 import { attachmentOf, contentHash } from "./attachment.ts";
 import { EFFORT_NOTES, modelTitle } from "./pricing.ts";
-import { MEDIA_HEADING } from "./prompt.ts";
+import { MEDIA_HEADING, SPEAKS_HEADING } from "./prompt.ts";
 import { renderAgentPrompt, skillRefs } from "./provision.ts";
 import { agentIdIn, agentIds, agentName, buildAgentParams, displayName, jobWord, MANAGER, member, roleOf, skillsOf, type Role } from "./resources.ts";
 
@@ -37,7 +37,7 @@ export async function changesSince(client: Anthropic, paths: Paths, project: Loa
 
   const people: Change[] = [];
   const rules = new Set<string>();
-  const whole = { house: false, goal: false, rest: false };
+  const whole = { house: false, goal: false, speaks: false, rest: false };
   const gpu = { was: false, is: false };
   const attached = attachmentOf(paths, project);
   const files = attached !== null && (!harness || harness.sha256 !== contentHash(attached) || harness.uploaded_at > s.created_at);
@@ -70,10 +70,11 @@ export async function changesSince(client: Anthropic, paths: Paths, project: Loa
     if (role && changed("rules")) rules.add(ROLE_PLURAL[role]);
     whole.house ||= changed("house");
     whole.goal ||= rest.has("The job") || rest.has("The topic");
+    whole.speaks ||= rest.has(SPEAKS_HEADING);
     gpu.was ||= was.mcp_servers.length > 0;
     gpu.is ||= (is.mcp_servers ?? []).length > 0;
     // The manager reads who is on the team, and the others begin with what the work is about. That is told already.
-    const told = [id === MANAGER ? "Your team" : "", "The job", "The topic", "Your job", "What the team works on", MEDIA_HEADING, ...(can.length || files ? ["The sandbox", "How to work"] : [])];
+    const told = [id === MANAGER ? "Your team" : "", "The job", "The topic", "Your job", "What the team works on", MEDIA_HEADING, SPEAKS_HEADING, ...(can.length || files ? ["The sandbox", "How to work"] : [])];
     whole.rest ||= [...rest].some((title) => !told.includes(title));
   }
   for (const id of before.keys()) if (!agentIds(c).includes(id)) people.push({ who: nameOf(id), what: "no longer on the team, but still in this session" });
@@ -82,6 +83,7 @@ export async function changesSince(client: Anthropic, paths: Paths, project: Loa
     ...[...rules].map((who) => `Your rules for ${who}`),
     whole.house && "The house rules of this floor",
     whole.goal && `What you want from this ${c.mode === "build" ? jobWord(c) : "topic"}`,
+    whole.speaks && SPEAKS_HEADING,
     files && (attached.kind === "files" ? "Files you added for the team" : "The programs that come with this topic"),
     gpu.was !== gpu.is && (gpu.is ? "GPU time, which is on now" : "GPU time, which is off now, but not for this session"),
     // Everything about GPUs is in several places of the instructions.

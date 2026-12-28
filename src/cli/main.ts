@@ -1,6 +1,7 @@
 import { GoogleError } from "../google.ts";
 import { ConfigError } from "../config/load.ts";
 import { FloorError } from "../floors.ts";
+import { VoiceError } from "../elevenlabs.ts";
 import { MediaError } from "../media/connection.ts";
 import { SkillError } from "../skills.ts";
 import { TopicError } from "../topics.ts";
@@ -92,7 +93,7 @@ function help(): void {
 export function parseArgv(argv: string[]): { args: string[]; flags: cmd.Flags } {
   const args: string[] = [];
   const flags: cmd.Flags = {};
-  const valueFlags = new Set(["note", "title", "out", "frames", "goal", "question", "from", "about", "cap", "add", "must", "style", "files", "repo", "remove", "floor", "team", "name", "job", "can", "model", "effort", "count", "monthly", "session", "daily", "skills", "units", "limit", "media", "media-cap"]);
+  const valueFlags = new Set(["note", "title", "out", "frames", "goal", "question", "from", "about", "cap", "add", "must", "style", "files", "repo", "remove", "floor", "team", "name", "job", "can", "model", "effort", "count", "monthly", "session", "daily", "skills", "units", "limit", "media", "media-cap", "voice"]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === "--") {
@@ -151,7 +152,7 @@ async function main(argv: string[]): Promise<number> {
     await spec.run({ paths, args, flags });
     return 0;
   } catch (e) {
-    if (e instanceof UserError || e instanceof TopicError || e instanceof FloorError || e instanceof SkillError || e instanceof GoogleError || e instanceof MediaError) {
+    if (e instanceof UserError || e instanceof TopicError || e instanceof FloorError || e instanceof SkillError || e instanceof GoogleError || e instanceof MediaError || e instanceof VoiceError) {
       err(`${c.red("error")} ${e.message}`);
       return 1;
     }

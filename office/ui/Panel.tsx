@@ -27,6 +27,7 @@ import { Ideas } from "./Ideas.tsx";
 import { Idle } from "./Launcher.tsx";
 import { useLine } from "./line.ts";
 import { AgentMedia, Media, MEDIA_PARTS, mediaHint, MediaService } from "./Media.tsx";
+import { ChangeSpeaks } from "./Narrator.tsx";
 import { Phone, useRing } from "./Phone.tsx";
 import { Picture } from "./Picture.tsx";
 import { ChangePost, LeavePost, Posts, PostView } from "./Posts.tsx";
@@ -119,6 +120,8 @@ export function titleOf(view: View, { state, floor }: OfficeTools): string {
       return `${calledOn(floor)(view.name)}'s computer`;
     case "build":
       return view.name;
+    case "build-speaks":
+      return "Who speaks";
     case "answer":
       return view.post || view.script ? "Ask for changes" : view.scripts ? (view.scripts.length === 1 ? "Make the video" : "Make the videos") : view.name;
     case "post-change":
@@ -241,6 +244,8 @@ export function Panel({ view }: { view: View }) {
       return floor ? isIdle("work", floor) ? <Idle app="work" /> : <Builds floor={floor} /> : nowhere;
     case "build":
       return <BuildView name={view.name} />;
+    case "build-speaks":
+      return <ChangeSpeaks name={view.name} />;
     case "preview":
       return <Preview name={view.name} />;
     case "answer":

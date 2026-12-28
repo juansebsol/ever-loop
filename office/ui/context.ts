@@ -23,8 +23,12 @@ export interface Seed {
   name: string;
   /** The idea it comes from. */
   idea?: string;
-  /** Nothing of it has to be approved in between. */
+  /** It is about ideas only: no video, and nothing to approve in between. */
   whole?: true;
+  /** The other answers, when the owner comes back to a form they left. */
+  way?: "whole" | "plan";
+  place?: "shared" | "own";
+  repository?: string;
 }
 
 /** What the panel on the right can show. */
@@ -66,7 +70,7 @@ export type View =
   | { at: "start-on"; topic: string }
   | { at: "continue-one"; session: string }
   | { at: "notes" | "experiments" | "direction" | "schedule-on"; topic: string }
-  | { at: "build" | "preview"; name: string }
+  | { at: "build" | "build-speaks" | "preview"; name: string }
   | { at: "answer"; name: string; kind: "approve" | "change" | "more"; approved: boolean; /** The video or script that should change. */ post?: string; script?: string; /** The scripts that should be made. */ scripts?: string[] }
   | { at: "rules-of"; role: string }
   | { at: "page"; title: string; query: Record<string, string> };

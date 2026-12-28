@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useOffice } from "./context.ts";
 import type { Money } from "../server/types.ts";
 import { usd, usdShort } from "./bits.tsx";
+import { alsoAt } from "../../src/media/voices.ts";
 import { MediaAmounts, mediaMissing, mediaStart, type MediaMoney } from "./Media.tsx";
 
 export function Field({ label, hint, children }: { label: string; hint?: string; children(id: string, hintId: string | undefined): ReactNode }) {
@@ -160,7 +161,7 @@ export function Spend({ label, money, suggested, already = 0, about, question, y
 
   if (asking && amount !== null) {
     const extra = [over && `Today could then reach ${usd(money.todayUsd + money.runningUsd + amount + already)}, over your limit of ${usdShort(money.dailyUsd)}.`, warning].filter(Boolean).join(" ");
-    return <Confirm question={`${question(amount, mediaUsd ? `, and up to ${usd(mediaUsd)} at Google` : "")}${extra ? ` ${extra}` : ""}`} yes={over ? `${yes}, over today's limit` : yes} onNo={() => setAsking(false)} onYes={() => onSpend(amount, over, mediaUsd ?? undefined)} />;
+    return <Confirm question={`${question(amount, alsoAt(mediaUsd, media?.narrator ?? null))}${extra ? ` ${extra}` : ""}`} yes={over ? `${yes}, over today's limit` : yes} onNo={() => setAsking(false)} onYes={() => onSpend(amount, over, mediaUsd ?? undefined)} />;
   }
   return (
     <form

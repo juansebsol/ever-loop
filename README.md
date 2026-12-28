@@ -41,7 +41,7 @@ for the next session. It is open source, and every session has a hard spending c
 - **A model for each agent:** from Haiku 5.5 to Fable 5.2, with the prices beside the choice.
 - **A phone:** text or call anyone on the team, and pass on what you decide. With your ElevenLabs voices, or free ones on your computer.
 - **Videos for your YouTube channel:** the team hands them in, you watch each one, and it goes out at the time you choose.
-- **AI clips, pictures and music:** connect Google AI Studio, choose the model for each agent, and give every job its own amount.
+- **AI clips, pictures and music:** connect Google AI Studio, choose the model for each agent, and give every job its own amount. A narrator can read the script, with a voice from Google or from your ElevenLabs account.
 - **Skills:** turn on know-how from specialists for each agent. 25 are included, for design, code, testing, marketing and research.
 - **GPU time from your Google plan:** connect Google AI or Colab, and experiments run on the graphics cards it includes.
 - **Hard limits:** a cap for every session, and ceilings for the day and the month.

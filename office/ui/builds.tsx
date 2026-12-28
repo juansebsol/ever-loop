@@ -1,11 +1,13 @@
-import { FileText, FolderOpen, FolderPlus, MonitorPlay, NotebookText, Plus, ScrollText } from "lucide-react";
+import { AudioLines, FileText, FolderOpen, FolderPlus, MonitorPlay, NotebookText, Plus, ScrollText } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
+import type { Speaks } from "../../src/media/voices.ts";
 import type { FloorInfo, Ready } from "../server/types.ts";
 import { readList } from "./api.ts";
 import { Loaded, Menu, nameOf, Prose, Sections, usd, useLoaded } from "./bits.tsx";
 import { useOffice, type Seed } from "./context.ts";
 import { Choices, SendButton, Spend, TextField } from "./forms.tsx";
+import { WhoSpeaks } from "./Narrator.tsx";
 import { asName } from "./Panel.tsx";
 
 /** Builds, and starting sessions of any kind. */
@@ -26,12 +28,14 @@ export function Builds({ floor }: { floor: FloorInfo }) {
 
 export function NewBuild({ floor, from }: { floor: FloorInfo; from?: Seed }) {
   const word = jobOn(floor).one;
-  const { state, act, go } = useOffice();
+  const { state, act, go, swap } = useOffice();
   const [goal, setGoal] = useState(from?.goal ?? "");
   const [name, setName] = useState(from?.name ?? "");
-  const [place, setPlace] = useState<"shared" | "own">("shared");
-  const [repository, setRepository] = useState("");
-  const [way, setWay] = useState<"whole" | "plan">(floor.writes && !from?.whole ? "plan" : "whole");
+  const [place, setPlace] = useState<"shared" | "own">(from?.place ?? "shared");
+  const [repository, setRepository] = useState(from?.repository ?? "");
+  const [way, setWay] = useState<"whole" | "plan">(from?.way ?? (floor.writes && !from?.whole ? "plan" : "whole"));
+  const [speaks, setSpeaks] = useState<Speaks | null>(null);
+  const asks = floor.speaks && !from?.whole;
   const missing =
     goal.trim().length < 20 ? "Describe the job first"
     : !/^[a-z][a-z0-9-]+$/.test(name) ? "Give it a short name first"
@@ -43,11 +47,12 @@ export function NewBuild({ floor, from }: { floor: FloorInfo; from?: Seed }) {
       onSubmit={(e) => {
         e.preventDefault();
         if (missing) return;
-        void act({ action: "new-build", floor: floor.id, name, goal, askFirst: way === "plan", idea: from?.idea, ...(place === "own" ? { repository: repository.trim() } : {}) }, "back").then((ok) => ok && go({ at: "build", name }));
+        void act({ action: "new-build", floor: floor.id, name, goal, askFirst: way === "plan", speaks: (asks && speaks) || undefined, idea: from?.idea, ...(place === "own" ? { repository: repository.trim() } : {}) }, "back").then((ok) => ok && go({ at: "build", name }));
       }}
     >
       <TextField label={word === "job" ? "What should the team do?" : "What should the team build?"} hint={word === "job" ? "What you need, what it is for, who will read it, and anything it must know. Write as much as you want." : "What it is, who it is for, what it must have, and sites or styles you like. Write as much as you want, or paste your whole prompt."} long={9} value={goal} onChange={setGoal} />
       <TextField label="A short name" hint="Lowercase letters, numbers and dashes." placeholder={word === "job" ? "spring-campaign" : "bakery-site"} value={name} onChange={(v) => setName(asName(v))} />
+      {asks && <WhoSpeaks value={speaks} onChange={setSpeaks} onConnect={() => swap({ at: "new-build", from: { ...from, goal, name, way, place, repository } })} />}
       <Choices
         label="How should the team work?"
         value={way}
@@ -104,6 +109,7 @@ export function BuildView({ name }: { name: string }) {
                 b.lastSession !== null && { label: "Open its pictures and files", icon: FolderOpen, onChoose: () => void act({ action: "open-results", topic: name }, "stay") },
                 b.lastSession !== null && { label: PLACES.brief.label, icon: FileText, onChoose: () => go({ at: "page", title: "Brief", query: { name: "brief", session: b.lastSession! } }) },
                 b.lastSession !== null && { label: "The team's notes", icon: NotebookText, onChoose: () => go({ at: "notes", topic: name }) },
+                b.speaks !== undefined && { label: "Who speaks", hint: b.speaks === null ? "The team decides" : b.speaks === "clips" ? "The clips" : b.speaks.name, icon: AudioLines, onChoose: () => go({ at: "build-speaks", name }) },
                 { label: "Add files for the team", icon: FolderPlus, about: "Nothing confidential: this team can open any website.", onChoose: () => void act({ action: "open-build-files", build: name }, "stay") },
               ]}
             />

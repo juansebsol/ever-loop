@@ -16,13 +16,14 @@ import { addRule, listRules } from "../../src/rules.ts";
 import { readState, writeState } from "../../src/state.ts";
 import { setActiveTopic } from "../../src/topics.ts";
 import { fakeClient, fakeSession } from "../../tests/fake-client.ts";
-import { comeBack, fakeGoogle, KEY_FILE, MADE } from "../../tests/fake-google.ts";
+import { comeBack, fakeGoogle, KEY_FILE, MADE, wav } from "../../tests/fake-google.ts";
+import { fakeElevenLabs } from "../../tests/fake-elevenlabs.ts";
 import { fakeGithub } from "../../tests/fake-github.ts";
 import { copyWorkspace, newWorkspace, writeSkill } from "../../tests/helpers.ts";
 import { handler } from "../server/http.ts";
 import { Office, type OfficeOptions } from "../server/office.ts";
 import type { Action } from "../server/actions.ts";
-import type { AccountRow, BackupInfo, BackupList, CalendarItem, ChannelInfo, FloorIdeas, GpuInfo, MediaInfo, OfficeState, PostsInfo, Ready, ScriptsInfo } from "../server/types.ts";
+import type { AccountRow, BackupInfo, BackupList, BuildInfo, CalendarItem, ChannelInfo, FloorIdeas, GpuInfo, MediaInfo, NarratorInfo, OfficeState, PostsInfo, Ready, ScriptsInfo } from "../server/types.ts";
 
 const MINE = { managed_by: "everloop", everloop_topic: "video-upscaling" };
 const now = () => new Date().toISOString();
@@ -608,6 +609,53 @@ test("the calendar of the research floor has the sessions that start by themselv
   const coming = await dates("research");
   assert.ok(coming.length > 50 && coming.every((x) => x.kind === "planned" && x.what === "Up to $5" && Date.parse(x.at) > Date.now()));
   assert.deepEqual(await dates("websites"), []);
+});
+
+test("a job for a video gets a voice that was heard before, from Google or from the owner's ElevenLabs", async (t) => {
+  const [g, xi] = [fakeGoogle(), fakeElevenLabs()];
+  const fetcher = ((url: string, init?: RequestInit) => (/googleapis\.com$/.test(new URL(url).hostname) ? g : xi).fetcher(url, init)) as typeof fetch;
+  const { p, f, o, own, act, ask, state } = await office(t, { fetcher });
+  addFloor(p, "Studio", "production");
+  const narrator = async () => (await ask("/api/list?name=narrator")).body as NarratorInfo;
+  const asks = async () => (await state()).building!.floors.filter((x) => x.speaks).map((x) => x.id);
+  assert.deepEqual([await asks(), (await narrator()).voices], [[], []]);
+  await act({ action: "media-key", key: "good-key" });
+  await act({ action: "media-limit", usd: 25 });
+  await act({ action: "media-connect", people: [{ floor: "studio", agent: "generative-artist" }] });
+  assert.deepEqual([await asks(), (await narrator()).voices.length, (await narrator()).keyForCalls], [["studio"], 30, false]);
+
+  const hear = (body: object, headers: Record<string, string> = { Origin: `http://${own}`, "X-EverLoop": "office" }) => ask("/api/narrator/hear", { method: "POST", headers, body: JSON.stringify(body) });
+  assert.equal((await hear({ service: "google", id: "Kore" }, {})).status, 403, "other pages cannot spend anything");
+  const twice = await Promise.all([hear({ service: "google", id: "Kore" }), hear({ service: "google", id: "Kore" })]);
+  assert.deepEqual(twice.map((r) => [r.status, r.headers["content-length"]]), Array(2).fill([200, String(wav(2).length)]));
+  assert.equal(g.studio.asked.length, 1, "two clicks are paid once");
+  assert.match((await hear({ service: "elevenlabs", id: "v1" })).body.error, /not there any more/);
+
+  assert.match((await act({ action: "narrator-connect" })).body.error, /paste the key/i);
+  assert.match((await act({ action: "narrator-connect", key: "xi_wrong_key" })).body.error, /does not accept/);
+  await act({ action: "voice-key", key: xi.key });
+  assert.equal((await narrator()).keyForCalls, true);
+  assert.match((await act({ action: "narrator-connect" })).body.said, /Connected/);
+  const both = await narrator();
+  assert.deepEqual([both.elevenlabs, both.voices[0]!.name, (both.usual as { name: string }).name, ((await ask("/api/list?name=media")).body as MediaInfo).voices], [true, "Ada", "Ada", ["google", "elevenlabs"]]);
+  assert.doesNotMatch(JSON.stringify([both, await state(), (await ask("/api/list?name=accounts")).body, (await ask("/api/list?name=media")).body]), /xi_good|good-key|recordings\.example/, "no key reaches the browser");
+
+  const ada = { service: "elevenlabs" as const, id: "v1", name: "Ada" };
+  await act({ action: "new-build", floor: "studio", name: "tour-video", goal: "A short video about the office.", askFirst: false, speaks: ada });
+  const build = async () => (await ask("/api/list?name=build&of=tour-video")).body as BuildInfo;
+  assert.deepEqual((await build()).speaks, ada);
+  await provision({ client: f.client, paths: p, project: loadProject(p, "tour-video") });
+  assert.deepEqual(((await ask("/api/list?name=ready&topic=tour-video")).body as Ready).media!.narrator, ada);
+  assert.match((await act({ action: "build-speaks", build: "tour-video", speaks: "clips" })).body.said, /The clips' own sound/);
+  assert.equal((await build()).speaks, "clips");
+  assert.equal((await act({ action: "build-speaks", build: "tour-video", speaks: { ...ada, id: "../x" } })).status, 400);
+  createBuild(p, { name: "bakery", floor: "websites", goal: "A website for a bakery at the harbor." });
+  assert.equal((await ask("/api/list?name=build&of=bakery")).body.speaks, undefined, "a website has no narrator");
+
+  await act({ action: "voice-forget" });
+  assert.equal((await narrator()).elevenlabs, true, "the one for videos is another one");
+  await act({ action: "narrator-disconnect" });
+  assert.deepEqual([(await narrator()).elevenlabs, o.voices.connected], [false, false]);
 });
 
 test("Google is connected for clips in three steps, agents choose their models, and a job gets an amount", async (t) => {

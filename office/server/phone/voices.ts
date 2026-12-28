@@ -1,11 +1,12 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { voicesOn } from "../../../src/media/connection.ts";
 import type { Paths } from "../../../src/paths.ts";
 import { teamOf } from "../../world/stage.ts";
 import { lookOf } from "../../world/look.ts";
 import type { FloorInfo, VoiceEngine, VoicesInfo } from "../types.ts";
-import { ElevenLabs, VoiceError, type Account, type OwnVoice } from "./elevenlabs.ts";
+import { ElevenLabs, VoiceError, type Account, type OwnVoice } from "../../../src/elevenlabs.ts";
 import { FREE_VOICES, FreeVoices } from "./free.ts";
 
 /**
@@ -32,6 +33,7 @@ const REST_MS = 10 * 60_000;
 
 export class Voices {
   readonly free: FreeVoices;
+  readonly #paths: Paths;
   readonly #file: string;
   readonly #fetch: typeof fetch | undefined;
   #known: { key: string; at: number; account: Account | null; voices: OwnVoice[] } | null = null;
@@ -40,6 +42,7 @@ export class Voices {
   #restsUntil = 0;
 
   constructor(paths: Paths, fetcher?: typeof fetch) {
+    this.#paths = paths;
     this.#file = join(paths.state, "voices.json");
     this.#fetch = fetcher;
     this.free = new FreeVoices(paths, fetcher);
@@ -67,6 +70,11 @@ export class Voices {
   /** There is a key for ElevenLabs. */
   get connected(): boolean {
     return this.#read().key !== undefined;
+  }
+
+  /** Only for the server: no key ever goes to the browser. */
+  get key(): string | undefined {
+    return this.#read().key;
   }
 
   /** Save the key, once it was tried. */
@@ -111,7 +119,7 @@ export class Voices {
     const own = Object.fromEntries(Object.entries(chosen).flatMap(([who, voice]) => (who.startsWith(`${floor.id}/`) ? [[who.slice(floor.id.length + 1), voice]] : [])));
     return {
       engine,
-      elevenlabs: { connected: saved.key !== undefined, account: this.#known?.account ?? null, problem: this.#problem },
+      elevenlabs: { connected: saved.key !== undefined, videos: voicesOn(this.#paths).includes("elevenlabs"), account: this.#known?.account ?? null, problem: this.#problem },
       free: this.free.info(),
       voices: this.#listOf(engine).map(({ id, name, about }) => ({ id, name, about })),
       chosen: Object.fromEntries(teamOf(floor).map((p) => [p.name, own[p.name] ?? this.#suits(floor, p.name, engine) ?? ""])),

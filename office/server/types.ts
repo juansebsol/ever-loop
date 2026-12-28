@@ -10,6 +10,7 @@ import type { MediaStep } from "../../src/media/connection.ts";
 import type { MediaChoice, OfferId } from "../../src/media/offers.ts";
 import type { MediaPerson } from "../../src/media/people.ts";
 import type { MediaUse } from "../../src/media/use.ts";
+import type { Speaks, Voice, VoiceOption, VoiceService } from "../../src/media/voices.ts";
 import type { ChannelStep } from "../../src/posts/channel.ts";
 import type { Privacy } from "../../src/posts/youtube.ts";
 
@@ -167,6 +168,8 @@ export interface FloorInfo {
   writes: boolean;
   /** Its team is there for videos, so the channel is looked after here. */
   videos: boolean;
+  /** A new job here is asked who speaks in the video. */
+  speaks: boolean;
   /** The jobs of the scripts that the owner has not read yet, once for each script. */
   toRead: string[];
   /** Whether anything was ever given to it. An empty floor is removed when it is closed. */
@@ -307,6 +310,21 @@ export interface BuildInfo {
   needsApproval: boolean;
   running: boolean;
   lastSession: string | null;
+  /** Who speaks in its videos. Undefined: it makes none. Null: nobody chose, so the team decides. */
+  speaks?: Speaks | null;
+}
+
+/** Who can speak in a video. */
+export interface NarratorInfo {
+  voices: VoiceOption[];
+  /** Why those of ElevenLabs are missing, although they are connected. */
+  problem: string | null;
+  /** What a new job begins with. */
+  usual: Speaks | null;
+  /** The team can use the voices of ElevenLabs. */
+  elevenlabs: boolean;
+  /** There is a key for ElevenLabs already, for calls. */
+  keyForCalls: boolean;
 }
 
 /** The website of a build, on Vercel. */
@@ -356,6 +374,8 @@ export interface MediaInfo {
   use: MediaUse;
   /** Everybody who could use it. */
   people: MediaPerson[];
+  /** Whose voices a narrator can have. */
+  voices: VoiceService[];
   /** The owner's own clip is being made. */
   trying: boolean;
   /** When it was made. */
@@ -511,7 +531,7 @@ export interface Ready {
   /** Automatic sessions start again with this topic: up to this much each. */
   scheduledUsd: number | null;
   /** What this team makes clips, pictures and music with, and what is left for it this month. Null: nobody does. */
-  media: { offers: OfferId[]; left: number } | null;
+  media: { offers: OfferId[]; left: number; /** Who reads the script, if the job has a narrator. */ narrator: Voice | null } | null;
 }
 
 /** One message on the owner's phone, texted or said in a call. */
@@ -548,6 +568,8 @@ export interface VoicesInfo {
     /** The plan and what is left of its credits. Null when it is not connected. */
     account: { plan: string; used: number; limit: number; resetsAt: string | null } | null;
     connected: boolean;
+    /** The team has a key of its own for videos, which stays when the one for calls is deleted. */
+    videos: boolean;
     problem: string | null;
   };
   free: {

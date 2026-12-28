@@ -30,7 +30,7 @@ const MINE = [BACKUP_KEY, "EVERLOOP_GITHUB_TOKEN", "EVERLOOP_VERCEL_TOKEN", "EVE
 const SPLIT = /youtube|media\.json|voices\.json/;
 const NOON = new Date("2026-12-28T12:30:20Z");
 const YOUTUBE = { key: { id: "id", secret: "very-secret-3", project: "ever-loop" }, refresh: "very-secret-1", channel: { id: "UC1", title: "Bread" }, connected: true, a_day: 2, time: "17:30", floors: ["films"] };
-const MEDIA = { google: { key: "very-secret-4", limit: 40, credential_id: "cred_1" }, vault_id: "vlt_1" };
+const MEDIA = { google: { key: "very-secret-4", limit: 40, credential_id: "cred_1" }, elevenlabs: { key: "very-secret-5", credential_id: "cred_2", since: "2026-12-01T00:00:00.000Z" }, speaks: { service: "elevenlabs" as const, id: "v1", name: "Ada" }, vault_id: "vlt_1" };
 const ZONE = { timeZone: "UTC" };
 
 /** Every file of a building with what is in it, as somebody would compare two computers. */
@@ -229,7 +229,7 @@ test("without a key file, or when its key for GitHub has ended, a new key leads 
   await restore({ ...there, paths: r });
   assert.equal(allFloors(r).length, 3);
   assert.equal(process.env.EVERLOOP_GITHUB_TOKEN, undefined, "the keys have to be entered again then");
-  assert.deepEqual([stepOf(readSettings(r)), readSettings(r).time, readMedia(r)], ["key", "17:30", { vault_id: "vlt_1" }]);
+  assert.deepEqual([stepOf(readSettings(r)), readSettings(r).time, readMedia(r)], ["key", "17:30", { speaks: MEDIA.speaks, vault_id: "vlt_1" }]);
 });
 
 test("a backup that is not whole changes nothing, and none can write anywhere else", async (t) => {
@@ -315,11 +315,11 @@ test("every file EverLoop remembers something in is either in a backup, in the k
   const inBackup = new Set(filesOf(p).files.map((f) => f.path));
   assert.ok(inBackup.has("state/topics/video-upscaling/state.json") && inBackup.has("state/active-topic") && inBackup.has("state/phone/spend.jsonl"));
   loadEnvFile(p.root);
-  assert.deepEqual(Object.keys(checkKeyFile(p, writeKeyFile({ repository: "sam/ever-loop-backup", keys: { [BACKUP_KEY]: "github_pat_backup", EVERLOOP_GITHUB_TOKEN: "github_pat_other", EVERLOOP_ODD: "with 'spaces' #1" }, files: { "youtube.json": { key: YOUTUBE.key, refresh: YOUTUBE.refresh, channel: YOUTUBE.channel }, "media.json": { google: { key: MEDIA.google.key } }, "voices.json": { key: "very-secret-2" } } }, null), null).files), ["youtube.json", "media.json", "voices.json"]);
+  assert.deepEqual(Object.keys(checkKeyFile(p, writeKeyFile({ repository: "sam/ever-loop-backup", keys: { [BACKUP_KEY]: "github_pat_backup", EVERLOOP_GITHUB_TOKEN: "github_pat_other", EVERLOOP_ODD: "with 'spaces' #1" }, files: { "youtube.json": { key: YOUTUBE.key, refresh: YOUTUBE.refresh, channel: YOUTUBE.channel }, "media.json": { google: { key: MEDIA.google.key }, elevenlabs: { key: MEDIA.elevenlabs.key } }, "voices.json": { key: "very-secret-2" } } }, null), null).files), ["youtube.json", "media.json", "voices.json"]);
   // A name in the code that is in neither list is something new that was forgotten.
   const source = ["src", "office/server"].flatMap((dir) => readdirSync(join(import.meta.dirname, "..", dir), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts")).map((f) => readFileSync(join(import.meta.dirname, "..", dir, f), "utf8"))).join("\n");
   const names = [...source.matchAll(/(?:p|paths)\.state, "([\w.-]+)"/g)].map((m) => m[1]!);
-  const known = ["topics", "skills.json", "active-topic", "posts", "queue", "gpu-use.json", "media.json", "media-use.json", "media-try.jpg", "phone", "voices", "voices.json", "restoring", "state"];
+  const known = ["topics", "skills.json", "active-topic", "posts", "queue", "gpu-use.json", "media.json", "media-use.json", "media-try.jpg", "voice-samples", "phone", "voices", "voices.json", "restoring", "state"];
   assert.deepEqual([...new Set(names)].filter((n) => !known.includes(n)), [], "decide in src/backup/files.ts where it belongs");
 });
 

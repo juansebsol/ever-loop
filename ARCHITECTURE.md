@@ -26,6 +26,7 @@ flowchart LR
     GH[("GitHub results repository (optional)")]
     COLAB["Google Colab: GPU time of the owner's plan (optional)"]
     MEDIA["Google AI Studio: clips, pictures and music (optional)"]
+    XI["ElevenLabs: voices for a narrator (optional)"]
     YT["YouTube: the owner's channel (optional)"]
     GPU["GPU providers: Modal, Salad, home RTX 3070 (disabled)"]
   end
@@ -39,7 +40,7 @@ flowchart LR
   SES -- "git proxy, token never enters the sandbox" --> GH
   SES -- "MCP, the sign-in stays in a vault" --> COLAB
   CLI -- "plan, machines, limit" --> COLAB
-  SES -- "tools/media.py, the key stays in a vault" --> MEDIA
+  SES -- "tools/media.py, the keys stay in a vault" --> MEDIA & XI
   CLI -- "a video, after the owner's yes" --> YT
   CLI -- "steer, sync, report, ideas" --> MEM
   CLI --> LOCAL
@@ -52,7 +53,7 @@ flowchart LR
 |---|---|---|
 | **Your Mac** | `everloop` CLI: validates config, provisions resources, starts and watches sessions, enforces budget preflight, downloads outputs, mirrors memory, renders reports. The offline demo and all tests. | Node 24+, Python 3.10+ for the demo. Nothing runs in the background. |
 | **Anthropic** | The agents (Opus 5.6 and Sonnet 5.6), the sandbox container where their tools run (bash, files, web), the memory store, uploaded files, the session event log, scheduled deployments, budget enforcement. | An API credential; Managed Agents beta access. |
-| **External** | The web (allowlisted hosts only for research, any for builds). Optional: one GitHub repository for results (fine-grained token, that repository only), Vercel for previews of websites, Google Colab for GPU time, Google AI Studio for clips and pictures, and your YouTube channel. Later: GPU providers and the home RTX 3070 worker, each behind its own spend cap. | Nothing until you enable it. |
+| **External** | The web (allowlisted hosts only for research, any for builds). Optional: one GitHub repository for results (fine-grained token, that repository only), Vercel for previews of websites, Google Colab for GPU time, Google AI Studio for clips and pictures, ElevenLabs for voices, and your YouTube channel. Later: GPU providers and the home RTX 3070 worker, each behind its own spend cap. | Nothing until you enable it. |
 
 There is no EverLoop server, no daemon, no local cron, no webhook endpoint
 and no database. State lives in three places: your config files (git), the
@@ -214,7 +215,8 @@ Layered, from hardest to softest (details in
   Colab alone. The machines there can open any website and hold no credentials.
 - With Google AI Studio connected, its key lies in a vault too. The sandbox has a stand-in for it, and the
   platform puts the key into requests to that one host, only into their headers. Text on a website could make
-  an agent use it for something else, up to the monthly cap you set at Google, but not read it.
+  an agent use it for something else, up to the monthly cap you set at Google, but not read it. The same
+  holds for a key from ElevenLabs, up to the credit limit you gave it there.
 - The experiment harness under `research/` is trusted, reviewed code.
   Agent-written strategies go in its `experimental/` package and are never
   promoted or run on your PC without review.
@@ -241,7 +243,8 @@ src/
   github.ts                      read-only check of the results repository
   google.ts                      a sign-in at Google with a key of the owner's own
   posts/                         videos for the owner's YouTube channel: handing in, planning, uploading
-  media/                         clips, pictures and music: offers and prices, the key, what was used
+  media/                         clips, pictures, music and voices: offers and prices, the keys, what was used
+  elevenlabs.ts                  every call to ElevenLabs, for a narrator and for calls in the office
   backup/                        backups on GitHub, the key file, going back, starting fresh
   colab/                         GPU time from the owner's Google plan: plans, sign-in, machines
   config/                        lab.yaml + everloop.yaml schema, loading, cron math
@@ -253,7 +256,7 @@ src/
   providers/                     GPU provider interface, catalog, local simulation,
                                  trusted benchmark registry
   reports/                       topic report and session brief
-tools/media.py                   the program with which agents make clips, pictures and music
+tools/media.py                   the program with which agents make clips, pictures, music and voices
 office/                          the building in 3D in a browser
 prompts/                         instructions per role, session protocols, kickoff messages
 skills/<skill>/SKILL.md          know-how for single agents, copied from others (catalog.yaml: from whom)

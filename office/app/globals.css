@@ -5161,6 +5161,66 @@ fieldset legend {
   font-weight: 560;
 }
 
+/* The voice belongs to the narrator above it. */
+.speaks {
+  display: grid;
+  gap: 9px;
+}
+
+.speaks .voice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px 13px 44px;
+  background: var(--fill-more);
+}
+
+.speaks .voice + label {
+  margin-top: 1px;
+}
+
+.speaks .voice > span {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.speaks .voice > span svg {
+  position: absolute;
+  top: 50%;
+  right: 11px;
+  translate: 0 -50%;
+  color: var(--soft);
+  pointer-events: none;
+}
+
+.speaks .facts {
+  font-size: 14px;
+}
+
+.speaks select {
+  width: 100%;
+  padding: 8px 34px 8px 12px;
+  appearance: none;
+  border: 0;
+  border-radius: 10px;
+  background: var(--field);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--soft) 55%, transparent);
+  color: var(--ink);
+  font: inherit;
+  text-overflow: ellipsis;
+}
+
+.speaks :is(option, optgroup) {
+  background: var(--screen, Canvas);
+  color: CanvasText;
+}
+
+.speaks .plain[data-on="true"] {
+  background: var(--ink);
+  color: var(--space);
+}
+
 /* How the building, the team and the board can look. */
 .designs {
   display: grid;

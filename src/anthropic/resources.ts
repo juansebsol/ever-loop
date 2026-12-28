@@ -6,6 +6,7 @@ import { GPU_KEY, MEDIA_KEY } from "../budget/ledger.ts";
 import { usdToCents } from "../budget/policy.ts";
 import { COLAB_MCP } from "../colab/google.ts";
 import { offerOf, SERVICE_TEXT, type MediaChoice, type OfferId } from "../media/offers.ts";
+import { ELEVENLABS, type Speaks, type Voice } from "../media/voices.ts";
 
 /**
  * Pure functions that translate a topic's configuration into Managed Agents
@@ -117,6 +118,15 @@ export function mediaOf(c: ProjectConfig, id: string): MediaChoice | null {
 /** Everything the team uses for that. */
 export const mediaOffers = (c: ProjectConfig): OfferId[] => teamIds(c).flatMap((id) => Object.values(mediaOf(c, id) ?? {}));
 
+/** Who speaks in the videos of this job. Null: nothing was said about it, or nobody here makes any. */
+export const speaksIn = (c: ProjectConfig): Speaks | null => (mediaOffers(c).length ? (c.build?.speaks ?? null) : null);
+
+/** The voice that reads the script, if there is a narrator. */
+export function narratorOf(c: ProjectConfig): Voice | null {
+  const speaks = speaksIn(c);
+  return speaks === "clips" ? null : speaks;
+}
+
 /** The skills of somebody, by their ids. */
 export function skillsOf(c: ProjectConfig, id: string): string[] {
   return (id === MANAGER ? c.team.manager.skills : member(c, id).skills) ?? [];
@@ -194,7 +204,7 @@ export function buildEnvironmentParams(c: ProjectConfig): EnvironmentCreate {
           : {
               type: "limited",
               // Files go directly between the sandbox and a GPU machine, and from the services for media.
-              allowed_hosts: [...env.allowed_hosts, ...(c.compute.colab ? COLAB_HOSTS : []), ...(mediaOffers(c).length ? c.media_services.flatMap((s) => SERVICE_TEXT[s].hosts) : [])],
+              allowed_hosts: [...env.allowed_hosts, ...(c.compute.colab ? COLAB_HOSTS : []), ...(mediaOffers(c).length ? c.media_services.flatMap((s) => SERVICE_TEXT[s].hosts) : []), ...(narratorOf(c)?.service === "elevenlabs" ? ELEVENLABS.hosts : [])],
               allow_package_managers: env.allow_package_managers,
               allow_mcp_servers: c.compute.colab,
             },

@@ -10,6 +10,7 @@ import { buildingStatus, phoneMoney } from "../../src/building.ts";
 import { loadProject } from "../../src/config/load.ts";
 import { paths } from "../../src/paths.ts";
 import { extendDirection, readDirection, setActiveTopic } from "../../src/topics.ts";
+import { fakeElevenLabs } from "../../tests/fake-elevenlabs.ts";
 import { fakeClient, fakeSession } from "../../tests/fake-client.ts";
 import { copyWorkspace, tempDir } from "../../tests/helpers.ts";
 import type { Action } from "../server/actions.ts";
@@ -24,38 +25,6 @@ const now = () => new Date().toISOString();
 const said = (text: string) => [{ type: "text", text }];
 const MANAGER = "everloop-video-upscaling-manager";
 const DEVELOPER = "everloop-video-upscaling-developer";
-
-/** Stands in for ElevenLabs. */
-function fakeVoices() {
-  const calls: string[] = [];
-  const o = { credits: true, key: "xi_good_key_123" };
-  const fetcher = (async (url: string | URL, init: RequestInit = {}) => {
-    const { host, pathname } = new URL(url);
-    if (host !== "api.elevenlabs.io") return new Response("", { status: 404 });
-    calls.push(`${init.method ?? "GET"} ${pathname}`);
-    const wrong = (status: number, code: string) => Response.json({ detail: { type: "error", code, message: "No." } }, { status });
-    if (new Headers(init.headers).get("xi-api-key") !== o.key) return wrong(401, "invalid_api_key");
-    if (pathname === "/v2/voices") {
-      return Response.json({
-        voices: [
-          { voice_id: "mine", name: "My own", category: "cloned", labels: {} },
-          { voice_id: "v1", name: "Ada - Calm", category: "premade", labels: { gender: "female", accent: "american" } },
-          { voice_id: "v2", name: "Ben - Deep", category: "premade", labels: { gender: "male", accent: "british" } },
-          { voice_id: "v3", name: "Cleo - Bright", category: "premade", labels: { gender: "female", accent: "irish" } },
-          { voice_id: "v4", name: "Dan - Warm", category: "premade", labels: { gender: "male", accent: "american" } },
-          { voice_id: "v5", name: "Eli - Dry", category: "premade", labels: { gender: "male", accent: "american" } },
-        ],
-        has_more: false,
-      });
-    }
-    if (pathname === "/v1/user/subscription") return Response.json({ tier: "creator", character_count: 41_000, character_limit: 100_000, next_character_count_reset_unix: 1_798_761_600 });
-    if (!o.credits) return wrong(402, "insufficient_credits");
-    if (pathname.startsWith("/v1/text-to-speech/")) return new Response("mp3");
-    if (pathname === "/v1/speech-to-text") return Response.json({ text: " How far are you? ", language_code: "en" });
-    return wrong(404, "not_found");
-  }) as typeof fetch;
-  return Object.assign(o, { calls, fetcher });
-}
 
 /** An office with a session on the research floor: the manager gave the developer a task. The limits are $10 a session and $10 a day. */
 async function office(t: TestContext, status: "running" | "idle" = "idle") {
@@ -79,7 +48,7 @@ async function office(t: TestContext, status: "running" | "idle" = "idle") {
     { id: "r", type: "agent.tool_use", name: "write", input: { file_path: "/workspace/probe.py", content: "print('probe')" }, processed_at: now() },
     { id: "s", type: "agent.tool_result", tool_use_id: "r", content: said("ok"), is_error: false },
   ]);
-  const v = fakeVoices();
+  const v = fakeElevenLabs();
   const o = new Office({ client: f.client, paths: p, command: async () => {}, openPath: () => {}, fetcher: v.fetcher });
   const server = createServer();
   const port = () => (server.address() as AddressInfo).port;

@@ -115,12 +115,13 @@ export function putBack(p: Paths, s: Secrets): string[] {
   return skipped;
 }
 
-/** Without a key file, the service for clips and pictures starts from the beginning: what is known about it belongs to a key. */
+/** Without a key file, the services for clips, pictures and voices start from the beginning: what is known about them belongs to a key. */
 export function dropKeyless(p: Paths): void {
   const file = join(p.state, "media.json");
   if (!existsSync(file)) return;
-  const { google, ...rest } = JSON.parse(readFileSync(file, "utf8")) as { google?: { key?: string } };
-  if (google && !google.key) writeFileSync(file, JSON.stringify(rest, null, 2) + "\n", { mode: 0o600 });
+  const { google, elevenlabs, ...rest } = JSON.parse(readFileSync(file, "utf8")) as Record<"google" | "elevenlabs", { key?: string } | undefined>;
+  const kept = { ...(google?.key ? { google } : {}), ...(elevenlabs?.key ? { elevenlabs } : {}), ...rest };
+  if ((google && !google.key) || (elevenlabs && !elevenlabs.key)) writeFileSync(file, JSON.stringify(kept, null, 2) + "\n", { mode: 0o600 });
 }
 
 /** Forget all of them on this computer. */

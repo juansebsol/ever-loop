@@ -7,7 +7,7 @@ import { looksSchema } from "../../src/backup/backup.ts";
 import { choosePlan, chooseFloors, saveKey } from "../../src/colab/connection.ts";
 import { stopAll } from "../../src/colab/machines.ts";
 import { PLAN_IDS, type PlanId } from "../../src/colab/plans.ts";
-import { createBuild, filesDir, nameProblem } from "../../src/builds.ts";
+import { changeSpeaks, createBuild, filesDir, nameProblem } from "../../src/builds.ts";
 import { requireTopic, resultsToken } from "../../src/cli/commands.ts";
 import type { LoadedProject } from "../../src/config/load.ts";
 import { checkResultsRepository } from "../../src/github.ts";
@@ -15,13 +15,14 @@ import { DIRECTION_PATH } from "../../src/memory/layout.ts";
 import { projectStateDir } from "../../src/paths.ts";
 import { allowPhone } from "../../src/budget/phone.ts";
 import { changeLimits, closeFloorSafely, phoneMoney } from "../../src/building.ts";
-import { ABILITIES, EFFORT_LEVELS, mediaSchema, MODEL_IDS, skillId } from "../../src/config/schema.ts";
+import { ABILITIES, EFFORT_LEVELS, mediaSchema, MODEL_IDS, skillId, speaksSchema } from "../../src/config/schema.ts";
 import { addIdea, dropIdea, ideaMade } from "../../src/desk/ideas.ts";
 import { approvedText, listScripts, markScripts, readScript } from "../../src/desk/scripts.ts";
 import { addAgent, addFloor, changeAgent, changeFloor, hireType, openFloor, readFloor, removeAgent, TEAMS, type TeamKind } from "../../src/floors.ts";
 import { AGENT_TYPES } from "../../src/people.ts";
-import { connectMedia, disconnectMedia, limitMedia, useMediaKey } from "../../src/media/connection.ts";
+import { connectMedia, disconnectMedia, disconnectVoices, limitMedia, useMediaKey } from "../../src/media/connection.ts";
 import { chooseMediaPeople } from "../../src/media/people.ts";
+import { speaksText } from "../../src/media/voices.ts";
 import { addRule, ensureRules, listRules, removeRule } from "../../src/rules.ts";
 import { ROLES } from "../../src/anthropic/resources.ts";
 import { changeChannel, connect, saveKey as saveChannelKey } from "../../src/posts/channel.ts";
@@ -75,7 +76,8 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("change-agent"), floor: name, agent, ...describes, name: describes.name.optional(), model: thinks.model.optional(), effort: thinks.effort.optional(), media: mediaSchema.optional() }),
   z.object({ action: z.literal("dismiss"), floor: name, agent }),
   z.object({ action: z.literal("limits"), sessionUsd: z.number(), dailyUsd: z.number(), monthlyUsd: z.number() }),
-  z.object({ action: z.literal("new-build"), floor: name.optional(), name, goal: text(20_000).min(20, "please say a little more, in a sentence or two"), repository: z.string().optional(), askFirst: z.boolean(), /** The one it was made from. */ idea: z.string().optional() }),
+  z.object({ action: z.literal("new-build"), floor: name.optional(), name, goal: text(20_000).min(20, "please say a little more, in a sentence or two"), repository: z.string().optional(), askFirst: z.boolean(), speaks: speaksSchema.optional(), /** The one it was made from. */ idea: z.string().optional() }),
+  z.object({ action: z.literal("build-speaks"), build: name, speaks: speaksSchema }),
   z.object({ action: z.literal("update-team"), topic: name }),
   z.object({ action: z.literal("mark-idea"), id: z.string(), verdict: z.enum(["more", "no"]).nullable(), note }),
   z.object({ action: z.literal("idea-to-topic"), id: z.string() }),
@@ -118,6 +120,9 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("phone-pass"), floor: name, message: z.string(), session: z.string(), text: text(4000).min(1, "say what the manager should know") }),
   z.object({ action: z.literal("phone-money"), usd: z.number().min(0.5).max(20) }),
   z.object({ action: z.literal("voice-key"), key: text(200).min(8, "paste the key from ElevenLabs first").regex(/^[\w-]+$/, "that is not a key from ElevenLabs") }),
+  /** Without a key: the one for calls. */
+  z.object({ action: z.literal("narrator-connect"), key: text(200).regex(/^[\w-]{8,}$/, "that is not a key from ElevenLabs").optional() }),
+  z.object({ action: z.literal("narrator-disconnect") }),
   z.object({ action: z.literal("voice-forget") }),
   z.object({ action: z.literal("voice-free") }),
   z.object({ action: z.literal("voice-choose"), floor: name, who: text(80), voice: text(100) }),
@@ -198,10 +203,14 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
     case "new-build": {
       const problem = nameProblem(paths, a.name) ?? (a.repository ? await repositoryProblem(a.repository) : null);
       if (problem) throw new Error(problem);
-      createBuild(paths, { name: a.name, floor: a.floor, goal: a.goal, repository: a.repository || undefined, askFirst: a.askFirst });
+      createBuild(paths, { name: a.name, floor: a.floor, goal: a.goal, repository: a.repository || undefined, askFirst: a.askFirst, speaks: a.speaks });
       if (a.idea) ideaMade(paths, a.idea);
       return `${a.name} is saved. Nothing has started yet.`;
     }
+
+    case "build-speaks":
+      changeSpeaks(paths, requireTopic(a.build, paths), a.speaks);
+      return `${speaksText(a.speaks)}. That counts from the next time the team starts.`;
 
     case "add-floor": {
       const f = addFloor(paths, a.name, a.kind);
@@ -299,6 +308,14 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
 
     case "voice-key":
       return o.voices.connect(a.key);
+
+    case "narrator-connect":
+      await o.connectNarrator(a.key);
+      return "Connected. You choose a voice for each video.";
+
+    case "narrator-disconnect":
+      await disconnectVoices(o.colab);
+      return "Disconnected. The key is forgotten here for videos, and at Anthropic.";
 
     case "voice-forget":
       o.voices.disconnect();

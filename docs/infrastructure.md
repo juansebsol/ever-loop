@@ -142,7 +142,9 @@ The validation in step 3 is implemented and tested now
   is passed to the session's git proxy and never enters the sandbox. With a
   schedule, Anthropic stores it with the deployment.
 - Vercel (optional): a token for website previews, in `EVERLOOP_VERCEL_TOKEN`.
-- ElevenLabs (optional): a key for voices, in `.everloop/voices.json`.
+- ElevenLabs (optional): a key for calls, in `.everloop/voices.json`. For a narrator in videos it is also in
+  `.everloop/media.json` and in a vault of your Anthropic account, and the platform puts it only into requests to
+  `api.elevenlabs.io`.
 - EverLoop reads only `EVERLOOP_*` names from `.env`. A variable of the shell wins.
 - Google (optional): the key and the sign-in for Colab, in `.everloop/google.json` (git-ignored,
   readable only by you) and in a vault of your Anthropic account, which keeps the sign-in fresh.

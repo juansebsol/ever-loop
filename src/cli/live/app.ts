@@ -6,13 +6,13 @@ import { ACCOUNTS, hasAccount } from "../../accounts.ts";
 import { createClient, describeApiError, sessionUrl } from "../../anthropic/client.ts";
 import { automaticState, planSchedule } from "../../anthropic/deployments.ts";
 import { staleResources } from "../../anthropic/provision.ts";
-import { agentIds, displayName, mediaOffers, ROLES, type Role } from "../../anthropic/resources.ts";
+import { agentIds, displayName, mediaOffers, narratorOf, ROLES, type Role } from "../../anthropic/resources.ts";
 import { Seats } from "../../anthropic/seats.ts";
 import { changesSince, changeText } from "../../anthropic/changes.ts";
 import { answerBuild, canContinue, continueSession, downloadOutputs, isActive, messageSession, raiseCap, startSession, stopSession, wrapUpRunning, WRAP_UP_USD } from "../../anthropic/sessions.ts";
 import { CONTINUE_WITHIN_DAYS, listLabSessions, otherSpend, summarizeSpend, type SessionSpend } from "../../budget/ledger.ts";
 import { moneyLeft, readLimits, type MoneyLeft } from "../../building.ts";
-import { approvalOf, codePlace, createBuild, filesDir, filesProblem, nameProblem, pathFromInput } from "../../builds.ts";
+import { approvalOf, changeSpeaks, codePlace, createBuild, filesDir, filesProblem, nameProblem, pathFromInput } from "../../builds.ts";
 import { listBuilds, listProjects, listTopics, loadProject, readLab, type LoadedProject } from "../../config/load.ts";
 import { isNew, listFloors, managerName, type Floor } from "../../floors.ts";
 import { loadLedger } from "../../experiments/ledger.ts";
@@ -32,9 +32,11 @@ import { isReady } from "../../colab/connection.ts";
 import { SessionReader, watchMachines, worthWatching } from "../../colab/machines.ts";
 import { floorsMenu, limitsMenu, type Asking } from "./floors.ts";
 import { servicesOn } from "../../media/connection.ts";
+import { asksWhoSpeaks } from "../../media/people.ts";
 import { mediaUse, readMediaUse, worthReading } from "../../media/use.ts";
+import { alsoAt, speaksText } from "../../media/voices.ts";
 import { gpuMenu } from "./gpu.ts";
-import { askMediaUsd, mediaMenu } from "./media.ts";
+import { askMediaUsd, askSpeaks, mediaMenu } from "./media.ts";
 import { inMenu, MENUS, PLACES, type Command } from "./menu.ts";
 import type { Key, Terminal } from "./terminal.ts";
 import { clean, firstLine, fold, markdown, wrap } from "./text.ts";
@@ -47,7 +49,6 @@ import { clock, logLines, pageRoom, renderDetail, renderHome, renderPage, when, 
  */
 
 const SESSION_EVERY_MS = 3_000;
-const atGoogle = (usd?: number) => (usd ? `, and up to $${usd.toFixed(2)} at Google` : "");
 const BUDGET_EVERY_MS = 30_000;
 
 type Thread = Anthropic.Beta.Sessions.BetaManagedAgentsSessionThread;
@@ -633,7 +634,7 @@ export class LiveScreen {
     const { client, paths } = this.#o;
     if (worthReading(paths, this.#sessions)) await this.#send("Counting what was used", () => readMediaUse({ client, paths, sessions: this.#sessions }));
     this.#notice = null;
-    return askMediaUsd(this.#asking(), mediaUse(paths, this.#sessions, readLimits(paths).timeZone).left, suggested, offers);
+    return askMediaUsd(this.#asking(), mediaUse(paths, this.#sessions, readLimits(paths).timeZone).left, suggested, offers, narratorOf(project.config));
   }
 
   /** Last question before spending. Says so when it goes over today's limit. */
@@ -1365,7 +1366,9 @@ export class LiveScreen {
       { label: "Show me the plan first", hint: "The team plans, then stops until you say yes" },
     ]);
     if (way === null) return;
-    const r = createBuild(paths, { name, goal, floor: floor.id, files: files ? pathFromInput(files) : undefined, repository: repository || undefined, askFirst: way === 1 });
+    const speaks = asksWhoSpeaks(paths, floor) ? await askSpeaks(this.#askingAccounts(), undefined) : undefined;
+    if (speaks === null) return;
+    const r = createBuild(paths, { name, goal, floor: floor.id, files: files ? pathFromInput(files) : undefined, repository: repository || undefined, askFirst: way === 1, speaks });
     this.#levels.length = 1;
     this.#builds();
     const saved = `${name} is saved${r.files ? ` with ${r.files} attached file${r.files === 1 ? "" : "s"}` : ""}`;
@@ -1416,7 +1419,7 @@ export class LiveScreen {
     if (mediaUsd === null) return;
     const question = planning
       ? `Let the team plan ${name} for up to $${cap.toFixed(2)}? It builds nothing before you say yes to the plan.`
-      : `Let the team make ${name} from start to finish, for up to $${cap.toFixed(2)}${atGoogle(mediaUsd)}?`;
+      : `Let the team make ${name} from start to finish, for up to $${cap.toFixed(2)}${alsoAt(mediaUsd, narratorOf(project.config))}?`;
     const go = await this.#confirmSpend(project, question, "Yes, start", cap);
     if (!go) return;
     await this.#send("Starting the session", () => startSession({ client, paths, project, ...token, capUsd: cap, mediaUsd, ignoreDaily: go.ignoreDaily, fetcher: this.#o.fetcher }));
@@ -1459,9 +1462,19 @@ export class LiveScreen {
           ]
         : []),
       ...(sessions().length && project.config.work === "software" ? [entry("preview", "Puts what is finished so far on Vercel and opens it. Anyone with the link can see it. Free, also while the team works.", () => this.#preview(project))] : []),
+      ...(asksWhoSpeaks(this.#o.paths, project.floor) ? [{ id: "speaks", label: "Who speaks", hint: project.config.build?.speaks ? speaksText(project.config.build.speaks) : "The team decides", about: "A narrator, or the clips themselves. Counts from the next time the team starts.", run: () => this.#changeSpeaks(project) }] : []),
       { id: "add", label: "Add files for the team", about: "Opens a folder. Used from the next session on.", run: () => this.#addFiles(project) },
     ];
     this.#enter(name, entries, { detail: () => about });
+  }
+
+  async #changeSpeaks(project: LoadedProject): Promise<void> {
+    const { paths } = this.#o;
+    const speaks = await askSpeaks(this.#askingAccounts(), project.config.build?.speaks);
+    if (!speaks) return;
+    changeSpeaks(paths, project, speaks);
+    Object.assign(project, loadProject(paths, project.config.name)); // the menu is still about this one
+    this.#notice = { kind: "ok", text: `Saved: ${speaksText(speaks)}.` };
   }
 
   async #answer(project: LoadedProject, kind: "approve" | "change" | "more"): Promise<void> {
@@ -1486,10 +1499,11 @@ export class LiveScreen {
     if (usd === null) return;
     const mediaUsd = building ? await this.#askMedia(project, kind === "approve" ? 10 : 0) : undefined;
     if (mediaUsd === null) return;
+    const also = alsoAt(mediaUsd, building ? narratorOf(project.config) : null);
     const question =
       kind === "approve"
-        ? `Approve the plan and let the team build ${name} for up to $${usd.toFixed(2)}${atGoogle(mediaUsd)}?`
-        : `Let the team ${kind === "change" ? (approved ? "make these changes" : "change the plan") : approved ? "go on" : "go on planning"} for up to $${usd.toFixed(2)}${atGoogle(mediaUsd)}?`;
+        ? `Approve the plan and let the team build ${name} for up to $${usd.toFixed(2)}${also}?`
+        : `Let the team ${kind === "change" ? (approved ? "make these changes" : "change the plan") : approved ? "go on" : "go on planning"} for up to $${usd.toFixed(2)}${also}?`;
     const go = await this.#confirmSpend(project, question, kind === "approve" ? "Yes, build it" : "Yes, go on", usd);
     if (!go) return;
     await this.#send("Telling the team", () => answerBuild({ client, paths, project, kind, note: note || undefined, usd, mediaUsd, ...token, ignoreDaily: go.ignoreDaily, fetcher: this.#o.fetcher }));

@@ -6,7 +6,7 @@ import { isWriter } from "../desk/writer.ts";
 import { ROLE_PLURAL } from "../rules.ts";
 import { MACHINE_PREFIX } from "../colab/google.ts";
 import { CLIP_SECONDS, CLIPS_A_DAY, KIND_TEXT, KINDS, offerOf, priceText, SERVICE_TEXT, type MediaChoice, type MediaKind } from "../media/offers.ts";
-import { agentName, colabTools, displayName, jobWord, MANAGER, MEDIA_MOUNT, mediaOf, member, RESULTS_MOUNT, roleOf, skillsOf, teamIds, toolsOf, type Role } from "./resources.ts";
+import { agentName, colabTools, displayName, jobWord, MANAGER, MEDIA_MOUNT, mediaOf, member, RESULTS_MOUNT, roleOf, skillsOf, speaksIn, teamIds, toolsOf, type Role } from "./resources.ts";
 import { rosterNotes, teamTable, writersTable, type SkillTexts } from "./roster.ts";
 
 /**
@@ -280,7 +280,7 @@ export function renderInstructions(promptsDir: string, c: ProjectConfig, id: str
     Object.assign(vars, { protocol: part(`protocol-${c.work === "anything" ? "job" : c.mode}`), cost_rules: part("shared-cost"), money_rules: part("shared-money"), safety_rules: part("shared-safety") });
   }
   // The owner's text is added afterwards, so that nothing in it is taken for a placeholder.
-  return [renderTemplate(read(template), vars).trim(), ...mediaSection(c, id), ...gpuSection(c, id), ...videoSection(c, id), ...scriptSection(c, id), ...floorSections(c, id), ...skillSection(c, id, ctx.skills ?? {}), ...ownerRules(c, role, ctx.rules ?? {})].join("\n\n") + "\n";
+  return [renderTemplate(read(template), vars).trim(), ...mediaSection(c, id), ...speaksSection(c, id), ...gpuSection(c, id), ...videoSection(c, id), ...scriptSection(c, id), ...floorSections(c, id), ...skillSection(c, id, ctx.skills ?? {}), ...ownerRules(c, role, ctx.rules ?? {})].join("\n\n") + "\n";
 }
 
 export const MEDIA_HEADING = "AI clips, pictures and music";
@@ -348,6 +348,57 @@ What to know:
 - If the service refuses something, describe something else. Never try to get around its rules. No real people, no brands, and no characters that belong to others.
 - Your report says what it cost, which model made what, and what was thrown away. Whatever was made this way is AI-made, and whoever publishes it has to know.
 - The key is in no file and in no variable: what the sandbox has is a stand-in that works only for this service. Do not print it or send it anywhere.`,
+  ];
+}
+
+export const SPEAKS_HEADING = "Who speaks in the videos";
+
+/**
+ * A narrator, or the clips themselves. Which voice it is stands in the
+ * program's allowance and not here, so that another one needs no new team.
+ */
+function speaksSection(c: ProjectConfig, id: string): string[] {
+  const speaks = speaksIn(c);
+  if (!speaks) return [];
+  const makers = teamIds(c).filter((x) => mediaOf(c, x)).map((x) => displayName(c, x));
+  if (speaks === "clips") {
+    return [
+      `# ${SPEAKS_HEADING}
+
+The owner wants no narrator. The clips bring their own sound, and the people in them can speak.
+
+- \`say\` in a script is what somebody in that shot says, and most shots need no words at all. Two words take about a second, and a clip has at most ${CLIP_SECONDS.most} seconds, so keep it to one or two short sentences.
+- The description of a clip has the words in quotation marks, who says them, and how they sound. The service keeps no voice from one clip to the next. So what somebody says stays in one clip, and somebody who comes back is described with the same words every time.
+- A clip in which nobody speaks says "no dialogue". Music is added afterwards, so every description says "no music".
+- Keep the sound of the clips when they are cut together. Bring them to the same loudness, and let the sound of one shot run softly into the next.
+- Everything that is said gets captions.
+- Nobody on the team can hear a video. Check that every clip has sound with \`ffprobe\`, and say in the report which sentences the owner should listen to.`,
+    ];
+  }
+  const program = `python3 /mnt/session/uploads${MEDIA_MOUNT}`;
+  return [
+    `# ${SPEAKS_HEADING}
+
+The owner wants a narrator: one voice, which the owner chose, reads the script over every video of this ${jobWord(c)}. ${makers.join(" or ")} makes it with a program.
+
+- \`say\` in a script is what the narrator reads, word for word and nothing else. Write it for the ear: short sentences, and numbers, signs and abbreviations as they are spoken.
+- The voice is made first, from the finished script. Its length decides how long every shot is, so no clip is paid for that is too long or too short.
+- Nobody in the clips speaks. Every description of a clip says "no dialogue, no music". Quiet sound of the place can stay under the narrator.
+- The narrator is always easy to understand: music and other sounds are at least 15 dB quieter while they speak, and the finished video is at about -14 LUFS.
+- What the narrator says gets captions.
+- Nobody on the team can hear it. Compare the length with the script, look for long gaps with \`silencedetect\` in ffmpeg, and say in the report that the owner should listen to it once.
+- If the program has no voice for this session, make everything else, leave the time for it, and say so in the report. Never take another voice from somewhere else.${
+      mediaOf(c, id)
+        ? `
+
+You make the voice: \`${program} speak --out voice/03 "The words of this shot."\`
+
+- Make one file for each shot, so that a sentence can be made again without the rest. The program adds the ending to the name, and prints how long it is.
+- It knows the voice, so there is nothing to choose. It reads exactly what stands between the quotation marks, so no stage directions there.
+- \`--how "calm, a little amused"\` says how it is read, and \`--before "..."\` which sentence comes right before, so that it goes on naturally. Not every voice listens to both.
+- \`state/session-context.md\` in memory says what may be used for it, and \`left\` prints what is left. Two tries for a sentence are enough.`
+        : ""
+    }`,
   ];
 }
 

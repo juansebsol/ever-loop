@@ -2,10 +2,11 @@ import { runsPrograms } from "../../anthropic/resources.ts";
 import { describeApiError } from "../../anthropic/client.ts";
 import { readLimits } from "../../building.ts";
 import { changeAgent, readFloor } from "../../floors.ts";
-import { connectMedia, disconnectMedia, limitMedia, mediaStep, readMedia, servicesOn, useMediaKey, type MediaStep } from "../../media/connection.ts";
+import { connectMedia, connectVoices, disconnectMedia, disconnectVoices, limitMedia, listVoices, mediaStep, readMedia, servicesOn, useMediaKey, usualSpeaks, voicesOn, type MediaStep } from "../../media/connection.ts";
 import { CLIPS_A_DAY, KIND_TEXT, KINDS, MONTHLY, offerOf, offersFor, priceText, reach, SERVICE_TEXT, TRY_USD, type MediaChoice, type MediaKind } from "../../media/offers.ts";
 import { chooseMediaPeople, mediaPeople } from "../../media/people.ts";
 import { mediaUse, tryMedia } from "../../media/use.ts";
+import { ELEVENLABS, LETTERS_PER_START, sameVoice, SPEECH, type Speaks, type Voice } from "../../media/voices.ts";
 import type { AskingAccounts } from "./accounts.ts";
 import type { Entry } from "./app.ts";
 import type { Asking } from "./floors.ts";
@@ -29,13 +30,14 @@ function detail(s: Asking): Detail {
   const title = "Clips, pictures and music";
   const at = step(s);
   if (at === "ready") {
-    const { used, reserved, limit, byKind } = mediaUse(s.paths, s.sessions(), timeZone(s));
+    const { used, reserved, limit, byKind, letters } = mediaUse(s.paths, s.sessions(), timeZone(s));
     return {
       title,
       facts: `Made with ${GOOGLE}`,
       sections: [
         ["Used by the team", `${priceText(used)} of ${priceText(limit)} this month${reserved ? `. Sessions may still use ${priceText(reserved)}` : ""}`],
-        ["For", KINDS.map((k) => `${KIND_TEXT[k].title.toLowerCase()} ${priceText(byKind[k].usd)}`).join(", ")],
+        ["For", [...KINDS.map((k) => `${KIND_TEXT[k].title.toLowerCase()} ${priceText(byKind[k].usd)}`), `voices ${priceText(byKind.voice.usd)}`].join(", ")],
+        ...(voicesOn(s.paths).includes("elevenlabs") ? [[`At ${ELEVENLABS.title}`, `Narrators have read ${letters.toLocaleString("en-US")} letters this month, at most ${LETTERS_PER_START.toLocaleString("en-US")} each time a team starts. What really stops it is the limit of your key there.`] as [string, string]] : []),
         ["Good to know", `EverLoop counts this itself; ${GOOGLE} tells no app how many credits are left. What really stops it is the monthly spend cap you set there. A new account may make ${CLIPS_A_DAY} clips a day.`],
       ],
     };
@@ -62,6 +64,7 @@ function entries(s: AskingAccounts): Entry[] {
   return [
     { id: "limit", label: "At most in a month", hint: priceText(readMedia(s.paths).google!.limit!), run: () => askLimit(s) },
     { id: "people", label: "Who uses it", hint: on.map((x) => x.name).join(", ") || "Nobody", run: () => people(s) },
+    { id: "voices", label: "Voices for a narrator", hint: voicesOn(s.paths).map((v) => SPEECH[v].title).join(" and "), run: () => voices(s) },
     { id: "try", label: "Try whether it works", hint: priceText(TRY_USD), run: () => tryIt(s) },
     { id: "cap", label: `Open the spending page of ${GOOGLE}`, gap: true, run: () => s.open(capPage) },
     { id: "key", label: "Use another key", run: () => askKey(s) },
@@ -117,6 +120,49 @@ function people(s: Asking): void {
   });
 }
 
+/** Google's voices are always there. Those of ElevenLabs need a key of their own. */
+async function voices(s: AskingAccounts): Promise<void> {
+  if (voicesOn(s.paths).includes("elevenlabs")) {
+    if (!(await s.confirm(`Your team can use the voices of ${ELEVENLABS.title} and Google. Take those of ${ELEVENLABS.title} away?`, "Yes, disconnect it"))) return;
+    await s.send("Disconnecting", () => disconnectVoices(s.colab));
+    return s.done(`The key is forgotten here and at Anthropic. You can delete it at ${ELEVENLABS.title} too.`);
+  }
+  const at = await s.choose(`Google's voices are ready. Those of your ${ELEVENLABS.title} account can be there too. Its free plan does not allow commercial videos.`, [{ label: `Open ${ELEVENLABS.title}`, hint: "To make a key" }, { label: "Enter the key" }]);
+  if (at === null) return;
+  if (at === 0) return s.open(ELEVENLABS.keyPage);
+  const problem = async (key: string) => {
+    if (!key) return "paste the key first";
+    try {
+      await s.send("Trying the key", () => connectVoices(s.colab, key));
+      return null;
+    } catch (e) {
+      return describeApiError(e);
+    }
+  };
+  if ((await s.askKey(`Your key from ${ELEVENLABS.title}:`, `${ELEVENLABS.keySteps.slice(0, 2).join(" ")} It goes into a vault of your Anthropic account, where no agent sees it.`, problem)) === null) return;
+  s.done("Connected. You choose a voice for each video.");
+}
+
+/** Who speaks in the videos of a job. Null: cancelled. */
+export async function askSpeaks(s: Asking & { colab: AskingAccounts["colab"] }, now: Speaks | undefined): Promise<Speaks | null> {
+  const usual = now ?? usualSpeaks(s.paths);
+  const narrator = typeof usual === "object" ? usual : null;
+  const at = await s.choose(
+    "Who speaks in the video?",
+    [...(narrator ? [{ label: `A narrator: ${narrator.name}`, hint: `Reads the script over the video. ${SPEECH[narrator.service].title}` }] : []), { label: narrator ? "A narrator with another voice" : "A narrator", hint: "You choose the voice" }, { label: "The clips themselves", hint: "Speech and sounds that come with them. No narrator" }],
+    usual === "clips" ? 1 : 0,
+  );
+  if (at === null) return null;
+  const what = at + (narrator ? 0 : 1);
+  if (what === 0) return narrator;
+  if (what === 2) return "clips";
+  const { voices: list, problem } = await listVoices(s.colab);
+  const picked = await s.choose(`Which voice?${problem ? ` Only those of Google: ${problem}.` : ""}`, list.map((v) => ({ label: v.name, hint: `${v.about}${v.about ? ", " : ""}${SPEECH[v.service].title}` })), Math.max(0, list.findIndex((v) => narrator && sameVoice(v, narrator))));
+  if (picked === null) return null;
+  const { service, id, name } = list[picked]!;
+  return { service, id, name };
+}
+
 async function tryIt(s: AskingAccounts): Promise<void> {
   if (!(await s.confirm(`Let ${GOOGLE} make a small picture? It costs about ${priceText(TRY_USD)}.`, "Yes, try it"))) return;
   const file = await s.send("Making the picture. That takes up to a minute", () => tryMedia({ ...s.colab, sessions: s.sessions(), timeZone: timeZone(s) }));
@@ -159,9 +205,9 @@ export function personMedia(s: Asking, floorId: string, id: string): Entry[] {
 }
 
 /** Asked beside the cap of a session. Undefined: nobody on this team uses a service. Null: cancelled. */
-export async function askMediaUsd(s: Asking, left: number, suggested: number, offers: Parameters<typeof reach>[1]): Promise<number | null> {
+export async function askMediaUsd(s: Asking, left: number, suggested: number, offers: Parameters<typeof reach>[1], narrator: Voice | null): Promise<number | null> {
   const amounts = [5, 10, 20].filter((a) => a <= left);
-  const at = await s.choose(`And how much for clips, pictures and music, from your credits at ${GOOGLE}? Left this month: ${priceText(left)}`, [{ label: "Nothing", hint: "It works without them" }, ...amounts.map((a) => ({ label: `$${a}`, hint: reach(a, offers) })), ...(left >= 1 ? [{ label: "Another amount" }] : [])], amounts.indexOf(suggested) + 1);
+  const at = await s.choose(`And how much for clips, pictures and music, from your credits at ${GOOGLE}? Left this month: ${priceText(left)}`, [{ label: "Nothing", hint: narrator?.service === "google" ? "It works without them, and without the narrator" : "It works without them" }, ...amounts.map((a) => ({ label: `$${a}`, hint: reach(a, offers) })), ...(left >= 1 ? [{ label: "Another amount" }] : [])], amounts.indexOf(suggested) + 1);
   if (at === null || at === 0) return at;
   return amounts[at - 1] ?? s.askUsd("How much for clips, pictures and music?", { suggested: Math.floor(Math.min(left, suggested || 5)), max: Math.floor(left), amounts: [] });
 }
