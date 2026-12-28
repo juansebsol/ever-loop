@@ -1,7 +1,7 @@
 # Settings shared by the whole building: the money, the schedule and the
 # results repository. The teams are in floors/<floor>.yaml. Each topic in
 # topics/<name>/everloop.yaml only says what to research, and can override
-# any value here.
+# any value here. You can change the limits in the office, under "Spending".
 
 agent:
   web_research: true
@@ -11,9 +11,8 @@ agent:
 budget:
   session_usd: 20           # hard cap for one session, shared by the whole team
   daily_usd: 20             # at least session_usd, or no session can start
-  monthly_usd: 250
+  monthly_usd: 100
   gpu_monthly_usd: 10       # no paid GPU provider is enabled
-  anthropic_monthly_credits_usd: 500
 
 limits:                     # soft limits, stated to the manager
   max_experiments_per_session: 3
@@ -21,16 +20,14 @@ limits:                     # soft limits, stated to the manager
 
 schedule:
   enabled: false            # a schedule also needs `everloop schedule --apply`
-  timezone: America/Los_Angeles
-  # Weekdays at 06:00 is up to 23 runs in 31 days. At $20 a session that is
-  # $460, over monthly_usd, so choose fewer days (or a lower cap) before enabling.
-  cron: "0 6 * * 1-5"
+  timezone: UTC             # that of your computer, once the building is set up
+  # Mondays at 06:00. Every session may use its whole cap, and that has to fit
+  # into monthly_usd.
+  cron: "0 6 * * 1"
 
-# Where finished work is published. The access token goes in .env as
-# EVERLOOP_GITHUB_TOKEN, never in this file. Remove this block to keep results
-# in memory and session outputs only.
-results_repository:
-  url: https://github.com/juansebsol/ever-loop-results
+# Where finished work is published: results_repository, with its url. It is
+# filled in when you connect GitHub under "Accounts". Without it, results stay
+# in memory and in the files of each session.
 
 environment:
   networking: limited

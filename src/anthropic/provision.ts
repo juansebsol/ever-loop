@@ -275,8 +275,8 @@ export async function provision(opts: ProvisionOptions): Promise<{ state: Projec
       step({ resource: id, action: "update", id: current.id });
       return current;
     }
-    const agent = await client.beta.agents.update(current.id, {
-      version: current.version,
+    const change = (version: number) => client.beta.agents.update(current.id, {
+      version,
       name: params.name,
       description: params.description ?? null,
       model: params.model,
@@ -286,6 +286,12 @@ export async function provision(opts: ProvisionOptions): Promise<{ state: Projec
       skills: params.skills ?? [],
       ...(params.multiagent ? { multiagent: params.multiagent } : {}),
       metadata: params.metadata ?? {},
+    });
+    const agent = await change(current.version).catch(async (e: unknown) => {
+      // After an older backup was brought back, the account can be further than the version that is known here.
+      const now = await client.beta.agents.retrieve(current.id).catch(() => null);
+      if (!now || now.version === current.version) throw e;
+      return change(now.version);
     });
     state.pushed[id] = fp;
     step({ resource: id, action: "update", id: agent.id, detail: `now version ${agent.version}` });

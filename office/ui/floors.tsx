@@ -1,9 +1,9 @@
-import { BookMarked, Building2, CircleDollarSign, DoorClosed, Phone, Plus, SlidersHorizontal, Tags } from "lucide-react";
+import { BookMarked, Building2, CircleDollarSign, Clapperboard, DoorClosed, FlaskConical, History, KeyRound, PanelsTopLeft, Phone, Plus, SlidersHorizontal, Tags, UserRoundPlus, type LucideIcon } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { EFFORT_NOTES, MODEL_NOTES, MODEL_PRICES, modelTitle } from "../../src/anthropic/pricing.ts";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
-import { SCRIPT_WRITER } from "../../src/desk/writer.ts";
 import type { TeamKind } from "../../src/floors.ts";
+import { sameType, typesFor, type AgentType, type AgentTypeId } from "../../src/people.ts";
 import type { Action } from "../server/actions.ts";
 import type { Ability, AgentInfo, BuildingInfo, FloorInfo, OfficeState, Role } from "../server/types.ts";
 import { calledOn } from "../world/look.ts";
@@ -19,7 +19,6 @@ import { Choices, Confirm, dollars, Field, LEAST, SendButton, TextField } from "
 type Hire = Extract<Action, { action: "hire" }>;
 type Model = Hire["model"];
 type Effort = Hire["effort"];
-type ReadyMade = NonNullable<Hire["like"]>;
 
 /** Best first. */
 const MODELS = Object.keys(MODEL_NOTES) as Model[];
@@ -195,39 +194,77 @@ export function BuildingSide({ building: b, header, on }: { building: BuildingIn
   );
 }
 
-export function AddFloor({ team = "marketing" }: { team?: TeamKind }) {
-  const { stage, act, visit } = useOffice();
+const aboutTeam = (t: { about: string; agents: string[] }) => `${t.about}${t.agents.length ? `. With ${t.agents.join(", ")}` : ""}`;
+
+export const FIRST_FLOOR = "Choose your first floor";
+const TEAM_ICONS: Record<TeamKind, LucideIcon> = { software: PanelsTopLeft, research: FlaskConical, production: Clapperboard, custom: UserRoundPlus };
+
+/** A new building has a manager and nothing else. One click furnishes it. */
+function FirstFloor() {
+  const { stage, state, act, visit, open, go } = useOffice();
   const teams = useLoaded(() => readList("teams"), "teams");
-  const [name, setName] = useState("");
-  const [kind, setKind] = useState(team);
-  const missing = name.trim().length < 2 ? "Give it a name first" : null;
+  const begin = async (kind: TeamKind, title: string) => {
+    const before = new Set(stage.storeys.map((f) => f.id));
+    if (!(await act({ action: "add-floor", name: kind === "custom" ? "First floor" : title, kind }))) return;
+    visit((stage.storeys.find((f) => !before.has(f.id)) ?? stage.storeys[0]!).id);
+    if (kind !== "custom") return;
+    // After each one, the owner is back at the team and can add the next.
+    open({ at: "team" });
+    go({ at: "hire" });
+  };
   return (
-    <Loaded from={teams}>
-      {(list) => (
-        <form
-          className="form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (missing) return;
-            const before = new Set(stage.storeys.map((f) => f.id));
-            void act({ action: "add-floor", name, kind }).then((ok) => {
-              const added = ok && stage.storeys.find((f) => !before.has(f.id));
-              if (added) visit(added.id);
-            });
-          }}
-        >
-          <TextField label="What is the new floor called?" placeholder="Marketing" value={name} onChange={setName} />
-          <Choices label="Which team should start there?" value={kind} onChange={setKind} options={list.map((t) => ({ value: t.kind, label: t.title, about: `${t.about}${t.agents.length ? `. With ${t.agents.join(", ")}` : ""}` }))} />
-          <p>You can add, change and remove agents at any time. A floor costs nothing until its team works.</p>
-          <SendButton label="Add the floor" missing={missing} />
-        </form>
-      )}
-    </Loaded>
+    <>
+      <p>Your manager is here already. Who should work with them? You can change everything later.</p>
+      <Loaded from={teams}>{(list) => <Menu entries={list.map((t) => ({ label: t.title, about: aboutTeam(t), icon: TEAM_ICONS[t.kind], onChoose: () => void begin(t.kind, t.title) }))} />}</Loaded>
+      <Menu
+        entries={[
+          !state.building?.works && { label: "Connect Anthropic", about: "It runs your team", icon: KeyRound, onChoose: () => go({ at: "account", of: "anthropic" }) },
+          { label: "Bring back a backup", about: "If you used EverLoop before", icon: History, onChoose: () => go({ at: "restore" }) },
+        ]}
+      />
+    </>
   );
 }
 
-// ---------------------------------------------------------------------------
-// Money
+export function AddFloor({ team }: { team?: TeamKind }) {
+  return useOffice().state.building?.fresh ? <FirstFloor /> : <OneMore team={team} />;
+}
+
+function OneMore({ team }: { team?: TeamKind }) {
+  const { stage, act, visit } = useOffice();
+  const teams = useLoaded(() => readList("teams"), "teams");
+  const [name, setName] = useState<string | null>(null);
+  const [chosen, setKind] = useState(team);
+  return (
+    <Loaded from={teams}>
+      {(list) => {
+        const kind = list.find((t) => t.kind === chosen) ?? list[0]!;
+        // Until somebody types one, the name goes with the team.
+        const called = name ?? (kind.agents.length ? kind.title : "");
+        const missing = called.trim().length < 2 ? "Give it a name first" : null;
+        return (
+          <form
+            className="form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (missing) return;
+              const before = new Set(stage.storeys.map((f) => f.id));
+              void act({ action: "add-floor", name: called, kind: kind.kind }).then((ok) => {
+                const added = ok && stage.storeys.find((f) => !before.has(f.id));
+                if (added) visit(added.id);
+              });
+            }}
+          >
+            <Choices label="Which team should start there?" value={kind.kind} onChange={setKind} options={list.map((t) => ({ value: t.kind, label: t.title, about: aboutTeam(t) }))} />
+            <TextField label="What is the new floor called?" value={called} onChange={setName} />
+            <p>You can add, change and remove agents at any time. A floor costs nothing until its team works.</p>
+            <SendButton label="Add the floor" missing={missing} />
+          </form>
+        );
+      }}
+    </Loaded>
+  );
+}
 
 const amount = (text: string) => dollars(text, 100_000);
 
@@ -444,56 +481,81 @@ function CanField({ value, onChange }: { value: Ability[]; onChange(can: Ability
 
 const JOB_HINT = "What it is good at, what it must watch out for, what it never does. A few sentences are enough.";
 
-/** Offered where somebody like that is missing. The owner can change every word before saving. */
-const READY = {
-  script: SCRIPT_WRITER,
-  social: {
-    name: "Social media manager",
-    job: "Looks after the YouTube channel. Writes a title that says what the video shows, a short description, and a note for the owner. Checks every video before handing it in: nothing is cut off, picture and sound fit together, and the license of music, clips and voices allows it. Sends back what looks mass-produced or promises what it does not show.",
-    can: ["web", "files", "programs"] as Ability[],
-  },
-};
+/** Somebody new: one of the types, which come with everything, or one the owner describes. */
+export function HireAgent({ floor, as }: { floor: FloorInfo; as?: AgentTypeId }) {
+  const types = typesFor(floor);
+  const [kind, setKind] = useState<AgentTypeId | "custom">(as ?? types[0]!.id);
+  const type = types.find((t) => t.id === kind);
+  return (
+    <>
+      {!as && (
+        <div className="form">
+          <Choices
+            label={`Who is needed on ${floor.name}?`}
+            value={kind}
+            onChange={setKind}
+            options={[...types.map((t) => ({ value: t.id, label: t.name, about: t.about })), { value: "custom", label: "Custom", about: "You describe the job" }]}
+          />
+        </div>
+      )}
+      {type ? <HireType key={type.id} floor={floor} type={type} /> : <HireOwn floor={floor} />}
+    </>
+  );
+}
 
-/** Somebody new. */
-export function HireAgent({ floor, as }: { floor: FloorInfo; as?: keyof typeof READY }) {
-  const ready = as && READY[as];
+function HireType({ floor, type }: { floor: FloorInfo; type: AgentType }) {
   const { act } = useOffice();
-  const [like, setLike] = useState<ReadyMade | "own">("own");
-  const [name, setName] = useState(ready?.name ?? "");
-  const [job, setJob] = useState(ready?.job ?? "");
-  const [can, setCan] = useState<Ability[]>(ready?.can ?? ["web", "files"]);
-  const [model, setModel] = useState<Model>("claude-sonnet-5-6");
-  const [effort, setEffort] = useState<Effort>("medium");
-  const [count, setCount] = useState(1);
-  const [skills, setSkills] = useState<string[]>([]);
-  const own = like === "own";
-  const missing = !name.trim() ? "Give it a name first" : own && job.trim().length < 10 ? "Describe its job first" : null;
-  const choose = (next: ReadyMade | "own") => {
-    // A name that nobody typed goes with the job.
-    if (!name || name.toLowerCase() === like) setName(next === "own" ? "" : next.charAt(0).toUpperCase() + next.slice(1));
-    setLike(next);
-  };
+  const here = sameType(type, floor.agents);
+  const [model, setModel] = useState<Model>(type.model);
+  const [effort, setEffort] = useState<Effort>(type.effort);
   return (
     <form
       className="form"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!missing) void act({ action: "hire", floor: floor.id, name, model, effort, count, skills, ...(own ? { job, can } : { like, job: job.trim() || undefined }) });
+        void act({ action: "hire-type", floor: floor.id, type: type.id, ...(here ? {} : { model, effort }) }, "back");
       }}
     >
-      <Choices
-        label={`Who is needed on ${floor.name}?`}
-        value={like}
-        onChange={choose}
-        options={[
-          { value: "own", label: "Somebody new", about: "You describe the job" },
-          ...(["researcher", "designer", "developer", "tester"] as const).map((r) => ({ value: r, label: `A ${r}`, about: ROLE_JOBS[r] })),
-        ]}
-      />
-      <TextField label="Its name" placeholder="Fact checker" value={name} onChange={setName} />
-      <TextField label={own ? "What does it do?" : "Anything special about its job here?"} hint={own ? JOB_HINT : "Leave it empty if there is nothing to add."} long={ready ? 9 : own ? 5 : 3} value={job} onChange={setJob} />
-      {own && <CanField value={can} onChange={setCan} />}
-      <SkillsField value={skills} onChange={setSkills} role={own ? null : like} can={can} />
+      {here ? (
+        <p>
+          {here.count > 1 ? `${here.count} of them are` : "One is"} here already. One more works beside {here.count > 1 ? "them" : "it"}, with the same settings.
+        </p>
+      ) : (
+        <>
+          {type.job && <p>{type.job}</p>}
+          <ModelField value={model} onChange={setModel} />
+          <EffortField value={effort} onChange={setEffort} />
+          <p>Its job and its skills can be changed on its page.</p>
+        </>
+      )}
+      {floor.atWork.length > 0 && <p>{LATER}</p>}
+      <SendButton label={here ? `Add one more ${type.name}` : `Add the ${type.name}`} missing={null} />
+    </form>
+  );
+}
+
+function HireOwn({ floor }: { floor: FloorInfo }) {
+  const { act } = useOffice();
+  const [name, setName] = useState("");
+  const [job, setJob] = useState("");
+  const [can, setCan] = useState<Ability[]>(["web", "files"]);
+  const [model, setModel] = useState<Model>("claude-sonnet-5-6");
+  const [effort, setEffort] = useState<Effort>("medium");
+  const [count, setCount] = useState(1);
+  const [skills, setSkills] = useState<string[]>([]);
+  const missing = !name.trim() ? "Give it a name first" : job.trim().length < 10 ? "Describe its job first" : null;
+  return (
+    <form
+      className="form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!missing) void act({ action: "hire", floor: floor.id, name, job, can, model, effort, count, skills }, "back");
+      }}
+    >
+      <TextField label="Its name" value={name} onChange={setName} />
+      <TextField label="What does it do?" hint={JOB_HINT} long={5} value={job} onChange={setJob} />
+      <CanField value={can} onChange={setCan} />
+      <SkillsField value={skills} onChange={setSkills} role={null} can={can} />
       <ModelField value={model} onChange={setModel} />
       <EffortField value={effort} onChange={setEffort} />
       <CountField value={count} onChange={setCount} />

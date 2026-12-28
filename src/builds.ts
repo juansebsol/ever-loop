@@ -7,7 +7,7 @@ import { FILES_DIR, FILES_EXCLUDES, isExcluded, listFiles } from "./anthropic/at
 import { listProjects, parseProjectConfig, type LoadedProject } from "./config/load.ts";
 import type { ProjectConfig } from "./config/schema.ts";
 import { localDate } from "./budget/ledger.ts";
-import { readFloor, starterFloor } from "./floors.ts";
+import { changeFloor, isNew, listFloors, readFloor } from "./floors.ts";
 import type { Finding } from "./budget/policy.ts";
 import type { MemoryBackend } from "./memory/backend.ts";
 import { APPROVAL_PATH, LEFT_TO_TEAM, NOT_APPROVED, PLAN_PATH } from "./memory/layout.ts";
@@ -109,7 +109,7 @@ function addFiles(source: string, buildDir: string): number {
 
 export interface NewBuild {
   name: string;
-  /** Who does it. Default: the starter floor for websites and apps. */
+  /** Who does it. Default: the first floor that takes such work. */
   floor?: string;
   title?: string;
   /** What to build, for whom, and what it must do. */
@@ -139,7 +139,8 @@ export function nameProblem(p: Paths, name: string): string | null {
 export function createBuild(p: Paths, b: NewBuild, now = new Date()): { dir: string; findings: Finding[]; files: number } {
   const problem = nameProblem(p, b.name) ?? (b.files ? filesProblem(b.files) : null);
   if (problem) throw new TopicError(problem);
-  const floor = readFloor(p, b.floor ?? starterFloor("build"));
+  const floor = b.floor ? readFloor(p, b.floor) : listFloors(p).find((f) => f.work !== "research");
+  if (!floor) throw new TopicError("no floor takes such work yet. Add one first");
   if (floor.closed) throw new TopicError(`the floor ${floor.name} is closed. Open it again, or give this to another floor`);
   if (floor.work === "research") throw new TopicError(`${floor.name} works on research topics. Give this to another floor`);
   const what = floor.work === "anything" ? "job" : "build";
@@ -172,6 +173,7 @@ environment:
   const file = join(dir, CONFIG_FILE);
   // Validate before writing, so a too short description leaves nothing behind.
   const { findings } = parseProjectConfig(p, text, file);
+  if (isNew(p)) changeFloor(p, floor.id, {}); // the first floor is kept once it has work
   mkdirSync(dirname(file), { recursive: true });
   const files = b.files ? addFiles(b.files, dir) : 0;
   writeFileSync(file, text);

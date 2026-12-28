@@ -1,6 +1,7 @@
 import { BookOpen, CalendarDays, Clapperboard, ClipboardList, Cpu, DollarSign, FlaskConical, Hammer, LayoutGrid, Lightbulb, ListChecks, Phone as Handset, Pin, ScrollText, SlidersHorizontal, Users, X, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as Pressed, type PointerEvent as Pointed, type RefObject } from "react";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
+import { agentType, type AgentTypeId } from "../../src/people.ts";
 import type { FloorInfo } from "../server/types.ts";
 import { APPS, isIdle, MOST, pinAt, readPins, startPins, unpin, waitingElsewhere, type AppId } from "../world/apps.ts";
 import { TEAM } from "../world/places.ts";
@@ -386,27 +387,27 @@ export function Idle({ app }: { app: AppId }) {
   const { floor, state, visit, open, go } = useOffice();
   if (!floor) return null;
   const Icon = iconOf(app, floor);
-  const other = state.building?.floors.find((f) => !f.closed && !isIdle(app, f));
-  const there = other ? `the ${other.name} floor` : "a floor of their own";
+  const hire = (as: AgentTypeId) => ({ label: `Add a ${agentType(as).name}`, act: () => go({ at: "hire", as }) });
+  /** Research has a floor of its own, so some work is only on another one. */
+  const elsewhere = (team: "software" | "production" | "research") => {
+    const other = state.building?.floors.find((f) => !f.closed && !isIdle(app, f));
+    if (!other) return { label: `Add a ${{ software: "Websites", production: "Production", research: "Research" }[team]} floor`, act: () => go({ at: "add-floor", team }) };
+    return {
+      label: `Go to ${other.name}`,
+      act: () => {
+        visit(other.id);
+        open(VIEWS[app]);
+      },
+    };
+  };
   const { text, label, act } =
-    app === "scripts" && floor.work !== "research"
-      ? { text: "Nobody here writes scripts. With a Script Writer in the team, they appear here for you to read before anything is made.", label: "Add a Script Writer", act: () => go({ at: "hire", as: "script" }) }
-      : {
-          text:
-            app === "research"
-              ? `Nobody here does research. Topics and experiments belong to ${there}, with a team for it.`
-              : app === "scripts"
-                ? `This floor only does research. Scripts for videos belong to ${there}, with a team for it.`
-                : app === "posts"
-                  ? `Nobody here makes videos. ${other ? `They come from ${there}` : "With a Production team on a floor of its own, they appear here"}, and you check them before anything is posted.`
-                  : "This floor only does research. Builds are made on the other floors.",
-          label: other ? `Go to ${other.name}` : PLACES.floor.label,
-          act: () => {
-            if (!other) return go({ at: "add-floor", team: app === "scripts" || app === "posts" ? "production" : undefined });
-            visit(other.id);
-            open(VIEWS[app]);
-          },
-        };
+    app === "research"
+      ? { text: "Nobody here does research. Topics and experiments have a floor of their own, with a team for it.", ...elsewhere("research") }
+      : floor.work === "research"
+        ? { text: `This floor only does research. ${app === "work" ? "Builds are made" : app === "scripts" ? "Scripts are written" : "Videos are made"} on the other floors.`, ...elsewhere(app === "work" ? "software" : "production") }
+        : app === "scripts"
+          ? { text: "Nobody here writes scripts. With a Script Writer in the team, they appear here for you to read before anything is made.", ...hire("script-writer") }
+          : { text: "Nobody here looks after videos. With a Studio Manager in the team, finished videos appear here for you to check before anything is posted.", ...hire("studio-manager") };
   return (
     <div className="no-one">
       <span className="tile">

@@ -6,6 +6,7 @@ import { describeApiError } from "../../src/anthropic/client.ts";
 import { coverFile, readPost, videoFile } from "../../src/posts/posts.ts";
 import { tryFile } from "../../src/media/use.ts";
 import { act, actionSchema } from "./actions.ts";
+import { answerBackup } from "./backup.ts";
 import type { Office } from "./office.ts";
 import { NoMoney } from "./phone/phone.ts";
 import { readList, readPage } from "./reads.ts";
@@ -18,6 +19,8 @@ import type { PhoneReply } from "./types.ts";
  */
 
 const MAX_BODY = 100_000;
+/** A key file, in a request with its password. */
+const MAX_KEYS = 600_000;
 /** Two minutes of speech. */
 const MAX_SPEECH = 4_000_000;
 
@@ -95,6 +98,14 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
       if (!isOwnPage(req)) return send(res, 403, { error: "Only the office itself may do that" });
       return phone(req, res, url.pathname.slice("/api/phone/".length));
     }
+    if (req.method === "POST" && url.pathname.startsWith("/api/backup/")) {
+      if (!isOwnPage(req)) return send(res, 403, { error: "Only the office itself may do that" });
+      const what = url.pathname.slice("/api/backup/".length);
+      const asked = (await bytes(req, MAX_KEYS)).toString("utf8");
+      const run = () => answerBackup(office.backups, what, asked);
+      // Nothing else may change while the building does.
+      return send(res, 200, await (what === "restore" || what === "fresh" ? inTurn(() => withGoogle(run)) : run()));
+    }
     if (req.method === "POST" && url.pathname === "/api/post/add") {
       if (!isOwnPage(req)) return send(res, 403, { error: "Only the office itself may do that" });
       return send(res, 200, { id: (await office.posts.add(q.get("name") ?? "", req)).id });
@@ -165,7 +176,7 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
 }
 
 /** They have nothing to do with sessions, so they wait for nobody, and nobody waits for them. */
-const ON_THEIR_OWN: ReadonlySet<string> = new Set(["account-key", "account-forget", "account-sign-in", "phone-money", "voice-key", "voice-forget", "voice-free", "voice-choose"]);
+const ON_THEIR_OWN: ReadonlySet<string> = new Set(["account-key", "account-forget", "account-sign-in", "backup-key", "backup-forget", "backup-make", "phone-money", "voice-key", "voice-forget", "voice-free", "voice-choose"]);
 
 const floor = z.string().max(60);
 const who = z.string().max(80);

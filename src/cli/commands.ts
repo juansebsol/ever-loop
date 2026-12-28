@@ -17,8 +17,10 @@ import { Seats } from "../anthropic/seats.ts";
 import { agentIds, displayName, member, modelOf, namesFor, redact, ROLES, runsPrograms, teamIds, type Role } from "../anthropic/resources.ts";
 import { findModel, MODEL_NOTES, MODEL_PRICES, modelTitle } from "../anthropic/pricing.ts";
 import { buildingStatus, changeLimits, closeFloorSafely, readLimits, type FloorStatus } from "../building.ts";
-import { ABILITIES, EFFORT_LEVELS, READY_MADE, type Ability, type AgentSettings } from "../config/schema.ts";
-import { addAgent, addFloor, changeAgent, changeFloor, managerName, openFloor, readFloor, removeAgent, TEAMS, whoHas, WORK_TEXT, type AgentChanges, type Floor, type TeamKind } from "../floors.ts";
+import { ABILITIES, EFFORT_LEVELS, type Ability, type AgentSettings } from "../config/schema.ts";
+import { addAgent, addFloor, changeAgent, changeFloor, hireType, managerName, openFloor, readFloor, removeAgent, TEAMS, whoHas, WORK_TEXT, type AgentChanges, type Floor, type TeamKind } from "../floors.ts";
+import { AGENT_TYPES } from "../people.ts";
+import { settle } from "../setup.ts";
 import { listSkills, readSkill, SKILL_GROUPS } from "../skills.ts";
 import { connectMedia, disconnectMedia, limitMedia, mediaStep, readMedia, useMediaKey } from "../media/connection.ts";
 import { KIND_TEXT, KINDS, OFFER_IDS, offerOf, priceText, SERVICE_TEXT, TRY_USD, type MediaChoice, type OfferId } from "../media/offers.ts";
@@ -226,7 +228,7 @@ export async function cmdDoctor(ctx: Ctx): Promise<void> {
       const stale = st.agent_id ? staleResources(ctx.paths, p) : [];
       out(`  ${stale.length ? mark.warn() : st.agent_id ? mark.ok() : mark.info()} ${st.agent_id ? `team created (manager ${st.agent_id} v${st.agent_version})${stale.length ? c.yellow(`; ${stale.join(", ")} changed since, run: everloop provision ${name}`) : ""}` : `team not created yet (run: everloop provision ${name})`}`);
       const repo = p.config.results_repository;
-      if (!repo) out(`  ${mark.info()} no results repository: finished work stays in memory and session outputs (set results_repository in lab.yaml)`);
+      if (!repo) out(`  ${mark.info()} no results repository: finished work stays in memory and session outputs (run: everloop login)`);
       else {
         const key = `${repo.url} ${repo.branch}`;
         if (!checkedRepos.has(key)) checkedRepos.set(key, await checkResultsRepository(repo.url, repo.branch, resultsToken(p), repo.token_env));
@@ -606,7 +608,8 @@ export const FLOOR_USAGE = [
   'everloop floor set <id> [--name "NAME"] [--cap USD|none] [--about "WHAT EVERYBODY THERE MUST KNOW"]',
   "everloop floor close <id>",
   "everloop floor open <id>",
-  `everloop floor hire <id> "NAME" --job "WHAT IT DOES" [--can ${ABILITIES.join(",")}] | --role ${READY_MADE.join("|")}  [--model MODEL] [--effort LEVEL] [--count N] [--skills LIST]`,
+  `everloop floor hire <id> ${AGENT_TYPES.map((t) => t.id).join("|")} [--model MODEL] [--effort LEVEL] [--count N]`,
+  `everloop floor hire <id> "NAME" --job "WHAT IT DOES" [--can ${ABILITIES.join(",")}] [--model MODEL] [--effort LEVEL] [--count N] [--skills LIST]`,
   'everloop floor change <id> <agent> [--model MODEL] [--effort LEVEL] [--count N] [--name "NAME"] [--job "TEXT"] [--can LIST] [--skills LIST|none] [--media LIST|none]',
   "everloop floor dismiss <id> <agent>",
 ];
@@ -676,7 +679,7 @@ export async function cmdFloor(ctx: Ctx): Promise<void> {
       throw new UserError(`usage:\n  ${FLOOR_USAGE.join("\n  ")}`);
     case "new": {
       wants(1);
-      const kind = textFlag(ctx, "team") ?? "solo";
+      const kind = textFlag(ctx, "team") ?? "custom";
       if (!Object.hasOwn(TEAMS, kind)) throw new UserError(`--team is one of ${Object.keys(TEAMS).join(", ")}`);
       const f = addFloor(p, id!, kind as TeamKind);
       out(`${mark.ok()} added the floor ${c.bold(f.name)} (${f.id}). It costs nothing until you give it work`);
@@ -684,7 +687,7 @@ export async function cmdFloor(ctx: Ctx): Promise<void> {
       printFloor(f);
       out();
       out("Next:");
-      out(`  everloop floor hire ${f.id} "NAME" --job "WHAT IT DOES"${c.dim("   adds an agent")}`);
+      out(`  everloop floor hire ${f.id} developer${c.dim("   adds an agent")}`);
       return out(`  everloop build new <name> --floor ${f.id} --goal "..."${c.dim("   gives it work")}`);
     }
     case "set": {
@@ -704,10 +707,11 @@ export async function cmdFloor(ctx: Ctx): Promise<void> {
       return out(`${mark.ok()} ${openFloor(p, id!).name} is open`);
     case "hire": {
       wants(2);
-      const like = textFlag(ctx, "role") as AgentSettings["like"];
-      if (like && !READY_MADE.includes(like)) throw new UserError(`--role is one of ${READY_MADE.join(", ")}`);
       const { name: _, ...flags } = agentFlags(ctx);
-      const { floor, id: added } = addAgent(p, id!, { model: "claude-sonnet-5-6", effort: "medium", ...flags, name: agent!, like });
+      const type = AGENT_TYPES.find((t) => t.id === agent);
+      if (type && flags.job) throw new UserError(`a ${type.name} has a job already. Change it afterwards: everloop floor change ${id} ${type.id} --job "TEXT"`);
+      if (!type && !flags.job) throw new UserError(`say what it does with --job, or add one of these: ${AGENT_TYPES.map((t) => t.id).join(", ")}`);
+      const { floor, id: added } = type ? hireType(p, id!, type.id, flags) : addAgent(p, id!, { model: "claude-sonnet-5-6", effort: "medium", ...flags, name: agent! });
       out(`${mark.ok()} ${floor.agents[added]!.name} works on ${floor.name} now`);
       unused(floor.agents[added]!);
       return later();
@@ -1537,7 +1541,8 @@ export function findPython(p: Paths): string | null {
 
 export async function cmdDemo(ctx: Ctx): Promise<void> {
   const name = ctx.args[0] ?? "video-upscaling";
-  const project = loadProject(ctx.paths, name);
+  // Without a topic of that name, it is the one in `examples/`.
+  const project = loadProject(listTopics(ctx.paths).includes(name) ? ctx.paths : { ...ctx.paths, topics: join(ctx.paths.root, "examples", "topics") }, name);
   if (!project.config.harness || project.config.mode !== "research") throw new UserError(`topic ${name} has no experiment harness`);
   const py = findPython(ctx.paths);
   if (!py) throw new UserError("Python 3.10+ with numpy is required for the demo (run: npm run setup:python)");
@@ -1577,7 +1582,9 @@ export async function cmdSchema(ctx: Ctx): Promise<void> {
 }
 
 export function resolveCtxPaths(): Paths {
-  return resolvePaths();
+  const p = resolvePaths();
+  settle(p);
+  return p;
 }
 
 export { err };

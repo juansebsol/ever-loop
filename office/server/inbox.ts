@@ -44,6 +44,11 @@ export class Inbox {
     this.#o = o;
   }
 
+  /** When nothing is looked for any more. */
+  get idle(): Promise<void> {
+    return this.#looking ?? Promise.resolve();
+  }
+
   look(): Promise<void> {
     this.#looking ??= this.#look().finally(() => (this.#looking = null));
     return this.#looking;

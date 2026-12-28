@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { ACCOUNTS } from "../../src/accounts.ts";
 import { answerBuild, continueSession, downloadOutputs, isActive, messageSession, raiseCap, startSession, stopSession, wrapUpRunning, WRAP_UP_USD } from "../../src/anthropic/sessions.ts";
+import { looksSchema } from "../../src/backup/backup.ts";
 import { choosePlan, chooseFloors, saveKey } from "../../src/colab/connection.ts";
 import { stopAll } from "../../src/colab/machines.ts";
 import { PLAN_IDS, type PlanId } from "../../src/colab/plans.ts";
@@ -14,10 +15,11 @@ import { DIRECTION_PATH } from "../../src/memory/layout.ts";
 import { projectStateDir } from "../../src/paths.ts";
 import { allowPhone } from "../../src/budget/phone.ts";
 import { changeLimits, closeFloorSafely, phoneMoney } from "../../src/building.ts";
-import { ABILITIES, EFFORT_LEVELS, mediaSchema, MODEL_IDS, READY_MADE, skillId } from "../../src/config/schema.ts";
+import { ABILITIES, EFFORT_LEVELS, mediaSchema, MODEL_IDS, skillId } from "../../src/config/schema.ts";
 import { addIdea, dropIdea, ideaMade } from "../../src/desk/ideas.ts";
 import { approvedText, listScripts, markScripts, readScript } from "../../src/desk/scripts.ts";
-import { addAgent, addFloor, changeAgent, changeFloor, openFloor, readFloor, removeAgent, TEAMS, type TeamKind } from "../../src/floors.ts";
+import { addAgent, addFloor, changeAgent, changeFloor, hireType, openFloor, readFloor, removeAgent, TEAMS, type TeamKind } from "../../src/floors.ts";
+import { AGENT_TYPES } from "../../src/people.ts";
 import { connectMedia, disconnectMedia, limitMedia, useMediaKey } from "../../src/media/connection.ts";
 import { chooseMediaPeople } from "../../src/media/people.ts";
 import { addRule, ensureRules, listRules, removeRule } from "../../src/rules.ts";
@@ -68,7 +70,8 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("change-floor"), floor: name, name: text(40).optional(), houseRules: text(8000).optional(), sessionUsd: limit }),
   z.object({ action: z.literal("close-floor"), floor: name }),
   z.object({ action: z.literal("open-floor"), floor: name }),
-  z.object({ action: z.literal("hire"), floor: name, like: z.enum(READY_MADE).optional(), ...describes, ...thinks }),
+  z.object({ action: z.literal("hire"), floor: name, ...describes, ...thinks }),
+  z.object({ action: z.literal("hire-type"), floor: name, type: z.enum(AGENT_TYPES.map((t) => t.id)), model: thinks.model.optional(), effort: thinks.effort.optional() }),
   z.object({ action: z.literal("change-agent"), floor: name, agent, ...describes, name: describes.name.optional(), model: thinks.model.optional(), effort: thinks.effort.optional(), media: mediaSchema.optional() }),
   z.object({ action: z.literal("dismiss"), floor: name, agent }),
   z.object({ action: z.literal("limits"), sessionUsd: z.number(), dailyUsd: z.number(), monthlyUsd: z.number() }),
@@ -125,6 +128,9 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("account-key"), of: z.enum(ACCOUNTS), key: text(500).min(8, "that is too short for a key").regex(/^[\w.-]+$/, "that is not a key") }),
   z.object({ action: z.literal("account-forget"), of: z.enum(ACCOUNTS) }),
   z.object({ action: z.literal("account-sign-in") }),
+  z.object({ action: z.literal("backup-key"), key: text(500).min(8, "that is too short for a key").regex(/^[\w.-]+$/, "that is not a key") }),
+  z.object({ action: z.literal("backup-forget") }),
+  z.object({ action: z.literal("backup-make"), /** How the office looks in this browser. */ looks: looksSchema }),
 ]);
 
 export type Action = z.input<typeof actionSchema>;
@@ -216,8 +222,14 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       return `${openFloor(paths, a.floor).name} is open again.`;
 
     case "hire": {
-      const { floor, id } = addAgent(paths, a.floor, { name: a.name, like: a.like, job: a.job, can: a.can, count: a.count, model: a.model, effort: a.effort, skills: a.skills });
+      const { floor, id } = addAgent(paths, a.floor, { name: a.name, job: a.job, can: a.can, count: a.count, model: a.model, effort: a.effort, skills: a.skills });
       return `${floor.agents[id]!.name} works on ${floor.name} now. ${LATER}`;
+    }
+
+    case "hire-type": {
+      const { floor, id } = hireType(paths, a.floor, a.type, { model: a.model, effort: a.effort });
+      const { name, count } = floor.agents[id]!;
+      return `${count > 1 ? `Up to ${count} × ${name} work` : `${name} works`} on ${floor.name} now. ${LATER}`;
     }
 
     case "change-agent":
@@ -466,7 +478,7 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
 
     case "schedule-on":
       if (!requireTopic(a.topic, paths).config.schedule.enabled) {
-        throw new Error(`automatic sessions are switched off in topics/${a.topic}/everloop.yaml. To allow them, set enabled to true under schedule in that file`);
+        throw new Error(`automatic sessions are switched off in building/topics/${a.topic}/everloop.yaml. To allow them, set enabled to true under schedule in that file`);
       }
       return o.run(["schedule", a.topic, "--apply", "--yes"]);
 
@@ -487,6 +499,16 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
     case "account-sign-in":
       await o.signInToAnthropic();
       return "You are signed in to Anthropic.";
+
+    case "backup-key":
+      return o.backups.connect(a.key);
+
+    case "backup-forget":
+      o.backups.disconnect();
+      return "Disconnected. Your backups stay on GitHub.";
+
+    case "backup-make":
+      return o.backups.make(a.looks);
   }
 }
 

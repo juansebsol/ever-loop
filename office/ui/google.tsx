@@ -38,9 +38,9 @@ export function Stages<S extends string>({ steps, now: step }: { steps: Array<St
 }
 
 /** A page of Google, in another tab. */
-export function Outside({ href, main = true, children }: { href: string; main?: boolean; children: ReactNode }) {
+export function Outside({ href, main = true, onOpen, children }: { href: string; main?: boolean; onOpen?(): void; children: ReactNode }) {
   return (
-    <a className={main ? "primary wide" : "wide"} href={href} target="_blank" rel="noreferrer noopener">
+    <a className={main ? "primary wide" : "wide"} href={href} target="_blank" rel="noreferrer noopener" onClick={onOpen}>
       {children}
       <ExternalLink size={17} strokeWidth={1.9} aria-hidden />
     </a>
@@ -65,10 +65,24 @@ export function Name({ children, copy = children }: { children: string; copy?: s
 }
 
 /** `page`: where to begin, unless the steps have their own links. */
-export function GetKey({ page, steps, onFile }: { page?: string; steps: ReactNode[]; onFile(text: string): Promise<unknown> }) {
+export const GetKey = ({ page, steps, onFile }: { page?: string; steps: ReactNode[]; onFile(text: string): Promise<unknown> }) => (
+  <>
+    <p>It is free and takes a few minutes. It is yours alone, so do not share the file.</p>
+    {page && <Outside href={page}>Open Google's page</Outside>}
+    <ol className="to-do">
+      {steps.map((step, i) => (
+        <li key={i}>{step}</li>
+      ))}
+    </ol>
+    <DropFile about="Its name begins with client_secret" most={20_000} onFile={onFile} />
+  </>
+);
+
+/** A small JSON file. One with more than `most` characters is not read, and `onFile` gets an empty text. */
+export function DropFile({ label = "Drop the file here, or choose it", about, most, onFile }: { label?: string; about: string; most: number; onFile(text: string, name: string): Promise<unknown> }) {
   const [over, setOver] = useState(false);
   const take = async (file: File | undefined) => {
-    if (file) await onFile(file.size > 20_000 ? "" : await file.text());
+    if (file) await onFile(file.size > most ? "" : await file.text(), file.name);
   };
   // The file can be dropped anywhere. Without this, the browser would open it instead of the office.
   useEffect(() => {
@@ -84,30 +98,21 @@ export function GetKey({ page, steps, onFile }: { page?: string; steps: ReactNod
     };
   }, []);
   return (
-    <>
-      <p>It is free and takes a few minutes. It is yours alone, so do not share the file.</p>
-      {page && <Outside href={page}>Open Google's page</Outside>}
-      <ol className="to-do">
-        {steps.map((step, i) => (
-          <li key={i}>{step}</li>
-        ))}
-      </ol>
-      <label className="drop" data-over={over}>
-        <FileDown size={22} strokeWidth={1.6} aria-hidden />
-        <span>
-          <b>Drop the file here, or choose it</b>
-          <small>Its name begins with client_secret</small>
-        </span>
-        <input
-          type="file"
-          accept=".json,application/json"
-          onChange={(e) => {
-            void take(e.target.files?.[0]);
-            e.target.value = ""; // the same file can be chosen again
-          }}
-        />
-      </label>
-    </>
+    <label className="drop" data-over={over}>
+      <FileDown size={22} strokeWidth={1.6} aria-hidden />
+      <span>
+        <b>{label}</b>
+        <small>{about}</small>
+      </span>
+      <input
+        type="file"
+        accept=".json,application/json"
+        onChange={(e) => {
+          void take(e.target.files?.[0]);
+          e.target.value = ""; // the same file can be chosen again
+        }}
+      />
+    </label>
   );
 }
 

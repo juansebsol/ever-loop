@@ -81,7 +81,7 @@ class FakeTerminal implements Terminal {
 async function screen(t: TestContext, status: "running" | "idle", prepare: (p: Paths, f: ReturnType<typeof fakeClient>) => Promise<void> = async () => {}, fetcher?: typeof fetch) {
   const p = paths(copyWorkspace({ harness: false }));
   // A place where it is not just past midnight: the session of half an hour ago has to count for today.
-  const lab = join(p.root, "lab.yaml");
+  const { lab } = p;
   const hour = new Date().getUTCHours();
   writeFileSync(lab, readFileSync(lab, "utf8").replace(/^  timezone: .*$/m, `  timezone: ${hour >= 1 && hour < 23 ? "UTC" : "Asia/Tokyo"}`));
   const f = fakeClient();
@@ -671,15 +671,19 @@ test("floors: add one, hire somebody with a model and its price, and see who is 
   await terminal.sees(/❯ Websites +clocked out/);
   assert.match(terminal.text, /Research +clocked in: video-upscaling · \$3\.00 this month/);
   await terminal.choose("Add a floor");
+  await terminal.sees(/Which team should start there/);
+  assert.doesNotMatch(terminal.text, /tests ideas with experiments/, "research has its floor already");
+  await terminal.choose("Custom");
   await terminal.sees(/What is the new floor called/);
   terminal.type("Social media");
   terminal.press("return");
-  await terminal.sees(/Which team should start there/);
-  await terminal.choose("Only a manager");
   await terminal.sees(/Social media is there/);
   await terminal.choose("Add an agent");
+  await terminal.choose("Studio Manager");
+  await terminal.sees(/Studio Manager works on Social media now, with Sonnet 5\.6/);
+  await terminal.choose("Add an agent");
   await terminal.sees(/Who is needed/);
-  await terminal.choose("Somebody new");
+  await terminal.choose("Custom");
   terminal.type("Trend scout");
   terminal.press("return");
   await terminal.sees(/What does the Trend scout do/);
@@ -812,7 +816,7 @@ test("commands open as pages, and their hints name the menus", async (t) => {
   await terminal.sees(/That is not possible \(choose "Settings › Tools › Overview of team and sessions"\)/);
 
   await terminal.choose("Turn them on");
-  await terminal.sees(/switched off in topics\/video-upscaling\/everloop\.yaml/);
+  await terminal.sees(/switched off in building\/topics\/video-upscaling\/everloop\.yaml/);
   assert.ok(!commands.some((argv) => argv.includes("--apply")));
 });
 

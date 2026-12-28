@@ -5143,6 +5143,10 @@ fieldset legend {
   border-radius: 0 0 13px 13px;
 }
 
+.choices legend + label:last-child {
+  border-radius: 13px;
+}
+
 .choices label:hover,
 .choices label[data-checked="true"] {
   background: var(--fill-more);
@@ -6072,4 +6076,32 @@ div.models .price-head {
   :root {
     --sheet: var(--solid);
   }
+}
+
+/* ---- Backup ---- */
+
+.tick {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  cursor: pointer;
+}
+
+.tick input {
+  margin-top: 3px;
+}
+
+.tick span {
+  display: grid;
+  gap: 3px;
+}
+
+.tick b {
+  font-weight: 540;
+}
+
+.tick small {
+  color: var(--soft);
+  font-size: 13.5px;
+  line-height: 1.45;
 }

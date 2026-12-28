@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react";
 import type { Account } from "../../src/accounts.ts";
 import type { TeamKind } from "../../src/floors.ts";
+import type { AgentTypeId } from "../../src/people.ts";
 import type { Action } from "../server/actions.ts";
 import type { FloorInfo, OfficeState, SessionInfo } from "../server/types.ts";
 import type { BoardId, DesignId, StyleId } from "../world/designs.ts";
@@ -41,8 +42,9 @@ export type View =
   | { at: "add-floor"; team?: TeamKind }
   | { at: "settings" | "spending" | "automatic" | "rules" | "media" | "gpu" | "accounts" | "tools" | "instructions" }
   | { at: "limit"; of: LimitOf }
-  /** `as`: with a job that is written already. */
-  | { at: "hire"; as?: "social" | "script" }
+  /** `as`: the type that is needed. */
+  | { at: "hire"; as?: AgentTypeId }
+  | { at: "backup" | "backup-connect" | "key-file" | "restore" | "start-fresh" }
   | { at: "calendar" }
   | { at: "scripts"; tab: ScriptTab }
   | { at: "script" | "script-drop"; id: string }

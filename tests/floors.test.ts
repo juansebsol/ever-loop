@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MODEL_NOTES, MODEL_PRICES, EFFORT_NOTES, findModel } from "../src/anthropic/pricing.ts";
 import { planSchedule } from "../src/anthropic/deployments.ts";
@@ -10,12 +10,15 @@ import { startSession } from "../src/anthropic/sessions.ts";
 import { listLabSessions, type SessionSpend } from "../src/budget/ledger.ts";
 import { buildingStatus, changeLimits, closeFloorSafely, moneyLeft, readLimits } from "../src/building.ts";
 import { createBuild } from "../src/builds.ts";
-import { loadProject } from "../src/config/load.ts";
+import { listTopics, loadProject } from "../src/config/load.ts";
 import { EFFORT_LEVELS, MODEL_IDS } from "../src/config/schema.ts";
-import { addAgent, addFloor, allFloors, changeAgent, changeFloor, FloorError, listFloors, managerName, openFloor, readFloor, removeAgent, TEAMS, type TeamKind } from "../src/floors.ts";
+import { addAgent, addFloor, allFloors, changeAgent, changeFloor, FIRST_FLOOR, FloorError, hireType, isNew, managerName, openFloor, readFloor, removeAgent, TEAMS, type TeamKind } from "../src/floors.ts";
 import { paths, type Paths } from "../src/paths.ts";
+import { AGENT_TYPES, typesFor } from "../src/people.ts";
+import { settle } from "../src/setup.ts";
+import { createTopic } from "../src/topics.ts";
 import { fakeClient, fakeSession } from "./fake-client.ts";
-import { copyWorkspace, ROOT } from "./helpers.ts";
+import { copyWorkspace, newWorkspace } from "./helpers.ts";
 
 const workspace = () => paths(copyWorkspace({ harness: false }));
 const job = (p: Paths, name: string, floor: string) => {
@@ -23,18 +26,85 @@ const job = (p: Paths, name: string, floor: string) => {
   return loadProject(p, name);
 };
 
-test("the owner's floors and every ready-made team are valid", () => {
-  assert.ok(listFloors(paths(ROOT)).length >= 1);
+test("every ready-made team is valid, and work finds its way to it", () => {
   const p = workspace();
-  assert.deepEqual(allFloors(p).map((f) => f.id), ["websites", "research"], "a folder without floors has the starters");
-  for (const kind of Object.keys(TEAMS) as TeamKind[]) {
+  assert.deepEqual(allFloors(p).map((f) => f.id), ["websites", "research"]);
+  for (const kind of ["software", "production", "custom"] as const) {
     const f = addFloor(p, `Floor of ${kind}`, kind);
     const project = job(p, `job-${kind}`, f.id);
     assert.deepEqual(project.findings.filter((x) => x.severity === "error"), []);
     for (const id of ["manager", ...Object.keys(f.agents)]) assert.doesNotMatch(renderAgentPrompt(p, project, id), /\{\{|undefined|\[object/, `${kind} ${id}`);
   }
-  assert.deepEqual(allFloors(p).map((f) => f.order), Array.from({ length: 2 + Object.keys(TEAMS).length }, (_, i) => i + 1));
-  assert.ok(existsSync(join(p.floors, "websites.yaml")), "the starters stay when the first floor is added");
+  assert.deepEqual(allFloors(p).map((f) => f.order), [1, 2, 3, 4, 5]);
+  assert.throws(() => addFloor(p, "More research", "research"), /has a floor already, Research/);
+});
+
+test("a new building has only a manager, and the first floor that is chosen takes that place", () => {
+  for (const kind of Object.keys(TEAMS) as TeamKind[]) {
+    const p = paths(newWorkspace());
+    settle(p);
+    assert.equal(isNew(p), true);
+    assert.deepEqual(allFloors(p).map((f) => [f.id, managerName(f), Object.keys(f.agents)]), [[FIRST_FLOOR, "Manager", []]]);
+    const f = addFloor(p, "Mine", kind);
+    assert.deepEqual(allFloors(p).map((x) => x.name), ["Mine"], kind);
+    assert.deepEqual(listTopics(p), kind === "research" ? ["exploration"] : []);
+    if (kind === "research") assert.deepEqual(loadProject(p, "exploration").findings, []);
+    else assert.equal(job(p, "a-job", f.id).floor.id, f.id);
+  }
+  const p = paths(newWorkspace());
+  settle(p);
+  assert.throws(() => createTopic(p, { name: "tiny-models", title: "Tiny models", objective: "Find out how small a model can be", research_question: "How small can it be?" }), /floor of its own/);
+  createBuild(p, { name: "a-letter", goal: "A letter to all our customers" });
+  assert.deepEqual(allFloors(p).map((f) => f.id), [FIRST_FLOOR], "a manager alone can work too, and stays");
+  assert.equal(loadProject(p, "a-letter").floor.id, FIRST_FLOOR);
+  hireType(p, FIRST_FLOOR, "developer");
+  assert.deepEqual(Object.keys(readFloor(p, FIRST_FLOOR).agents), ["developer"]);
+});
+
+test("the types of agents are the ones that were agreed on, and one more of a kind works beside the first", () => {
+  assert.deepEqual(AGENT_TYPES.map((t) => t.name), ["Researcher", "Designer", "Developer", "Tester", "Script Writer", "Generative Artist", "Video Editor", "Studio Manager"]);
+  const p = workspace();
+  const { id } = addFloor(p, "Everybody", "custom");
+  for (const t of AGENT_TYPES) hireType(p, id, t.id);
+  const f = readFloor(p, id);
+  assert.deepEqual(Object.values(f.agents).map((a) => a.name), AGENT_TYPES.map((t) => t.name));
+  assert.equal(new Set(Object.values(f.agents).flatMap((a) => a.color ?? [])).size, 4, "each has a color of its own");
+  assert.equal(hireType(p, id, "developer").floor.agents.developer!.count, 2);
+  assert.throws(() => hireType(p, id, "studio-manager"), /has a Studio Manager already/);
+  assert.deepEqual(AGENT_TYPES.filter((t) => !typesFor({ managerName: "Manager", agents: Object.values(readFloor(p, id).agents) }).includes(t)).map((t) => t.id), ["studio-manager"], "one is enough");
+  const studio = addFloor(p, "Studio", "production");
+  assert.throws(() => hireType(p, studio.id, "studio-manager"), /has a Studio Manager already/);
+  const project = job(p, "everything", id);
+  for (const a of Object.keys(f.agents)) assert.doesNotMatch(renderAgentPrompt(p, project, a), /\{\{|undefined|\[object/, a);
+});
+
+test("what was in the main folder moves into the building, with nothing changed", () => {
+  const p = paths(newWorkspace());
+  mkdirSync(join(p.root, "floors"));
+  mkdirSync(join(p.root, "rules"));
+  mkdirSync(join(p.root, "builds/a-site"), { recursive: true });
+  const old = workspace();
+  const floor = readFileSync(join(old.floors, "websites.yaml"), "utf8");
+  writeFileSync(join(p.root, "floors/websites.yaml"), floor);
+  writeFileSync(join(p.root, "rules/tester.md"), "- Look twice.\n");
+  writeFileSync(join(p.root, "builds/a-site/everloop.yaml"), "x");
+  writeFileSync(join(p.root, "lab.yaml"), readFileSync(old.lab, "utf8"));
+  settle(p);
+  assert.equal(readFileSync(join(p.floors, "websites.yaml"), "utf8"), floor);
+  assert.equal(readFileSync(p.lab, "utf8"), readFileSync(old.lab, "utf8"));
+  assert.equal(readFileSync(join(p.rules, "tester.md"), "utf8"), "- Look twice.\n");
+  assert.deepEqual([existsSync(join(p.builds, "a-site/everloop.yaml")), existsSync(join(p.root, "lab.yaml")), existsSync(join(p.root, "floors")), existsSync(`${p.building}.new`)], [true, false, false, false]);
+  const before = allFloors(p).length;
+  settle(p);
+  assert.equal(allFloors(p).length, before, "it happens once");
+
+  // Stopped half way, and from before there were files for floors.
+  const q = paths(newWorkspace());
+  mkdirSync(join(`${q.building}.new`, "topics/old-topic"), { recursive: true });
+  writeFileSync(join(q.root, "lab.yaml"), readFileSync(old.lab, "utf8"));
+  settle(q);
+  assert.equal(existsSync(join(q.topics, "old-topic")), true);
+  assert.deepEqual(allFloors(q).map((f) => f.id), ["websites", "research"]);
 });
 
 test("every model and thinking level can be chosen, with a price and a word about it", () => {
@@ -47,7 +117,7 @@ test("every model and thinking level can be chosen, with a price and a word abou
 
 test("an agent the owner describes gets its own job, model and only the tools it may use", async () => {
   const p = workspace();
-  const floor = addFloor(p, "Social media", "solo");
+  const floor = addFloor(p, "Social media", "custom");
   const { id } = addAgent(p, floor.id, { name: "Fact checker", job: "Checks every claim against its source", can: ["web"], model: "claude-haiku-5-5", effort: "low" });
   assert.equal(id, "fact-checker");
   const project = job(p, "spring-posts", floor.id);
@@ -88,29 +158,29 @@ test("a floor can call its manager something else, and nothing but the name chan
 
 test("changing a floor is checked before anything is written", () => {
   const p = workspace();
-  const { id } = addFloor(p, "Social media", "marketing");
+  const { id } = addFloor(p, "Social media", "production");
   const before = readFileSync(join(p.floors, `${id}.yaml`), "utf8");
-  assert.throws(() => addFloor(p, "social MEDIA", "solo"), /already a floor called Social media/);
+  assert.throws(() => addFloor(p, "social MEDIA", "custom"), /already a floor called Social media/);
   assert.throws(() => changeFloor(p, id, { name: "x" }), FloorError);
   assert.throws(() => changeAgent(p, id, "nobody", { count: 2 }), /no agent "nobody"/);
-  assert.throws(() => changeAgent(p, id, "copywriter", { count: 9 }), FloorError);
-  assert.throws(() => changeAgent(p, id, "copywriter", { job: "" }), FloorError);
+  assert.throws(() => changeAgent(p, id, "script-writer", { count: 9 }), FloorError);
+  assert.throws(() => changeAgent(p, id, "script-writer", { job: "" }), FloorError);
   assert.throws(() => changeAgent(p, id, "manager", { count: 2 }), /only the model/);
   assert.throws(() => removeAgent(p, id, "manager"), /needs its manager/);
   assert.throws(() => addAgent(p, id, { name: "Nobody in particular", model: "claude-sonnet-5-6", effort: "low" }), FloorError, "somebody without a job");
   assert.equal(readFileSync(join(p.floors, `${id}.yaml`), "utf8"), before);
-  assert.notEqual(addFloor(p, "New", "solo").id, "new", "ids never hide a command");
+  assert.notEqual(addFloor(p, "New", "custom").id, "new", "ids never hide a command");
   assert.throws(() => createBuild(p, { name: "a-site", goal: "x".repeat(30), floor: "research" }), /Research/);
 });
 
 test("closing a floor keeps its work, and is refused while anybody is there", async () => {
   const p = workspace();
-  const empty = addFloor(p, "Empty", "solo");
+  const empty = addFloor(p, "Empty", "custom");
   assert.equal(closeFloorSafely(p, empty.id, []), "removed");
   assert.equal(existsSync(join(p.floors, "empty.yaml")), false);
 
   const f = fakeClient();
-  const floor = addFloor(p, "Marketing", "marketing");
+  const floor = addFloor(p, "Marketing", "production");
   const project = job(p, "spring-posts", floor.id);
   await provision({ client: f.client, paths: p, project });
   const { sessionId } = await startSession({ client: f.client, paths: p, project, capUsd: 4 });
@@ -130,7 +200,7 @@ test("closing a floor keeps its work, and is refused while anybody is there", as
 
 test("a closed floor starts nothing on its own", async () => {
   const p = workspace();
-  addFloor(p, "Reports", "reports"); // writes the starters to disk too
+  addFloor(p, "Studio", "production");
   const f = fakeClient();
   await provision({ client: f.client, paths: p, project: loadProject(p, "video-upscaling") });
   assert.deepEqual(planSchedule(p, loadProject(p, "video-upscaling")).errors, []);
@@ -140,7 +210,7 @@ test("a closed floor starts nothing on its own", async () => {
 
 test("the building adds up what floors spend, and a floor only limits one session", () => {
   const p = workspace();
-  const floor = addFloor(p, "Marketing", "marketing");
+  const floor = addFloor(p, "Marketing", "production");
   changeFloor(p, floor.id, { sessionUsd: 8 });
   const project = job(p, "spring-posts", floor.id);
   const at = new Date().toISOString();

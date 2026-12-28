@@ -16,14 +16,14 @@ environment. The whole team shares it. Facts from the Managed Agents documentati
 | Networking | `limited`: only `allowed_hosts` plus, with `allow_package_managers`, the package registries and github.com. The same allowlist restricts `web_search` and `web_fetch`. Blocked requests get a 403 naming the host. Builds use `unrestricted`: any website. |
 | Anthropic API from inside | Rejected from limited sandboxes, so the agent cannot create sessions, agents or deployments. |
 
-The allowlist in `lab.yaml` covers arXiv, GitHub (including
+The allowlist in `building/lab.yaml` covers arXiv, GitHub (including
 raw and codeload), Hugging Face, CVF Open Access, OpenReview, Papers with
 Code, Semantic Scholar, docs.rs, crates.io, PyTorch and media.xiph.org (test
-video clips), Wikipedia and Hacker News. Add a host in `lab.yaml` and run `npm run everloop -- provision` to
+video clips), Wikipedia and Hacker News. Add a host there and run `npm run everloop -- provision` to
 update the environment.
 
 A build needs documentation, examples and packages from anywhere, so its
-environment is `unrestricted`; `builds/<name>/everloop.yaml` says so, and you can
+environment is `unrestricted`; `building/builds/<name>/everloop.yaml` says so, and you can
 set it back to `limited` there. It has its own environment, so this never opens
 the network of research.
 

@@ -15,8 +15,9 @@ import { readState, readStory, send } from "./api.ts";
 import { clock, day, minutes, Portrait, usd, usdShort } from "./bits.tsx";
 import { jobOn } from "./builds.tsx";
 import { OfficeProvider, useOffice, type OfficeTools, type View } from "./context.ts";
-import { BuildingSide, Elevator, reached, Sign, Storey, waitsOn } from "./floors.tsx";
+import { BuildingSide, Elevator, FIRST_FLOOR, reached, Sign, Storey, waitsOn } from "./floors.tsx";
 import { putAway } from "./film.ts";
+import { saidBefore } from "./looks.ts";
 import { AllApps, AppMenu, plansOf, useLauncher } from "./Launcher.tsx";
 import { Opening } from "./Opening.tsx";
 import { Panel, titleOf } from "./Panel.tsx";
@@ -146,6 +147,11 @@ export function Office() {
     };
   }, [stage, redraw]);
 
+  // The page began again after a backup was brought back, or after a fresh start.
+  useEffect(() => {
+    const text = saidBefore();
+    if (text) setNotice({ text, wrong: false });
+  }, []);
   useEffect(() => {
     if (!notice || notice.wrong) return;
     const t = setTimeout(() => setNotice(null), 9_000);
@@ -153,6 +159,11 @@ export function Office() {
   }, [notice]);
 
   const { state } = stage;
+  const fresh = state?.building?.fresh ?? false;
+  // A new building begins with this choice.
+  useEffect(() => {
+    if (fresh) setViews([{ at: "add-floor" }]);
+  }, [fresh]);
   const goTo = useCallback(
     (to: string | null) => {
       if (to !== stage.going) pick.current = null;
@@ -281,7 +292,7 @@ export function Office() {
   const running = session?.running ?? false;
   const research = floor?.work === "research";
   const jobs = jobOn(floor);
-  const begin: { label: string; view: View } = research ? { label: MENUS.start, view: { at: "start" } } : { label: jobs.start, view: { at: "new-build" } };
+  const begin: { label: string; view: View } = fresh ? { label: FIRST_FLOOR, view: { at: "add-floor" } } : research ? { label: MENUS.start, view: { at: "start" } } : { label: jobs.start, view: { at: "new-build" } };
   const compose = () => {
     setViews([]);
     composer.current?.focus();
@@ -380,7 +391,7 @@ export function Office() {
                     ))}
                   </ul>
                 )}
-                <Attention waiting={floor ? plansOf(floor) : []} scripts={floor?.toRead.length ?? 0} attention={here ? state.attention : null} dailyUsd={state.building && reached(state.building.todayUsd, state.building.dailyUsd) ? state.building.dailyUsd : null} videos={videos} replay={stage.replay} onVideos={() => open({ at: "posts", tab: "check" })} onScripts={() => open({ at: "scripts", tab: "read" })} onAnswer={(name) => open({ at: "build", name })} onLimit={() => open({ at: "limit", of: "day" })} />
+                <Attention works={state.building?.works ?? true} onConnect={() => open({ at: "account", of: "anthropic" })} waiting={floor ? plansOf(floor) : []} scripts={floor?.toRead.length ?? 0} attention={here ? state.attention : null} dailyUsd={state.building && reached(state.building.todayUsd, state.building.dailyUsd) ? state.building.dailyUsd : null} videos={videos} replay={stage.replay} onVideos={() => open({ at: "posts", tab: "check" })} onScripts={() => open({ at: "scripts", tab: "read" })} onAnswer={(name) => open({ at: "build", name })} onLimit={() => open({ at: "limit", of: "day" })} />
                 <Team floor={floor} people={here ? stage.people : resting(floor)} chosen={chosen} onChoose={(name) => open({ at: "person", name })} />
                 <AppMenu of={apps} at={views[0]?.at} />
                 {floor && <Money building={state.building} floor={floor} session={session} watched={stage.replay?.session ?? null} onOpen={() => open({ at: "spending" })} />}
@@ -482,10 +493,15 @@ function Status({ stage: { session: s, replay }, state: { timeZone } }: { stage:
   );
 }
 
-function Attention({ waiting, videos, scripts, attention, dailyUsd, replay, onVideos, onScripts, onAnswer, onLimit }: { waiting: string[]; /** How many wait for an answer. */ videos: number; scripts: number; attention: string | null; /** Today's limit, if it is reached. */ dailyUsd: number | null; replay: Replay | null; onVideos(): void; onScripts(): void; onAnswer(name: string): void; onLimit(): void }) {
-  if (replay || (!waiting.length && !videos && !scripts && !attention && dailyUsd === null)) return null;
+function Attention({ works, waiting, videos, scripts, attention, dailyUsd, replay, onConnect, onVideos, onScripts, onAnswer, onLimit }: { /** There is an Anthropic account. */ works: boolean; waiting: string[]; /** How many wait for an answer. */ videos: number; scripts: number; attention: string | null; /** Today's limit, if it is reached. */ dailyUsd: number | null; replay: Replay | null; onConnect(): void; onVideos(): void; onScripts(): void; onAnswer(name: string): void; onLimit(): void }) {
+  if (replay || (works && !waiting.length && !videos && !scripts && !attention && dailyUsd === null)) return null;
   return (
     <div className="attention">
+      {!works && (
+        <button type="button" onClick={onConnect}>
+          Your team cannot work yet. Connect Anthropic first.
+        </button>
+      )}
       {dailyUsd !== null && (
         <button type="button" onClick={onLimit}>
           Your daily limit of {usdShort(dailyUsd)} is reached. Nothing new starts until midnight, unless you raise it.

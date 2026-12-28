@@ -25,17 +25,30 @@ export function loadEnvFile(root: string): void {
 /** Set where EverLoop was started. It wins over the file. */
 export const isFromShell = (name: string): boolean => Boolean(process.env[name]) && !fromFile.has(name);
 
-/** Write one setting into the file, or take it out with null. Everything else in the file stays as it is. */
+/** Keep a key that the owner entered. */
 export function keepSetting(root: string, name: string, value: string | null): void {
   if (value !== null && !/^[\w.-]+$/.test(value)) throw new Error("that does not look like a key: only letters, digits, dashes, dots and underscores belong in one");
+  writeSetting(root, name, value);
+}
+
+/** With quotes where the value needs them. */
+function lineFor(name: string, value: string): string {
+  if (/^[\w.:/@+=-]*$/.test(value)) return `${name}=${value}\n`;
+  const quote = ["'", "`", '"'].find((q) => !value.includes(q));
+  if (!quote || /[\r\n]/.test(value)) throw new Error(`the value of ${name} cannot be written into the .env file`);
+  return `${name}=${quote}${value}${quote}\n`;
+}
+
+/** Write one setting into the file, or take it out with null. Everything else in the file stays as it is. */
+export function writeSetting(root: string, name: string, value: string | null): void {
   const link = join(root, ".env");
   const file = existsSync(link) ? realpathSync(link) : link;
   const before = existsSync(file) ? readFileSync(file, "utf8") : "";
   const isIt = new RegExp(`^\\s*(?:export\\s+)?${name}\\s*=`);
   const lines = before.split(/(?<=\n)/);
   const at = lines.findIndex((l) => isIt.test(l));
-  const kept = lines.flatMap((l, i) => (!isIt.test(l) ? [l] : i === at && value !== null ? [`${name}=${value}\n`] : []));
-  if (at < 0 && value !== null) kept.push(before && !before.endsWith("\n") ? "\n" : "", `${name}=${value}\n`);
+  const kept = lines.flatMap((l, i) => (!isIt.test(l) ? [l] : i === at && value !== null ? [lineFor(name, value)] : []));
+  if (at < 0 && value !== null) kept.push(before && !before.endsWith("\n") ? "\n" : "", lineFor(name, value));
   const after = kept.join("");
   if (after !== before) {
     const tmp = `${file}.tmp`;

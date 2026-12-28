@@ -14,7 +14,7 @@ import { CONTINUE_WITHIN_DAYS, listLabSessions, otherSpend, summarizeSpend, type
 import { moneyLeft, readLimits, type MoneyLeft } from "../../building.ts";
 import { approvalOf, codePlace, createBuild, filesDir, filesProblem, nameProblem, pathFromInput } from "../../builds.ts";
 import { listBuilds, listProjects, listTopics, loadProject, readLab, type LoadedProject } from "../../config/load.ts";
-import { listFloors, managerName, type Floor } from "../../floors.ts";
+import { isNew, listFloors, managerName, type Floor } from "../../floors.ts";
 import { loadLedger } from "../../experiments/ledger.ts";
 import { RemoteMemoryBackend } from "../../memory/backend.ts";
 import { checkResultsRepository } from "../../github.ts";
@@ -208,7 +208,11 @@ export class LiveScreen {
     const { client, paths } = this.#o;
     const name = activeTopic(paths) ?? listTopics(paths).find((t) => t !== EXPLORATION_TOPIC) ?? listBuilds(paths)[0];
     if (!name) {
-      this.#attention = `There is no topic yet. Create one under "${MENUS.research}".`;
+      this.#attention = isNew(paths)
+        ? `Your building has only a manager yet. Choose your first floor under "${MENUS.settings} › ${MENUS.floors}".`
+        : listFloors(paths).some((f) => f.work === "research")
+          ? `There is no topic yet. Create one under "${MENUS.research}".`
+          : `The team has nothing to do yet. Give it work under "${MENUS.builds}".`;
       this.#budgetAt = Date.now();
       return;
     }
@@ -1595,7 +1599,7 @@ export class LiveScreen {
     const project = requireTopic(name, this.#o.paths);
     const { schedule } = project.config;
     if (!schedule.enabled) {
-      throw new Error(`automatic sessions are switched off in topics/${name}/everloop.yaml. Look at "${PLACES.schedule.label}" first. To allow them, set enabled to true under schedule in that file`);
+      throw new Error(`automatic sessions are switched off in building/topics/${name}/everloop.yaml. Look at "${PLACES.schedule.label}" first. To allow them, set enabled to true under schedule in that file`);
     }
     if (!(await this.#teamReady(project))) return;
     const plan = planSchedule(this.#o.paths, project, resultsToken(project));

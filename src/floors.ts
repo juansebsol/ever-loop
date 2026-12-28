@@ -1,12 +1,14 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse, stringify } from "yaml";
 import { z } from "zod";
 import { AGENT_COLORS, agentsSchema, houseRules, managerSchema, RESERVED_IDS, WORK, type AgentSettings, type Work } from "./config/schema.ts";
-import { makesMedia, SCRIPT_WRITER } from "./desk/writer.ts";
+import { makesMedia, runsChannel } from "./desk/writer.ts";
 import { servicesOn } from "./media/connection.ts";
 import { USUAL } from "./media/offers.ts";
 import type { Paths } from "./paths.ts";
+import { changeChannel, readSettings } from "./posts/channel.ts";
+import { AGENT_TYPES, agentType, STUDIO_MANAGER, typesFor, type AgentTypeId } from "./people.ts";
 import { requireSkill } from "./skills.ts";
 
 /**
@@ -52,111 +54,55 @@ export const managerName = (f: Pick<FloorSettings, "manager">): string => f.mana
 // ---------------------------------------------------------------------------
 // Ready-made teams
 
-const OPUS = "claude-opus-5-6";
-const SONNET = "claude-sonnet-5-6";
-
 type Team = Pick<FloorSettings, "work" | "manager" | "agents">;
 
-const researcher: AgentSettings = { name: "Researcher", like: "researcher", count: 2, model: SONNET, effort: "medium" };
-const developer: AgentSettings = { name: "Developer", like: "developer", count: 2, model: OPUS, effort: "high" };
-const designer: AgentSettings = { name: "Designer", like: "designer", count: 1, model: OPUS, effort: "high" };
-const manager = { model: OPUS, effort: "high" } as const;
+/** One of the types, as they start on a floor. */
+function one(id: AgentTypeId, more: Partial<AgentSettings> = {}): AgentSettings {
+  const { name, like, job, can, model, effort, color } = agentType(id);
+  return { name, ...(like ? { like } : { job, can }), count: 1, model, effort, ...(color ? { color } : {}), ...more };
+}
+
+const manager = { model: "claude-opus-5-6", effort: "high" } as const;
 
 export const TEAMS = {
   software: {
-    title: "Websites and apps",
+    title: "Websites",
     about: "Plans, designs, builds and tests websites, apps and tools",
-    team: { work: "software", manager, agents: { researcher, designer, developer, tester: { name: "Tester", like: "tester", count: 1, model: SONNET, effort: "high" } } },
+    team: { work: "software", manager, agents: { researcher: one("researcher", { count: 2 }), designer: one("designer"), developer: one("developer", { count: 2 }), tester: one("tester") } },
   },
-  marketing: {
-    title: "Marketing",
-    about: "Plans campaigns and writes posts, emails and pages, ready for you to publish",
-    team: {
-      work: "anything",
-      manager,
-      agents: {
-        strategist: {
-          name: "Strategist",
-          job: "Works out whom to reach, what to tell them and where, before anything is written. Looks at what comparable businesses do and at what their customers say, and turns it into a short plan with the one message that matters most. Backs every claim about the market with a source.",
-          can: ["web", "files"], count: 1, model: SONNET, effort: "high", color: "teal",
-        },
-        copywriter: {
-          name: "Copywriter",
-          job: "Writes the texts: posts, emails, pages, headlines. Short, specific and in the owner's own voice. Never invents facts, prices, quotes or customers. Where the wording decides, offers two or three versions and says which one to take, and why.",
-          can: ["web", "files"], count: 2, model: OPUS, effort: "medium", color: "pink",
-        },
-        designer,
-        editor: {
-          name: "Editor",
-          job: "Reads everything as a customer would, and as the owner would before putting their name on it. Finds what is untrue, unclear, too long or sounds like empty advertising, and says exactly what to change. Did not write it, and does not rewrite it.",
-          can: ["web", "files"], count: 1, model: SONNET, effort: "high", color: "indigo",
-        },
-      },
-    },
+  research: {
+    title: "Research",
+    about: "Finds topics worth exploring, and tests ideas with experiments",
+    team: { work: "research", manager, agents: { researcher: one("researcher", { count: 2 }), developer: one("developer", { count: 2 }) } },
   },
   production: {
     title: "Production",
-    about: "Writes, makes and edits videos, with AI clips if you connect Google",
+    about: "Writes, makes and edits videos",
     team: {
       work: "anything",
-      manager: { name: "Studio Manager", ...manager },
-      agents: {
-        "script-writer": {
-          ...SCRIPT_WRITER, count: 1, model: OPUS, effort: "medium", color: "pink",
-        },
-        "generative-artist": {
-          name: "Generative Artist",
-          job: "Makes what is seen and heard: clips, pictures, voices and music, shot by shot and in one style. Without an AI service for clips, animates with code and uses footage and music that may be used commercially, and says so. Never copies the face or voice of a real person. Checks single frames of every shot and notes where everything comes from.",
-          can: ["web", "files", "programs"], count: 1, model: OPUS, effort: "high", color: "teal",
-        },
-        "video-editor": {
-          name: "Video Editor",
-          job: "Cuts the shots into one finished video, with captions, voice, music and a thumbnail. Checks that picture and sound are equally long, that no text is cut off, and that the first seconds give a reason to stay. Sends weak shots back, and says what it could only check on single frames.",
-          can: ["files", "programs"], count: 1, model: SONNET, effort: "high", color: "indigo",
-        },
-      },
+      manager: { name: STUDIO_MANAGER, ...manager },
+      agents: { "script-writer": one("script-writer"), "generative-artist": one("generative-artist"), "video-editor": one("video-editor") },
     },
   },
-  reports: {
-    title: "Reports",
-    about: "Answers a question with a report: searched, calculated, written and checked",
-    team: {
-      work: "anything",
-      manager,
-      agents: {
-        researcher: { ...researcher, count: 3 },
-        analyst: {
-          name: "Analyst",
-          job: "Works with numbers: collects them into tables, calculates, and draws charts that each show one thing. Says where every number comes from and how sure it is, and checks that the parts add up.",
-          can: ["web", "files", "programs"], count: 1, model: SONNET, effort: "high", color: "olive",
-        },
-        writer: {
-          name: "Writer",
-          job: "Turns the findings into one text that a busy person reads to the end. The answer comes first, then the reasons, then what is uncertain. Uses plain words and keeps every claim tied to its source.",
-          can: ["files"], count: 1, model: OPUS, effort: "medium", color: "pink",
-        },
-        "fact-checker": {
-          name: "Fact checker",
-          job: "Goes through a finished text claim by claim, opens the source of each one, and says whether it holds, is exaggerated or cannot be confirmed. Did not write the text and changes nothing in it.",
-          can: ["web", "files"], count: 1, model: SONNET, effort: "high", color: "indigo",
-        },
-      },
-    },
-  },
-  solo: {
-    title: "Only a manager",
-    about: "Does the work alone, until you add the agents you want",
+  custom: {
+    title: "Custom",
+    about: "Only your manager. You add who you want",
     team: { work: "anything", manager, agents: {} },
   },
 } as const satisfies Record<string, { title: string; about: string; team: Team }>;
 
 export type TeamKind = keyof typeof TEAMS;
 
-/** What everybody starts with, also in a folder without `floors/`. */
-const STARTERS: Record<string, FloorSettings> = {
-  websites: { name: "Websites", order: 1, budget: {}, ...structuredClone(TEAMS.software.team) as Team },
-  research: { name: "Research", order: 2, budget: {}, work: "research", manager, agents: { researcher, developer } },
-};
+/** The two floors that work belongs to when it names none, from before a floor was chosen for everything. */
+const HOMES: Record<string, { name: string; kind: TeamKind }> = { websites: { name: "Websites", kind: "software" }, research: { name: "Research", kind: "research" } };
+export const RESEARCH_FLOOR = "research";
+
+/** What everybody starts with: a manager on a floor that is not saved yet. The first one that is added takes its place. */
+export const FIRST_FLOOR = "first-floor";
+const FIRST: FloorSettings = { name: "First floor", order: 1, budget: {}, ...structuredClone(TEAMS.custom.team) as Team };
+
+/** Whether no floor was chosen yet. */
+export const isNew = (p: Paths): boolean => !existsSync(p.floors);
 
 /** Where work belongs that names no floor. */
 export function starterFloor(mode: unknown): string {
@@ -186,7 +132,7 @@ const problems = (e: z.ZodError) => e.issues.map((i) => (i.path.length && i.code
 export function allFloors(p: Paths): Floor[] {
   const floors = existsSync(p.floors)
     ? readdirSync(p.floors).filter((f) => f.endsWith(".yaml")).map((f) => ({ id: f.slice(0, -5), ...parseFloor(readFileSync(join(p.floors, f), "utf8"), join(p.floors, f)) }))
-    : Object.entries(STARTERS).map(([id, f]) => ({ id, ...structuredClone(f) }));
+    : [{ id: FIRST_FLOOR, ...structuredClone(FIRST) }];
   return floors.sort((a, b) => Number(Boolean(a.closed)) - Number(Boolean(b.closed)) || a.order - b.order || a.id.localeCompare(b.id));
 }
 
@@ -195,12 +141,13 @@ export function listFloors(p: Paths): Floor[] {
   return allFloors(p).filter((f) => !f.closed);
 }
 
-/** A floor by its id, also a closed one. The starters exist even when their file was deleted, because work may belong to them. */
+/** A floor by its id, also a closed one. Two exist even without a file, because work may belong to them. */
 export function readFloor(p: Paths, id: string): Floor {
   const file = fileOf(p, id);
   if (existsSync(file)) return { id, ...parseFloor(readFileSync(file, "utf8"), file) };
-  const starter = Object.hasOwn(STARTERS, id) ? STARTERS[id] : undefined;
-  if (starter) return { id, ...structuredClone(starter), ...(existsSync(p.floors) ? { closed: "deleted" } : {}) };
+  if (id === FIRST_FLOOR && isNew(p)) return allFloors(p)[0]!;
+  const home = Object.hasOwn(HOMES, id) ? HOMES[id] : undefined;
+  if (home) return { id, name: home.name, order: 1, budget: {}, ...structuredClone(TEAMS[home.kind].team) as Team, closed: "deleted" };
   throw new FloorError(`there is no floor "${id}" (floors: ${allFloors(p).map((f) => f.id).join(", ")})`);
 }
 
@@ -220,13 +167,9 @@ export function floorAsConfig(f: Floor): Record<string, unknown> {
 
 /** Everything is checked before it is written, so a mistake leaves the floor as it was. */
 function write(p: Paths, { id, ...settings }: Floor): Floor {
-  // Writing the first file must not make the other starter floors disappear.
-  if (!existsSync(p.floors)) {
-    mkdirSync(p.floors, { recursive: true });
-    for (const [other, f] of Object.entries(STARTERS)) if (other !== id) save(p, other, f);
-  }
   const r = floorSchema.safeParse(settings);
   if (!r.success) throw new FloorError(problems(r.error));
+  mkdirSync(p.floors, { recursive: true });
   save(p, id, r.data);
   return { id, ...r.data };
 }
@@ -258,13 +201,45 @@ function nameTaken(p: Paths, name: string, except?: string): void {
   if (same) throw new FloorError(`there is already a floor called ${same.name}${same.closed ? ", which is closed. You can open it again" : ""}`);
 }
 
+/** Whether a floor of a kind can be added. Research has one floor, because its topics share it. */
+export const canAdd = (p: Paths, kind: TeamKind): boolean => kind !== "research" || !existsSync(fileOf(p, RESEARCH_FLOOR));
+
 export function addFloor(p: Paths, name: string, kind: TeamKind): Floor {
-  nameTaken(p, name);
-  const all = allFloors(p);
+  const all = isNew(p) ? [] : allFloors(p);
+  if (!canAdd(p, kind)) {
+    const f = readFloor(p, RESEARCH_FLOOR);
+    throw new FloorError(`research has a floor already, ${f.name}${f.closed ? ". It is closed, and you can open it again" : ""}`);
+  }
+  if (all.length) nameTaken(p, name);
   const team = structuredClone(TEAMS[kind].team) as Team;
-  // Costs nothing by itself: every job gets an amount of its own.
-  if (servicesOn(p).length) for (const a of Object.values(team.agents)) if (makesMedia(a)) a.media = { ...USUAL };
-  return write(p, { id: idFor(name, [...all.map((f) => f.id), ...Object.keys(STARTERS), ...COMMAND_WORDS], "floor"), name: name.trim(), order: Math.max(0, ...all.map((f) => f.order)) + 1, budget: {}, ...team });
+  for (const a of Object.values(team.agents)) getMedia(p, a);
+  const home = Object.keys(HOMES).find((id) => HOMES[id]!.kind === kind && !existsSync(fileOf(p, id)));
+  const id = home ?? idFor(name, [...all.map((f) => f.id), ...Object.keys(HOMES), ...COMMAND_WORDS], "floor");
+  if (kind === "research") bringTopic(p, "exploration");
+  const f = write(p, { id, name: name.trim(), order: Math.max(0, ...all.map((x) => x.order)) + 1, budget: {}, ...team });
+  if (runsChannel(f.manager)) handIn(p, id);
+  return f;
+}
+
+/** Whoever makes pictures and clips starts with a connected service. It costs nothing by itself: every job gets an amount of its own. */
+function getMedia(p: Paths, a: AgentSettings): void {
+  if (servicesOn(p).length && makesMedia(a)) a.media = { ...USUAL };
+}
+
+/** A Studio Manager is there to hand in videos, so their floor does. The owner still says yes to each one: with "Nobody asks" on, no floor joins by itself. */
+function handIn(p: Paths, floor: string): void {
+  try {
+    const c = readSettings(p);
+    if (c.connected && !c.unasked && !c.floors.includes(floor)) changeChannel(p, { floors: [...c.floors, floor] });
+  } catch {
+    // The page about the channel says what is wrong with it.
+  }
+}
+
+/** A topic that comes with EverLoop. One that is there already stays as it is. */
+function bringTopic(p: Paths, name: string): void {
+  const [from, to] = [join(p.defaults, "topics", name), join(p.topics, name)];
+  if (existsSync(from) && !existsSync(to)) cpSync(from, to, { recursive: true });
 }
 
 export interface FloorChanges {
@@ -291,7 +266,7 @@ export function closeFloor(p: Paths, id: string, used: boolean, now = new Date()
   const f = readFloor(p, id);
   if (f.closed) throw new FloorError(`${f.name} is closed already`);
   if (listFloors(p).length === 1) throw new FloorError("this is the only floor, and a building needs one. Add another one first");
-  if (!used && !Object.hasOwn(STARTERS, id)) {
+  if (!used) {
     rmSync(fileOf(p, id));
     return "removed";
   }
@@ -339,7 +314,8 @@ export function addAgent(p: Paths, floorId: string, a: NewAgent): { floor: Floor
   const f = readFloor(p, floorId);
   const id = idFor(a.name, [...RESERVED_IDS, ...Object.keys(f.agents)], "agent");
   const used = Object.values(f.agents).map((x) => x.color);
-  const color = AGENT_COLORS.find((c) => !used.includes(c)) ?? AGENT_COLORS[used.length % AGENT_COLORS.length];
+  const usual = AGENT_TYPES.find((t) => t.name === a.name.trim())?.color;
+  const color = [...(usual ? [usual] : []), ...AGENT_COLORS].find((c) => !used.includes(c)) ?? AGENT_COLORS[used.length % AGENT_COLORS.length];
   f.agents[id] = {
     name: a.name.trim(),
     ...(a.like ? { like: a.like } : {}),
@@ -350,7 +326,20 @@ export function addAgent(p: Paths, floorId: string, a: NewAgent): { floor: Floor
     effort: a.effort,
     skills: chosenSkills(p, a.skills ?? []),
   };
-  return { floor: write(p, f), id };
+  getMedia(p, f.agents[id]!);
+  const floor = write(p, f);
+  if (f.work !== "research" && runsChannel(f.agents[id]!)) handIn(p, floorId);
+  return { floor, id };
+}
+
+/** Add one of the types. If somebody of it is there already, one more works beside them. */
+export function hireType(p: Paths, floorId: string, type: AgentTypeId, more: Partial<Pick<AgentSettings, "model" | "effort" | "count">> = {}): { floor: Floor; id: string } {
+  const f = readFloor(p, floorId);
+  const t = agentType(type);
+  if (!typesFor({ managerName: managerName(f), agents: Object.values(f.agents) }).some((x) => x.id === type)) throw new FloorError(`${f.name} has a ${t.name} already`);
+  const here = Object.entries(f.agents).find(([, a]) => a.name === t.name);
+  if (here) return { floor: changeAgent(p, floorId, here[0], { count: here[1].count + (more.count ?? 1) }), id: here[0] };
+  return addAgent(p, floorId, { name: t.name, like: t.like, job: t.job, can: t.can, model: more.model ?? t.model, effort: more.effort ?? t.effort, count: more.count });
 }
 
 /** What it did stays in the notes and results. */

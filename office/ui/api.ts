@@ -1,6 +1,6 @@
 import type { Action } from "../server/actions.ts";
 import type { Lists } from "../server/reads.ts";
-import type { OfficeState, Page, PhoneMessage, PhoneReply, Story, VoiceEngine } from "../server/types.ts";
+import type { BackupList, OfficeState, Page, PhoneMessage, PhoneReply, Story, VoiceEngine } from "../server/types.ts";
 
 const own = { "X-EverLoop": "office" };
 
@@ -44,6 +44,28 @@ export async function send(action: Action): Promise<string> {
   const r = await reach("/api/do", { method: "POST", headers: { "Content-Type": "application/json", ...own }, body: JSON.stringify(action) });
   return (await answer<{ said: string }>(r)).said;
 }
+
+// ---- Backups ----
+
+/** A key file never goes into an address, and neither does its password. */
+async function backup<T>(what: "open" | "check" | "keys" | "restore" | "fresh", asked: object): Promise<T> {
+  return answer<T>(await reach(`/api/backup/${what}`, { method: "POST", headers: { "Content-Type": "application/json", ...own }, body: JSON.stringify(asked) }));
+}
+
+/** A key file that was chosen, with its password if it has one. */
+export interface KeyFile {
+  file: string;
+  password: string | null;
+}
+
+/** The backups a key file leads to. */
+export const openKeys = (k: KeyFile) => backup<Pick<BackupList, "backups">>("open", k);
+/** Fails unless the file has every key of now. */
+export const checkKeys = (k: KeyFile) => backup<object>("check", k);
+export const makeKeys = (password: string | null) => backup<{ name: string; text: string }>("keys", { password });
+/** `keys` null: only what is on GitHub. */
+export const bringBack = (name: string, keys: KeyFile | null) => backup<{ said: string; looks: Record<string, string> }>("restore", { file: null, password: null, ...keys, name });
+export const wipe = (k: KeyFile) => backup<{ said: string }>("fresh", k);
 
 // ---- The phone ----
 

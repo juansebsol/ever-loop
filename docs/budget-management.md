@@ -6,26 +6,25 @@ be guaranteed.
 
 ## Your budget
 
-| | Setting in `lab.yaml` | Value |
+| | Setting in `building/lab.yaml` | In a new building |
 |---|---|---|
 | One session, whole team | `session_usd` | $20 (`run --cap 5` lowers it for one session) |
 | One day, all floors | `daily_usd` | $20 |
-| One month, all floors | `monthly_usd` | $250 |
+| One month, all floors | `monthly_usd` | $100 |
 | GPU | `gpu_monthly_usd` | $10 maximum, $0 today: no paid provider is enabled. GPU time from a [Google plan](guide.md#gpu-time) is not counted here, because it costs nothing extra |
 | Monthly credits | `anthropic_monthly_credits_usd` | $500 (informational) |
 
-$250 a month at $20 a session is 12 sessions that use their whole cap, so
-roughly three a week. The ceilings are shared by all floors. With these values one
+$100 a month at $20 a session is five sessions that use their whole cap. The ceilings are shared by all floors. With these values one
 session at its full cap fills a day, so for several at once, raise `daily_usd` or give
 each a smaller cap: `npm run everloop -- limits --daily 60`.
 
 In the office and the live screen, all three are under "Settings", then
 "Spending". Days and months are only limited for the whole building. A floor can
-say how much one of its sessions may have (`session_usd` in `floors/<floor>.yaml`).
+say how much one of its sessions may have (`session_usd` in `building/floors/<floor>.yaml`).
 
 `session_usd` is the most you can choose; the amount itself you choose each time you
 start something. When the daily limit is reached, the office and the live screen say so,
-and nothing new starts until midnight (in the time zone of `lab.yaml`), unless you allow
+and nothing new starts until midnight (in the time zone of `building/lab.yaml`), unless you allow
 it for that one session. Lowering a limit does not change sessions that are at work: they
 keep the cap they started with, until you stop them.
 
@@ -95,7 +94,7 @@ Two starts within the same second, from two windows, are not coordinated: each m
 see the money as free. The caps of both still hold.
 
 To start one session past the daily ceiling, add `--ignore-daily`. The session
-cap and the monthly ceiling still apply; to go past those, change `lab.yaml`
+cap and the monthly ceiling still apply; to go past those, change your limits
 (and your Console limit).
 
 `npm run everloop -- continue` runs the same check for the extra money. It raises the cap
@@ -194,7 +193,7 @@ halves their price per token: `npm run everloop -- floor change research develop
 | Month | Anthropic |
 |---|---|
 | 12 sessions, each at its $20 cap | $240 |
-| Configured ceiling | $250 |
+| Configured ceiling | $100 |
 
 The rest of the $500 in credits is unused at these settings. To use more, raise
 your Console limit, then `monthly_usd` and `daily_usd`; `npm run everloop -- doctor`

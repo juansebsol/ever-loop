@@ -9,18 +9,17 @@ import { maxRuns, parseCron, CronError, remainingFires } from "../src/config/cro
 import { checkBudgetConfig, preflight, usdToCents, scheduleExposure } from "../src/budget/policy.ts";
 import { ROOT, copyWorkspace, projectConfig, tempDir } from "./helpers.ts";
 
-/** Without lab.yaml and floors, so with the starter floors. */
+/** Without shared settings and floors. */
 const EMPTY = paths(tempDir());
-const LAB = readFileSync(join(ROOT, "lab.yaml"), "utf8");
+const LAB = readFileSync(join(ROOT, "defaults", "lab.yaml"), "utf8");
 
-test("every topic in the repository is valid with lab.yaml, with nothing to warn about", () => {
-  const fixedLimits = paths(copyWorkspace());
-  for (const name of listTopics(paths(ROOT))) {
-    const { config, findings } = loadProject(paths(ROOT), name);
+test("the topics in the repository are valid, with nothing to warn about", () => {
+  const p = paths(copyWorkspace());
+  assert.deepEqual(listTopics(p), ["exploration", "video-upscaling"]);
+  for (const name of listTopics(p)) {
+    const { config, findings } = loadProject(p, name);
     assert.equal(config.name, name);
-    // The owner's limits may not fit the unused schedule, which is only a warning.
-    assert.deepEqual(findings.filter((f) => f.severity === "error" || !f.code.startsWith("schedule.")), [], name);
-    assert.deepEqual(loadProject(fixedLimits, name).findings, [], name);
+    assert.deepEqual(findings, [], name);
     assert.equal(config.compute.gpu_enabled, false);
     assert.equal(config.schedule.enabled, false);
   }
@@ -33,7 +32,7 @@ test("topic settings override lab settings key by key, lists as a whole", () => 
   };
   const { config } = parseProjectConfig(EMPTY, stringify(topic), "topic", LAB);
   assert.equal(config.budget.session_usd, 3);
-  assert.equal(config.budget.monthly_usd, 250);
+  assert.equal(config.budget.monthly_usd, 100);
   assert.deepEqual(config.team.agents.developer, { name: "Developer", like: "developer", count: 1, model: "claude-opus-5-6", effort: "high" });
   assert.equal(config.team.agents.researcher!.count, 2);
   assert.equal(config.team.agents.tester, undefined, "a topic cannot bring in somebody its floor does not have");

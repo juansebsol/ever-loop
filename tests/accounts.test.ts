@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { checkAccount, forgetKey, hasAccount, isOwnKey, signIn, useKey } from "../src/accounts.ts";
+import { checkAccount, forgetKey, hasAccount, isOwnKey, resultsRepository, signIn, useKey } from "../src/accounts.ts";
 import { ANTHROPIC_KEY, createClient, credentialHint } from "../src/anthropic/client.ts";
 import { isFromShell, keepSetting, loadEnvFile } from "../src/env.ts";
 import { paths } from "../src/paths.ts";
@@ -23,9 +23,9 @@ function world(t: TestContext) {
     for (const name of MINE) keepSetting(root, name, null); // also forgets that they came from a file
     before.forEach(([name, value]) => value !== undefined && (process.env[name] = value));
   });
-  const lab = join(root, "lab.yaml");
-  writeFileSync(lab, `${readFileSync(lab, "utf8")}\nresults_repository:\n  url: https://github.com/example/results\n`);
   const p = paths(root);
+  const { lab } = p;
+  writeFileSync(lab, `${readFileSync(lab, "utf8")}\nresults_repository:\n  url: https://github.com/example/results\n`);
   const online = { is: true };
   const asked: string[] = [];
   const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -141,4 +141,22 @@ test("signing in replaces a key that was entered, unless it does not work", asyn
   assert.equal(isOwnKey(p, "anthropic"), true);
   await run("");
   assert.equal(isOwnKey(p, "anthropic"), false);
+});
+
+test("without a results repository, the one of whoever has the key is found and kept", async (t) => {
+  const { p, o } = world(t);
+  writeFileSync(p.lab, readFileSync(p.lab, "utf8").replace(/\nresults_repository:[\s\S]*$/, "\n"));
+  assert.equal(resultsRepository(p), null);
+  let there = false;
+  const fetcher = (async (input: string | URL | Request) => {
+    const { pathname } = new URL(String(input));
+    if (pathname === "/user") return Response.json({ login: "sam" });
+    return pathname.startsWith("/repos/sam/ever-loop-results") && there ? Response.json({ private: true }) : Response.json({ message: "Not Found" }, { status: 404 });
+  }) as typeof fetch;
+  await assert.rejects(useKey({ ...o, fetcher }, "github", "github_pat_good"), /ever-loop-results/);
+  assert.deepEqual([resultsRepository(p), hasAccount(p, "github")], [null, false], "nothing is kept that does not work");
+  there = true;
+  await useKey({ ...o, fetcher }, "github", "github_pat_good");
+  assert.equal(resultsRepository(p)?.url, "https://github.com/sam/ever-loop-results");
+  assert.match(readFileSync(p.lab, "utf8"), /# Settings shared/, "the comments in the file stay");
 });

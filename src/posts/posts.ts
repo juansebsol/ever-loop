@@ -293,6 +293,13 @@ export function forgetSent(p: Paths): void {
   }
 }
 
+/** A backup can be from before a video arrived, so what was on its way then is never sent by itself. */
+export function holdSending(p: Paths): void {
+  for (const post of listPosts(p)) {
+    if (post.state === "sending") save(p, { ...post, state: "check", upload: undefined, problem: "It was on its way when this backup was made. Look at your videos on YouTube before you post it again" });
+  }
+}
+
 export const askedForChanges = (p: Paths, id: string): Post => change(p, id, { state: "changing" });
 
 /** Stop an upload, or delete a planned video from YouTube before it goes live. It waits for the owner again. */

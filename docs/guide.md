@@ -11,6 +11,7 @@ How to use EverLoop, part by part. New here? Start with the
 - [Your rules for each role](#your-rules-for-each-role)
 - [Skills](#skills)
 - [Results repository](#results-repository)
+- [Backup](#backup), another computer, and starting fresh
 - [Commands](#commands)
 
 The pictures show a practice team with made-up work.
@@ -128,17 +129,20 @@ Anthropic's own program, [`ant`](https://platform.claude.com/docs/en/cli-sdks-li
 
 ## Floors
 
-EverLoop is a building, and every floor has a team with one kind of work. It starts
-with two: **Websites** and **Research**. Add as many as you like, for example one for
-marketing. In the live screen: "Settings", then "Floors". In
-[the office](#the-office): click "Add a floor" beside the building.
+EverLoop is a building, and every floor has a team with one kind of work. A new building
+has nothing but a manager, and you choose the first floor. Add as many as you like after that. In
+the live screen: "Settings", then "Floors". In [the office](#the-office): click "Add a floor" beside
+the building.
 
-- **A new floor** starts with a ready-made team (websites and apps, marketing, production,
-  reports) or with a manager alone. Production makes videos: a Studio Manager, a Script Writer, a
-  Generative Artist and a Video Editor. They work with animation made by code and with footage and
+- **A new floor** starts with a ready-made team or with a manager alone:
+  - **Websites:** two Researchers, a Designer, two Developers and a Tester.
+  - **Research:** two Researchers and two Developers. There is one of these in a building.
+  - **Production:** a Studio Manager leads a Script Writer, a Generative Artist and a Video Editor.
+  - **Custom:** only your manager. You add who you want.
+- **Production makes videos.** The team works with animation made by code and with footage and
   music that may be used freely, and with [AI clips](#ai-media) if you connect Google.
-- **You put the team together.** Take a ready-made role, or describe an agent in your
-  own words: its name, its job, and what it may do (search the web, write files, run
+- **You put the team together.** "Add an agent" has everybody named above, one by one, and
+  "Custom", where you describe an agent in your own words: its name, its job, and what it may do (search the web, write files, run
   programs). A floor has one manager and up to 12 others.
 - **The same people stay.** For a new task the manager starts a fresh copy of an agent, because
   that costs less than one that reads its old conversation again. You see the same person, with
@@ -161,14 +165,16 @@ marketing. In the live screen: "Settings", then "Floors". In
 
 ```bash
 npm run everloop -- floors                                       # who is at work, what each floor spent
-npm run everloop -- floor new "Marketing" --team marketing
+npm run everloop -- floor new "Marketing"                         # or --team software, research, production
+npm run everloop -- floor hire marketing researcher              # one of the ready-made ones
 npm run everloop -- floor hire marketing "Trend spotter" --job "Finds what people in the trade talk about" --can web --model haiku-5.5
-npm run everloop -- floor change marketing copywriter --model sonnet-5.6 --effort low
+npm run everloop -- floor change marketing trend-spotter --effort low
 npm run everloop -- models                                       # what each model costs
 npm run everloop -- limits --daily 60                            # of the whole building
 ```
 
-A floor is a file, `floors/<floor>.yaml`. Teams plan, make and check things. They have
+A floor is a file, `building/floors/<floor>.yaml`. Everything you set up is in the folder `building/`,
+which Git ignores, so your setup never becomes part of the program. Teams plan, make and check things. They have
 no logins, so they cannot post, send or buy anything: a marketing team hands you the
 finished posts.
 
@@ -244,7 +250,7 @@ works for Next.js, Nuxt, Astro, SvelteKit, Gatsby, Vite and plain HTML.
 ## Your rules for each role
 
 What a role must always or never do, such as which frameworks to use, stands in
-`rules/<role>.md`, one file each for the manager, researchers, designers,
+`building/rules/<role>.md`, one file each for the manager, researchers, designers,
 developers and testers. In the live screen, "Rules for the team" under "Team and
 settings" shows them, adds one, removes one or opens the file. As a command:
 
@@ -434,8 +440,8 @@ warn that the app is not verified: it is the one you just made yourself.
 
 "Posts" is for floors that make videos: those with a team for it, such as Production, and those you
 chose to hand them in. On the others it shows the way there. If a team does not hand in its videos yet,
-"Let this team hand in videos" changes that. The manager of the floor then does it, or a social media
-manager, whom "Posts" offers to add and who writes the texts too.
+"Let this team hand in videos" changes that. The manager of the floor then does it, or a Studio
+Manager, whom "Posts" offers to add and who writes the texts too.
 
 1. Give the team a job, such as "Make a Short about our new feature for the channel".
 2. When a video is there, "Posts" shows a number. Open the video and press play. It also plays on
@@ -486,14 +492,42 @@ To connect it:
    (the link fills in the permission "Contents: Read and write"). Under
    "Repository access" choose "Only select repositories" and pick **only that
    repository**.
-3. Set `results_repository` in `lab.yaml`.
-4. Paste the token under "Settings", "Accounts", "GitHub". Then run `npm run everloop -- doctor` and
+3. Paste the token under "Settings", "Accounts", "GitHub". A repository called `ever-loop-results` is
+   found by itself. For another name, set `results_repository` in `building/lab.yaml` before.
+4. Then run `npm run everloop -- doctor` and
    `npm run everloop -- provision`, so the manager knows about the repository.
 
 The team commits there as "EverLoop", not under your name.
 
 Without it, everything still works: results stay in memory and in the session
 outputs, which `npm run everloop -- sync` downloads.
+
+## Backup
+
+In the office: "Settings", then "Backup". Your setup and your keys are kept apart on purpose:
+
+- **Your setup** goes to a private repository of its own, `ever-loop-backup`: floors, agents, skills,
+  rules, limits, topics, builds with their files, scripts, ideas, videos, and how the office looks. Every
+  backup is a folder with its date and time, so you can go back to an older one. EverLoop reads each one
+  back and compares it before it says that it is done. It refuses a repository that others can see.
+- **Your keys** never go there. "Key file" downloads one file with every key and sign-in that you
+  entered. You can protect it with a password. If you forget it, nobody can open the file, and you enter
+  your keys again.
+
+**On another computer,** or after a fresh start: choose "Bring back a backup" when EverLoop asks for the first
+floor, and drop the key file there. It knows where your backups are and gets the rest by itself,
+with the same agents and the same memory in your Anthropic account. If you signed in to Anthropic with your
+browser, you do that once more, because such a sign-in cannot be in a file. Without the key
+file, connect GitHub with a new key; then your setup comes back, and you enter the other keys again.
+
+**Start fresh** empties the building on this computer, with all keys, as on the first day. It
+opens only after a backup was read back and the key file has all your keys. Nothing at
+Anthropic is deleted, and what you spent today and this month still counts.
+
+Not in a backup, because it can be loaded again: copies of finished sessions and the free voices.
+
+Setting it up takes two steps, and "Backup" opens both pages filled in: create the repository, then make a
+key that reaches only that one. Do not give your team's key access to it, or an agent could change your backups.
 
 ## Commands
 

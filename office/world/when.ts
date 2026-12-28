@@ -23,6 +23,13 @@ export function whenText(when: string | null, timeZone: string, now = Date.now()
   return /^(Now|Today|Tomorrow|Yesterday)/.test(text) ? text.charAt(0).toLowerCase() + text.slice(1) : `on ${text}`;
 }
 
+/** When a backup was made, from the name of its folder: "today at 2:30 PM". */
+export function backupTime(folder: string, today = localDate(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone)): string {
+  const [day, clock] = folder.split(" ") as [string, string];
+  const at = new Date(`${day}T${clock.replaceAll("-", ":")}${clock.length > 5 ? "" : ":00"}Z`);
+  return `${dayName(day, today)} at ${at.toLocaleTimeString("en-US", { timeZone: "UTC", hour: "numeric", minute: "2-digit", ...(clock.length > 5 && { second: "2-digit" }) })}`;
+}
+
 export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** The next days, today first. */

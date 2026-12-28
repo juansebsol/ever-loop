@@ -10,7 +10,7 @@ research runs.
 flowchart LR
   subgraph Mac["Your Mac (only while you use it)"]
     CLI["everloop CLI (TypeScript)"]
-    CFG["lab.yaml, floors/*, topics/*, prompts/, rules/, skills/, research/*"]
+    CFG["building/ (git-ignored): lab.yaml, floors, rules, topics, builds; and prompts/, skills/, research/*"]
     LOCAL[".everloop/ (git-ignored): resource ids, memory mirror, session outputs"]
   end
   subgraph Anthropic["Anthropic: Claude Managed Agents (runs while the Mac is off)"]
@@ -67,7 +67,7 @@ that wait for your yes.
   topic or build: usually a manager, researchers and developers, and for builds a
   designer and a tester. Every change creates
   a new version, and sessions pin the version they ran with. Prompts are rendered
-  from `prompts/`, the owner's rules in `rules/`, the floor and the topic's settings, and an
+  from `prompts/`, the owner's rules in `building/rules/`, the floor and the topic's settings, and an
   agent is updated only when its fingerprint changes.
 - **Skill**: a folder with a `SKILL.md`. The agent is told its name and description, and
   opens it when a task fits. EverLoop uploads the ones an agent on the team has, once for all
@@ -132,19 +132,34 @@ EverLoop-owned), `plan.md`, `design.md`, `state/`, `decisions.md`, `notes/` and 
 
 ## Floors
 
-A floor (`floors/<floor>.yaml`) is a team with one kind of work: `research`,
+A floor (`building/floors/<floor>.yaml`) is a team with one kind of work: `research`,
 `software` or `anything`. Topics belong to the research floor; a build says in its
 settings which floor it is for (`floor:`). An agent on it is a ready-made role
 (`like: researcher`) or one the owner described (`job`, and in `can` what it may do),
 each with a model, a thinking level and a number. Settings are merged in this order:
-`lab.yaml`, the floor, the topic or build. A folder without `floors/` has the two
-starter floors, which are written to disk with the first change.
+`lab.yaml`, the floor, the topic or build. A building without floors is new: it has a manager
+on a floor that is not saved yet, and the first floor that is added takes its place.
 
 Floors exist only in EverLoop. Anthropic sees agents, named
 `everloop-<topic>-<agent>`, and sessions. Which floor a session belongs to follows from
 its topic, so a floor needs no resources and costs nothing by itself. Sessions of
 different topics and builds run at the same time; two on the same one do not, because
 they would write the same memory.
+
+## The building, and its backup
+
+Everything somebody sets up is in `building/`, which Git ignores, so the repository has no team of
+anybody. `settle()` creates it from `defaults/` when EverLoop starts, or moves the files there from where
+they were before December 2026. What EverLoop notes by itself, such as which agent in the account
+belongs to which topic, is in `.everloop/`.
+
+A backup is both of them without anything secret, as plain files in a folder of a private repository, named by
+date and time. GitHub names each file by its hash, so files that did not change are not sent again, and a
+listing proves that a backup is the same as what is here. Files with a key in them are split: settings
+go into the backup, keys and sign-ins only into the key file, which can be locked with a password (scrypt and
+AES-256-GCM). Bringing one back checks every file by its hash in a folder beside the building, and replaces
+the building only when all of them are there. The agents and their memory stay at Anthropic all the time; the
+backup has their ids.
 
 ## Three kinds of work
 
@@ -153,9 +168,9 @@ team gets. Team, budget, live screen, briefs and publishing are shared.
 
 | Mode | Settings in | Starts from | Ends with |
 |---|---|---|---|
-| `research` | `topics/<name>/` | the topic's backlog and your direction | experiments kept, explored or dropped |
-| `explore` | `topics/exploration/` | recent papers and your marks | a shortlist of ideas |
-| `build` | `builds/<name>/` (git-ignored) | your description and files | working, tested code; or first a plan, if you ask for it |
+| `research` | `building/topics/<name>/` | the topic's backlog and your direction | experiments kept, explored or dropped |
+| `explore` | `building/topics/exploration/` | recent papers and your marks | a shortlist of ideas |
+| `build` | `building/builds/<name>/` | your description and files | working, tested code; or first a plan, if you ask for it |
 
 On a floor for `anything`, the same machinery does jobs that are not software, with
 instructions of its own (`manager-job.md`, `protocol-job.md`): texts, plans, reports.
@@ -215,6 +230,8 @@ src/
   cli/                           commands, argument parsing, terminal output
   cli/live/                      the live screen (npm start)
   floors.ts                      floors, their teams, ready-made teams
+  people.ts                      the types of agents that can be added
+  setup.ts                       the folder of a building: creating it, and moving older files there
   building.ts                    limits and spend of all floors together
   topics.ts                      active topic, direction, ideas, new topics
   builds.ts                      new builds, their files, how far the team may go
@@ -225,6 +242,7 @@ src/
   google.ts                      a sign-in at Google with a key of the owner's own
   posts/                         videos for the owner's YouTube channel: handing in, planning, uploading
   media/                         clips, pictures and music: offers and prices, the key, what was used
+  backup/                        backups on GitHub, the key file, going back, starting fresh
   colab/                         GPU time from the owner's Google plan: plans, sign-in, machines
   config/                        lab.yaml + everloop.yaml schema, loading, cron math
   budget/                        budget policy, preflight, spend ledger
@@ -236,16 +254,19 @@ src/
                                  trusted benchmark registry
   reports/                       topic report and session brief
 tools/media.py                   the program with which agents make clips, pictures and music
-floors/<floor>.yaml              one floor: its team, models and session limit
 office/                          the building in 3D in a browser
 prompts/                         instructions per role, session protocols, kickoff messages
-rules/<role>.md                  the owner's own rules, added to the instructions
 skills/<skill>/SKILL.md          know-how for single agents, copied from others (catalog.yaml: from whom)
-lab.yaml                         settings shared by all topics
-topics/<name>/everloop.yaml      one topic
-topics/<name>/memory-seed/       initial memory (backlog, literature, state)
-topics/exploration/              the topic that looks for new topics
-builds/<name>/                   one build: settings, files, approval (git-ignored)
+building/                        everything the owner set up (git-ignored)
+  lab.yaml                       settings shared by all topics
+  floors/<floor>.yaml            one floor: its team, models and session limit
+  rules/<role>.md                the owner's own rules, added to the instructions
+  topics/<name>/everloop.yaml    one topic
+  topics/<name>/memory-seed/     initial memory (backlog, literature, state)
+  topics/exploration/            the topic that looks for new topics
+  builds/<name>/                 one build: settings, files, approval
+defaults/                        what a new building starts with
+examples/topics/                 a research topic to look at, also for the demo
 research/video-upscaling/        trusted experiment harness (Python, numpy only)
 research/exploration/            script that collects recent papers for exploration
 configs/                         trusted benchmark registry
@@ -277,6 +298,8 @@ docs/                            guide, methodology, infrastructure, budget, lif
 | Exploration as a separate topic | It has its own memory and protocol, and cannot mix proposals with research in progress. |
 | Builds beside the topics, not as topics | They need a plan and a checklist instead of hypotheses, may be work for a client, and never run on a schedule. |
 | Direction as a file outside the prompt | You can change it at any time without creating new agent versions, and scheduled runs pick it up. |
+| A repository of its own for backups | The team can write to the one with the results, so a backup there could be changed or read by an agent. |
+| Keys in a file, not in the backup | A private repository can be shared or opened by mistake, and Git keeps what was once in it. |
 | One results repository for all topics, optional | One place to read and one narrow token. Without it, memory and downloaded outputs still hold everything. |
 | Polling (`watch`, `sync`) instead of webhooks | Webhooks need a public HTTPS endpoint, which means infrastructure. |
 | GPU jobs asynchronous, proposed by the agent, approved by you | A session waiting for a GPU job would bill running time; paid GPU is disabled anyway. |

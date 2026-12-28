@@ -61,7 +61,7 @@ test("a build is saved with its settings, beside the topics", () => {
   const { findings } = createBuild(p, BAKERY, new Date(2026, 11, 22, 23, 30));
   assert.deepEqual(findings.map((x) => x.code), ["env.unrestricted"]);
   const { config, dir } = loadProject(p, "bakery-site");
-  assert.equal(dir, join(p.root, "builds/bakery-site"));
+  assert.equal(dir, join(p.builds, "bakery-site"));
   assert.equal(config.title, "Bakery site");
   assert.deepEqual(config.build, { folder: "builds/2026-12-22-bakery-site", ask_first: false, must_have: BAKERY.mustHave, style: BAKERY.style }, "the date is the owner's, not UTC");
   assert.equal(config.environment.networking, "unrestricted");
@@ -72,7 +72,7 @@ test("a build is saved with its settings, beside the topics", () => {
   assert.ok(!listTopics(p).includes("bakery-site"));
   assert.equal(activeTopic(p), "video-upscaling");
   assert.doesNotMatch(otherTopics(p, "exploration").join(), /bakery/i);
-  assert.match(readFileSync(join(import.meta.dirname, "../.gitignore"), "utf8"), /^\/builds\/$/m);
+  assert.match(readFileSync(join(import.meta.dirname, "../.gitignore"), "utf8"), /^\/building\/$/m);
 
   assert.throws(() => createBuild(p, BAKERY), /exists already/);
   assert.throws(() => createBuild(p, { ...BAKERY, name: "video-upscaling" }), /exists already/);

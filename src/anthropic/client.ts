@@ -46,5 +46,7 @@ export function describeApiError(e: unknown): string {
     if (e instanceof Anthropic.BadRequestError) return `request rejected (${status}): ${e.message}`;
     return `API error (${status}): ${e.message}`;
   }
+  // The SDK found no key and no sign-in.
+  if (e instanceof Error && /resolve authentication/.test(e.message)) return "Anthropic is not connected yet (run: everloop login)";
   return e instanceof Error ? e.message : String(e);
 }

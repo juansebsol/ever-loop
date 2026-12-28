@@ -4,6 +4,7 @@ import { PLACES, type Command, type Place } from "../../src/cli/live/menu.ts";
 export const TEAM = "Team";
 export const APPEARANCE = "Appearance";
 export const BUILDING = "The building";
+export const BACKUP = "Backup";
 
 /** Where commands are found in the office. The names are those of the live screen, only what belongs to floors is elsewhere. */
 export const HERE: Partial<Record<Command, Place>> = {

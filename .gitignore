@@ -13,4 +13,11 @@ research/*/data/
 !.env.example
 .DS_Store
 *.egg-info/
+/building/
+/building.new/
+# Where the parts of a building were before it had a folder of its own.
 /builds/
+/floors/
+/rules/
+/topics/
+/lab.yaml

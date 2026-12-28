@@ -1,10 +1,11 @@
 import { EFFORT_NOTES, MODEL_NOTES, MODEL_PRICES, modelTitle } from "../../anthropic/pricing.ts";
 import type { SessionSpend } from "../../budget/ledger.ts";
 import { buildingStatus, changeLimits, closeFloorSafely, readLimits, type FloorStatus } from "../../building.ts";
-import { ABILITIES, EFFORT_LEVELS, MODEL_IDS, READY_MADE, type Ability, type AgentSettings, type ReadyMade } from "../../config/schema.ts";
+import { ABILITIES, EFFORT_LEVELS, MODEL_IDS, type Ability, type AgentSettings } from "../../config/schema.ts";
 import { runsPrograms } from "../../anthropic/resources.ts";
-import { addAgent, addFloor, changeAgent, changeFloor, managerName, openFloor, readFloor, removeAgent, TEAMS, whoHas, WORK_TEXT, type Floor, type TeamKind } from "../../floors.ts";
+import { addAgent, addFloor, canAdd, changeAgent, changeFloor, hireType, managerName, openFloor, readFloor, removeAgent, TEAMS, whoHas, WORK_TEXT, type Floor, type TeamKind } from "../../floors.ts";
 import type { Paths } from "../../paths.ts";
+import { AGENT_TYPES, sameType, typesFor } from "../../people.ts";
 import { listSkills, readSkill, SKILL_GROUPS, SUITS } from "../../skills.ts";
 import type { Entry } from "./app.ts";
 import { personMedia } from "./media.ts";
@@ -105,7 +106,7 @@ function floorMenu(s: Asking, id: string): void {
       return [
         ...f.atWork.map((x) => ({ id: `show ${x.id}`, label: `Show the team on ${x.topic}`, about: "On the first screen, with its costs and messages.", run: () => s.show(x.id) })),
         { id: "team", label: "Its team", about: "Change models, thinking and jobs, or let somebody go.", gap: f.atWork.length > 0, run: () => teamMenu(s, id) },
-        { id: "hire", label: "Add an agent", about: "One of the ready-made ones, or one you describe.", run: () => hire(s, id) },
+        { id: "hire", label: "Add an agent", about: "A researcher, a designer, a video editor and others, or one you describe.", run: () => hire(s, id) },
         { id: "rules", label: "What everybody there must know", about: "Such as who your customers are, or how you want to sound.", run: () => houseRules(s, floor) },
         { id: "limits", label: "Most for one session", about: `Limits for a day and a month are for the whole building, under "${PLACES.limits.menu} › ${PLACES.limits.label}".`, gap: true, run: () => floorLimit(s, floor) },
         { id: "rename", label: "Rename it", about: "Its work and notes stay as they are.", run: async () => {
@@ -125,12 +126,13 @@ function floorMenu(s: Asking, id: string): void {
 }
 
 async function newFloor(s: Asking): Promise<void> {
-  const name = await s.ask("What is the new floor called?", { hint: "Such as Marketing, or Client work." });
+  const kinds = (Object.keys(TEAMS) as TeamKind[]).filter((k) => canAdd(s.paths, k));
+  const at = await s.choose("Which team should start there? You can change it at any time.", kinds.map((k) => ({ label: TEAMS[k].title, hint: TEAMS[k].about })));
+  if (at === null) return;
+  const kind = kinds[at]!;
+  const name = await s.ask("What is the new floor called?", { value: kind === "custom" ? "" : TEAMS[kind].title });
   if (!name) return;
-  const kinds = Object.keys(TEAMS) as TeamKind[];
-  const kind = await s.choose("Which team should start there? You can change it at any time.", kinds.map((k) => ({ label: TEAMS[k].title, hint: TEAMS[k].about })));
-  if (kind === null) return;
-  const f = addFloor(s.paths, name, kinds[kind]!);
+  const f = addFloor(s.paths, name, kind);
   floorMenu(s, f.id);
   s.done(`${f.name} is there. Give it work under "${MENUS.builds}". It costs nothing until then.`);
 }
@@ -206,28 +208,31 @@ async function askCan(s: Asking): Promise<Ability[] | null> {
   return at === null ? null : sets[at]!;
 }
 
-const READY_JOBS: Record<ReadyMade, string> = {
-  researcher: "Reads and finds out what a decision needs",
-  designer: "Decides how things look, read and feel",
-  developer: "Writes and runs code",
-  tester: "Tries out what others made, and finds what is wrong",
-};
+const jobOf = (a: AgentSettings) => (a.like ? AGENT_TYPES.find((t) => t.id === a.like)!.about : a.job!);
 
 async function hire(s: Asking, floorId: string): Promise<void> {
-  const kind = await s.choose("Who is needed?", [{ label: "Somebody new", hint: "You describe the job" }, ...READY_MADE.map((r) => ({ label: `A ${r}`, hint: READY_JOBS[r] }))]);
+  const f = readFloor(s.paths, floorId);
+  const agents = Object.values(f.agents);
+  const types = typesFor({ managerName: managerName(f), agents });
+  const kind = await s.choose("Who is needed?", [...types.map((t) => ({ label: t.name, hint: sameType(t, agents) ? `One more. ${t.about}` : t.about })), { label: "Custom", hint: "You describe the job" }]);
   if (kind === null) return;
-  const like = kind === 0 ? undefined : READY_MADE[kind - 1];
-  const name = await s.ask("What is it called?", { value: like ? like.charAt(0).toUpperCase() + like.slice(1) : "", hint: "Such as Copywriter, or Fact checker." });
+  const type = types[kind];
+  if (type) {
+    const { floor, id } = hireType(s.paths, floorId, type.id);
+    const a = floor.agents[id]!;
+    return s.done(`${a.count > 1 ? `Up to ${a.count} × ${a.name} work` : `${a.name} works`} on ${floor.name} now, with ${thinks(a)}. ${LATER}`);
+  }
+  const name = await s.ask("What is it called?");
   if (!name) return;
-  const job = like ? "" : await s.ask(`What does the ${name} do?`, { hint: "What it is good at, what it must watch out for, what it never does. A few sentences are enough.", long: true });
-  if (job === null || (!like && !job)) return;
-  const can = like ? undefined : await askCan(s);
+  const job = await s.ask(`What does the ${name} do?`, { hint: "What it is good at, what it must watch out for, what it never does. A few sentences are enough.", long: true });
+  if (!job) return;
+  const can = await askCan(s);
   if (can === null) return;
   const model = await askModel(s, "claude-sonnet-5-6");
   if (!model) return;
   const effort = await askEffort(s, "medium");
   if (!effort) return;
-  const { floor, id } = addAgent(s.paths, floorId, { name, like, job, can, model, effort });
+  const { floor, id } = addAgent(s.paths, floorId, { name, job, can, model, effort });
   s.done(`${floor.agents[id]!.name} works on ${floor.name} now. ${LATER}`);
 }
 
@@ -241,7 +246,7 @@ function teamMenu(s: Asking, floorId: string): void {
     return {
       title: `${a.name}${a.count > 1 ? `, up to ${a.count} at once` : ""}`,
       facts: thinks(a),
-      sections: [["Job", a.like ? READY_JOBS[a.like] : a.job!], ...(a.like && a.job ? [["Here", a.job] as const] : []), ...(a.like ? [] : [["May", list((a.can ?? []).map((x) => CAN[x])) || "only read and answer"] as const]), ...has(a)],
+      sections: [["Job", jobOf(a)], ...(a.like && a.job ? [["Here", a.job] as const] : []), ...(a.like ? [] : [["May", list((a.can ?? []).map((x) => CAN[x])) || "only read and answer"] as const]), ...has(a)],
     };
   };
   s.enter(

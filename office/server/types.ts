@@ -1,6 +1,7 @@
 /** What the server tells the browser. The browser only imports the types of this file. */
 
 import type { Account, AccountCheck } from "../../src/accounts.ts";
+import type { ListedBackup } from "../../src/backup/backup.ts";
 import type { Step } from "../../src/colab/connection.ts";
 import type { PlanId, Tier } from "../../src/colab/plans.ts";
 import type { Ability, AgentSettings, Work } from "../../src/config/schema.ts";
@@ -172,7 +173,41 @@ export interface FloorInfo {
   used: boolean;
 }
 
+/** What the page "Backup" shows. */
+export interface BackupInfo {
+  /** `owner/name` of the repository, once GitHub is connected for it. */
+  repository: string | null;
+  last: { name: string; at: string } | null;
+  /** Something is different from the last backup. */
+  changed: boolean;
+  /** Whether a key file was downloaded, and whether keys were added or changed since. */
+  keyFile: "none" | "current" | "old";
+  files: number;
+  bytes: number;
+  /** What is under way, and how much of it is done. */
+  doing: { what: "backup" | "restore" | "fresh"; part: number } | null;
+  /** The accounts whose keys and sign-ins are in the key file. */
+  inKeyFile: string[];
+  /** Signed in to Anthropic with the browser, which cannot be in a file. */
+  signedIn: boolean;
+  /** Nothing would be lost if a backup took the place of this building. */
+  untouched: boolean;
+  /** Why starting fresh has to wait. */
+  blocked: string | null;
+}
+
+export interface BackupList {
+  /** The newest first. */
+  backups: ListedBackup[];
+  /** The key of the team reaches them too, which it should not. */
+  shared: boolean;
+}
+
 export interface BuildingInfo {
+  /** Nobody chose a first floor yet. There is only a manager. */
+  fresh: boolean;
+  /** Anthropic is connected, so a team can work. */
+  works: boolean;
   /** From the ground up, the closed ones last. */
   floors: FloorInfo[];
   sessionUsd: number;
@@ -308,6 +343,8 @@ export interface AccountInfo extends AccountCheck {
   /** Where to make a key, and how. */
   page: string;
   steps: string[];
+  /** What there has to be before a key can be made. Null: it is there. */
+  before: { label: string; page: string; about: string } | null;
 }
 
 /** The service for clips, pictures and music. */

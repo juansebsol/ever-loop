@@ -1,10 +1,10 @@
-import { Activity, BookMarked, Bot, CalendarClock, Cpu, DollarSign, Download, ExternalLink, HeartPulse, KeyRound, ListChecks, MonitorPlay, Palette, RefreshCw, Sparkles, Wrench } from "lucide-react";
+import { Activity, Archive, BookMarked, Bot, CalendarClock, Cpu, DollarSign, Download, ExternalLink, HeartPulse, KeyRound, ListChecks, MonitorPlay, Palette, RefreshCw, Sparkles, Wrench } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import type { Account } from "../../src/accounts.ts";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
 import type { AccountInfo, BuildingInfo } from "../server/types.ts";
 import { BOARDS, DESIGNS, STYLES } from "../world/designs.ts";
-import { APPEARANCE } from "../world/places.ts";
+import { APPEARANCE, BACKUP } from "../world/places.ts";
 import { readList, send } from "./api.ts";
 import { clock, day, Loaded, Menu, nameOf, usd, usdShort, useLoaded } from "./bits.tsx";
 import { useOffice, type LimitOf, type Look } from "./context.ts";
@@ -16,6 +16,7 @@ import { Amounts, Confirm, LEAST, SendButton, useAmount } from "./forms.tsx";
 export function Settings() {
   const { state, go } = useOffice();
   const accounts = useLoaded(() => readList("accounts"), "accounts").value;
+  const backup = useLoaded(() => readList("backup"), "backup").value;
   return (
     <>
       <Menu
@@ -31,6 +32,7 @@ export function Settings() {
           { label: PLACES.gpu.label, hint: state.gpu ? "Connected" : "Off", icon: Cpu, onChoose: () => go({ at: "gpu" }) },
           { label: "YouTube", hint: state.channel.connected ? "Connected" : "Off", icon: MonitorPlay, onChoose: () => go({ at: "channel" }) },
           { label: PLACES.login.label, hint: accounts && `${accounts.filter((a) => a.how).length} of ${accounts.length}`, icon: KeyRound, onChoose: () => go({ at: "accounts" }) },
+          { label: BACKUP, hint: backup && (!backup.repository ? "Off" : backup.changed ? "Changed since" : "Up to date"), icon: Archive, onChoose: () => go({ at: "backup" }) },
         ]}
       />
       <Menu entries={[{ label: APPEARANCE, icon: Palette, onChoose: () => go({ at: "appearance", tab: "building" }) }]} />
@@ -306,6 +308,15 @@ function OneAccount({ account: a, again }: { account: AccountInfo; again(): void
             if (key.trim() && !doing) void ask("key", { action: "account-key", of: a.id, key: key.trim() });
           }}
         >
+          {a.before && (
+            <>
+              <p>First, a place for the results. {a.before.about}</p>
+              <a className="wide" href={a.before.page} target="_blank" rel="noreferrer noopener">
+                {a.before.label}
+                <ExternalLink size={16} strokeWidth={1.9} aria-hidden />
+              </a>
+            </>
+          )}
           <Steps steps={a.steps} />
           <a className="wide" href={a.page} target="_blank" rel="noreferrer noopener">
             Make a key at {title}

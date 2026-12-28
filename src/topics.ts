@@ -4,6 +4,7 @@ import { stringify } from "yaml";
 import { z } from "zod";
 import { listProjects, listTopics, loadProject, parseProjectConfig } from "./config/load.ts";
 import type { Finding } from "./budget/policy.ts";
+import { listFloors } from "./floors.ts";
 import { CONFIG_FILE, projectDir, type Paths } from "./paths.ts";
 import type { MemoryBackend } from "./memory/backend.ts";
 import { NO_DIRECTION } from "./memory/layout.ts";
@@ -73,7 +74,7 @@ function directionFile(topicDir: string): string {
   return join(topicDir, "direction.md");
 }
 
-/** The owner's direction, as kept in topics/<name>/direction.md and copied to memory. */
+/** The owner's direction, as kept in its folder, `direction.md`, and copied to memory. */
 export function readDirection(topicDir: string): string {
   const file = directionFile(topicDir);
   return existsSync(file) ? readFileSync(file, "utf8") : NO_DIRECTION;
@@ -242,11 +243,12 @@ export function createTopic(p: Paths, topic: NewTopic): { file: string; findings
   const dir = projectDir(p, topic.name);
   const file = join(dir, CONFIG_FILE);
   if (existsSync(file)) throw new TopicError(`topic ${topic.name} already exists (${file})`);
+  if (!listFloors(p).some((f) => f.work === "research")) throw new TopicError("research needs a floor of its own. Add one first");
   const body = stringify(
     { name: topic.name, title: topic.title, objective: topic.objective, research_question: topic.research_question },
     { lineWidth: 80 },
   );
-  const text = `# The team comes from its floor, floors/research.yaml. Budget, schedule and
+  const text = `# The team comes from the floor for research. Budget, schedule and
 # results repository come from lab.yaml.
 # Anything set here overrides it for this topic.
 ${body}

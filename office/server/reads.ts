@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { z } from "zod";
-import { ACCOUNT_TEXT, ACCOUNTS, checkAccount, howConnected, isOwnKey } from "../../src/accounts.ts";
+import { ACCOUNT_TEXT, ACCOUNTS, checkAccount, howConnected, isOwnKey, resultsRepository } from "../../src/accounts.ts";
 import { changesSince } from "../../src/anthropic/changes.ts";
 import { planSchedule } from "../../src/anthropic/deployments.ts";
 import { codePlace, filesDir } from "../../src/builds.ts";
@@ -14,7 +14,7 @@ import { loadLedger } from "../../src/experiments/ledger.ts";
 import { layoutFor, PLAN_PATH } from "../../src/memory/layout.ts";
 import { isActive } from "../../src/anthropic/sessions.ts";
 import { agentIds, displayName, roleOf, ROLES, runsPrograms } from "../../src/anthropic/resources.ts";
-import { TEAMS } from "../../src/floors.ts";
+import { canAdd, TEAMS } from "../../src/floors.ts";
 import { listRules, ROLE_PLURAL } from "../../src/rules.ts";
 import { listSkills, SKILL_GROUPS, SUITS } from "../../src/skills.ts";
 import { readState } from "../../src/state.ts";
@@ -77,7 +77,7 @@ const LISTS = {
   sessions: async (o: Office, q: Query) => o.rows(q.get("floor")),
 
   /** Ready-made teams for a new floor. */
-  teams: async () => Object.entries(TEAMS).map(([kind, t]) => ({ kind: kind as keyof typeof TEAMS, title: t.title, about: t.about, agents: Object.values(t.team.agents).map((a) => a.name) })),
+  teams: async (o: Office) => Object.entries(TEAMS).filter(([kind]) => canAdd(o.paths, kind as keyof typeof TEAMS)).map(([kind, t]) => ({ kind: kind as keyof typeof TEAMS, title: t.title, about: t.about, agents: [...("name" in t.team.manager ? [t.team.manager.name] : []), ...Object.values(t.team.agents).map((a) => a.name)] })),
 
   notes: async (o: Office, q: Query) => {
     const { config } = loadProject(o.paths, need(q, "topic"));
@@ -179,8 +179,12 @@ const LISTS = {
   account: async (o: Office, q: Query): Promise<AccountInfo> => {
     const id = z.enum(ACCOUNTS).parse(need(q, "name"));
     const { state, says } = await checkAccount(o.accounts, id);
-    return { id, state, says: o.say(says), own: isOwnKey(o.paths, id), signedIn: howConnected(o.paths, id) === "Signed in", page: ACCOUNT_TEXT[id].page, steps: ACCOUNT_TEXT[id].steps };
+    return { id, state, says: o.say(says), own: isOwnKey(o.paths, id), signedIn: howConnected(o.paths, id) === "Signed in", page: ACCOUNT_TEXT[id].page, steps: ACCOUNT_TEXT[id].steps, before: (id === "github" && !resultsRepository(o.paths) && ACCOUNT_TEXT[id].before) || null };
   },
+
+  /** What is known here. The other one asks GitHub which backups there are. */
+  backup: async (o: Office) => o.backups.info(),
+  backups: async (o: Office) => o.backups.list(),
 
   media: async (o: Office) => o.media(),
   gpu: async (o: Office) => o.gpu(),

@@ -17,11 +17,12 @@ import { readState, writeState } from "../../src/state.ts";
 import { setActiveTopic } from "../../src/topics.ts";
 import { fakeClient, fakeSession } from "../../tests/fake-client.ts";
 import { comeBack, fakeGoogle, KEY_FILE, MADE } from "../../tests/fake-google.ts";
-import { copyWorkspace, writeSkill } from "../../tests/helpers.ts";
+import { fakeGithub } from "../../tests/fake-github.ts";
+import { copyWorkspace, newWorkspace, writeSkill } from "../../tests/helpers.ts";
 import { handler } from "../server/http.ts";
 import { Office, type OfficeOptions } from "../server/office.ts";
 import type { Action } from "../server/actions.ts";
-import type { AccountRow, CalendarItem, ChannelInfo, FloorIdeas, GpuInfo, MediaInfo, OfficeState, PostsInfo, Ready, ScriptsInfo } from "../server/types.ts";
+import type { AccountRow, BackupInfo, BackupList, CalendarItem, ChannelInfo, FloorIdeas, GpuInfo, MediaInfo, OfficeState, PostsInfo, Ready, ScriptsInfo } from "../server/types.ts";
 
 const MINE = { managed_by: "everloop", everloop_topic: "video-upscaling" };
 const now = () => new Date().toISOString();
@@ -42,7 +43,7 @@ async function office(t: TestContext, more: Partial<OfficeOptions> = {}) {
   f.calls.length = 0;
   const commands: string[][] = [];
   const g = fakeGoogle();
-  const o = new Office({ client: f.client, paths: p, command: async (argv) => void commands.push(argv), openPath: () => {}, fetcher: g.fetcher, ...more });
+  const o = new Office({ client: f.client, paths: p, command: async (argv) => void commands.push(argv), openPath: () => {}, fetcher: g.fetcher, works: true, ...more });
   const server = createServer();
   const port = () => (server.address() as AddressInfo).port;
   server.on("request", handler({ office: o, port, page: (_, res) => res.end("the page") }));
@@ -288,9 +289,9 @@ test("floors, agents and limits can be changed, and that sends nothing to Anthro
   const refused = async (action: Action, why: RegExp) => assert.match((await act(action)).body.error, why);
   const floor = async (id: string) => (await state()).building!.floors.find((x) => x.id === id);
 
-  await ok({ action: "add-floor", name: "Social media", kind: "solo" });
+  await ok({ action: "add-floor", name: "Social media", kind: "custom" });
   assert.deepEqual((await floor("social-media"))!.agents.map((a) => a.agent), ["manager"]);
-  await refused({ action: "add-floor", name: "Social media", kind: "solo" }, /already/);
+  await refused({ action: "add-floor", name: "Social media", kind: "custom" }, /already/);
   await ok({ action: "add-floor", name: "Media Team", kind: "production" });
   const media = (await floor("media-team"))!;
   assert.deepEqual([media.managerName, media.agents.map((a) => a.name)], ["Studio Manager", ["Manager", "Script Writer", "Generative Artist", "Video Editor"]]);
@@ -457,7 +458,7 @@ test("a video goes from the team to the channel, and nothing goes out without a 
   const posts = async () => (await ask("/api/list?name=posts")).body as PostsInfo;
   const click = async () => (await ask("/api/google?for=youtube", { headers: { "Sec-Fetch-Site": "same-origin" } })).headers as { location: string };
 
-  const studio = addFloor(p, "Studio", "solo").id;
+  const studio = addFloor(p, "Studio", "custom").id;
   createBuild(p, { name: "bread-video", floor: studio, goal: "A video about baking bread", askFirst: false });
   const film = Buffer.concat([Buffer.from("\0\0\0\x20ftypisom", "latin1"), Buffer.alloc(5000, 7)]);
   const file = (id: string, filename: string, content: string | Buffer, created_at = now()) => f.files.push({ id, filename, content, size_bytes: content.length, created_at, downloadable: true });
@@ -654,4 +655,86 @@ test("Google is connected for clips in three steps, agents choose their models, 
   await act({ action: "media-disconnect" });
   assert.deepEqual([(await media()).step, (await state()).media], ["key", false]);
   assert.ok(g.calls.every((c) => !c.includes("good-key")));
+});
+
+/** GitHub for backups, and only keys that a test may change. */
+function github(t: TestContext) {
+  const mine = ["EVERLOOP_BACKUP_TOKEN", "EVERLOOP_GITHUB_TOKEN", "EVERLOOP_VERCEL_TOKEN"];
+  const before = mine.map((name) => [name, process.env[name]] as const);
+  const clear = () => mine.forEach((name) => delete process.env[name]);
+  clear();
+  t.after(() => {
+    clear();
+    for (const [name, value] of before) if (value !== undefined) process.env[name] = value;
+  });
+  return fakeGithub();
+}
+
+test("a building is backed up, wiped and brought back", async (t) => {
+  const hub = github(t);
+  const { p, f, own, ask, act, state } = await office(t, { fetcher: hub.fetcher });
+  const backup = async (what: string, body: object) => ask(`/api/backup/${what}`, { method: "POST", headers: { Origin: `http://${own}`, "X-EverLoop": "office" }, body: JSON.stringify(body) });
+  const info = async () => (await ask("/api/list?name=backup")).body as BackupInfo;
+
+  assert.deepEqual([(await info()).repository, (await info()).untouched, (await state()).building!.fresh], [null, false, false]);
+  assert.match((await act({ action: "backup-make", looks: {} })).body.error, /connect/i);
+  assert.match((await act({ action: "backup-key", key: "github_pat_wrong" })).body.error, /does not accept this key/);
+  assert.match((await act({ action: "backup-key", key: "github_pat_backup" })).body.said, /ever-loop-backup/);
+  await act({ action: "add-rule", role: "designer", text: "Never use a gradient." });
+  assert.match((await act({ action: "backup-make", looks: { "office people": "toys" } })).body.said, /read back from GitHub/);
+  assert.deepEqual([(await info()).changed, (await info()).keyFile, (await info()).inKeyFile], [false, "none", ["the backups on GitHub"]]);
+
+  assert.equal((await ask("/api/backup/keys", { method: "POST", body: "{}" })).status, 403, "no other page can ask for the keys");
+  const { text: file, name } = (await backup("keys", { password: null })).body;
+  assert.match(name, /^ever-loop-keys-.*\.json$/);
+  assert.equal((await info()).keyFile, "current");
+  assert.doesNotMatch(JSON.stringify([await info(), await state(), (await ask("/api/list?name=backups")).body]), /github_pat/, "nothing that is read on its own has a key in it");
+
+  // Nothing is wiped while it would go on unseen, or without the right file.
+  const working = fakeSession({ id: "sesn_1", metadata: MINE, status: "running", created_at: now(), budget: { max_list_cost: { amount: "600" } } });
+  f.sessions.push(working);
+  await state();
+  assert.match((await backup("fresh", { file, password: null })).body.error, /at work/);
+  working.status = "idle";
+  await act({ action: "backup-make", looks: { "office people": "toys" } });
+  assert.match((await backup("fresh", { file: "{}", password: null })).body.error, /key file/);
+  assert.equal((await state()).building!.fresh, false);
+
+  const sent = f.calls.length;
+  assert.match((await backup("fresh", { file, password: null })).body.said, /new building/);
+  const fresh = await state();
+  assert.deepEqual([fresh.building!.fresh, fresh.building!.floors.map((x) => x.agents.map((a) => a.name))], [true, [["Manager"]]]);
+  assert.equal(process.env.EVERLOOP_BACKUP_TOKEN, undefined);
+  assert.ok(!f.calls.slice(sent).some((c) => /archive|delete|update/.test(c.op)), "nothing at Anthropic is changed");
+
+  const { backups } = (await backup("open", { file, password: null })).body as BackupList;
+  assert.equal(backups.length, 2);
+  const back = (await backup("restore", { file, password: null, name: backups[0]!.name })).body;
+  assert.deepEqual([back.said, back.looks], ["Everything is back.", { "office people": "toys" }]);
+  assert.match(readFileSync(join(p.rules, "designer.md"), "utf8"), /Never use a gradient/);
+  assert.equal((await state()).topic?.name, "video-upscaling");
+  assert.deepEqual([(await info()).changed, (await info()).keyFile], [false, "current"]);
+
+  await act({ action: "backup-forget" });
+  assert.equal((await info()).repository, null);
+});
+
+test("a new building has a manager, and the first floor takes its place", async (t) => {
+  const hub = github(t);
+  const root = paths(newWorkspace());
+  const { settle } = await import("../../src/setup.ts");
+  settle(root);
+  const { state, act, ask, f } = await office(t, { paths: root, fetcher: hub.fetcher, works: false });
+  const first = await state();
+  assert.deepEqual([first.building!.fresh, first.building!.works, first.building!.floors.length], [true, false, 1]);
+  assert.ok(!f.ops().includes("sessions.list"), "without an account, nobody is asked");
+  const teams = (await ask("/api/list?name=teams")).body as Array<{ title: string; agents: string[] }>;
+  assert.deepEqual(teams.map((x) => x.title), ["Websites", "Research", "Production", "Custom"]);
+
+  await act({ action: "add-floor", name: "First floor", kind: "custom" });
+  const own = (await state()).building!;
+  assert.deepEqual([own.fresh, own.floors.map((x) => x.name)], [false, ["First floor"]]);
+  await act({ action: "hire-type", floor: own.floors[0]!.id, type: "studio-manager" });
+  const [floor] = (await state()).building!.floors;
+  assert.deepEqual([floor!.agents.map((a) => a.name), floor!.videos], [["Manager", "Studio Manager"], true]);
 });

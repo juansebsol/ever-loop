@@ -37,7 +37,7 @@ for the next session. It is open source, and every session has a hard spending c
 - **Research:** reads papers, runs experiments, and keeps only what holds up. What failed is written down too.
 - **Exploring:** goes through hundreds of recent papers and proposes what is worth trying. You pick.
 - **Building:** a website, an app or a tool from your description, tested by an agent that did not build it.
-- **Your own teams:** add a floor for marketing or anything else, and describe the agents you want on it.
+- **Your own building:** it starts with just a manager. Pick a team for the first floor, or add agents one by one: ready-made ones, or your own.
 - **A model for each agent:** from Haiku 5.5 to Fable 5.2, with the prices beside the choice.
 - **A phone:** text or call anyone on the team, and pass on what you decide. With your ElevenLabs voices, or free ones on your computer.
 - **Videos for your YouTube channel:** the team hands them in, you watch each one, and it goes out at the time you choose.
@@ -45,6 +45,7 @@ for the next session. It is open source, and every session has a hard spending c
 - **Skills:** turn on know-how from specialists for each agent. 25 are included, for design, code, testing, marketing and research.
 - **GPU time from your Google plan:** connect Google AI or Colab, and experiments run on the graphics cards it includes.
 - **Hard limits:** a cap for every session, and ceilings for the day and the month.
+- **Backup:** your whole setup goes to a private GitHub repository, your keys into a file that you keep. Both bring everything back on any computer.
 - **Two ways to use it:** an office in your browser, or a screen in your terminal.
 - **Nothing to host:** between sessions nothing runs and nothing is charged.
 
@@ -62,18 +63,20 @@ A **session** is one work shift:
 It ends when the team is done or the cap is reached. The next one starts when you say so, or
 on a schedule if you turn that on.
 
-These are the agents you start with, and you can change all of them:
+These are the ready-made roles. You can change all of them, and describe your own:
 
-| Role | Default | Can |
+| Role | On a new floor | Can |
 |---|---|---|
 | Manager | 1 × Opus 5.6 | everything below, give out tasks, publish |
 | Researcher | 2 × Sonnet 5.6 | search and read the web, write briefs; cannot run code |
 | Developer | 2 × Opus 5.6 | write and run code, fetch documentation |
-| Designer, for builds | 1 × Opus 5.6 | decide how it looks and reads, judge finished screens |
-| Tester, for builds | 1 × Sonnet 5.6 | try out what others built, as its user would; changes nothing |
+| Designer | 1 × Opus 5.6 | decide how it looks and reads, judge finished screens |
+| Tester | 1 × Sonnet 5.6 | try out what others built, as its user would; changes nothing |
+| Script Writer, Generative Artist, Video Editor | 1 each, on Production | write, make and cut videos |
+| Studio Manager | leads Production | look after the channel, hand in the videos |
 
-The first research topic is efficient AI video upscaling on 4-8 GB consumer GPUs, for
-[RePixel](https://github.com/juansebsol/re-pixel).
+A research topic to look at is in [examples/](examples/topics/video-upscaling): efficient AI video
+upscaling on 4-8 GB consumer GPUs, for [RePixel](https://github.com/juansebsol/re-pixel).
 
 ## Quick start
 
@@ -86,26 +89,17 @@ npm install
 npm start
 ```
 
-That opens the live screen, with a menu for everything. Nothing is installed outside the
-folder. You can look around before you connect an account:
+That opens the live screen, with a menu for everything. The [office](#watch-them-work) in your
+browser has the same. Nothing is installed outside the folder, and you can look around before you
+connect an account.
 
-```bash
-npm run everloop -- doctor           # checks the setup
-npm run everloop -- run --dry-run    # shows the exact request, sends nothing
-```
+1. **Choose your first floor:** Websites, Research, Production, or Custom with only your manager.
+2. **Connect Anthropic** under "Settings", "Accounts". Connect GitHub there too, and finished work
+   goes to [a repository of yours](docs/guide.md#results-repository).
+3. **Give the team something to do.** You choose what it may cost, and nothing is spent before your yes.
 
-Before your first session, open `lab.yaml` and set `results_repository` to
-[a repository of yours](docs/guide.md#results-repository), or remove that block to keep results
-in the session only. Then:
-
-```bash
-npm run everloop -- login --browser  # or paste a key under "Settings", "Accounts"
-npm run everloop -- provision        # free: creates the team in your account
-npm run everloop -- run --cap 5      # billed: one session, stopped at $5
-npm run everloop -- brief            # what happened
-```
-
-The first experiment also runs offline on your own computer, in about two minutes. It needs
+If you used EverLoop before, [bring back your backup](docs/guide.md#backup) instead. An example of an
+experiment also runs offline on your own computer, in about two minutes. It needs
 Python 3.10 or newer: `npm run setup:python`, then `npm run everloop -- demo`.
 
 ## Watch them work

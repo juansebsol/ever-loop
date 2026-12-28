@@ -24,7 +24,7 @@ export interface Limits {
 export function readLimits(p: Paths): Limits {
   const lab = (existsSync(p.lab) ? parse(readFileSync(p.lab, "utf8")) : null) as { budget?: Record<string, number>; schedule?: { timezone?: string } } | null;
   const b = lab?.budget;
-  if (!b || ![b.session_usd, b.daily_usd, b.monthly_usd].every((usd) => typeof usd === "number")) throw new FloorError("lab.yaml has no complete budget (session_usd, daily_usd and monthly_usd)");
+  if (!b || ![b.session_usd, b.daily_usd, b.monthly_usd].every((usd) => typeof usd === "number")) throw new FloorError("building/lab.yaml has no complete budget (session_usd, daily_usd and monthly_usd)");
   return { sessionUsd: b.session_usd!, dailyUsd: b.daily_usd!, monthlyUsd: b.monthly_usd!, timeZone: lab?.schedule?.timezone ?? "UTC" };
 }
 

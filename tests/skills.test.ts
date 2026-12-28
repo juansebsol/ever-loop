@@ -18,7 +18,7 @@ const ABOUT = "Whenever you write a text that customers read: how we sound";
 /** A floor with a copywriter and a build on it. */
 function workspace(): { p: Paths; floor: string } {
   const p = paths(copyWorkspace({ harness: false }));
-  const { id: floor } = addFloor(p, "Social media", "solo");
+  const { id: floor } = addFloor(p, "Social media", "custom");
   addAgent(p, floor, { name: "Copywriter", job: "Writes posts and emails", can: ["web", "files"], model: "claude-opus-5-6", effort: "medium" });
   createBuild(p, { name: "spring-posts", goal: "Write a week of posts for a bakery that opens in May", floor });
   return { p, floor };

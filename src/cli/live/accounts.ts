@@ -1,4 +1,4 @@
-import { ACCOUNT_TEXT, ACCOUNTS, checkAccount, forgetKey, howConnected, isOwnKey, signIn, useKey, type Account, type AccountCheck, type AccountOptions } from "../../accounts.ts";
+import { ACCOUNT_TEXT, ACCOUNTS, checkAccount, forgetKey, howConnected, isOwnKey, resultsRepository, signIn, useKey, type Account, type AccountCheck, type AccountOptions } from "../../accounts.ts";
 import { describeApiError } from "../../anthropic/client.ts";
 import { isReady } from "../../colab/connection.ts";
 import type { Entry } from "./app.ts";
@@ -26,6 +26,8 @@ export function accountsMenu(s: AskingAccounts): void {
 
 async function accountMenu(s: AskingAccounts, of: Account): Promise<void> {
   const text = ACCOUNT_TEXT[of];
+  /** What there has to be before a key can be made. */
+  const before = () => (of === "github" && !resultsRepository(s.paths) ? text.before : undefined);
   let check: AccountCheck = await s.send(`Asking ${text.title}`, () => checkAccount(s.accounts(), of));
   const changed = async (says: string) => {
     if (of === "anthropic") s.renew();
@@ -36,6 +38,7 @@ async function accountMenu(s: AskingAccounts, of: Account): Promise<void> {
     text.title,
     () => [
       ...(of === "anthropic" ? [{ id: "sign-in", label: check.state === "none" ? "Sign in with your browser" : "Sign in again", about: "Opens Anthropic's page. No key is needed then.", run: () => browser(s, changed) }] : []),
+      ...(before() ? [{ id: "before", label: before()!.label, about: before()!.about, run: () => s.open(before()!.page) }] : []),
       { id: "page", label: `Make a key at ${text.title}`, about: "Opens the page in your browser.", run: () => s.open(text.page) },
       { id: "key", label: isOwnKey(s.paths, of) ? "Enter another key" : "Enter a key", about: "It is tried first, and stays on this computer.", run: () => askKey(s, of, changed) },
       ...(isOwnKey(s.paths, of)

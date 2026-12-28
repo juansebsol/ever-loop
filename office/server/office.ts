@@ -30,17 +30,18 @@ import { capture } from "../../src/cli/ui.ts";
 import { floorIdOf, listProjects, listTopics, loadProject, type LoadedProject } from "../../src/config/load.ts";
 import type { ProjectConfig } from "../../src/config/schema.ts";
 import { makesVideos, writesScripts } from "../../src/desk/writer.ts";
-import { allFloors, managerName, type Floor } from "../../src/floors.ts";
+import { allFloors, isNew, managerName, type Floor } from "../../src/floors.ts";
 import { RemoteMemoryBackend } from "../../src/memory/backend.ts";
 import { PLAN_PATH } from "../../src/memory/layout.ts";
 import { isBuild, projectStateDir, type Paths } from "../../src/paths.ts";
 import { makePreview, openToAnyone, readPreview } from "../../src/previews.ts";
 import { handsIn, readSettings } from "../../src/posts/channel.ts";
-import { forgetKey, signIn, useKey, type Account, type AccountOptions, type SignInOptions } from "../../src/accounts.ts";
+import { forgetKey, hasAccount, signIn, useKey, type Account, type AccountOptions, type SignInOptions } from "../../src/accounts.ts";
 import { readState } from "../../src/state.ts";
 import { activeTopic, EXPLORATION_TOPIC } from "../../src/topics.ts";
 import { Phone } from "./phone/phone.ts";
 import { Voices } from "./phone/voices.ts";
+import { Backups } from "./backup.ts";
 import { toRead } from "./desk.ts";
 import { Inbox } from "./inbox.ts";
 import { Posts } from "./posts.ts";
@@ -78,6 +79,8 @@ export interface OfficeOptions {
   fetcher?: typeof fetch;
   /** For tests: a client for another key or sign-in, and what signs in. */
   connect?(): Anthropic;
+  /** For tests: whether there is a key or a sign-in for Anthropic. */
+  works?: boolean;
   signIn?: SignInOptions["command"];
 }
 
@@ -216,10 +219,11 @@ export class Office {
   /** Another one after the owner signed in again or entered another key. */
   client: Anthropic;
   readonly paths: Paths;
-  readonly phone: Phone;
+  phone: Phone;
   readonly voices: Voices;
-  readonly posts: Posts;
-  readonly inbox: Inbox;
+  posts: Posts;
+  inbox: Inbox;
+  readonly backups: Backups;
   readonly #o: OfficeOptions;
   sessions: SessionSpend[] = [];
   /** The active research topic. */
@@ -245,6 +249,8 @@ export class Office {
   #problem: string | null = null;
   #overviewAt = 0;
   #refreshing: Promise<void> | null = null;
+  /** The whole building is being replaced. Everything else waits. */
+  #replacing: Promise<unknown> | null = null;
   #commands: Promise<unknown> = Promise.resolve();
 
   constructor(options: OfficeOptions) {
@@ -255,6 +261,7 @@ export class Office {
     this.voices = new Voices(options.paths, options.fetcher);
     this.posts = new Posts(this, options.fetcher);
     this.inbox = new Inbox(this);
+    this.backups = new Backups(this, options.fetcher);
   }
 
   // -------------------------------------------------------------------------
@@ -265,6 +272,7 @@ export class Office {
    * it. `after` says which session it knows already and how far.
    */
   async state(q: { floor?: string | null; pick?: string | null; after: { session: string | null; seq: number; screens: number } }): Promise<OfficeState> {
+    await this.#replacing?.catch(() => {});
     const refreshed = this.#refresh();
     if (!this.#overviewAt) await refreshed; // later, the numbers of a moment ago will do
     let problem = this.#problem;
@@ -331,6 +339,7 @@ export class Office {
   }
 
   #refresh(): Promise<void> {
+    if (this.#replacing) return Promise.resolve();
     this.#refreshing ??= (async () => {
       try {
         if (Date.now() - this.#overviewAt >= OVERVIEW_EVERY_MS) await this.#loadOverview();
@@ -347,12 +356,17 @@ export class Office {
     const { paths } = this;
     const name = activeTopic(paths) ?? listTopics(paths).find((t) => t !== EXPLORATION_TOPIC);
     this.topic = name && !this.isBeside(name) ? loadProject(paths, name) : null;
-    this.sessions = await listLabSessions(this.client, paths);
+    // Somebody who just started has no account yet. That is no problem to report.
+    this.sessions = this.works ? await listLabSessions(this.client, paths) : [];
     this.#overviewAt = Date.now();
     this.#building = null;
     if (worthWatching(paths, this.sessions)) void this.#watchMachines();
     void this.#countMedia(MACHINES_EVERY_MS).catch(() => {}); // its own page says what is wrong
     void this.look();
+  }
+
+  get works(): boolean {
+    return this.#o.works ?? hasAccount(this.paths, "anthropic");
   }
 
   /** Look for what the teams handed in. */
@@ -407,6 +421,33 @@ export class Office {
     const stop = (this.#atAnthropic = new AbortController());
     await signIn(this.paths, { command: this.#o.signIn, signal: AbortSignal.any([stop.signal, AbortSignal.timeout(5 * 60_000)]) });
     this.#renew();
+  }
+
+  /** Put another building in the place of this one, and forget all that was known about it. */
+  async startOver<T>(replace: () => Promise<T>): Promise<T> {
+    if (this.#replacing) throw new Error("the building is being replaced already");
+    // What runs beside would write into the new one.
+    const quiet = Promise.allSettled([this.#refreshing, this.inbox.idle, this.#commands]);
+    const replacing = quiet.then(replace);
+    this.#replacing = replacing;
+    try {
+      return await replacing;
+    } finally {
+      this.#cancelSignIn();
+      this.posts.leave();
+      this.phone = new Phone(this);
+      this.posts = new Posts(this, this.#o.fetcher);
+      this.inbox = new Inbox(this);
+      this.#recordings.clear();
+      this.sessions = [];
+      this.topic = null;
+      this.#building = null;
+      this.#tried = null;
+      this.#problem = null;
+      this.#overviewAt = 0;
+      this.#replacing = null;
+      this.#renew();
+    }
   }
 
   #renew(): void {
@@ -557,6 +598,8 @@ export class Office {
     // A connected channel without a team for it is for the owner's own videos. They must be found somewhere.
     if (this.#channel.connected && !floors.some((f) => f.videos && !f.closed)) for (const f of floors) f.videos = f.work !== "research";
     const info: BuildingInfo = {
+      fresh: isNew(this.paths),
+      works: this.works,
       floors,
       sessionUsd: status.limits.sessionUsd,
       todayUsd: status.todayUsd,
@@ -595,7 +638,7 @@ export class Office {
       waiting: projects.filter((name) => isBuild(this.paths, name) && this.planWaits(name)),
       handsIn: hands,
       writes,
-      videos: hands || (!research && makesVideos(floor.agents)),
+      videos: hands || (!research && makesVideos(floor)),
       toRead: writes ? toRead(this.paths, floor.id) : [],
       used: projects.length > 0,
     };

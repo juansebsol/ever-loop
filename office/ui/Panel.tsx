@@ -10,12 +10,13 @@ import { KIND_TEXT, SERVICE_TEXT } from "../../src/media/offers.ts";
 import type { FeedItem, Role } from "../server/types.ts";
 import { isIdle } from "../world/apps.ts";
 import { calledOn, fromTo } from "../world/look.ts";
-import { APPEARANCE, TEAM } from "../world/places.ts";
+import { APPEARANCE, BACKUP, TEAM } from "../world/places.ts";
 import { pictureAt, readList, readPage } from "./api.ts";
 import { clock, day, Loaded, Menu, minutes, nameOf, Portrait, Prose, Sections, usd, usdShort, useLoaded } from "./bits.tsx";
 import { useOffice, type OfficeTools, type Seed, type View } from "./context.ts";
 import { Answer, BuildView, Builds, jobOn, NewBuild, StartOn } from "./builds.tsx";
-import { AddFloor, AgentSettings, CloseFloor, FloorLimit, FloorTeam, HireAgent, HouseRules, Models, priceOf, ROLE_JOBS, thinks } from "./floors.tsx";
+import { Backup, Connect, KeyFile, Restore, StartFresh } from "./Backup.tsx";
+import { AddFloor, AgentSettings, FIRST_FLOOR, CloseFloor, FloorLimit, FloorTeam, HireAgent, HouseRules, Models, priceOf, ROLE_JOBS, thinks } from "./floors.tsx";
 import { Calendar } from "./Calendar.tsx";
 import { Channel, CHANNEL_PARTS } from "./Channel.tsx";
 import { Computer } from "./Computer.tsx";
@@ -70,6 +71,11 @@ const TITLES: Partial<Record<View["at"], string>> = {
   gpu: PLACES.gpu.label,
   accounts: PLACES.login.label,
   appearance: APPEARANCE,
+  backup: BACKUP,
+  "backup-connect": "Connect GitHub",
+  "key-file": "Key file",
+  restore: "Go back to a backup",
+  "start-fresh": "Start fresh",
   tools: MENUS.tools,
   instructions: PLACES.prompt.label,
   notes: PLACES.memory.label,
@@ -95,6 +101,8 @@ export function titleOf(view: View, { state, floor }: OfficeTools): string {
       return jobOn(floor).many;
     case "new-build":
       return jobOn(floor).start;
+    case "add-floor":
+      return state.building?.fresh ? FIRST_FLOOR : TITLES["add-floor"]!;
     case "agent":
       return calledOn(floor)(floor?.agents.find((a) => a.agent === view.agent)?.name ?? "");
     case "page":
@@ -133,7 +141,7 @@ export function titleOf(view: View, { state, floor }: OfficeTools): string {
 }
 
 export function Panel({ view }: { view: View }) {
-  const { stage, state, floor, session, go, act } = useOffice();
+  const { stage, state, floor, session, go, act, back } = useOffice();
   const topic = state.topic?.name;
   /** Whose team and notes the menus are about. */
   const about = session?.topic ?? (!floor || floor.work === "research" ? topic : undefined);
@@ -322,6 +330,16 @@ export function Panel({ view }: { view: View }) {
       return state.building ? <Limit of={view.of} building={state.building} /> : unread;
     case "appearance":
       return <Appearance tab={view.tab} />;
+    case "backup":
+      return <Backup />;
+    case "backup-connect":
+      return <Connect onDone={back} />;
+    case "key-file":
+      return <KeyFile />;
+    case "restore":
+      return <Restore />;
+    case "start-fresh":
+      return <StartFresh />;
     case "accounts":
       return <Accounts />;
     case "account":
@@ -1011,7 +1029,7 @@ function ScheduleOn({ topic }: { topic: string }) {
           <>
             <p>They cannot be turned on yet:</p>
             <ul className="problems">
-              {!p.enabled && <li>Automatic sessions are switched off in topics/{topic}/everloop.yaml. To allow them, set enabled to true under schedule in that file.</li>}
+              {!p.enabled && <li>Automatic sessions are switched off in building/topics/{topic}/everloop.yaml. To allow them, set enabled to true under schedule in that file.</li>}
               {p.errors.map((e) => (
                 <li key={e}>{e}</li>
               ))}

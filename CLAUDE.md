@@ -9,7 +9,7 @@ EverLoop: an open-source autonomous research platform on Claude Managed
 Agents. Its purpose is to turn the owner's $500/month of expiring Anthropic
 credits into real research that runs in the cloud while their Mac is off.
 A manager agent leads researchers and developers; the owner chooses topics.
-First topic: `topics/video-upscaling` (efficient AI video upscaling on
+First topic: `building/topics/video-upscaling` (efficient AI video upscaling on
 4/6/8 GB GPUs for RePixel, https://github.com/juansebsol/re-pixel, a Rust
 image upscaler). Owner: experienced full-stack developer (TypeScript, Rust,
 Python), Apple Silicon Mac with mise, Windows PC with an RTX 3070 8 GB. New
@@ -54,7 +54,8 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   `live/` the live screen: `app.ts` state, menus and actions, `floors.ts` the menus about
   floors, `accounts.ts` the menu for keys, `menu.ts` where each command is in the menus, `view.ts` pure drawing, `activity.ts` events to
   clock, log and steps, `gpu.ts` the menu for GPU time, `media.ts` the one for AI media, `terminal.ts`).
-  `floors.ts` (floors, their agents, the ready-made `TEAMS`), `building.ts` (limits and
+  `floors.ts` (floors, their agents, the ready-made `TEAMS`), `people.ts` (the types of agents that can be added), `setup.ts`
+  (`settle()`: the folder `building/`, new or moved from the old places), `building.ts` (limits and
   spend of all floors, `moneyLeft`), `topics.ts` (active topic, direction, ideas), `builds.ts` (new builds, their
   files, `approvalOf`), `rules.ts` (the owner's rules), `skills.ts` (skills of single agents), `github.ts` (repo check),
   `previews.ts` (a build's website on Vercel), `accounts.ts` (the owner's accounts: try, keep and remove a key,
@@ -68,6 +69,8 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   `media` (clips, pictures and music with a service of the owner: `offers.ts` services, models and prices, also for the browser,
   `connection.ts` the key, the vault and the most for a month, `google.ts` trying a key and one clip, `use.ts` what was used and the amount of a
   session, `people.ts` who uses it),
+  `backup` (`files.ts` what a backup has and how secrets are split off, `keys.ts` the key file, `github.ts` every call to GitHub,
+  `backup.ts` making one, going back, starting fresh, `pages.ts` names and links, also for the browser),
   `google.ts` (signing in at Google with the owner's own key, for `colab` and `posts`), `posts` (videos for the owner's
   YouTube channel: `handin.ts` takes in what a team left in its outputs, `posts.ts` what waits, when it goes out and
   sending it, `channel.ts` the channel and its settings, `youtube.ts` every call to YouTube), `desk` (what else a team
@@ -83,17 +86,20 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   their own set (`*-build.md`, also designer and tester), and so do jobs (`*-job.md`).
   `member.md` surrounds the job of an agent the owner described. `shared-{cost,money,safety}.md`
   are part of both managers' instructions.
-- `rules/<role>.md`: the owner's rules, added to that role's instructions everywhere.
+- `building/` (git-ignored, the owner's, never to be touched by a test or a try): `lab.yaml`, `floors/`, `rules/`, `topics/`, `builds/`.
+  `defaults/` is what a new one starts with, `examples/topics/video-upscaling` a copy of the first topic for the demo and the tests.
+  Until December 2026 these folders were in the root and tracked in git.
+- `building/rules/<role>.md`: the owner's rules, added to that role's instructions everywhere.
   They are the owner's text: add or change them only when asked.
 - `skills/<id>/SKILL.md` and its files: 25 skills of others, copied at a fixed version, with their
   license. `catalog.yaml` has the title, the group, a sentence for the owner and the source of each;
   `skills/README.md` lists what was changed in which file, so keep it right when you change one.
-- `floors/<id>.yaml`: a floor with its team, models, house rules and the most for one session, tracked in
-  git. The office and the CLI rewrite these files. Without the folder there are the two
-  starter floors (`STARTERS` in `floors.ts`), `websites` and `research`.
-- `lab.yaml` (shared settings), then the floor, then `topics/<name>/everloop.yaml`
+- `building/floors/<id>.yaml`: a floor with its team, models, house rules and the most for one session.
+  The office and the CLI rewrite these files. Without any the building is new (`isNew()`): a manager on
+  `first-floor`, which is not saved, and the first floor that is added takes its place.
+- `building/lab.yaml` (shared settings), then the floor, then `building/topics/<name>/everloop.yaml`
   (+ `memory-seed/`, `direction.md`), each over the one before. `topics/exploration` has `mode: explore`.
-- `builds/<name>/` (git-ignored, may be client work): `everloop.yaml`, `files/` from
+- `building/builds/<name>/` (may be client work): `everloop.yaml`, `files/` from
   the owner, `approval.md`. Created by `createBuild()`, never by hand in the repo.
 - `research/video-upscaling/` Python harness `vreuse` (numpy only). Its
   `experiments/EXP-0001.json` is the first pre-registered experiment.
@@ -117,6 +123,8 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 - The menu, in the office only: `world/apps.ts` has the apps and the rules for pins (tested), `ui/Launcher.tsx` the menu on the left,
   "All apps", dragging and the page of an app nobody works with. `server/inbox.ts` looks for what teams handed in (videos, scripts,
   ideas), `server/desk.ts` makes the lists of `ui/Scripts.tsx`, `ui/Ideas.tsx` and `ui/Calendar.tsx`.
+- Backup, in the office only: `server/backup.ts` answers, `ui/Backup.tsx` has the pages, `ui/looks.ts` what is kept in the browser,
+  `FirstFloor` in `ui/floors.tsx` is what a new building begins with. `tests/fake-github.ts` stands in for GitHub.
 - Posts, in the office only: `server/posts.ts` uploads and answers, `ui/Posts.tsx` has the videos,
   `ui/Channel.tsx` connecting and settings, `ui/google.tsx` the steps shared with GPU time, `ui/film.ts` the one
   `<video>` that the panel shows and `scene/boards.tsx` puts on the wall screen, `world/when.ts` how times are said.
@@ -258,6 +266,22 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   about floors. Closing one keeps everything (one never used is removed). Research and
   exploration share the one `research` floor; every other floor gets work through the
   build machinery (`floor:` in the build's settings).
+- A new building (December 2026, the owner: "you start the app with just a manager and you can either choose one of the presets
+  to set as your first floor or custom where you add employees as wanted"; "I want the building to be your own experience"):
+  nothing of the owner's own is in the public repository any more. The presets are Websites, Research, Production and Custom.
+- Types of agents (same request, strictly): Researcher, Designer, Developer, Tester, Script Writer, Generative Artist, Video
+  Editor, Studio Manager, and Custom. The owner: "only list the ones we have, don't make new ones". Marketing and Reports with their agents
+  were our invention and are gone; a floor that has them already keeps them. Never add a type or a preset without asking.
+  "Studio Manager" is also the name for what was "Social Media Manager". Where nobody does a kind of work, the button offers the
+  job that is missing ("Add a Studio Manager"), not the way to another floor.
+- Backup (same request: "a real restore, not a fake one", for anybody on any computer): the setup goes to a private repository of its
+  own, `ever-loop-backup`, one folder for each backup, named by date and time. Not `ever-loop-results`: agents can write to
+  that one. Keys are never in it, only in a file that the owner downloads; a password for it is opt-in (the owner's choice).
+  Backups are made only by a click. "Start fresh" wipes only after the newest backup was read from GitHub and compared, and the key file has every key;
+  it asks Anthropic for sessions at work right before. Money that was spent stays on record through both. Nothing at Anthropic is deleted.
+  A file with a key in it is split by the list `CONNECTED` in `files.ts`: what is not named there counts as secret. A new file
+  in `.everloop/` has to be sorted into one of the lists there; a test fails otherwise. A sign-in with `ant` cannot be in a file.
+  Restoring an older backup can bring back an older agent version; `provision` then asks for the current one.
 - Production (December 2026, asked for by the owner: "Studio Manager, Script Writer, Editor, AI Generalist") is a ready-made
   team for videos. The owner chose the name "Generative Artist"; "Video Editor", because "Editor" on Marketing checks texts. Its manager
   has `name: Studio Manager` in the floor's file. That is only what is shown (`managerName()` in `floors.ts`, `calledOn()` in
@@ -288,7 +312,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   (the owner found both on one screen confusing). Limits for a day and a month belong to the
   building only (the owner, December 2026); a floor has at most a limit for one session. They are
   on one page, "Spending", with the daily one first and what each session cost below. When it is reached, the office and
-  the live screen say so. The owner sets the amounts in the app; do not change them in `lab.yaml`.
+  the live screen say so. The owner sets the amounts in the app; do not change them in `building/lab.yaml`.
 - Cost rules in the prompts (December 2026, after measuring the first session):
   the manager is woken only by finished work (developers keep `progress.md`
   and send one report under 250 words), does not read source code, and every
@@ -495,7 +519,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 - Rules per role (December 2026, asked for by the owner), e.g. which frameworks to
   use. They hold for managers and ready-made roles on every floor; an agent the owner described
   has its job text, and house rules hold for everybody on one floor. They outrank the prompts except on money, safety and honest results.
-  `rules/developer.md` and the icon rule in `rules/designer.md` are an adapted copy
+  `building/rules/developer.md` and the icon rule in `building/rules/designer.md` are an adapted copy
   from the owner's private okf-context-library (tech stack, ground rules); its Docs
   folder habits were left out, because the team keeps its plan in memory.
   The owner chose the other designer rules (from published design guides) and Turso
@@ -581,8 +605,12 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 202 TypeScript and 45
-Python tests, `npm --prefix office run check` 104 more.
+repository) and the live screen. `npm run check` runs 214 TypeScript and 45
+Python tests, `npm --prefix office run check` 106 more.
+
+Backup, the key file, going back, starting fresh and the new building (December 2026) are tested with a pretend GitHub and a
+pretend account, also by clicking through them in Chrome: every file came back the same. Nothing was sent to the real GitHub yet; not
+known for sure is whether its contents endpoint takes the first file of an empty repository (its documentation does not say).
 
 AI media (December 2026) is tested with a pretend Google and a pretend account only: no real key was entered, and nothing was made or paid. The
 first real try is "Try whether it works": a picture for $0.03, because the owner found a clip for $0.21 too expensive for a test.
@@ -650,4 +678,4 @@ with a fake client only; the live screen has read the finished real session.
 Offline validation of EXP-0001 (see docs/research-methodology.md): passed
 narrowly (0.53 of tiled work saved on static scenes); zero reuse under noise
 and varying compression; tiling costs 4.6× full-frame on CPU. Next
-experiments are in `topics/video-upscaling/memory-seed/state/backlog.md`.
+experiments are in `building/topics/video-upscaling/memory-seed/state/backlog.md`.

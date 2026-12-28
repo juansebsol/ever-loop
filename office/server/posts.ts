@@ -114,6 +114,11 @@ export class Posts {
     way?.cancel();
   }
 
+  /** Nobody waits for the sign-in any more. */
+  leave(): void {
+    this.#cancelSignIn();
+  }
+
   async disconnect(): Promise<void> {
     this.#cancelSignIn();
     await disconnect(this.context);

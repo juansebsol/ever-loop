@@ -10,7 +10,7 @@ As of 24 December 2026.
 | Inspect RePixel (read-only) | done |
 | Architecture, repository structure, docs | done |
 | Anthropic auth (SDK credential chain, `ant auth login`) and config | done |
-| Shared settings (`lab.yaml`) and topics (`topics/*`) with strict validation | done |
+| Shared settings (`lab.yaml`) and topics (`topics/*`), in a folder that Git ignores, with strict validation | done |
 | Cloud environment creation (limited networking) | done, used in the first session |
 | Agent team: manager, researchers, developers, with separate tools and models | done, used in the first session |
 | Topics: create, switch, steer, message a running session | done; messages not yet tried on a real session |
@@ -19,6 +19,7 @@ As of 24 December 2026.
 | Designer and tester for builds, and your own rules for each role | done, used in the first build |
 | Previews: a build's website on Vercel, with a link | done, used for the first build |
 | Floors: teams of your own, a model per agent, several sessions at once | done, tried with a pretend account; not yet run against the API |
+| Backup to a private GitHub repository, a file for the keys, and a new building to start with | done, tried with a pretend GitHub; not yet used on the real one |
 | Skills for single agents, 25 from public collections included | done, tried with a pretend account; not yet run against the API |
 | Results repository, published by the manager | done, used in the first session |
 | Persistent memory (store, layout, seed, local mirror) | done, used in the first session |
@@ -60,6 +61,6 @@ As of 24 December 2026.
 
 ## Phase 5: more for the floors
 
-- Floors that hand work to each other: research writes a brief, marketing uses it.
+- Floors that hand work to each other: research writes a brief, production uses it.
 - Notifications through a serverless webhook receiver if polling stops being
   enough.

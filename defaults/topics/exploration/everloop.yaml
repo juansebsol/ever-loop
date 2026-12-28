@@ -2,7 +2,7 @@
 # shortlist. Start it with `everloop explore`, read the result with
 # `everloop ideas`, and turn an idea into a topic with
 # `everloop topic new --from IDEA-001`.
-# The team comes from its floor, floors/research.yaml. Budget and results
+# The team comes from the floor for research. Budget and results
 # repository come from lab.yaml.
 
 name: exploration
@@ -17,8 +17,7 @@ objective: >
   consumer GPU with 8 GB of memory later, allow real, measurable progress, and
   can be published as open source. Practical AI, developer tools, graphics,
   media, systems and data problems are all welcome, and so is anything
-  surprising with solid evidence behind it. Do not lean towards video or image
-  upscaling; the lab already works on that.
+  surprising with solid evidence behind it.
 research_question: >
   Which things to build and which open problems offer the most useful and
   surprising results for the least money, and what is the cheapest experiment

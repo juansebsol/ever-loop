@@ -13,7 +13,8 @@ Google: that is your own copy of EverLoop, with a key that you made yourself.
 
 - Your keys and sign-ins, in `.env` and in the folder `.everloop/`. They are never shown again and
   never part of the project's files on GitHub.
-- Your settings, your chats with the team, and the videos and notes that EverLoop keeps for you, in `.everloop/`.
+- Your settings, your chats with the team, and the videos and notes that EverLoop keeps for you, in
+  `building/` and `.everloop/`.
 - How the office looks, in the storage of your browser.
 
 ## Who gets what
@@ -23,7 +24,7 @@ EverLoop sends data only to services that you connect yourself, and only what th
 | Service | What it gets |
 |---|---|
 | Anthropic | your jobs, messages and files for the team, and what the team works on |
-| GitHub | finished work, in your own repository |
+| GitHub | finished work, in your own repository; and your backups, in a private one, if you turn them on |
 | Vercel | a website that you want to preview |
 | ElevenLabs | what is said in a call, if you use its voices |
 | Google AI Studio | what your team wants to have made: descriptions of clips, pictures and music, and pictures that belong to them |
@@ -33,6 +34,13 @@ EverLoop sends data only to services that you connect yourself, and only what th
 What they do with it is in their own privacy policies. Your team also opens websites for its work, from
 Anthropic's cloud and not from your computer. The free voices are downloaded once and then run on
 your computer.
+
+## Backups
+
+If you connect GitHub under "Backup", EverLoop saves your settings, your jobs with their files, your chats with the
+team, and the videos and notes it keeps for you in a private repository of yours, each time you choose "Back up now".
+It refuses a repository that is public. Your keys and sign-ins are not in it. They go into the key file, and
+only onto your computer, when you download it. A backup stays until you delete it on GitHub.
 
 ## Your YouTube channel
 
@@ -46,11 +54,12 @@ If you connect a channel, EverLoop uses YouTube API Services. You then also agre
   when you ask for it, and shows you how they are doing. If you choose "Nobody asks", it also uploads
   what your team hands in.
 - **What it keeps:** the sign-in, the name and id of the channel, and which videos it uploaded and when, in
-  `.everloop/` on your computer. The numbers are not saved. They are gone when you close the office.
+  `.everloop/` on your computer. Which videos it uploaded and when is also in your backups, and the sign-in with
+  the channel is in your key file, if you use them. The numbers are not saved. They are gone when you close the office.
 - **Who else gets it:** nobody. The AI agents never get your sign-in or anything that EverLoop reads from
   YouTube. They only make the videos and hand them in.
 - **How to end it:** choose "Disconnect" in the office, under "Posts" and your channel. That deletes the
-  sign-in and what came from YouTube at once, and tells Google to end the access, unless GPU time uses
+  sign-in and what came from YouTube on your computer at once, and tells Google to end the access, unless GPU time uses
   the same key. You can always end it yourself in
   [Google's security settings](https://security.google.com/settings/security/permissions). Your videos
   stay on YouTube until you delete them there.

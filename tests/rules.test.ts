@@ -70,8 +70,3 @@ test("rules reach the role they are for, and the manager who plans with them", (
   for (const role of ["researcher", "designer", "tester"] as const) assert.doesNotMatch(text("bakery-site", role), /Next\.js\./);
   assert.match(text("video-upscaling", "developer"), /The owner's rules for developers/, "they hold for research too");
 });
-
-test("the rules in this repository can be read", () => {
-  const p = paths(ROOT);
-  for (const role of ROLES) for (const rule of listRules(p, role)) assert.ok(rule.length > 3 && !rule.includes("<!--"), join(role, rule));
-});

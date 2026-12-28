@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { parse } from "yaml";
 import { mergeAll } from "../src/config/load.ts";
 import { projectConfigSchema, type ProjectConfig } from "../src/config/schema.ts";
-import { readFloor, starterFloor } from "../src/floors.ts";
+import { addFloor, readFloor, starterFloor } from "../src/floors.ts";
 import { paths } from "../src/paths.ts";
 
 export const ROOT = join(import.meta.dirname, "..");
@@ -13,22 +13,37 @@ export function tempDir(prefix = "everloop-test-"): string {
   return mkdtempSync(join(tmpdir(), prefix));
 }
 
-/** The limits tests assume, whatever the owner has set in lab.yaml. */
+/** The limits tests assume, whatever a new building starts with. */
 const TEST_BUDGET = { session_usd: 10, daily_usd: 10, monthly_usd: 250 };
+const TEST_SCHEDULE = { timezone: "America/Los_Angeles", cron: "0 6 * * 1-5" };
 
-/** The starter floors: a folder without `floors/` has them, whatever the owner made of their own. */
+/** Where work goes that names no floor, as it starts. */
 export const starter = (id: string) => readFloor(paths(tempDir()), id);
 
-/** A copy of the workspace that does not depend on the owner's limits, floors or results repository. */
-export function copyWorkspace(opts: { harness?: boolean } = {}): string {
+/** The research topic the repository shows as an example. */
+export const EXAMPLE = join(ROOT, "examples/topics/video-upscaling");
+
+/** EverLoop as somebody gets it who starts with it. */
+export function newWorkspace(): string {
   const root = tempDir();
-  for (const item of ["lab.yaml", "topics", "prompts", "package.json", "research/exploration", "tools"]) cpSync(join(ROOT, item), join(root, item), { recursive: true });
-  let lab = readFileSync(join(root, "lab.yaml"), "utf8").replace(/^results_repository:\n(  .*\n)+/m, "");
+  for (const item of ["prompts", "package.json", "research/exploration", "tools", "defaults"]) cpSync(join(ROOT, item), join(root, item), { recursive: true });
+  return root;
+}
+
+/** A workspace that is used already: the shared settings, two floors, and a topic for research and for exploring. */
+export function copyWorkspace(opts: { harness?: boolean } = {}): string {
+  const root = newWorkspace();
+  const p = paths(root);
+  cpSync(EXAMPLE, join(p.topics, "video-upscaling"), { recursive: true });
+  let lab = readFileSync(join(p.defaults, "lab.yaml"), "utf8");
+  lab = lab.replace(/^  timezone: \S+/m, `  timezone: ${TEST_SCHEDULE.timezone}`).replace(/^  cron: .*$/m, `  cron: "${TEST_SCHEDULE.cron}"`);
   for (const [key, usd] of Object.entries(TEST_BUDGET)) lab = lab.replace(new RegExp(`^  ${key}: [\\d.]+`, "m"), `  ${key}: ${usd}`);
-  writeFileSync(join(root, "lab.yaml"), lab);
+  writeFileSync(p.lab, lab);
+  addFloor(p, "Websites", "software");
+  addFloor(p, "Research", "research");
   if (opts.harness === false) {
     // Nothing needs packing then.
-    const topic = join(root, "topics/video-upscaling/everloop.yaml");
+    const topic = join(p.topics, "video-upscaling/everloop.yaml");
     writeFileSync(topic, readFileSync(topic, "utf8").replace(/^harness:\n(  .*\n)+/m, ""));
   }
   return root;
@@ -47,10 +62,10 @@ export function writeSkill(root: string, id: string, about: string, files: Recor
 /** A real topic merged with its starter floor and lab.yaml, optionally modified. */
 export function projectConfig(patch: (raw: Record<string, any>) => void = () => {}, topic = "video-upscaling"): ProjectConfig {
   const read = (file: string) => parse(readFileSync(join(ROOT, file), "utf8"));
-  const own = read(`topics/${topic}/everloop.yaml`);
-  const raw = structuredClone(mergeAll(read("lab.yaml"), starter(starterFloor(own.mode)), own)) as Record<string, any>;
-  delete raw.results_repository; // tests that need one set their own
+  const own = read(`${topic === "exploration" ? "defaults" : "examples"}/topics/${topic}/everloop.yaml`);
+  const raw = structuredClone(mergeAll(read("defaults/lab.yaml"), starter(starterFloor(own.mode)), own)) as Record<string, any>;
   Object.assign(raw.budget, TEST_BUDGET);
+  Object.assign(raw.schedule, TEST_SCHEDULE);
   patch(raw);
   return projectConfigSchema.parse(raw);
 }

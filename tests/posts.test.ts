@@ -292,7 +292,7 @@ test("the team hands in a video with a small file beside it", async () => {
 
 test("only teams that hand in videos are told how, and agents without files are not", async () => {
   const p = paths(copyWorkspace({ harness: false }));
-  const studio = addFloor(p, "Studio", "solo").id;
+  const studio = addFloor(p, "Studio", "custom").id;
   addAgent(p, studio, { name: "Social media manager", job: "Looks after the channel.", can: ["files", "web"], model: "claude-sonnet-5-6", effort: "medium" });
   addAgent(p, studio, { name: "Fact checker", job: "Checks facts on the web.", can: ["web"], model: "claude-sonnet-5-6", effort: "medium" });
   createBuild(p, { name: "bread-video", floor: studio, goal: "A video about baking bread", askFirst: false });

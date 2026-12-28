@@ -7,8 +7,8 @@ import { nextFires } from "../src/config/cron.ts";
 import { loadProject } from "../src/config/load.ts";
 import { addIdea, dropIdea, ideaMade, ideasOn, takeIdeas } from "../src/desk/ideas.ts";
 import { approvedText, listScripts, markScripts, readScript, takeScripts } from "../src/desk/scripts.ts";
-import { isWriter, SCRIPT_WRITER, writesScripts } from "../src/desk/writer.ts";
-import { addAgent, addFloor, readFloor } from "../src/floors.ts";
+import { isWriter, writesScripts } from "../src/desk/writer.ts";
+import { addFloor, hireType, readFloor } from "../src/floors.ts";
 import { collect } from "../src/handin.ts";
 import { paths } from "../src/paths.ts";
 import { fakeClient } from "./fake-client.ts";
@@ -110,7 +110,7 @@ test("ideas belong to a floor, and one that was refused does not come back", asy
 test("only a team with somebody who writes scripts is told how to hand them in", () => {
   const p = paths(copyWorkspace({ harness: false }));
   const studio = addFloor(p, "Studio", "production").id;
-  const plain = addFloor(p, "Office", "solo").id;
+  const plain = addFloor(p, "Office", "custom").id;
   createBuild(p, { name: "bread-video", floor: studio, goal: "A video about baking bread", askFirst: true });
   createBuild(p, { name: "letters", floor: plain, goal: "Letters to all our customers", askFirst: false });
   const told = (build: string, id: string) => renderInstructions(join(ROOT, "prompts"), loadProject(p, build).config, id, { attachmentPath: null, resultsMountPath: null });
@@ -119,7 +119,7 @@ test("only a team with somebody who writes scripts is told how to hand them in",
   assert.doesNotMatch(told("bread-video", "video-editor"), /Scripts and ideas/);
   const before = told("letters", "manager");
   assert.doesNotMatch(before, /Scripts and ideas/);
-  addAgent(p, plain, { ...SCRIPT_WRITER, model: "claude-sonnet-5-6", effort: "medium" });
+  hireType(p, plain, "script-writer");
   assert.equal(writesScripts(readFloor(p, plain).agents), true);
   assert.match(told("letters", "manager"), /Scripts and ideas/);
 });

@@ -1,12 +1,16 @@
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import Anthropic from "@anthropic-ai/sdk";
+import { parse } from "yaml";
+import { z } from "zod";
 import { ANTHROPIC_KEY, credentialHint, describeApiError } from "./anthropic/client.ts";
 import { listProjects, loadProject } from "./config/load.ts";
-import type { ProjectConfig } from "./config/schema.ts";
+import { projectConfigSchema, type ProjectConfig } from "./config/schema.ts";
 import { isFromShell, keepSetting, loadEnvFile } from "./env.ts";
 import { checkResultsRepository } from "./github.ts";
 import type { Paths } from "./paths.ts";
 import { checkVercel, VERCEL_KEY, VERCEL_KEY_PAGE, vercelSettings } from "./previews.ts";
+import { changeLab } from "./setup.ts";
 import { readState } from "./state.ts";
 import { activeTopic } from "./topics.ts";
 
@@ -19,7 +23,9 @@ import { activeTopic } from "./topics.ts";
 export const ACCOUNTS = ["anthropic", "github", "vercel"] as const;
 export type Account = (typeof ACCOUNTS)[number];
 
-export const ACCOUNT_TEXT: Record<Account, { title: string; for: string; page: string; steps: string[] }> = {
+const RESULTS_NAME = "ever-loop-results";
+
+export const ACCOUNT_TEXT: Record<Account, { title: string; for: string; page: string; steps: string[]; /** What there has to be before a key can be made. */ before?: { label: string; page: string; about: string } }> = {
   anthropic: {
     title: "Anthropic",
     for: "Does the work",
@@ -30,6 +36,7 @@ export const ACCOUNT_TEXT: Record<Account, { title: string; for: string; page: s
     title: "GitHub",
     for: "Keeps the results",
     page: "https://github.com/settings/personal-access-tokens/new?name=EverLoop+results&expires_in=90&contents=write",
+    before: { label: "Create the repository", page: `https://github.com/new?name=${RESULTS_NAME}&visibility=private`, about: 'It is private and called "ever-loop-results". Turn on "Add README" there.' },
     steps: ['Under "Repository access", choose "Only select repositories" and pick only your results repository.', 'Leave the permission "Contents: Read and write" as it is, and generate the token.', "Paste it here. It stays on this computer."],
   },
   vercel: {
@@ -54,7 +61,7 @@ export interface AccountOptions {
 }
 
 /** The repository for the results, from the settings of whatever can be read first. */
-function resultsRepository(paths: Paths): NonNullable<ProjectConfig["results_repository"]> | null {
+export function resultsRepository(paths: Paths): NonNullable<ProjectConfig["results_repository"]> | null {
   for (const name of [activeTopic(paths), ...listProjects(paths)]) {
     try {
       if (name) return loadProject(paths, name).config.results_repository ?? null;
@@ -62,7 +69,25 @@ function resultsRepository(paths: Paths): NonNullable<ProjectConfig["results_rep
       // Its settings have a problem, which is said elsewhere.
     }
   }
-  return null;
+  try {
+    return z.object({ results_repository: projectConfigSchema.shape.results_repository }).parse(parse(readFileSync(paths.lab, "utf8"))).results_repository ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The one of whoever the key belongs to. It is always called the same, so that nobody has to enter it. */
+async function findRepository(token: string, token_env: string, fetcher: typeof fetch = fetch): Promise<NonNullable<ProjectConfig["results_repository"]>> {
+  let login: string | undefined;
+  try {
+    const res = await fetcher("https://api.github.com/user", { headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "everloop" }, signal: AbortSignal.timeout(10_000) });
+    if (res.status === 401) throw new Error("GitHub rejected the token (expired or mistyped)");
+    ({ login } = (await res.json()) as { login?: string });
+  } catch (e) {
+    throw /rejected/.test((e as Error).message) ? e : new Unreachable(`could not reach GitHub (${(e as Error).message})`);
+  }
+  if (!login) throw new Error("GitHub did not say whose key this is");
+  return { url: `https://github.com/${login}/${RESULTS_NAME}`, branch: "main", token_env };
 }
 
 const settingOf = (paths: Paths, of: Account): string => (of === "anthropic" ? ANTHROPIC_KEY : of === "vercel" ? VERCEL_KEY : (resultsRepository(paths)?.token_env ?? "EVERLOOP_GITHUB_TOKEN"));
@@ -95,7 +120,7 @@ export async function checkAccount(o: AccountOptions, of: Account): Promise<Acco
       return tried(async () => (await tryAnthropic(o.paths, o.client), by));
     }
     case "github":
-      if (!resultsRepository(o.paths)) return { state: "unsure", says: await tryGithub(o, "") };
+      if (!resultsRepository(o.paths)) return { state: "unsure", says: "There is a key, but no repository for the results yet. Enter the key again, and it is found." };
       return tried(() => tryGithub(o, process.env[settingOf(o.paths, of)]!));
     case "vercel":
       return tried(() => tryVercel(o, vercelSettings().vercelToken!));
@@ -108,10 +133,10 @@ export async function useKey(o: AccountOptions, of: Account, key: string): Promi
   loadEnvFile(root);
   const name = settingOf(o.paths, of);
   if (isFromShell(name)) throw new Error(`${name} is set in the terminal where EverLoop was started, and that one counts. Change it there`);
-  if (!name.startsWith("EVERLOOP_")) throw new Error(`lab.yaml wants this key in ${name}, which is only read from your terminal. Set it there`);
+  if (!name.startsWith("EVERLOOP_")) throw new Error(`building/lab.yaml wants this key in ${name}, which is only read from your terminal. Set it there`);
   const says =
     of === "anthropic" ? (await tryAnthropic(o.paths, new Anthropic({ apiKey: key, ...(o.fetcher && { fetch: o.fetcher }) })), "The key works.")
-    : of === "github" ? await tryGithub(o, key)
+    : of === "github" ? await tryGithub(o, key, { keep: true })
     : await tryVercel(o, key);
   keepSetting(root, name, key);
   return `${says} It is saved on this computer.`;
@@ -183,15 +208,17 @@ async function tryAnthropic(paths: Paths, client: Anthropic): Promise<void> {
   }
 }
 
-async function tryGithub(o: AccountOptions, token: string): Promise<string> {
-  const repo = resultsRepository(o.paths);
-  if (!repo) return "No results repository is set in lab.yaml, so this key was not tried.";
+/** `keep`: a repository that was found with the key is the one for the results from now on. */
+async function tryGithub(o: AccountOptions, token: string, { keep }: { keep?: boolean } = {}): Promise<string> {
+  const known = resultsRepository(o.paths);
+  const repo = known ?? (await findRepository(token, "EVERLOOP_GITHUB_TOKEN", o.fetcher));
   const findings = await checkResultsRepository(repo.url, repo.branch, token, repo.token_env, o.fetcher);
   const plain = (text: string) => text.replace(/^results repository: /, "");
   const wrong = findings.find((f) => f.ok === false);
   if (wrong) throw new Error(plain(wrong.message));
   const works = findings.find((f) => f.ok === true);
   if (!works) throw new Unreachable(plain(findings.at(-1)!.message));
+  if (!known && keep) changeLab(o.paths.lab, ["results_repository"], repo);
   const notes = findings.filter((f) => f.ok === "warn").map((f) => ` But ${plain(f.message)}.`);
   return `It reaches your repository ${new URL(repo.url).pathname.slice(1).replace(/\.git$/, "")}.${notes.join("")}`;
 }

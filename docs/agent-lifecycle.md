@@ -13,11 +13,11 @@ npm run everloop -- topic switch battery-life
 npm run everloop -- doctor battery-life                          # validates settings and budget math
 ```
 
-A topic is a folder in `topics/`: `everloop.yaml` (title, objective, question,
+A topic is a folder in `building/topics/`: `everloop.yaml` (title, objective, question,
 constraints), an optional `memory-seed/` and, once you steer it,
-`direction.md`. The team is that of the floor, `floors/research.yaml`. Settings shared
+`direction.md`. The team is that of the floor, `building/floors/research.yaml`. Settings shared
 by all floors (budget, schedule, results
-repository, allowed hosts) live in `lab.yaml`. A topic can override any of
+repository, allowed hosts) live in `building/lab.yaml`. A topic can override any of
 them; lists are replaced as a whole. Unknown keys are errors.
 
 `topic switch` makes a topic active and pauses the one you leave, including
@@ -197,7 +197,7 @@ description to the result in one session, with the manager in charge:
 4. **Publish** and update the brief after every part, then go on with the next.
    From the first part on, you can look at the website with "Website preview".
 
-With "Show me the plan first" (`ask_first: true` in `builds/<name>/everloop.yaml`),
+With "Show me the plan first" (`ask_first: true` in `building/builds/<name>/everloop.yaml`),
 the session ends after the plan. "Approve the plan, and build it" copies the
 checklist to `approval.md`, so that a later change to it would show. "Ask for
 changes to the plan" sends the team back to it. Both ask for an amount.
@@ -211,7 +211,7 @@ A job on a floor for anything else (`prompts/protocol-job.md`), such as marketin
 goes the same way: plan with a checklist, do the work part by part, have every part
 checked by an agent who did not make it, publish, brief.
 
-Your own rules for a role, in `rules/<role>.md`, are added at the end of its
+Your own rules for a role, in `building/rules/<role>.md`, are added at the end of its
 instructions in every topic and build. The house rules of a floor are added for
 everybody on it. An agent you described yourself has its job as you wrote it, inside
 the common instructions for the team (`prompts/member.md`).
@@ -245,7 +245,7 @@ npm run everloop -- tell "Skip the literature part"                 # the runnin
 npm run everloop -- tell "Stop, the dataset is wrong" --now         # interrupts the whole team first
 ```
 
-`steer` writes `topics/<topic>/direction.md` and the team's memory, newest
+`steer` writes `building/topics/<topic>/direction.md` and the team's memory, newest
 entry first. The manager is told that it outranks the backlog. `tell` is for
 the session in progress; later sessions only know about it if the manager
 records it.
@@ -280,7 +280,7 @@ npm run everloop -- pause               # pauses it and blocks manual runs
 npm run everloop -- resume
 ```
 
-Set `schedule.enabled: true` in `lab.yaml` first; while it is false, `--apply`
+Set `schedule.enabled: true` in `building/lab.yaml` first; while it is false, `--apply`
 creates a deployment that never starts on its own. Only one topic can have an
 active schedule at a time.
 
