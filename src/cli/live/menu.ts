@@ -68,6 +68,7 @@ export const PLACES = {
   resume: { menu: AUTOMATIC, label: "Resume this topic" },
 
   rules: { menu: MENUS.settings, label: "Rules for the team" },
+  media: { menu: MENUS.settings, label: "AI media" },
   gpu: { menu: MENUS.settings, label: "GPU time" },
   login: { menu: MENUS.settings, label: "Accounts" },
 

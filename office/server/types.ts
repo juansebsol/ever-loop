@@ -5,6 +5,10 @@ import type { Step } from "../../src/colab/connection.ts";
 import type { PlanId, Tier } from "../../src/colab/plans.ts";
 import type { Ability, AgentSettings, Work } from "../../src/config/schema.ts";
 import type { Role } from "../../src/anthropic/resources.ts";
+import type { MediaStep } from "../../src/media/connection.ts";
+import type { MediaChoice, OfferId } from "../../src/media/offers.ts";
+import type { MediaPerson } from "../../src/media/people.ts";
+import type { MediaUse } from "../../src/media/use.ts";
 import type { ChannelStep } from "../../src/posts/channel.ts";
 import type { Privacy } from "../../src/posts/youtube.ts";
 
@@ -109,6 +113,8 @@ export interface AgentInfo extends Kind {
   effort: string;
   /** By their ids. */
   skills: string[];
+  /** What it makes clips, pictures and music with. Null: it cannot, because it runs no programs. */
+  media: MediaChoice | null;
 }
 
 export interface SkillInfo {
@@ -186,6 +192,8 @@ export interface OfficeState {
   timeZone: string;
   /** Whether the teams can use the GPU time of the owner's Google plan. */
   gpu: boolean;
+  /** Whether a service for clips, pictures and music is connected. */
+  media: boolean;
   /** The channel for videos: whether it is connected, and how many videos wait for the owner. */
   channel: { connected: boolean; waiting: number };
   /** Null when the settings of the building cannot be read; `problem` says why. */
@@ -283,7 +291,7 @@ export interface PreviewInfo {
 
 /** One of the owner's accounts, in a list. No key ever leaves the server. */
 export interface AccountRow {
-  id: Account | "google" | "elevenlabs";
+  id: Account | "google" | "ai-studio" | "elevenlabs";
   title: string;
   /** What the team needs it for. */
   for: string;
@@ -300,6 +308,21 @@ export interface AccountInfo extends AccountCheck {
   /** Where to make a key, and how. */
   page: string;
   steps: string[];
+}
+
+/** The service for clips, pictures and music. */
+export interface MediaInfo {
+  /** What the owner has to do next. */
+  step: MediaStep;
+  /** The most for a month, as soon as it is chosen. */
+  limit: number | null;
+  use: MediaUse;
+  /** Everybody who could use it. */
+  people: MediaPerson[];
+  /** The owner's own clip is being made. */
+  trying: boolean;
+  /** When it was made. */
+  tried: string | null;
 }
 
 /** The GPU time of the owner's Google plan. */
@@ -450,6 +473,8 @@ export interface Ready {
   publishing: string | null;
   /** Automatic sessions start again with this topic: up to this much each. */
   scheduledUsd: number | null;
+  /** What this team makes clips, pictures and music with, and what is left for it this month. Null: nobody does. */
+  media: { offers: OfferId[]; left: number } | null;
 }
 
 /** One message on the owner's phone, texted or said in a call. */

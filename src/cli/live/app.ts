@@ -6,7 +6,7 @@ import { ACCOUNTS, hasAccount } from "../../accounts.ts";
 import { createClient, describeApiError, sessionUrl } from "../../anthropic/client.ts";
 import { automaticState, planSchedule } from "../../anthropic/deployments.ts";
 import { staleResources } from "../../anthropic/provision.ts";
-import { agentIds, displayName, ROLES, type Role } from "../../anthropic/resources.ts";
+import { agentIds, displayName, mediaOffers, ROLES, type Role } from "../../anthropic/resources.ts";
 import { Seats } from "../../anthropic/seats.ts";
 import { changesSince, changeText } from "../../anthropic/changes.ts";
 import { answerBuild, canContinue, continueSession, downloadOutputs, isActive, messageSession, raiseCap, startSession, stopSession, wrapUpRunning, WRAP_UP_USD } from "../../anthropic/sessions.ts";
@@ -31,7 +31,10 @@ import { Activity, agentName, SESSION_EVENTS, THREAD_EVENTS } from "./activity.t
 import { isReady } from "../../colab/connection.ts";
 import { SessionReader, watchMachines, worthWatching } from "../../colab/machines.ts";
 import { floorsMenu, limitsMenu, type Asking } from "./floors.ts";
+import { servicesOn } from "../../media/connection.ts";
+import { mediaUse, readMediaUse, worthReading } from "../../media/use.ts";
 import { gpuMenu } from "./gpu.ts";
+import { askMediaUsd, mediaMenu } from "./media.ts";
 import { inMenu, MENUS, PLACES, type Command } from "./menu.ts";
 import type { Key, Terminal } from "./terminal.ts";
 import { clean, firstLine, fold, markdown, wrap } from "./text.ts";
@@ -44,6 +47,7 @@ import { clock, logLines, pageRoom, renderDetail, renderHome, renderPage, when, 
  */
 
 const SESSION_EVERY_MS = 3_000;
+const atGoogle = (usd?: number) => (usd ? `, and up to $${usd.toFixed(2)} at Google` : "");
 const BUDGET_EVERY_MS = 30_000;
 
 type Thread = Anthropic.Beta.Sessions.BetaManagedAgentsSessionThread;
@@ -618,6 +622,16 @@ export class LiveScreen {
     });
   }
 
+  /** What it may spend on clips, pictures and music. Not asked where nobody makes any. Null: cancelled. */
+  async #askMedia(project: LoadedProject, suggested: number): Promise<number | undefined | null> {
+    const offers = mediaOffers(project.config);
+    if (!offers.length) return undefined;
+    const { client, paths } = this.#o;
+    if (worthReading(paths, this.#sessions)) await this.#send("Counting what was used", () => readMediaUse({ client, paths, sessions: this.#sessions }));
+    this.#notice = null;
+    return askMediaUsd(this.#asking(), mediaUse(paths, this.#sessions, readLimits(paths).timeZone).left, suggested, offers);
+  }
+
   /** Last question before spending. Says so when it goes over today's limit. */
   async #confirmSpend(project: LoadedProject, action: string, yes: string, mayStillSpend: number, sessionId?: string): Promise<{ ignoreDaily: boolean } | null> {
     const { today, spent, daily, running } = this.#left(project, sessionId);
@@ -843,14 +857,15 @@ export class LiveScreen {
   #settingsMenu(): Entry[] {
     const { paths } = this.#o;
     const topic = this.#topic?.config.name;
-    const own = ACCOUNTS.filter((of) => hasAccount(paths, of)).length + Number(isReady(paths));
+    const own = ACCOUNTS.filter((of) => hasAccount(paths, of)).length + Number(isReady(paths)) + servicesOn(paths).length;
     return [
       entry("floors", "Every floor has a team of its own: its agents, their models and skills, and its house rules.", () => floorsMenu(this.#asking())),
       { ...this.#submenu("spending", "What all floors together may spend, and what each session cost.", () => this.#spendingMenu()), hint: `${usdText(readLimits(paths).dailyUsd)} a day`, gap: true },
       ...(topic ? [{ ...this.#submenu("automatic", "Sessions that start without you.", () => this.#automaticMenu(), topic), hint: automaticState(paths, topic) }] : []),
       { ...entry("rules", "What each role must always do, such as which frameworks to use.", () => this.#rules()), gap: true },
+      { ...entry("media", "What the team makes clips, pictures and music with, and what it may cost.", () => mediaMenu(this.#askingAccounts())), hint: servicesOn(paths).length ? "Google" : "Off" },
       { ...entry("gpu", "The graphics cards that your Google plan includes, for the team's experiments.", () => gpuMenu(this.#askingGoogle())), hint: isReady(paths) ? "Connected" : "Off" },
-      { ...entry("login", "Your keys and sign-ins, all in one place.", () => accountsMenu(this.#askingAccounts())), hint: `${own} of ${ACCOUNTS.length + 1}` },
+      { ...entry("login", "Your keys and sign-ins, all in one place.", () => accountsMenu(this.#askingAccounts())), hint: `${own} of ${ACCOUNTS.length + 2}` },
       { ...this.#submenu("tools", "Rarely needed.", () => this.#toolsMenu()), gap: true },
     ];
   }
@@ -1393,12 +1408,14 @@ export class LiveScreen {
     const planning = approvalOf(project) === "needed";
     const cap = await this.#askCap(project, planning ? "How much may planning cost at most? You decide about building when you have the plan." : "How much may the whole job cost at most?", planning ? 5 : undefined);
     if (cap === null) return;
+    const mediaUsd = planning ? undefined : await this.#askMedia(project, 10);
+    if (mediaUsd === null) return;
     const question = planning
       ? `Let the team plan ${name} for up to $${cap.toFixed(2)}? It builds nothing before you say yes to the plan.`
-      : `Let the team make ${name} from start to finish, for up to $${cap.toFixed(2)}?`;
+      : `Let the team make ${name} from start to finish, for up to $${cap.toFixed(2)}${atGoogle(mediaUsd)}?`;
     const go = await this.#confirmSpend(project, question, "Yes, start", cap);
     if (!go) return;
-    await this.#send("Starting the session", () => startSession({ client, paths, project, ...token, capUsd: cap, ignoreDaily: go.ignoreDaily }));
+    await this.#send("Starting the session", () => startSession({ client, paths, project, ...token, capUsd: cap, mediaUsd, ignoreDaily: go.ignoreDaily, fetcher: this.#o.fetcher }));
     await this.#finished(`The manager has your job and is ${planning ? "planning it" : "in charge"}. It runs in Anthropic's cloud, so you can close this window at any time.`);
   }
 
@@ -1463,13 +1480,15 @@ export class LiveScreen {
     const building = approved || kind === "approve";
     const usd = await this.#askCap(project, kind === "approve" ? "How much may building it cost at most?" : "How much may that cost at most?", kind === "approve" ? undefined : building ? 5 : 2);
     if (usd === null) return;
+    const mediaUsd = building ? await this.#askMedia(project, kind === "approve" ? 10 : 0) : undefined;
+    if (mediaUsd === null) return;
     const question =
       kind === "approve"
-        ? `Approve the plan and let the team build ${name} for up to $${usd.toFixed(2)}?`
-        : `Let the team ${kind === "change" ? (approved ? "make these changes" : "change the plan") : approved ? "go on" : "go on planning"} for up to $${usd.toFixed(2)}?`;
+        ? `Approve the plan and let the team build ${name} for up to $${usd.toFixed(2)}${atGoogle(mediaUsd)}?`
+        : `Let the team ${kind === "change" ? (approved ? "make these changes" : "change the plan") : approved ? "go on" : "go on planning"} for up to $${usd.toFixed(2)}${atGoogle(mediaUsd)}?`;
     const go = await this.#confirmSpend(project, question, kind === "approve" ? "Yes, build it" : "Yes, go on", usd);
     if (!go) return;
-    await this.#send("Telling the team", () => answerBuild({ client, paths, project, kind, note: note || undefined, usd, ...token, ignoreDaily: go.ignoreDaily }));
+    await this.#send("Telling the team", () => answerBuild({ client, paths, project, kind, note: note || undefined, usd, mediaUsd, ...token, ignoreDaily: go.ignoreDaily, fetcher: this.#o.fetcher }));
     await this.#finished(`The team is ${building ? "building" : "planning"}, for up to $${usd.toFixed(2)}. You can close this window at any time.`);
   }
 

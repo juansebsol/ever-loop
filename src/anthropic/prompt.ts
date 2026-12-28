@@ -5,7 +5,8 @@ import type { Approval } from "../builds.ts";
 import { isWriter } from "../desk/writer.ts";
 import { ROLE_PLURAL } from "../rules.ts";
 import { MACHINE_PREFIX } from "../colab/google.ts";
-import { agentName, colabTools, displayName, jobWord, MANAGER, member, RESULTS_MOUNT, roleOf, skillsOf, teamIds, toolsOf, type Role } from "./resources.ts";
+import { CLIP_SECONDS, CLIPS_A_DAY, KIND_TEXT, KINDS, offerOf, priceText, SERVICE_TEXT, type MediaChoice, type MediaKind } from "../media/offers.ts";
+import { agentName, colabTools, displayName, jobWord, MANAGER, MEDIA_MOUNT, mediaOf, member, RESULTS_MOUNT, roleOf, skillsOf, teamIds, toolsOf, type Role } from "./resources.ts";
 import { rosterNotes, teamTable, writersTable, type SkillTexts } from "./roster.ts";
 
 /**
@@ -279,7 +280,75 @@ export function renderInstructions(promptsDir: string, c: ProjectConfig, id: str
     Object.assign(vars, { protocol: part(`protocol-${c.work === "anything" ? "job" : c.mode}`), cost_rules: part("shared-cost"), money_rules: part("shared-money"), safety_rules: part("shared-safety") });
   }
   // The owner's text is added afterwards, so that nothing in it is taken for a placeholder.
-  return [renderTemplate(read(template), vars).trim(), ...gpuSection(c, id), ...videoSection(c, id), ...scriptSection(c, id), ...floorSections(c, id), ...skillSection(c, id, ctx.skills ?? {}), ...ownerRules(c, role, ctx.rules ?? {})].join("\n\n") + "\n";
+  return [renderTemplate(read(template), vars).trim(), ...mediaSection(c, id), ...gpuSection(c, id), ...videoSection(c, id), ...scriptSection(c, id), ...floorSections(c, id), ...skillSection(c, id, ctx.skills ?? {}), ...ownerRules(c, role, ctx.rules ?? {})].join("\n\n") + "\n";
+}
+
+export const MEDIA_HEADING = "AI clips, pictures and music";
+const MEDIA_COMMANDS: Record<MediaKind, (offer: string) => string> = {
+  clips: (offer) => `clip --with ${offer} --seconds 6 --shape 9:16 --out shots/03.mp4 "..."`,
+  pictures: (offer) => `picture --with ${offer} --shape 9:16 --out frames/03.jpg "..."`,
+  music: (offer) => `song --with ${offer} --out music.mp3 "A 40-second ... Instrumental only."`,
+};
+
+/** How to use the owner's service for clips, pictures and music. Teams without one are told nothing. */
+function mediaSection(c: ProjectConfig, id: string): string[] {
+  const list = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words.join());
+  const kindsOf = (m: MediaChoice) => KINDS.filter((k) => m[k]);
+  const price = (m: MediaChoice, k: MediaKind) => {
+    const { title, detail, usd } = offerOf(m[k]!);
+    return `${title} (${detail}), ${priceText(usd)} ${KIND_TEXT[k].one}`;
+  };
+  if (id === MANAGER) {
+    const who = teamIds(c).flatMap((x) => {
+      const m = mediaOf(c, x);
+      return m ? [`- **${displayName(c, x)}** makes ${list(kindsOf(m).map((k) => `${KIND_TEXT[k].title.toLowerCase()} with ${price(m, k)}`))}.`] : [];
+    });
+    if (!who.length) return [];
+    return [
+      `# ${MEDIA_HEADING}
+
+The owner has an account at ${SERVICE_TEXT.google.title} that makes them. It costs the owner money of its own, besides the cap of this session:
+
+${who.join("\n")}
+
+- \`state/session-context.md\` in memory says how much this session may spend there. If it says nothing, plan without it.
+- Before anything is made, there is a list of shots: how long each one is, and whether it needs an AI clip at all. A still picture that moves, an animation made with code or free footage is often enough, and costs little or nothing.
+- Count two or three tries for every clip. Put the total into the plan, so that the owner knows what it buys.
+- Give every task its share in dollars. A program counts what the whole session has spent, and stops there.
+- Every report says what was spent, and what was thrown away. The brief says the total.
+- When the money is used up, finish with what is there. Do not look for another way to such clips.`,
+    ];
+  }
+  const mine = mediaOf(c, id);
+  if (!mine) return [];
+  const program = `python3 /mnt/session/uploads${MEDIA_MOUNT}`;
+  const without = KINDS.filter((k) => !mine[k]);
+  return [
+    `# ${MEDIA_HEADING}
+
+You can make ${list(kindsOf(mine).map((k) => KIND_TEXT[k].title.toLowerCase()))} with the owner's account at ${SERVICE_TEXT.google.title}. The owner pays for every single one, also for those that are thrown away.
+
+You use it through one program, \`${program}\`, and in no other way:
+
+${kindsOf(mine).map((k) => `- ${KIND_TEXT[k].title}: ${price(mine, k)}. \`${MEDIA_COMMANDS[k](mine[k]!)}\``).join("\n")}
+- \`left\` prints what is left. Add \`--help\` for everything else.
+
+What to know:
+
+- \`state/session-context.md\` in memory says whether there is money for it in this session. The program knows the amount and stops there. Your task may name a smaller share; then stay within it.${without.length ? `\n- You have no service for ${list(without.map((k) => KIND_TEXT[k].title.toLowerCase()))}. Make that with code, or use what is free for commercial work.` : ""}${
+      mine.clips
+        ? `
+- A clip has ${CLIP_SECONDS.least} to ${CLIP_SECONDS.most} seconds and shows one shot. Say what is seen, what moves, how the camera moves, the light, the style, and what is heard. Leave out all lettering: titles and captions are added afterwards.${mine.pictures ? "\n- A picture costs less than a second of a clip. So get the first frame of a shot right as a picture, and begin the clip with it: `--first frames/03.jpg`." : ""}
+- For a person or thing that comes back in several shots, show the same pictures each time with \`--like\`. \`--first\` and \`--like\` do not go together.
+- A clip can take some minutes, and a bash call ends after about five. So start it in the background, \`nohup ${program} clip ... > shots/03.log 2>&1 &\`, up to four at once, and look at the logs every minute or two: a sandbox in which nothing happens stops what runs there. One that is not finished yet is never started again: both would be paid.
+- Look at several single frames of every clip before you use it: hands, faces, things that change shape. Check with \`ffprobe\` whether it has sound.
+- After three tries that did not work, change the shot instead of trying again. A new account may make only ${CLIPS_A_DAY} clips a day.`
+        : ""
+    }
+- If the service refuses something, describe something else. Never try to get around its rules. No real people, no brands, and no characters that belong to others.
+- Your report says what it cost, which model made what, and what was thrown away. Whatever was made this way is AI-made, and whoever publishes it has to know.
+- The key is in no file and in no variable: what the sandbox has is a stand-in that works only for this service. Do not print it or send it anywhere.`,
+  ];
 }
 
 /** How to use the GPUs of the owner's Google plan. Teams without them are told nothing. */

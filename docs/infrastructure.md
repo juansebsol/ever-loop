@@ -146,6 +146,9 @@ The validation in step 3 is implemented and tested now
 - EverLoop reads only `EVERLOOP_*` names from `.env`. A variable of the shell wins.
 - Google (optional): the key and the sign-in for Colab, in `.everloop/google.json` (git-ignored,
   readable only by you) and in a vault of your Anthropic account, which keeps the sign-in fresh.
+- Google AI Studio (optional): a key for clips, pictures and music, in `.everloop/media.json` (git-ignored,
+  readable only by you) and in a vault of your Anthropic account. The sandbox gets a stand-in, which the
+  platform replaces in requests to `generativelanguage.googleapis.com`.
 - YouTube (optional): a key and a sign-in of its own, in `.everloop/youtube.json` (git-ignored, readable
   only by you). It never leaves your computer, except to Google, and no agent can use it.
 - Nothing else is needed.

@@ -118,6 +118,7 @@ All keys are in one place: "Settings", "Accounts", in the office and in the live
 | GitHub | keeps the results | a key for [one repository](#results-repository) |
 | Vercel | [website previews](#see-the-website) | a key |
 | Google | [GPU time](#gpu-time) and [your YouTube channel](#videos-for-youtube) | sign in at Google |
+| Google AI Studio | [clips, pictures and music](#ai-media) | a key |
 | ElevenLabs | voices for calls, only in the office | a key |
 
 Each page says where to make the key. EverLoop tries it first and keeps it only if it works. Keys
@@ -134,8 +135,8 @@ marketing. In the live screen: "Settings", then "Floors". In
 
 - **A new floor** starts with a ready-made team (websites and apps, marketing, production,
   reports) or with a manager alone. Production makes videos: a Studio Manager, a Script Writer, a
-  Generative Artist and a Video Editor. No service that generates clips is connected yet, so they
-  work with animation made by code and with footage and music that may be used freely.
+  Generative Artist and a Video Editor. They work with animation made by code and with footage and
+  music that may be used freely, and with [AI clips](#ai-media) if you connect Google.
 - **You put the team together.** Take a ready-made role, or describe an agent in your
   own words: its name, its job, and what it may do (search the web, write files, run
   programs). A floor has one manager and up to 12 others.
@@ -344,6 +345,51 @@ npm run everloop -- gpu plan ai-pro --limit 150          # the plan, and how muc
 npm run everloop -- gpu stop                             # stops all machines of the team
 ```
 
+## AI media
+
+With an account at Google AI Studio, your team can make clips, pictures and music, paid from your
+credits there. In the office and in the live screen: "Settings", "AI media". It takes three steps:
+
+1. **Get a key.** Open Google AI Studio with the account that has your credits, choose "Create API key",
+   and paste the key. EverLoop tries it, which is free.
+2. **Set the most for a month,** in EverLoop and at Google. EverLoop's limit is a count of its own. The one
+   that really stops is Google's: under "Monthly spend cap", choose "Edit spend cap". Google can notice it
+   up to 10 minutes late. Leave auto-reload off there.
+3. **Choose who uses it.** Only agents that run programs can, such as the Generative Artist.
+
+After that:
+
+- **Each agent has its own models.** Click somebody, then "AI media", and choose what makes the clips, the
+  pictures and the music, or nothing. The prices stand beside them.
+- **Each job gets its own amount,** beside what the team may cost: none, $5, $10, $20 or another one. $10 is
+  about 145 seconds of clips, and a shot often takes two or three tries. While the team only plans or writes
+  a script, it makes nothing.
+- **"Try whether it works"** makes a clip of 3 seconds for about $0.21.
+- **What was used** is on the same page. What a job did not use is free again a few minutes after it ended.
+
+| | Model | Price |
+|---|---|---|
+| Clips | Gemini Omni 1.2 Flash | $0.07 a second in 720p, $0.10 in 1080p |
+| Pictures | Nano Banana 3 | $0.03 in 1K, $0.11 in 4K |
+| Music | Lyria 4 | $0.10 a song |
+
+These are Google's prices of December 2026. A new account may make 40 clips a day. Everything made this way
+has Google's invisible watermark, so say on YouTube that a video is made with AI.
+
+The agents never see your key. It is on this computer and in a vault of your own Anthropic account, which adds
+it to requests to Google. Any agent of the same session could use it, so who uses it is an instruction and
+not a lock. The amounts are locks only as far as the program goes that the team uses. Google's own cap holds
+in any case.
+
+```bash
+npm run everloop -- media                        # what was used, and by whom
+npm run everloop -- media connect                # asks for the key, without showing it
+npm run everloop -- media limit 25               # the most for a month
+npm run everloop -- media agents studio/generative-artist
+npm run everloop -- floor change studio generative-artist --media omni-1080p,banana-1k,lyria-4
+npm run everloop -- build approve my-video --cap 15 --media-cap 10
+```
+
 ## Scripts, ideas and the calendar
 
 Three apps of the office, on every floor under "All apps". They cost nothing themselves.
@@ -463,6 +509,7 @@ outputs, which `npm run everloop -- sync` downloads.
 | `models`, `limits` | What each model costs; how much all floors together may spend |
 | `rules` | Your own rules for each role |
 | `skills` | All skills, and who has them |
+| `media` | Clips, pictures and music with your account at Google: `connect`, `limit`, `agents`, `try`, `disconnect` |
 | `gpu` | GPU time from your Google plan: `connect`, `plan`, `floors`, `try`, `stop`, `disconnect` |
 | `brief` | What one session did |
 | `report`, `status` | The whole topic; team, budget and recent sessions |

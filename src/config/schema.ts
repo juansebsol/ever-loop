@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { OFFER_IDS, OFFERS, SERVICES, type MediaKind, type OfferId } from "../media/offers.ts";
 
 /**
  * Schema for a topic: `topics/<name>/everloop.yaml` merged over its floor and
@@ -65,6 +66,12 @@ export const skillId = z
 /** What somebody can look up when a task needs it. Every skill takes room in each conversation, so there is a limit. */
 const skills = z.array(skillId).max(20, "20 skills are the most one agent can have").optional();
 
+/** The offers for one kind of media, as a choice. */
+const offer = (kind: MediaKind) => z.enum(OFFER_IDS.filter((id) => OFFERS[id].kind === kind) as [OfferId, ...OfferId[]]).optional();
+
+/** Which service somebody makes clips, pictures and music with. It has to run programs for that. */
+export const mediaSchema = z.object({ clips: offer("clips"), pictures: offer("pictures"), music: offer("music") }).strict();
+
 /** What somebody is called in messages and in the office. */
 const personName = z.string().trim().min(1).max(32).regex(/^[\p{L}][\p{L}\d '&/-]*$/u, "use letters, digits and spaces, starting with a letter");
 
@@ -84,6 +91,7 @@ export const agentSchema = z
     count: z.number().int().min(1).max(5).default(1),
     ...thinks,
     skills,
+    media: mediaSchema.optional(),
     color: z.enum(AGENT_COLORS).optional(),
   })
   .strict()
@@ -149,6 +157,8 @@ export const projectConfigSchema = z
     hands_in_videos: z.boolean().default(false),
     /** Somebody on the team writes scripts, so the owner reads them before a video is made. Filled in from the team. */
     hands_in_scripts: z.boolean().default(false),
+    /** The services for clips, pictures and music that are connected. Filled in, too. */
+    media_services: z.array(z.enum(SERVICES)).default([]),
 
     team: z.object({ manager: managerSchema, agents: agentsSchema }).strict(),
 

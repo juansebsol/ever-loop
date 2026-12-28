@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { styleText } from "node:util";
 import { basename } from "node:path";
+import { Writable } from "node:stream";
 import { createInterface } from "node:readline/promises";
 
 /**
@@ -134,6 +135,19 @@ export async function confirm(question: string): Promise<boolean> {
     return /^y(es)?$/i.test(answer.trim());
   } finally {
     rl.close();
+  }
+}
+
+/** Ask for something that must not be shown while it is typed. Null without a terminal. */
+export async function askSecret(question: string): Promise<string | null> {
+  if (!process.stdin.isTTY) return null;
+  process.stdout.write(`${question} `);
+  const rl = createInterface({ input: process.stdin, output: new Writable({ write: (_text, _encoding, done) => done() }), terminal: true });
+  try {
+    return (await rl.question("")).trim();
+  } finally {
+    rl.close();
+    process.stdout.write("\n");
   }
 }
 

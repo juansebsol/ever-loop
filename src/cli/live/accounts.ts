@@ -2,7 +2,9 @@ import { ACCOUNT_TEXT, ACCOUNTS, checkAccount, forgetKey, howConnected, isOwnKey
 import { describeApiError } from "../../anthropic/client.ts";
 import { isReady } from "../../colab/connection.ts";
 import type { Entry } from "./app.ts";
+import { servicesOn } from "../../media/connection.ts";
 import { gpuMenu, type AskingGoogle } from "./gpu.ts";
+import { mediaMenu } from "./media.ts";
 import { PLACES } from "./menu.ts";
 
 /** What the menu for accounts needs beside questions. */
@@ -18,6 +20,7 @@ export function accountsMenu(s: AskingAccounts): void {
   s.enter(PLACES.login.label, () => [
     ...ACCOUNTS.map((of): Entry => ({ id: of, label: ACCOUNT_TEXT[of].title, hint: howConnected(s.paths, of) ?? "Connect", about: `${ACCOUNT_TEXT[of].for}.`, run: () => accountMenu(s, of) })),
     { id: "google", label: "Google", hint: isReady(s.paths) ? "Connected" : "Connect", about: `${PLACES.gpu.label}.`, run: () => gpuMenu(s) },
+    { id: "ai-studio", label: "Google AI Studio", hint: servicesOn(s.paths).length ? "Connected" : "Connect", about: `${PLACES.media.label}.`, run: () => mediaMenu(s) },
   ]);
 }
 

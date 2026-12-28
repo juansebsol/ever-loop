@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useOffice } from "./context.ts";
 import type { Money } from "../server/types.ts";
 import { usd, usdShort } from "./bits.tsx";
+import { MediaAmounts, mediaMissing, mediaStart, type MediaMoney } from "./Media.tsx";
 
 export function Field({ label, hint, children }: { label: string; hint?: string; children(id: string, hintId: string | undefined): ReactNode }) {
   const id = useId();
@@ -92,19 +93,19 @@ export function useAmount(start: number, max: number) {
   return { chosen, choose, typed, type, amount: chosen === "other" ? dollars(typed, max) : chosen };
 }
 
-export function Amounts({ label, about, amounts, of: { chosen, choose, typed, type }, children }: { label: string; about: ReactNode; amounts: number[]; of: ReturnType<typeof useAmount>; children?: ReactNode }) {
+export function Amounts({ label, about, amounts, of: { chosen, choose, typed, type }, children }: { label: string; about?: ReactNode; amounts: number[]; of: ReturnType<typeof useAmount>; children?: ReactNode }) {
   const name = useId();
   return (
     <fieldset className="amounts">
       <legend>{label}</legend>
-      <p>{about}</p>
+      {about && <p>{about}</p>}
       <div>
         {[...new Set(amounts)]
           .sort((a, b) => a - b)
           .map((a) => (
             <label key={a} data-checked={chosen === a}>
               <input type="radio" name={name} checked={chosen === a} onChange={() => choose(a)} />
-              {usdShort(a)}
+              {a ? usdShort(a) : "None"}
             </label>
           ))}
         <label data-checked={chosen === "other"}>
@@ -129,8 +130,10 @@ export interface SpendProps {
   /** What the session may still spend already, on top of the amount. */
   already?: number;
   about?(amount: number): string;
-  /** The last question, with the amount in it. */
-  question(amount: number): string;
+  /** What the team may spend on clips, pictures and music besides. Null: nobody on it makes any. */
+  media?: MediaMoney | null;
+  /** The last question, with the amount in it. `more`: what goes behind it, about the clips. */
+  question(amount: number, more: string): string;
   yes: string;
   button: string;
   /** Why it cannot go on yet, such as a missing text. */
@@ -138,24 +141,26 @@ export interface SpendProps {
   /** Anything else to agree to, such as a session without publishing. */
   warning?: string | null;
   children?: ReactNode;
-  onSpend(amount: number, overDaily: boolean): void;
+  onSpend(amount: number, overDaily: boolean, mediaUsd?: number): void;
 }
 
 /** Choose an amount, then answer a question that names it. Nothing is spent before that yes. */
-export function Spend({ label, money, suggested, already = 0, about, question, yes, button, missing, warning, children, onSpend }: SpendProps) {
+export function Spend({ label, money, suggested, already = 0, about, question, yes, button, missing, warning, children, media, onSpend }: SpendProps) {
   const { go } = useOffice();
   const max = money.sessionUsd;
   const fits = Math.floor(Math.min(max, money.leftTodayUsd, money.leftMonthUsd) * 100) / 100;
   const start = Math.min(suggested ?? max, fits >= LEAST ? fits : Math.min(5, max));
   const of = useAmount(start, max);
   const { amount } = of;
+  const forMedia = useAmount(mediaStart(media), 1000);
+  const mediaUsd = media ? (media.left < 1 ? 0 : forMedia.amount) : undefined;
   const [asking, setAsking] = useState(false);
   const over = amount !== null && amount + already > money.leftTodayUsd + 1e-9;
-  const wrong = missing ?? (amount === null ? `Enter an amount between $0.50 and ${usdShort(max)}` : null);
+  const wrong = missing ?? (amount === null ? `Enter an amount between $0.50 and ${usdShort(max)}` : media ? mediaMissing(media, mediaUsd!) : null);
 
   if (asking && amount !== null) {
     const extra = [over && `Today could then reach ${usd(money.todayUsd + money.runningUsd + amount + already)}, over your limit of ${usdShort(money.dailyUsd)}.`, warning].filter(Boolean).join(" ");
-    return <Confirm question={`${question(amount)}${extra ? ` ${extra}` : ""}`} yes={over ? `${yes}, over today's limit` : yes} onNo={() => setAsking(false)} onYes={() => onSpend(amount, over)} />;
+    return <Confirm question={`${question(amount, mediaUsd ? `, and up to ${usd(mediaUsd)} at Google` : "")}${extra ? ` ${extra}` : ""}`} yes={over ? `${yes}, over today's limit` : yes} onNo={() => setAsking(false)} onYes={() => onSpend(amount, over, mediaUsd ?? undefined)} />;
   }
   return (
     <form
@@ -188,6 +193,7 @@ export function Spend({ label, money, suggested, already = 0, about, question, y
           </p>
         )}
       </Amounts>
+      {media && <MediaAmounts money={media} of={forMedia} />}
       {/* Not disabled: a button that says why it does not go on is easier to understand. */}
       <button type="submit" className="primary wide" aria-disabled={wrong !== null}>
         {wrong ?? button}

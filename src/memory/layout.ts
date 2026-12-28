@@ -95,7 +95,10 @@ export const BUILD_LAYOUT: readonly LayoutEntry[] = [
 ];
 
 export function layoutFor(c: ProjectConfig): readonly LayoutEntry[] {
-  if (c.mode === "build") return BUILD_LAYOUT;
+  if (c.mode === "build") {
+    const media = c.media_services.length > 0 && Object.values(c.team.agents).some((a) => a.media);
+    return media ? [...BUILD_LAYOUT, { path: "/state/media.json", owner: "cli", purpose: "What this session may spend on AI clips, pictures and music. Read by the program that makes them" }] : BUILD_LAYOUT;
+  }
   return c.mode === "explore" ? [...LAYOUT, ...EXPLORE_LAYOUT] : LAYOUT;
 }
 
@@ -272,6 +275,8 @@ export interface SessionContext {
   maxMinutes: number;
   /** What there is instead of a CPU only. Null: nothing. */
   gpu: string | null;
+  /** What may be spent on clips, pictures and music. Left out where nobody makes any. */
+  media?: string;
   generatedAt: string;
   trigger: "manual" | "scheduled";
 }
@@ -288,7 +293,7 @@ Generated ${ctx.generatedAt} for a ${ctx.trigger} session.
 | Budget remaining today, before this session | ${money(ctx.remainingTodayUsd)} |
 | Budget remaining this month, before this session | ${money(ctx.remainingMonthUsd)} |
 ${ctx.maxExperiments === null ? "" : `| Maximum experiments this session | ${ctx.maxExperiments} |\n`}| Time box | ${ctx.maxMinutes} minutes |
-| GPU execution | ${ctx.gpu ?? "disabled: CPU only"} |
+| GPU execution | ${ctx.gpu ?? "disabled: CPU only"} |${ctx.media ? `\n| AI clips, pictures and music | ${ctx.media} |` : ""}
 
 When the session cap is reached the platform pauses every agent mid-step. Save
 progress to memory early and often, and finish the session report before

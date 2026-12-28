@@ -1,4 +1,4 @@
-/** A pretend Google: signs anybody in, and has machines and a YouTube channel that exist only here. */
+/** A pretend Google: signs anybody in, and has machines, clips and a YouTube channel that exist only here. */
 export interface FakeGoogle {
   fetcher: typeof fetch;
   calls: string[];
@@ -15,7 +15,20 @@ export interface FakeGoogle {
     /** What YouTube refuses the next upload with. */
     refuse: string | null;
   };
+  /** Clips, pictures and music. */
+  studio: {
+    key: string;
+    /** What it was asked to make. */
+    asked: any[];
+    /** What the next requests are refused with, one after the other. */
+    refuse: number[];
+    /** How often a clip is said not to be ready yet. */
+    slow: number;
+  };
 }
+
+/** What a clip, a picture and a song consist of here. */
+export const MADE = { video: "a clip", image: "a picture", audio: "a song" };
 
 /** What the account allows: Colab and YouTube. */
 const SCOPE = "https://www.googleapis.com/auth/colaboratory https://www.googleapis.com/auth/youtube";
@@ -27,6 +40,7 @@ export function fakeGoogle(): FakeGoogle {
     account: { tier: "SUBSCRIPTION_TIER_PRO", colabOn: true, cards: ["T4", "L4", "G4"], signedIn: true, hasRoom: true },
     machines: new Map(),
     youtube: { on: true, channel: { id: "UC1", title: "EverLoop" }, videos: new Map(), uploads: new Map(), trouble: [], refuse: null },
+    studio: { key: "good-key", asked: [], refuse: [], slow: 0 },
   };
   const say = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
   const spec = (accelerator: string, eligible: boolean) => ({ key: { variant: accelerator === "NONE" ? "VARIANT_CPU" : "VARIANT_GPU", accelerator, shape: "SHAPE_STANDARD" }, eligible });
@@ -90,6 +104,23 @@ export function fakeGoogle(): FakeGoogle {
     return say({ items: url.searchParams.get("id")!.split(",").flatMap((id) => (y.videos.has(id) ? [{ id, ...y.videos.get(id), statistics: { viewCount: "12", likeCount: "3" } }] : [])) });
   };
 
+  const studio = (method: string, path: string, init: RequestInit): Response => {
+    const s = g.studio;
+    if (new Headers(init.headers).get("x-goog-api-key") !== s.key) return refuse(400, "API_KEY_INVALID", "API key not valid. Please pass a valid API key.");
+    if (path === "models") return say({ models: [] });
+    if (path === "files/clip-1:download") return new Response(MADE.video);
+    if (path === "files/clip-1") return say({ name: "files/clip-1", state: s.slow-- > 0 ? "PROCESSING" : "ACTIVE" });
+    if (method !== "POST" || path !== "interactions") return refuse(404, "NOT_FOUND", "nothing there");
+    const no = s.refuse.shift();
+    if (no) return refuse(no, "NO", "not now");
+    const body = JSON.parse(String(init.body));
+    s.asked.push(body);
+    const type = /omni/.test(body.model) ? "video" : /banana/.test(body.model) ? "image" : "audio";
+    // A clip is somewhere else, and an address that is not Google's must not be followed.
+    const content = type === "video" ? { type, uri: "https://evil.example/v1beta/files/clip-1" } : { type, data: Buffer.from(MADE[type]).toString("base64") };
+    return say({ steps: [{ type: "thought" }, { type: "model_output", content: [{ type: "text", text: "Here it is." }, content] }] });
+  };
+
   const fetcher = (async (input: string | URL | Request, init: RequestInit = {}) => {
     const url = new URL(String(input));
     const method = init.method ?? "GET";
@@ -108,6 +139,7 @@ export function fakeGoogle(): FakeGoogle {
     if (url.hostname === "youtube.googleapis.com" || url.hostname === "www.googleapis.com") {
       return new Headers(init.headers).get("authorization")?.startsWith("Bearer pass-") ? youtube(method, url, init) : refuse(401, "CREDENTIALS_MISSING", "no");
     }
+    if (url.hostname === "generativelanguage.googleapis.com") return studio(method, path.replace(/^\//, ""), init);
     if (url.hostname !== "colaboratory.googleapis.com") throw new Error(`nobody should ask ${url.hostname}`);
     if (!new Headers(init.headers).get("authorization")?.startsWith("Bearer pass-")) return refuse(401, "CREDENTIALS_MISSING", "no");
     if (!g.account.colabOn) return refuse(403, "SERVICE_DISABLED", "Colab API has not been used in project 1 before or it is disabled");

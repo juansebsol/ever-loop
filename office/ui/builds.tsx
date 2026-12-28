@@ -155,8 +155,8 @@ export function StartOn({ topic }: { topic: string }) {
   const exploring = topic === "exploration";
   const research = topic === state.topic?.name;
   const build = useLoaded(async () => (exploring || research ? null : { planning: (await readList("build", { of: topic })).needsApproval }), topic);
-  const start = (withoutPublishing: boolean) => (amount: number, overDaily: boolean) =>
-    void act({ action: "start", topic, usd: amount, overDaily, withoutPublishing, note: note ? (exploring ? `Look in this area: ${note}` : note) : undefined }).then((ok) => ok || back());
+  const start = (withoutPublishing: boolean) => (amount: number, overDaily: boolean, mediaUsd?: number) =>
+    void act({ action: "start", topic, usd: amount, mediaUsd, overDaily, withoutPublishing, note: note ? (exploring ? `Look in this area: ${note}` : note) : undefined }).then((ok) => ok || back());
   return (
     <WhenReady topic={topic}>
       {(ready) =>
@@ -170,7 +170,7 @@ export function StartOn({ topic }: { topic: string }) {
               b?.planning ? (
                 <Spend money={ready.money} label="How much may planning cost at most? You decide about the rest when you have the plan." suggested={5} question={(n) => `Let the team plan ${topic} for up to ${usd(n)}? It makes nothing before you say yes to the plan.`} yes="Yes, start" button="Start planning" warning={without(ready)} onSpend={start(ready.publishing !== null)} />
               ) : (
-                <Spend money={ready.money} label="How much may the whole job cost at most?" question={(n) => `Let the team make ${topic} from start to finish, for up to ${usd(n)}?`} yes="Yes, start" button="Start the team" warning={without(ready)} onSpend={start(ready.publishing !== null)} />
+                <Spend money={ready.money} label="How much may the whole job cost at most?" media={ready.media && { ...ready.media, suggested: 10 }} question={(n, more) => `Let the team make ${topic} from start to finish, for up to ${usd(n)}${more}?`} yes="Yes, start" button="Start the team" warning={without(ready)} onSpend={start(ready.publishing !== null)} />
               )
             }
           </Loaded>
@@ -185,12 +185,15 @@ export function Answer({ name, kind, approved, post, script, scripts }: { name: 
   const { act, back } = useOffice();
   const [note, setNote] = useState("");
   const videos = scripts?.length === 1 ? "this video" : `these ${scripts?.length} videos`;
-  const make = scripts && { label: "Anything to add?", hint: "The team gets what you approved, word for word. Leave it empty if that is all.", question: (n: number) => `Let the team make ${videos} for up to ${usd(n)}?`, yes: "Yes, go ahead", button: scripts.length === 1 ? "Make the video" : "Make the videos", suggested: undefined };
+  const make = scripts && { label: "Anything to add?", hint: "The team gets what you approved, word for word. Leave it empty if that is all.", question: (n: number, more: string) => `Let the team make ${videos} for up to ${usd(n)}${more}?`, yes: "Yes, go ahead", button: scripts.length === 1 ? "Make the video" : "Make the videos", suggested: undefined };
   const ask = make ?? {
-    approve: { label: "Anything to add, or answers to its questions?", hint: "Leave it empty to go with the plan and what it suggests.", question: (n: number) => `Approve the plan and let the team make ${name} for up to ${usd(n)}?`, yes: "Yes, go ahead", button: "Approve the plan", suggested: undefined },
-    change: { label: post || script ? "What should be different?" : approved ? "What should change?" : "What should change in the plan?", hint: "Name everything at once. The team reads this as it is.", question: (n: number) => `Let the team ${script ? "change the script" : approved ? "make these changes" : "change the plan"} for up to ${usd(n)}?`, yes: "Yes, go on", button: "Ask for the changes", suggested: approved && !script ? 5 : 2 },
-    more: { label: "Anything it should do first?", hint: "Leave it empty to let it go on where it stopped.", question: (n: number) => `Let the team ${approved ? "go on" : "go on planning"} for up to ${usd(n)}?`, yes: "Yes, go on", button: approved ? "Go on" : "Go on planning", suggested: approved ? 5 : 2 },
+    approve: { label: "Anything to add, or answers to its questions?", hint: "Leave it empty to go with the plan and what it suggests.", question: (n: number, more: string) => `Approve the plan and let the team make ${name} for up to ${usd(n)}${more}?`, yes: "Yes, go ahead", button: "Approve the plan", suggested: undefined },
+    change: { label: post || script ? "What should be different?" : approved ? "What should change?" : "What should change in the plan?", hint: "Name everything at once. The team reads this as it is.", question: (n: number, more: string) => `Let the team ${script ? "change the script" : approved ? "make these changes" : "change the plan"} for up to ${usd(n)}${more}?`, yes: "Yes, go on", button: "Ask for the changes", suggested: approved && !script ? 5 : 2 },
+    more: { label: "Anything it should do first?", hint: "Leave it empty to let it go on where it stopped.", question: (n: number, more: string) => `Let the team ${approved ? "go on" : "go on planning"} for up to ${usd(n)}${more}?`, yes: "Yes, go on", button: approved ? "Go on" : "Go on planning", suggested: approved ? 5 : 2 },
   }[kind];
+  // While the team plans, or only writes, it makes nothing yet.
+  const whole = kind === "approve" || make !== undefined;
+  const makes = whole || (approved && !script);
   return (
     <WhenReady topic={name}>
       {(ready) => (
@@ -198,12 +201,13 @@ export function Answer({ name, kind, approved, post, script, scripts }: { name: 
           money={ready.money}
           label={kind === "approve" || make ? "How much may the work cost at most?" : "How much may that cost at most?"}
           suggested={ask.suggested}
+          media={makes ? ready.media && { ...ready.media, suggested: whole ? 10 : 0 } : null}
           question={ask.question}
           yes={ask.yes}
           button={ask.button}
           missing={kind === "change" && !note.trim() ? "Say what should change first" : null}
           warning={without(ready)}
-          onSpend={(amount, overDaily) => void act({ action: "answer", build: name, kind, note: note || undefined, post, script, scripts, usd: amount, overDaily, withoutPublishing: ready.publishing !== null }).then((ok) => ok || back())}
+          onSpend={(amount, overDaily, mediaUsd) => void act({ action: "answer", build: name, kind, note: note || undefined, post, script, scripts, usd: amount, mediaUsd, overDaily, withoutPublishing: ready.publishing !== null }).then((ok) => ok || back())}
         >
           <TextField label={ask.label} hint={ask.hint} long={5} value={note} onChange={setNote} />
         </Spend>

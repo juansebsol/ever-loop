@@ -8,6 +8,7 @@ import { resultsToken } from "../../src/cli/commands.ts";
 import { PLACES } from "../../src/cli/live/menu.ts";
 import { clean } from "../../src/cli/live/text.ts";
 import { isReady } from "../../src/colab/connection.ts";
+import { servicesOn } from "../../src/media/connection.ts";
 import { floorIdOf, listBuilds, listTopics, loadProject } from "../../src/config/load.ts";
 import { loadLedger } from "../../src/experiments/ledger.ts";
 import { layoutFor, PLAN_PATH } from "../../src/memory/layout.ts";
@@ -171,6 +172,7 @@ const LISTS = {
   accounts: async (o: Office): Promise<AccountRow[]> => [
     ...ACCOUNTS.map((id) => ({ id, title: ACCOUNT_TEXT[id].title, for: ACCOUNT_TEXT[id].for, how: howConnected(o.paths, id) })),
     { id: "google", title: "Google", for: PLACES.gpu.label, how: isReady(o.paths) ? "Connected" : null },
+    { id: "ai-studio", title: "Google AI Studio", for: PLACES.media.label, how: servicesOn(o.paths).length ? "Connected" : null },
     { id: "elevenlabs", title: "ElevenLabs", for: "Voices for calls", how: o.voices.connected ? "Connected" : null },
   ],
   /** Whether one of them works. */
@@ -180,6 +182,7 @@ const LISTS = {
     return { id, state, says: o.say(says), own: isOwnKey(o.paths, id), signedIn: howConnected(o.paths, id) === "Signed in", page: ACCOUNT_TEXT[id].page, steps: ACCOUNT_TEXT[id].steps };
   },
 
+  media: async (o: Office) => o.media(),
   gpu: async (o: Office) => o.gpu(),
   channel: async (o: Office) => o.posts.channel(),
   posts: async (o: Office) => o.posts.list(),

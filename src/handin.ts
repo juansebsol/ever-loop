@@ -56,7 +56,7 @@ export async function collect(client: Anthropic, session: { id: string; topic: s
     try {
       let said: unknown;
       try {
-        said = JSON.parse(await (await fetched(name, 0.1)).text());
+        said = JSON.parse(await (await fetched(name, 1)).text());
       } catch {
         throw new Error("it cannot be read");
       }

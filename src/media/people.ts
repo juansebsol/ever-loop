@@ -1,0 +1,33 @@
+import { runsPrograms } from "../anthropic/resources.ts";
+import { makesMedia } from "../desk/writer.ts";
+import { changeAgent, listFloors } from "../floors.ts";
+import type { Paths } from "../paths.ts";
+import { USUAL } from "./offers.ts";
+
+/** Who makes clips, pictures and music with a service. Each agent has its own choice, in the file of its floor. */
+
+export interface MediaPerson {
+  floor: string;
+  floorName: string;
+  agent: string;
+  name: string;
+  on: boolean;
+  /** Making pictures is what they are there for. */
+  suits: boolean;
+}
+
+/** Everybody who could: they run programs, and their floor takes jobs. Research has no use for it. */
+export const mediaPeople = (p: Paths): MediaPerson[] =>
+  listFloors(p)
+    .filter((f) => f.work !== "research")
+    .flatMap((f) => Object.entries(f.agents).filter(([, a]) => runsPrograms(a)).map(([agent, a]) => ({ floor: f.id, floorName: f.name, agent, name: a.name, on: a.media !== undefined, suits: makesMedia(a) })));
+
+export type MediaPersonId = Pick<MediaPerson, "floor" | "agent">;
+
+/** These and nobody else. Whoever had it already keeps the models that were chosen. */
+export function chooseMediaPeople(p: Paths, chosen: MediaPersonId[]): void {
+  for (const x of mediaPeople(p)) {
+    const on = chosen.some((c) => c.floor === x.floor && c.agent === x.agent);
+    if (on !== x.on) changeAgent(p, x.floor, x.agent, { media: on ? { ...USUAL } : {} });
+  }
+}

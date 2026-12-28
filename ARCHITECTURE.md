@@ -25,6 +25,7 @@ flowchart LR
     WEB["Allowlisted research hosts: arXiv, GitHub, Hugging Face, ..."]
     GH[("GitHub results repository (optional)")]
     COLAB["Google Colab: GPU time of the owner's plan (optional)"]
+    MEDIA["Google AI Studio: clips, pictures and music (optional)"]
     YT["YouTube: the owner's channel (optional)"]
     GPU["GPU providers: Modal, Salad, home RTX 3070 (disabled)"]
   end
@@ -38,6 +39,7 @@ flowchart LR
   SES -- "git proxy, token never enters the sandbox" --> GH
   SES -- "MCP, the sign-in stays in a vault" --> COLAB
   CLI -- "plan, machines, limit" --> COLAB
+  SES -- "tools/media.py, the key stays in a vault" --> MEDIA
   CLI -- "a video, after the owner's yes" --> YT
   CLI -- "steer, sync, report, ideas" --> MEM
   CLI --> LOCAL
@@ -50,7 +52,7 @@ flowchart LR
 |---|---|---|
 | **Your Mac** | `everloop` CLI: validates config, provisions resources, starts and watches sessions, enforces budget preflight, downloads outputs, mirrors memory, renders reports. The offline demo and all tests. | Node 24+, Python 3.10+ for the demo. Nothing runs in the background. |
 | **Anthropic** | The agents (Opus 5.6 and Sonnet 5.6), the sandbox container where their tools run (bash, files, web), the memory store, uploaded files, the session event log, scheduled deployments, budget enforcement. | An API credential; Managed Agents beta access. |
-| **External** | The web (allowlisted hosts only for research, any for builds). Optional: one GitHub repository for results (fine-grained token, that repository only), Vercel for previews of websites, Google Colab for GPU time, and your YouTube channel. Later: GPU providers and the home RTX 3070 worker, each behind its own spend cap. | Nothing until you enable it. |
+| **External** | The web (allowlisted hosts only for research, any for builds). Optional: one GitHub repository for results (fine-grained token, that repository only), Vercel for previews of websites, Google Colab for GPU time, Google AI Studio for clips and pictures, and your YouTube channel. Later: GPU providers and the home RTX 3070 worker, each behind its own spend cap. | Nothing until you enable it. |
 
 There is no EverLoop server, no daemon, no local cron, no webhook endpoint
 and no database. State lives in three places: your config files (git), the
@@ -195,6 +197,9 @@ Layered, from hardest to softest (details in
 - With a Google plan connected, the sign-in for Colab lies in a vault of your Anthropic account.
   The platform adds it to calls of the Colab tools; agents see only the results. It is good for
   Colab alone. The machines there can open any website and hold no credentials.
+- With Google AI Studio connected, its key lies in a vault too. The sandbox has a stand-in for it, and the
+  platform puts the key into requests to that one host, only into their headers. Text on a website could make
+  an agent use it for something else, up to the monthly cap you set at Google, but not read it.
 - The experiment harness under `research/` is trusted, reviewed code.
   Agent-written strategies go in its `experimental/` package and are never
   promoted or run on your PC without review.
@@ -219,6 +224,7 @@ src/
   github.ts                      read-only check of the results repository
   google.ts                      a sign-in at Google with a key of the owner's own
   posts/                         videos for the owner's YouTube channel: handing in, planning, uploading
+  media/                         clips, pictures and music: offers and prices, the key, what was used
   colab/                         GPU time from the owner's Google plan: plans, sign-in, machines
   config/                        lab.yaml + everloop.yaml schema, loading, cron math
   budget/                        budget policy, preflight, spend ledger
@@ -229,6 +235,7 @@ src/
   providers/                     GPU provider interface, catalog, local simulation,
                                  trusted benchmark registry
   reports/                       topic report and session brief
+tools/media.py                   the program with which agents make clips, pictures and music
 floors/<floor>.yaml              one floor: its team, models and session limit
 office/                          the building in 3D in a browser
 prompts/                         instructions per role, session protocols, kickoff messages
@@ -274,6 +281,7 @@ docs/                            guide, methodology, infrastructure, budget, lif
 | Polling (`watch`, `sync`) instead of webhooks | Webhooks need a public HTTPS endpoint, which means infrastructure. |
 | GPU jobs asynchronous, proposed by the agent, approved by you | A session waiting for a GPU job would bill running time; paid GPU is disabled anyway. |
 | GPU time from the owner's Google plan through Google's MCP server | It is paid for already and cannot cost more. Anthropic calls Google directly, so it works with the Mac off. |
+| Clips are made by a program of ours in the sandbox, not by a tool of the agents | It counts before it asks, so a job stops at its amount. It works while your computer is off. |
 | Videos are handed in as files, and only the owner's computer talks to YouTube | No agent has a tool or a sign-in that could post. YouTube itself keeps the time, so nothing has to stay on after the upload. |
 | Usage of the plan is counted from the steps of sessions | Google gives no balance. The steps say when a machine was started and stopped, and stay readable. |
 | `always_allow` tool permissions by default | Unattended runs must not stall on approvals; the sandbox has no secrets. `auto` or `always_ask` per tool can be configured. |

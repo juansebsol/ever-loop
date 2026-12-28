@@ -53,7 +53,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 - `src/` TypeScript CLI (`src/cli/main.ts` entry, `commands.ts` all commands,
   `live/` the live screen: `app.ts` state, menus and actions, `floors.ts` the menus about
   floors, `accounts.ts` the menu for keys, `menu.ts` where each command is in the menus, `view.ts` pure drawing, `activity.ts` events to
-  clock, log and steps, `gpu.ts` the menu for GPU time, `terminal.ts`).
+  clock, log and steps, `gpu.ts` the menu for GPU time, `media.ts` the one for AI media, `terminal.ts`).
   `floors.ts` (floors, their agents, the ready-made `TEAMS`), `building.ts` (limits and
   spend of all floors, `moneyLeft`), `topics.ts` (active topic, direction, ideas), `builds.ts` (new builds, their
   files, `approvalOf`), `rules.ts` (the owner's rules), `skills.ts` (skills of single agents), `github.ts` (repo check),
@@ -65,6 +65,9 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   the harness or of a build's files (`attachment.ts`), pricing (also what the browser shows)),
   `colab` (the owner's Google plan: `plans.ts` plans and rates, also for the browser, `google.ts` every call
   to Google, `connection.ts` the steps of connecting and the vault, `machines.ts` use, limit and stopping),
+  `media` (clips, pictures and music with a service of the owner: `offers.ts` services, models and prices, also for the browser,
+  `connection.ts` the key, the vault and the most for a month, `google.ts` trying a key and one clip, `use.ts` what was used and the amount of a
+  session, `people.ts` who uses it),
   `google.ts` (signing in at Google with the owner's own key, for `colab` and `posts`), `posts` (videos for the owner's
   YouTube channel: `handin.ts` takes in what a team left in its outputs, `posts.ts` what waits, when it goes out and
   sending it, `channel.ts` the channel and its settings, `youtube.ts` every call to YouTube), `desk` (what else a team
@@ -72,6 +75,8 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   and local backends, layout), `experiments` (record schema, ledger audit),
   `providers` (GPU interface, catalog, local simulation, trusted registry),
   `reports`.
+- `tools/media.py`: the program with which agents make clips, pictures and songs (standard library only). It is mounted into a session
+  that has an amount for it, and writes `media-use.json` into the outputs.
 - `prompts/`: `manager.md`, `researcher.md`, `developer.md` (system prompts),
   `protocol-{research,explore}.md` (rendered into the manager's), and
   `kickoff-{research,explore}.md` (first message of a session). Builds have
@@ -103,7 +108,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   `Person.tsx` people, `limbs.ts` how arms and legs reach a place, `portrait.ts` their pictures in the list, `Light.tsx` and
   `picture.ts` light and the finished picture, `fuse.ts` makes one mesh of all parts that
   never move. `server/screens.ts` keeps what was on the team's computers. `ui/` has the panels
-  (`floors.tsx`: building, floors, agents, models, limits; `settings.tsx`: settings, spending, appearance, accounts, tools; `Gpu.tsx`: GPU time; `Phone.tsx`, `Voices.tsx`) and the opening (`Opening.tsx`; its times are in `world/opening.ts`), `app/globals.css` all colors and sizes. `src/` knows nothing about it.
+  (`floors.tsx`: building, floors, agents, models, limits; `settings.tsx`: settings, spending, appearance, accounts, tools; `Gpu.tsx`: GPU time; `Media.tsx`: AI media; `Phone.tsx`, `Voices.tsx`) and the opening (`Opening.tsx`; its times are in `world/opening.ts`), `app/globals.css` all colors and sizes. `src/` knows nothing about it.
 - The phone, in the office only: `prompts/phone.md` is what the one who answers is told, `server/phone/`
   has the notes they read (`notes.ts`), the answers and their cost (`phone.ts`), the chats and the voices
   (`elevenlabs.ts`, `free.ts`, `voices.ts` chooses). In the browser, `ui/call.ts` is one call, `ui/line.ts`
@@ -206,6 +211,13 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   `{type: "anthropic", skill_id: "xlsx"}`, not used here); on update the list replaces the old one, and leaving it
   out keeps it, so `[]` is sent. It needs the `read` tool. Up to 500 per session. The whole
   workspace can see them.
+- Vault credential of type `environment_variable`: the sandbox sees a stand-in, and Anthropic puts the secret into HTTPS requests to
+  `networking.allowed_hosts`, in the header or body, never in the address. A vault can only be given at session create, and every agent of the
+  session can use it. Updating it reaches sessions at work.
+- Gemini API (`generativelanguage.googleapis.com/v1beta`, header `x-goog-api-key`), read on aistudio.google.com/docs on 2026-12-28: everything is
+  made with `POST /interactions`; a clip comes back as a file that has to become `ACTIVE`. There is no way to ask for the balance. The owner's
+  "Monthly spend cap" (aistudio.google.com/spend) is the only hard limit, up to 10 minutes late. That the key works as a header for
+  `:download` is not documented; the first "Try whether it works" will tell.
 - MCP: an agent lists `mcp_servers` and an `mcp_toolset` with the allowed tools; the environment needs
   `allow_mcp_servers`. The sign-in is a credential of type `mcp_oauth` in a vault (`client.beta.vaults`), given to a
   session as `vault_ids`; Anthropic renews it, and agents never see it. Steps are `agent.mcp_tool_use`
@@ -250,7 +262,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   team for videos. The owner chose the name "Generative Artist"; "Video Editor", because "Editor" on Marketing checks texts. Its manager
   has `name: Studio Manager` in the floor's file. That is only what is shown (`managerName()` in `floors.ts`, `calledOn()` in
   `office/world/look.ts`): in the data, the chats and the voices the manager stays "Manager", the instructions do not change, and the
-  log of the live screen says "Manager". No service that generates clips is connected, and `about` says so; change that line when one is.
+  log of the live screen says "Manager". It makes clips with AI media, below, once that is connected.
 - Skills (December 2026, asked for by the owner): `skills: [ids]` on an agent or the manager in the
   floor's file, absent when there are none, so agents without skills keep their fingerprint.
   `provision` uploads them before the agents, shared by all topics (`.everloop/skills.json`), and
@@ -315,12 +327,12 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 - Menus (December 2026: the owner found "Team and settings" too big, with "so much text to read" and entries that are
   useless to them, and approved a clickable draft of these): one line for each entry with what it is set to on the
   right, no sentences; what something is for stands on its own page. "Team" is about one floor and shows the agents
-  at once. "Settings" is about the building: Spending, Automatic sessions, Rules, GPU time, YouTube (office only), Accounts, Appearance
+  at once. "Settings" is about the building: Spending, Automatic sessions, Rules, AI media, GPU time, YouTube (office only), Accounts, Appearance
   (building, team and wall board as three tabs), Tools. The live screen has the same names and order, but
   its "Floors", with their teams, are the first line of Settings, and there is no Appearance. Commands the owner called useless
   (`init`, `providers`, `schema`, and the dry runs) are only typed. Do not bring them back into a menu.
 - Accounts (same request: "add our Anthropic key, our GitHub key, so everything's on the front end"): one page
-  for all five. `useKey()` tries a key first and keeps it only if it works, `keepSetting()` changes only its line in `.env`, and
+  for all of them. `useKey()` tries a key first and keeps it only if it works, `keepSetting()` changes only its line in `.env`, and
   the server never sends a key to the browser. A variable of the shell wins and cannot be changed in the app. With a
   key of another workspace the team and its notes would seem to be gone, so such a key is refused. After another
   key or sign-in for Anthropic a new client is needed (`Office.client`, `useClient()`). The browser sign-in runs `ant auth login`.
@@ -512,6 +524,14 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   sessions with measured rates, and the app says that it is an estimate. A session starts also when
   Google does not answer; the team is told that it has none. Without a connection, the
   instructions and requests are the same as before (compared).
+- AI media (December 2026, asked for by the owner, who has credits at Google AI Studio: "choose for this agent, use this provider";
+  approved as a clickable draft). Google is the first service, more come later, each only after the owner's yes (fal is the likely second). One
+  more means its offers in `offers.ts`, checking a key in `src/media`, and making things in `tools/media.py`; choices are by offer, so agents can mix services.
+  The owner was told that Google's cap reacts up to 10 minutes late and is not exact, and wanted it anyway; it is off until they connect a key, and
+  the page says where the real lock is. Money of its own beside the cap: each job gets an amount (`mediaUsd`), which counts
+  as spent until the session ended and its list was read. `tools/media.py` writes a call down before it asks and refuses what is
+  too expensive; costs are computed again with our prices. A session without an amount gets no key; one that plans does, so that the same
+  session can go on after the yes. Without a connection, or for whoever does not use it, instructions and requests are the same as before (compared).
 - The phone (December 2026, asked for by the owner: "call in like live chat with my office"). Only the manager of a session can be written to, so a second Claude (Sonnet 5.6,
   low effort, through the Messages API) answers for the person from their notes. It has no tools. It may
   propose a text for the manager (`<pass_on>`), and only the owner's click sends it: `messageSession()`
@@ -561,8 +581,11 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 191 TypeScript and 45
-Python tests, `npm --prefix office run check` 103 more.
+repository) and the live screen. `npm run check` runs 202 TypeScript and 45
+Python tests, `npm --prefix office run check` 104 more.
+
+AI media (December 2026) is tested with a pretend Google and a pretend account only: no real key was entered, and nothing was made or paid. The
+first real try is "Try whether it works" ($0.21).
 
 Posts (December 2026) are tested with a pretend Google and a pretend account only: the owner reached
 Google's sign-in page with a real key on 2026-12-27, which refused their brand channel. The ordinary key for it is not tried yet, nothing

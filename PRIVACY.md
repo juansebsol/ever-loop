@@ -1,6 +1,6 @@
 # Privacy
 
-Last changed: December 27, 2026
+Last changed: December 28, 2026
 
 EverLoop is a program that you run on your own computer, with your own accounts and keys. The people
 who make EverLoop have no server that it talks to. They get no data from you, and there are no
@@ -26,6 +26,7 @@ EverLoop sends data only to services that you connect yourself, and only what th
 | GitHub | finished work, in your own repository |
 | Vercel | a website that you want to preview |
 | ElevenLabs | what is said in a call, if you use its voices |
+| Google AI Studio | what your team wants to have made: descriptions of clips, pictures and music, and pictures that belong to them |
 | Google Colab | the programs that your team runs on its graphics cards |
 | YouTube | the videos you post, with their texts |
 
@@ -58,6 +59,12 @@ If you connect a channel, EverLoop uses YouTube API Services. You then also agre
 
 If you connect Google Colab, the sign-in is also kept in a vault of your own Anthropic account, because your
 team works there. "Disconnect Google" deletes it in both places.
+
+## Clips, pictures and music from Google
+
+If you connect Google AI Studio, its key is also kept in a vault of your own Anthropic account, because your
+team works there. The agents never see it. "Disconnect" deletes it in both places. You can also delete the key
+itself, in Google AI Studio.
 
 ## Questions
 

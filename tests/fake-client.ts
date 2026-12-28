@@ -104,6 +104,8 @@ export function fakeClient() {
         credentials: {
           create: async (id: string, p: any) => (log(`vaults.credentials.create ${id}`, p), { id: `vcrd_${++n}` }),
           delete: async (id: string, p: any) => log(`vaults.credentials.delete ${id}`, p),
+          update: async (id: string, p: any) => (log(`vaults.credentials.update ${id}`, p), { id }),
+          retrieve: async (id: string) => ({ id }),
         },
       },
       environments: {

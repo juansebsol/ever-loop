@@ -1,10 +1,10 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type Anthropic from "@anthropic-ai/sdk";
 import { createClient, describeApiError, sessionUrl } from "../../src/anthropic/client.ts";
 import { staleResources } from "../../src/anthropic/provision.ts";
-import { agentIdIn, MANAGER, ROLES, type Role } from "../../src/anthropic/resources.ts";
+import { agentIdIn, MANAGER, mediaOffers, ROLES, runsPrograms, type Role } from "../../src/anthropic/resources.ts";
 import { Seats } from "../../src/anthropic/seats.ts";
 import { canContinue, downloadOutputs, isActive } from "../../src/anthropic/sessions.ts";
 import { listLabSessions, sessionsOn, type SessionSpend } from "../../src/budget/ledger.ts";
@@ -14,6 +14,9 @@ import { disconnect, isReady, readConnection, readPlan, startSignIn, stepOf, typ
 import { colabPage } from "../../src/colab/google.ts";
 import { GoogleError, type SigningIn } from "../../src/google.ts";
 import { allowance, cardsOf, runningNow, SessionReader, tryOut, watchMachines, worthWatching } from "../../src/colab/machines.ts";
+import { mediaStep, readMedia, servicesOn } from "../../src/media/connection.ts";
+import { mediaPeople } from "../../src/media/people.ts";
+import { mediaUse, readMediaUse, tryFile, tryMedia, worthReading } from "../../src/media/use.ts";
 import { previewOptions, resultsToken, useClient, writeBrief } from "../../src/cli/commands.ts";
 import { automaticState } from "../../src/anthropic/deployments.ts";
 import { HERE } from "../world/places.ts";
@@ -42,7 +45,7 @@ import { toRead } from "./desk.ts";
 import { Inbox } from "./inbox.ts";
 import { Posts } from "./posts.ts";
 import { Screens } from "./screens.ts";
-import type { AgentInfo, BuildingInfo, FeedItem, FloorInfo, GpuInfo, Kind, Money, OfficeState, Person, PreviewInfo, Ready, SessionInfo, SessionRow, Story } from "./types.ts";
+import type { AgentInfo, BuildingInfo, FeedItem, FloorInfo, GpuInfo, Kind, MediaInfo, Money, OfficeState, Person, PreviewInfo, Ready, SessionInfo, SessionRow, Story } from "./types.ts";
 
 /**
  * What the teams are doing, for the browser. It reads the same things at the
@@ -234,6 +237,9 @@ export class Office {
   #atAnthropic: AbortController | null = null;
   readonly #machines = new SessionReader();
   #machinesAt = 0;
+  /** When it was counted last what the teams made, and whether the owner tries it. */
+  #countedAt = 0;
+  #making = false;
   #colabAt = 0;
   #building: { at: number; status: BuildingStatus; info: BuildingInfo } | null = null;
   #problem: string | null = null;
@@ -285,6 +291,7 @@ export class Office {
     return {
       timeZone: this.timeZone,
       gpu: isReady(this.paths),
+      media: servicesOn(this.paths).length > 0,
       channel: this.#channel,
       building: building && this.#status().info,
       floor: floor?.floor.id ?? "",
@@ -344,6 +351,7 @@ export class Office {
     this.#overviewAt = Date.now();
     this.#building = null;
     if (worthWatching(paths, this.sessions)) void this.#watchMachines();
+    void this.#countMedia(MACHINES_EVERY_MS).catch(() => {}); // its own page says what is wrong
     void this.look();
   }
 
@@ -503,6 +511,42 @@ export class Office {
   }
 
   // -------------------------------------------------------------------------
+  // The service for clips, pictures and music
+
+  async #countMedia(every: number): Promise<void> {
+    if (Date.now() - this.#countedAt < every || !worthReading(this.paths, this.sessions)) return;
+    this.#countedAt = Date.now();
+    await readMediaUse({ client: this.client, paths: this.paths, sessions: this.sessions });
+  }
+
+  async media(): Promise<MediaInfo> {
+    const { paths } = this;
+    const c = readMedia(paths);
+    await this.known().catch(() => {}); // the page is also for those who have no session yet
+    await this.#countMedia(15_000).catch(() => {});
+    const file = tryFile(paths);
+    return {
+      step: mediaStep(c),
+      limit: c.google?.limit ?? null,
+      use: mediaUse(paths, this.sessions, this.timeZone),
+      people: mediaPeople(paths),
+      trying: this.#making,
+      tried: existsSync(file) ? statSync(file).mtime.toISOString() : null,
+    };
+  }
+
+  async tryMedia(): Promise<string> {
+    if (this.#making) throw new Error("a clip is being made already");
+    this.#making = true;
+    try {
+      await tryMedia({ ...this.colab, sessions: this.sessions, timeZone: this.timeZone });
+      return "It works.";
+    } finally {
+      this.#making = false;
+    }
+  }
+
+  // -------------------------------------------------------------------------
   // The building and its floors
 
   /** The numbers move as fast as the sessions are read, not with every question. */
@@ -531,8 +575,8 @@ export class Office {
 
   #floorInfo({ floor, projects, atWork, spend }: FloorStatus): FloorInfo {
     const agents: AgentInfo[] = [
-      { agent: MANAGER, role: MANAGER, color: null, ...floor.manager, name: "Manager", job: null, can: [], count: 1, skills: floor.manager.skills ?? [] },
-      ...Object.entries(floor.agents).map(([id, a]) => ({ ...kindOf(floor, id), name: a.name, job: a.job ?? null, can: a.can ?? [], count: a.count, model: a.model, effort: a.effort, skills: a.skills ?? [] })),
+      { agent: MANAGER, role: MANAGER, color: null, ...floor.manager, name: "Manager", job: null, can: [], count: 1, skills: floor.manager.skills ?? [], media: null },
+      ...Object.entries(floor.agents).map(([id, a]) => ({ ...kindOf(floor, id), name: a.name, job: a.job ?? null, can: a.can ?? [], count: a.count, model: a.model, effort: a.effort, skills: a.skills ?? [], media: floor.work !== "research" && runsPrograms(a) ? (a.media ?? {}) : null })),
     ];
     const research = floor.work === "research";
     const writes = !research && writesScripts(floor.agents);
@@ -783,12 +827,14 @@ export class Office {
     const project = loadProject(this.paths, topic);
     const repo = project.config.results_repository;
     const st = readState(this.paths, topic);
+    const offers = mediaOffers(project.config);
     return {
       team: this.teamNeeds(project),
       running: this.runningOn(topic) !== null,
       money: this.moneyFor(project),
       publishing: repo && !resultsToken(project) ? `${repo.token_env} is not set in .env, so the team cannot publish to ${repo.url}.` : null,
       scheduledUsd: st.paused && st.deployment_id && st.schedule ? st.schedule.session_usd : null,
+      media: offers.length ? { offers, left: mediaUse(this.paths, this.sessions, this.timeZone).left } : null,
     };
   }
 

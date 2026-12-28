@@ -7,6 +7,7 @@ import { addAgent, addFloor, changeAgent, changeFloor, managerName, openFloor, r
 import type { Paths } from "../../paths.ts";
 import { listSkills, readSkill, SKILL_GROUPS, SUITS } from "../../skills.ts";
 import type { Entry } from "./app.ts";
+import { personMedia } from "./media.ts";
 import { MENUS, PLACES } from "./menu.ts";
 import type { Detail, ListItem } from "./view.ts";
 
@@ -275,6 +276,7 @@ function personMenu(s: Asking, floorId: string, id: string, detail: (id: string)
           if (effort) change({ effort });
         } },
         { id: "skills", label: PLACES.skills.label, about: "Know-how from specialists that it looks up when a task needs it. Turn on what fits its job.", hint: skillsOn(thinking().skills), run: () => personSkills(s, floorId, id) },
+        ...personMedia(s, floorId, id),
         ...(a
           ? [
               { id: "count", label: "How many at once", about: "They share the budget, so more of them spend it faster.", run: async () => {

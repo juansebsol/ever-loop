@@ -1,6 +1,7 @@
 import { GoogleError } from "../google.ts";
 import { ConfigError } from "../config/load.ts";
 import { FloorError } from "../floors.ts";
+import { MediaError } from "../media/connection.ts";
 import { SkillError } from "../skills.ts";
 import { TopicError } from "../topics.ts";
 import { describeApiError } from "../anthropic/client.ts";
@@ -24,11 +25,11 @@ interface CommandSpec {
 }
 
 export const COMMANDS: Record<string, CommandSpec> = {
-  run: { run: cmd.cmdRun, usage: 'run [topic] [--note "TEXT"] [--cap USD] [--ignore-daily] [--dry-run] [--no-watch] [--no-repo]', summary: "Start a session in Anthropic's cloud", group: "Work" },
+  run: { run: cmd.cmdRun, usage: 'run [topic] [--note "TEXT"] [--cap USD] [--media-cap USD] [--ignore-daily] [--dry-run] [--no-watch] [--no-repo]', summary: "Start a session in Anthropic's cloud", group: "Work" },
   explore: { run: cmd.cmdExplore, usage: 'explore [--about "AREA"] [--cap USD] [--ignore-daily] [--dry-run] [--no-watch] [--no-repo]', summary: "Start a session that looks for new topics", group: "Work" },
   build: { run: cmd.cmdBuild, usage: 'build [list] | build new <name> --goal "TEXT" [--floor ID] [--title T] [--must "TEXT"] [--style "TEXT"] [--files FOLDER] [--repo URL] [--ask-first] | build plan <name> | build change <name> "TEXT" --cap USD | build continue <name> --cap USD [--note "TEXT"] | build approve <name> --cap USD [--note "TEXT"]', summary: "Have the team plan, design, build and test something", group: "Work" },
   preview: { run: cmd.cmdPreview, usage: "preview [build] [--public]", summary: "Put a build's website on Vercel and get a link to it", group: "Work" },
-  continue: { run: cmd.cmdContinue, usage: 'continue [topic] [session] --wrap-up | --add USD  [--note "TEXT"] [--ignore-daily] [--yes] [--no-watch]', summary: "Continue a stopped session: finish it up, or give it more money", group: "Work" },
+  continue: { run: cmd.cmdContinue, usage: 'continue [topic] [session] --wrap-up | --add USD [--media-cap USD]  [--note "TEXT"] [--ignore-daily] [--yes] [--no-watch]', summary: "Continue a stopped session: finish it up, or give it more money", group: "Work" },
   watch: { run: cmd.cmdWatch, usage: "watch [topic] [session]", summary: "Follow a session live (Ctrl-C detaches)", group: "Work" },
   tell: { run: cmd.cmdTell, usage: 'tell [topic] "TEXT" [--now]', summary: "Send a message to the session that is running", group: "Work" },
   stop: { run: cmd.cmdStop, usage: "stop [topic]", summary: "Stop the running session; it can be continued", group: "Work" },
@@ -39,6 +40,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
   models: { run: cmd.cmdModels, usage: "models", summary: "The models you can choose, with their prices", group: "Floors" },
   skills: { run: cmd.cmdSkills, usage: "skills", summary: "Skills you can turn on for an agent, and who has them", group: "Floors" },
   gpu: { run: cmd.cmdGpu, usage: cmd.GPU_USAGE, summary: "Let the team use the graphics cards in your Google plan", group: "Setup" },
+  media: { run: cmd.cmdMedia, usage: cmd.MEDIA_USAGE, summary: "Let agents make clips, pictures and music with your credits at Google", group: "Setup" },
   limits: { run: cmd.cmdLimits, usage: "limits [--session USD] [--daily USD] [--monthly USD] [--yes]", summary: "How much all floors together may spend", group: "Money and schedule" },
 
   topic: { run: cmd.cmdTopic, usage: 'topic [list] | topic new <name> --goal "TEXT" [--title T] [--question Q] | topic new [name] --from IDEA-ID | topic switch <name> [--yes]', summary: "List, create or switch research topics", group: "Topics" },
@@ -90,7 +92,7 @@ function help(): void {
 export function parseArgv(argv: string[]): { args: string[]; flags: cmd.Flags } {
   const args: string[] = [];
   const flags: cmd.Flags = {};
-  const valueFlags = new Set(["note", "title", "out", "frames", "goal", "question", "from", "about", "cap", "add", "must", "style", "files", "repo", "remove", "floor", "team", "name", "job", "can", "role", "model", "effort", "count", "monthly", "session", "daily", "skills", "units", "limit"]);
+  const valueFlags = new Set(["note", "title", "out", "frames", "goal", "question", "from", "about", "cap", "add", "must", "style", "files", "repo", "remove", "floor", "team", "name", "job", "can", "role", "model", "effort", "count", "monthly", "session", "daily", "skills", "units", "limit", "media", "media-cap"]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === "--") {
@@ -149,7 +151,7 @@ async function main(argv: string[]): Promise<number> {
     await spec.run({ paths, args, flags });
     return 0;
   } catch (e) {
-    if (e instanceof UserError || e instanceof TopicError || e instanceof FloorError || e instanceof SkillError || e instanceof GoogleError) {
+    if (e instanceof UserError || e instanceof TopicError || e instanceof FloorError || e instanceof SkillError || e instanceof GoogleError || e instanceof MediaError) {
       err(`${c.red("error")} ${e.message}`);
       return 1;
     }

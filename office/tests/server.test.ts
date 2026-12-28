@@ -16,12 +16,12 @@ import { addRule, listRules } from "../../src/rules.ts";
 import { readState, writeState } from "../../src/state.ts";
 import { setActiveTopic } from "../../src/topics.ts";
 import { fakeClient, fakeSession } from "../../tests/fake-client.ts";
-import { comeBack, fakeGoogle, KEY_FILE } from "../../tests/fake-google.ts";
+import { comeBack, fakeGoogle, KEY_FILE, MADE } from "../../tests/fake-google.ts";
 import { copyWorkspace, writeSkill } from "../../tests/helpers.ts";
 import { handler } from "../server/http.ts";
 import { Office, type OfficeOptions } from "../server/office.ts";
 import type { Action } from "../server/actions.ts";
-import type { AccountRow, CalendarItem, ChannelInfo, FloorIdeas, GpuInfo, OfficeState, PostsInfo, ScriptsInfo } from "../server/types.ts";
+import type { AccountRow, CalendarItem, ChannelInfo, FloorIdeas, GpuInfo, MediaInfo, OfficeState, PostsInfo, Ready, ScriptsInfo } from "../server/types.ts";
 
 const MINE = { managed_by: "everloop", everloop_topic: "video-upscaling" };
 const now = () => new Date().toISOString();
@@ -208,7 +208,7 @@ test("keys are entered in the office: tried first, kept on this computer, and ne
   const one = async (of: string) => (await ask(`/api/list?name=account&of=${of}`)).body;
 
   const list = (await ask("/api/list?name=accounts")).body as AccountRow[];
-  assert.deepEqual(list.map((a) => a.title), ["Anthropic", "GitHub", "Vercel", "Google", "ElevenLabs"]);
+  assert.deepEqual(list.map((a) => a.title), ["Anthropic", "GitHub", "Vercel", "Google", "Google AI Studio", "ElevenLabs"]);
   assert.equal(list[2]!.how, null);
   assert.equal((await one("vercel")).state, "none");
 
@@ -607,4 +607,51 @@ test("the calendar of the research floor has the sessions that start by themselv
   const coming = await dates("research");
   assert.ok(coming.length > 50 && coming.every((x) => x.kind === "planned" && x.what === "Up to $5" && Date.parse(x.at) > Date.now()));
   assert.deepEqual(await dates("websites"), []);
+});
+
+test("Google is connected for clips in three steps, agents choose their models, and a job gets an amount", async (t) => {
+  const { p, f, g, act, ask, state } = await office(t);
+  const media = async () => (await ask("/api/list?name=media")).body as MediaInfo;
+  addFloor(p, "Studio", "production");
+  assert.deepEqual([(await media()).step, (await state()).media], ["key", false]);
+  assert.match((await act({ action: "media-key", key: "not good" })).body.error, /not a key/);
+  assert.match((await act({ action: "media-key", key: "wrong-key" })).body.error, /does not accept this key/);
+  await act({ action: "media-key", key: "good-key" });
+  assert.equal((await media()).step, "limit");
+  assert.match((await act({ action: "media-limit", usd: 0.2 })).body.error, /between \$1/);
+  await act({ action: "media-limit", usd: 25 });
+  const { people } = await media();
+  assert.deepEqual(people.filter((x) => x.suits).map((x) => x.agent), ["generative-artist"]);
+  await act({ action: "media-connect", people: people.filter((x) => x.suits) });
+  assert.deepEqual([(await media()).step, (await state()).media, (await media()).people.filter((x) => x.on).length], ["ready", true, 1]);
+  assert.equal(((await ask("/api/list?name=accounts")).body as AccountRow[]).find((a) => a.id === "ai-studio")!.how, "Connected");
+  assert.doesNotMatch(JSON.stringify([await media(), await state()]), /good-key|vlt_|vcrd_/, "the key never reaches the browser");
+
+  assert.equal((await ask("/api/media/try")).status, 404);
+  assert.match((await act({ action: "media-try" })).body.said, /It works/);
+  assert.equal((await ask("/api/media/try")).body, MADE.video);
+  const tried = await media();
+  assert.deepEqual([Boolean(tried.tried), tried.trying, tried.use.byKind.clips.many], [true, false, 3]);
+
+  const artist = async () => (await state()).building!.floors.find((x) => x.id === "studio")!.agents.find((a) => a.agent === "generative-artist")!;
+  await act({ action: "change-agent", floor: "studio", agent: "generative-artist", media: { ...(await artist()).media, clips: "omni-1080p" } });
+  assert.deepEqual((await artist()).media, { clips: "omni-1080p", pictures: "banana-1k", music: "lyria-4" });
+  assert.equal((await act({ action: "change-agent", floor: "studio", agent: "generative-artist", media: { clips: "lyria-4" } as never })).status, 400, "a song model makes no clips");
+
+  createBuild(p, { name: "tour-video", floor: "studio", goal: "A short video about the office." });
+  await provision({ client: f.client, paths: p, project: loadProject(p, "tour-video") });
+  const { media: money } = (await ask("/api/list?name=ready&topic=tour-video")).body as Ready;
+  assert.deepEqual(money!.offers, ["omni-1080p", "banana-1k", "lyria-4"]);
+  assert.ok(Math.abs(money!.left - (25 - tried.use.used)) < 1e-9);
+  assert.equal(((await ask("/api/list?name=ready&topic=video-upscaling")).body as Ready).media, null);
+  const start = (mediaUsd: number) => act({ action: "start", topic: "tour-video", usd: 5, mediaUsd, overDaily: false, withoutPublishing: true });
+  assert.match((await start(30)).body.error, /is left/);
+  await start(10);
+  const sent = f.calls.findLast((c) => c.op === "sessions.create")!.params;
+  assert.deepEqual([sent.vault_ids.length, sent.metadata.everloop_media], [1, "on"]);
+  assert.match(f.memories.get("/state/session-context.md")!.content, /up to \$10\.00 at Google/);
+
+  await act({ action: "media-disconnect" });
+  assert.deepEqual([(await media()).step, (await state()).media], ["key", false]);
+  assert.ok(g.calls.every((c) => !c.includes("good-key")));
 });

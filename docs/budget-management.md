@@ -124,6 +124,11 @@ The team size, experiments per session, the time target and the wind-down at
 - **GPU time from your Google plan** cannot cost money: without units, Google stops. The limit you
   set for the team is checked before a session and about once a minute while EverLoop is open. A
   team that works while everything is closed can pass it, up to what your plan has.
+- **AI clips, pictures and music** are paid at Google, outside the cap of a session. You choose an amount
+  for each job, and the program that makes the clips counts and stops there. The most for a month is checked
+  before every start, and a job at work counts with its whole amount. But that agents use only this program is
+  an instruction, not a lock. The lock is the monthly spend cap that you set at Google, and Google can notice
+  it up to 10 minutes late.
 - **Paid GPU providers.** None is enabled. Each will need a provider-side hard cap
   first; until then the configuration check refuses it.
 

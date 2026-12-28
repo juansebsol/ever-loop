@@ -1,9 +1,10 @@
-import { createReadStream, statSync } from "node:fs";
+import { createReadStream, existsSync, statSync } from "node:fs";
 import type { IncomingMessage, RequestListener, ServerResponse } from "node:http";
 import { pipeline } from "node:stream/promises";
 import { z } from "zod";
 import { describeApiError } from "../../src/anthropic/client.ts";
 import { coverFile, readPost, videoFile } from "../../src/posts/posts.ts";
+import { tryFile } from "../../src/media/use.ts";
 import { act, actionSchema } from "./actions.ts";
 import type { Office } from "./office.ts";
 import { NoMoney } from "./phone/phone.ts";
@@ -78,7 +79,7 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
       if (!parsed.success) throw new Error(parsed.error.issues.map((i) => i.message).join("; "));
       // Uploading takes a while and has nothing to do with sessions, so stopping one never waits for it.
       if (parsed.data.action === "preview" || parsed.data.action === "open-preview") return send(res, 200, { said: await act(office, parsed.data) });
-      if (parsed.data.action === "gpu-try") return send(res, 200, { said: await act(office, parsed.data) });
+      if (parsed.data.action === "gpu-try" || parsed.data.action === "media-try") return send(res, 200, { said: await act(office, parsed.data) });
       if (ON_THEIR_OWN.has(parsed.data.action)) return send(res, 200, { said: await act(office, parsed.data) });
       if (/^(gpu|channel|post)-/.test(parsed.data.action)) return send(res, 200, { said: await withGoogle(() => act(office, parsed.data)) });
       const said = await inTurn(async () => {
@@ -115,6 +116,11 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
         const file = post && post.state !== "dropped" && (url.pathname.endsWith("video") ? videoFile(office.paths, post) : coverFile(office.paths, post));
         if (!file) return send(res, 404, { error: "This video is not there any more" });
         return sendFile(req, res, file);
+      }
+      /** The clip that the owner tried the service with. */
+      case "/api/media/try": {
+        const file = tryFile(office.paths);
+        return existsSync(file) ? sendFile(req, res, file) : send(res, 404, { error: "This clip is not there any more" });
       }
       case "/api/page":
         return send(res, 200, await readPage(office, q));

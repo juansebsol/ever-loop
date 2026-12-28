@@ -20,6 +20,10 @@ import { buildingStatus, changeLimits, closeFloorSafely, readLimits, type FloorS
 import { ABILITIES, EFFORT_LEVELS, READY_MADE, type Ability, type AgentSettings } from "../config/schema.ts";
 import { addAgent, addFloor, changeAgent, changeFloor, managerName, openFloor, readFloor, removeAgent, TEAMS, whoHas, WORK_TEXT, type AgentChanges, type Floor, type TeamKind } from "../floors.ts";
 import { listSkills, readSkill, SKILL_GROUPS } from "../skills.ts";
+import { connectMedia, disconnectMedia, limitMedia, mediaStep, readMedia, useMediaKey } from "../media/connection.ts";
+import { KIND_TEXT, KINDS, OFFER_IDS, offerOf, priceText, SERVICE_TEXT, TRY, TRY_USD, type MediaChoice, type OfferId } from "../media/offers.ts";
+import { chooseMediaPeople, mediaPeople } from "../media/people.ts";
+import { mediaUse, readMediaUse, tryMedia } from "../media/use.ts";
 import { approvalOf, codePlace, createBuild, pathFromInput } from "../builds.ts";
 import { choosePlan, chooseFloors, disconnect, isReady, planTitle, readConnection, readPlan, saveKey, startSignIn, stepOf } from "../colab/connection.ts";
 import { colabPage } from "../colab/google.ts";
@@ -58,7 +62,7 @@ import { buildSessionBrief, readStory } from "../reports/brief.ts";
 import { buildProjectReport } from "../reports/render.ts";
 import { createLocalSim, describeProviders, selectHardware } from "../providers/registry.ts";
 import type { GpuJobSpec } from "../providers/types.ts";
-import { c, confirm, duration, err, heading, kv, mark, money, openPath, out, statusText, table, typed, UserError } from "./ui.ts";
+import { askSecret, c, confirm, duration, err, heading, kv, mark, money, openPath, out, statusText, table, typed, UserError } from "./ui.ts";
 
 export interface Flags {
   [key: string]: string | boolean | undefined;
@@ -437,7 +441,9 @@ const BUILD_USAGE = `usage:
   everloop build plan <name>                          read the plan
   everloop build change <name> "what should change" --cap 5
   everloop build continue <name> --cap 10 [--note "TEXT"]
-  everloop build approve <name> --cap 15 [--note "TEXT"]   only with --ask-first`;
+  everloop build approve <name> --cap 15 [--note "TEXT"]   only with --ask-first
+
+--media-cap 10 lets a team that makes AI clips, pictures or music spend up to $10 at Google besides`;
 const ANSWERS = { approve: "approve", change: "change", continue: "more" } as const;
 
 export async function cmdBuild(ctx: Ctx): Promise<void> {
@@ -459,7 +465,7 @@ export async function cmdBuild(ctx: Ctx): Promise<void> {
   const token = sessionToken(ctx, project, false);
   let r;
   try {
-    r = await answerBuild({ client: client(), paths: ctx.paths, project, kind: ANSWERS[sub as keyof typeof ANSWERS], note: rest[0] ?? textFlag(ctx, "note"), usd, resultsToken: token, ignoreDaily: Boolean(ctx.flags["ignore-daily"]) });
+    r = await answerBuild({ client: client(), paths: ctx.paths, project, kind: ANSWERS[sub as keyof typeof ANSWERS], note: rest[0] ?? textFlag(ctx, "note"), usd, mediaUsd: usdFlag(ctx, "media-cap"), resultsToken: token, ignoreDaily: Boolean(ctx.flags["ignore-daily"]) });
   } catch (e) {
     if (e instanceof StartError) throw new UserError(e.message);
     throw e;
@@ -601,7 +607,7 @@ export const FLOOR_USAGE = [
   "everloop floor close <id>",
   "everloop floor open <id>",
   `everloop floor hire <id> "NAME" --job "WHAT IT DOES" [--can ${ABILITIES.join(",")}] | --role ${READY_MADE.join("|")}  [--model MODEL] [--effort LEVEL] [--count N] [--skills LIST]`,
-  'everloop floor change <id> <agent> [--model MODEL] [--effort LEVEL] [--count N] [--name "NAME"] [--job "TEXT"] [--can LIST] [--skills LIST|none]',
+  'everloop floor change <id> <agent> [--model MODEL] [--effort LEVEL] [--count N] [--name "NAME"] [--job "TEXT"] [--can LIST] [--skills LIST|none] [--media LIST|none]',
   "everloop floor dismiss <id> <agent>",
 ];
 
@@ -616,7 +622,11 @@ function agentFlags(ctx: Ctx): AgentChanges {
   if (odd) throw new UserError(`--can takes ${ABILITIES.join(", ")}, separated by commas, or none; not "${odd}"`);
   const count = textFlag(ctx, "count");
   const skills = textFlag(ctx, "skills")?.split(/[\s,]+/).filter((x) => x && x !== "none");
+  const offers = textFlag(ctx, "media")?.split(/[\s,]+/).filter((x) => x && x !== "none");
+  const unknown = offers?.find((x) => !(OFFER_IDS as string[]).includes(x));
+  if (unknown) throw new UserError(`--media takes ${OFFER_IDS.join(", ")}, separated by commas, or none; not "${unknown}"`);
   const changes: AgentChanges = {
+    media: offers && (Object.fromEntries(offers.map((x) => [offerOf(x as OfferId).kind, x])) as MediaChoice),
     name: textFlag(ctx, "name"),
     job: textFlag(ctx, "job"),
     model: id as AgentSettings["model"] | undefined,
@@ -646,6 +656,7 @@ function printFloor(f: Floor): void {
     { maxWidth: [16, 20, 5, 12, 8, 14, 60] },
   );
   for (const a of [{ name: "Manager", ...f.manager }, ...Object.values(f.agents)]) if (a.skills?.length) out(`  Skills of ${a.name}: ${a.skills.join(", ")}`);
+  for (const a of Object.values(f.agents)) if (a.media) out(`  ${a.name} makes ${KINDS.filter((k) => a.media![k]).map((k) => `${KIND_TEXT[k].title.toLowerCase()} with ${a.media![k]}`).join(", ")}`);
   out(c.dim("  Prices are for a million tokens, about 750,000 words. All models: everloop models"));
 }
 
@@ -881,6 +892,84 @@ function printGpu(paths: Paths): void {
   out(c.dim("  Counted from how long machines ran. Colab shows the exact balance under Settings, Subscription."));
 }
 
+// ---------------------------------------------------------------------------
+// Clips, pictures and music
+
+export const MEDIA_USAGE = "media | media connect | media limit USD | media agents [FLOOR/AGENT ...|none] | media try [--yes] | media disconnect [--yes]";
+
+export async function cmdMedia(ctx: Ctx): Promise<void> {
+  const { paths } = ctx;
+  const [sub, ...rest] = ctx.args;
+  const google = SERVICE_TEXT.google;
+  const known = async () => ({ client: client(), paths, sessions: await listLabSessions(client(), paths), timeZone: readLimits(paths).timeZone });
+  if (sub === "agents") {
+    const all = mediaPeople(paths);
+    const wrong = rest.find((x) => x !== "none" && !all.some((y) => x === `${y.floor}/${y.agent}`));
+    if (wrong) throw new UserError(`there is no "${wrong}" that could use it. These can, because they run programs: ${all.map((x) => `${x.floor}/${x.agent}`).join(", ") || "nobody"}`);
+    if (rest.length) chooseMediaPeople(paths, all.filter((x) => rest.includes(`${x.floor}/${x.agent}`)));
+    table(["AGENT", "NAME", "USES IT"], mediaPeople(paths).map((x) => [`${x.floor}/${x.agent}`, x.name, x.on ? "yes" : "no"]));
+    return out(c.dim("Choose them, naming everybody who should have it: everloop media agents <floor>/<agent>"));
+  }
+  if (sub === "limit" && rest.length === 1) {
+    const usd = Number(rest[0]!.replace(/^\$/, ""));
+    const now = readMedia(paths).google?.limit;
+    if (now && usd > now && !ctx.flags.yes && !(await confirm(`Allow up to ${money(usd)} a month at ${google.title}, instead of ${money(now)}?`))) throw new UserError("cancelled; nothing changed");
+    limitMedia(paths, usd);
+    out(`${mark.ok()} EverLoop stops at ${money(usd)} a month`);
+    out(`  The real lock is at ${google.title}. Set the same amount there, under "Monthly spend cap": ${google.capPage}`);
+    return mediaStep(readMedia(paths)) === "ready" ? undefined : out("Then: everloop media connect");
+  }
+  if (rest.length) throw new UserError(`usage: everloop ${MEDIA_USAGE}`);
+  switch (sub) {
+    case undefined:
+      if (mediaStep(readMedia(paths)) === "ready") await readMediaUse(await known());
+      return printMedia(paths, mediaStep(readMedia(paths)) === "ready" ? await listLabSessions(client(), paths) : []);
+    case "connect": {
+      if (mediaStep(readMedia(paths)) === "key") {
+        heading(`Get a key from ${google.keyPageTitle}`);
+        out(`  Open ${google.keyPage}`);
+        google.keySteps.forEach((text, i) => out(`  ${i + 1}. ${text}`));
+        const key = await askSecret("The key (it is not shown):");
+        if (!key) return;
+        await useMediaKey({ client: client(), paths }, key);
+        out(`${mark.ok()} ${google.title} accepts the key`);
+      }
+      if (mediaStep(readMedia(paths)) === "limit") return out("Then say how much the team may spend there in a month: everloop media limit 25");
+      const first = mediaStep(readMedia(paths)) !== "ready";
+      await connectMedia({ client: client(), paths });
+      const all = mediaPeople(paths);
+      if (first && !all.some((x) => x.on)) chooseMediaPeople(paths, all.filter((x) => x.suits));
+      out(`${mark.ok()} connected`);
+      return printMedia(paths, await listLabSessions(client(), paths));
+    }
+    case "try": {
+      if (!ctx.flags.yes && !(await confirm(`Let ${google.title} make a clip of ${TRY.seconds} seconds? It costs about ${priceText(TRY_USD)}.`))) throw new UserError("cancelled; nothing was made");
+      out("Making the clip. That can take a few minutes.");
+      return out(`${mark.ok()} It works. The clip is in ${await tryMedia(await known())}`);
+    }
+    case "disconnect":
+      if (!ctx.flags.yes && !(await confirm(`Disconnect ${google.title}? The team can make no clips, pictures and music with it then.`))) throw new UserError("cancelled; nothing changed");
+      await disconnectMedia({ client: client(), paths });
+      return out(`${mark.ok()} disconnected. The key is forgotten here and at Anthropic; you can delete it at ${google.title} too.`);
+    default:
+      throw new UserError(`usage: everloop ${MEDIA_USAGE}`);
+  }
+}
+
+function printMedia(paths: Paths, sessions: SessionSpend[]): void {
+  heading("AI clips, pictures and music");
+  if (mediaStep(readMedia(paths)) !== "ready") return out(`  Not connected. ${SERVICE_TEXT.google.title} can make them from your credits there: everloop media connect`);
+  const { used, reserved, limit, byKind } = mediaUse(paths, sessions, readLimits(paths).timeZone);
+  kv([
+    ["this month", `${money(used)} of ${money(limit)}${reserved ? `, and sessions may still use ${money(reserved)}` : ""}`],
+    ["for", KINDS.map((k) => `${KIND_TEXT[k].title.toLowerCase()} ${money(byKind[k].usd)}`).join(", ")],
+    ["who uses it", mediaPeople(paths).filter((x) => x.on).map((x) => `${x.name} (${x.floor}/${x.agent})`).join(", ") || "nobody"],
+  ]);
+  out();
+  table(["MODEL", "", "PRICE"], OFFER_IDS.map((id) => [id, `${offerOf(id).title}, ${offerOf(id).detail}`, `$${offerOf(id).usd} ${KIND_TEXT[offerOf(id).kind].one}`]));
+  out(c.dim("  EverLoop's own count. What really stops it is the monthly spend cap that you set at Google."));
+}
+
 export async function cmdAgents(_ctx: Ctx): Promise<void> {
   const rows: string[][] = [];
   for await (const a of client().beta.agents.list()) {
@@ -922,7 +1011,7 @@ export async function cmdRun(ctx: Ctx): Promise<void> {
   await runSession(ctx, project, textFlag(ctx, "note"));
 }
 
-function usdFlag(ctx: Ctx, name: "cap" | "add" | "monthly" | "session" | "daily"): number | undefined {
+function usdFlag(ctx: Ctx, name: "cap" | "add" | "monthly" | "session" | "daily" | "media-cap"): number | undefined {
   const raw = textFlag(ctx, name);
   if (raw === undefined) return undefined;
   const usd = Number(raw.replace(/^\$/, ""));
@@ -951,7 +1040,7 @@ export async function cmdContinue(ctx: Ctx): Promise<void> {
   }
   let r;
   try {
-    r = await continueSession({ client: client(), paths: ctx.paths, project, sessionId: picked, addUsd, wrapUp, note: textFlag(ctx, "note"), ignoreDaily: Boolean(ctx.flags["ignore-daily"]) });
+    r = await continueSession({ client: client(), paths: ctx.paths, project, sessionId: picked, addUsd, mediaUsd: usdFlag(ctx, "media-cap"), wrapUp, note: textFlag(ctx, "note"), ignoreDaily: Boolean(ctx.flags["ignore-daily"]) });
   } catch (e) {
     if (e instanceof StartError) throw new UserError(e.message);
     throw e;
@@ -996,6 +1085,7 @@ async function runSession(ctx: Ctx, project: LoadedProject, note: string | undef
       note,
       resultsToken: token,
       capUsd: usdFlag(ctx, "cap"),
+      mediaUsd: usdFlag(ctx, "media-cap"),
       ignoreDaily: Boolean(ctx.flags["ignore-daily"]),
     });
   } catch (e) {

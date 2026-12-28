@@ -4285,6 +4285,101 @@ img[data-known="false"] {
   line-height: 1.45;
 }
 
+/* A strip of film, for the service that makes clips, pictures and music. */
+.film-strip {
+  width: 100%;
+  height: auto;
+}
+
+.film-strip .film {
+  fill: #10151e;
+}
+
+.film-strip .hole {
+  stroke: rgb(255 255 255 / 0.17);
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+
+.film-strip .cell {
+  fill: #1d2634;
+  transition: fill 0.6s;
+}
+
+.film-strip .mark {
+  fill: none;
+  stroke: #5b687c;
+  stroke-width: 3.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: stroke 0.6s;
+}
+
+.film-strip [data-on="true"] .mark {
+  stroke: #fff;
+}
+
+.film-strip [data-kind="clips"][data-on="true"] .cell {
+  fill: #2b7f86;
+}
+
+.film-strip [data-kind="pictures"][data-on="true"] .cell {
+  fill: #8a5d9e;
+}
+
+.film-strip [data-kind="music"][data-on="true"] .cell {
+  fill: #b0683d;
+}
+
+/* What was made this month: what it is, how many, and what they cost. */
+.made {
+  margin: 0;
+}
+
+.made div {
+  display: grid;
+  grid-template-columns: 1fr auto 60px;
+  gap: 16px;
+  padding: 8px 0 9px;
+  border-top: 1px solid var(--line);
+}
+
+.made div:first-child {
+  border-top: 0;
+}
+
+.made dt {
+  font-weight: 560;
+}
+
+.made dd {
+  margin: 0;
+  color: var(--soft);
+  text-align: right;
+}
+
+.made dd:last-child {
+  color: var(--ink);
+}
+
+.tried {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.tried video {
+  display: block;
+  width: 100%;
+  border-radius: 12px;
+  background: #10151e;
+}
+
+.tried figcaption {
+  color: var(--soft);
+  font-size: 13.5px;
+}
+
 .graphics-card {
   --body: #3b434f;
   --deep: #1b2028;
@@ -5356,6 +5451,51 @@ fieldset legend {
 .models > div:not(.price-head) {
   padding: 13px 0 14px;
   border-top: 1px solid var(--line);
+}
+
+/* Models of a service, with one price each. */
+.models > .offers:not(.price-head) {
+  display: block;
+  padding: 0;
+  border: 0;
+}
+
+.models > .offers {
+  margin-top: 4px;
+}
+
+.models > .offers + .offers {
+  margin-top: 16px;
+}
+
+.offers > span {
+  display: block;
+  padding-bottom: 6px;
+  color: var(--soft);
+  font-size: 13.5px;
+}
+
+.offers > label {
+  display: grid;
+  grid-template-columns: 16px 1fr auto;
+  gap: 0 13px;
+  padding: 11px 15px 12px;
+  background: var(--fill);
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.models .offers > span + label {
+  border-top-left-radius: 13px;
+  border-top-right-radius: 13px;
+}
+
+.offers .price {
+  white-space: nowrap;
+}
+
+.offers .price small {
+  font-weight: 420;
 }
 
 div.models .price-head {

@@ -14,10 +14,12 @@ import { DIRECTION_PATH } from "../../src/memory/layout.ts";
 import { projectStateDir } from "../../src/paths.ts";
 import { allowPhone } from "../../src/budget/phone.ts";
 import { changeLimits, closeFloorSafely, phoneMoney } from "../../src/building.ts";
-import { ABILITIES, EFFORT_LEVELS, MODEL_IDS, READY_MADE, skillId } from "../../src/config/schema.ts";
+import { ABILITIES, EFFORT_LEVELS, mediaSchema, MODEL_IDS, READY_MADE, skillId } from "../../src/config/schema.ts";
 import { addIdea, dropIdea, ideaMade } from "../../src/desk/ideas.ts";
 import { approvedText, listScripts, markScripts, readScript } from "../../src/desk/scripts.ts";
 import { addAgent, addFloor, changeAgent, changeFloor, openFloor, readFloor, removeAgent, TEAMS, type TeamKind } from "../../src/floors.ts";
+import { connectMedia, disconnectMedia, limitMedia, useMediaKey } from "../../src/media/connection.ts";
+import { chooseMediaPeople } from "../../src/media/people.ts";
 import { addRule, ensureRules, listRules, removeRule } from "../../src/rules.ts";
 import { ROLES } from "../../src/anthropic/resources.ts";
 import { changeChannel, connect, saveKey as saveChannelKey } from "../../src/posts/channel.ts";
@@ -41,6 +43,9 @@ const spend = {
   overDaily: z.boolean().default(false),
   withoutPublishing: z.boolean().default(false),
 };
+/** What it may spend on clips, pictures and music besides. */
+const mediaUsd = z.number().min(0).max(1000).optional();
+const mediaPeople = z.array(z.object({ floor: z.string().max(60), agent: z.string().max(60) })).max(200);
 
 /** A limit of a floor. Null: only those of the building count. */
 const limit = z.number().min(0.5).max(100_000).nullable().optional();
@@ -56,15 +61,15 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("raise"), session: z.string(), usd: spend.usd, overDaily: spend.overDaily, note }),
   z.object({ action: z.literal("wrap-up"), session: z.string() }),
   z.object({ action: z.literal("stop"), session: z.string() }),
-  z.object({ action: z.literal("start"), topic: name, note, ...spend }),
+  z.object({ action: z.literal("start"), topic: name, note, mediaUsd, ...spend }),
   z.object({ action: z.literal("continue"), session: z.string(), wrapUp: z.boolean(), note, usd: spend.usd, overDaily: spend.overDaily }),
-  z.object({ action: z.literal("answer"), build: name, kind: z.enum(["approve", "change", "more"]), note, /** The video or script that should change. */ post: z.string().optional(), script: z.string().optional(), /** The scripts that should be made. */ scripts: z.array(z.string()).max(50).optional(), ...spend }),
+  z.object({ action: z.literal("answer"), build: name, kind: z.enum(["approve", "change", "more"]), note, /** The video or script that should change. */ post: z.string().optional(), script: z.string().optional(), /** The scripts that should be made. */ scripts: z.array(z.string()).max(50).optional(), mediaUsd, ...spend }),
   z.object({ action: z.literal("add-floor"), name: text(40).min(2, "give it a name first"), kind: z.enum(Object.keys(TEAMS) as [TeamKind, ...TeamKind[]]) }),
   z.object({ action: z.literal("change-floor"), floor: name, name: text(40).optional(), houseRules: text(8000).optional(), sessionUsd: limit }),
   z.object({ action: z.literal("close-floor"), floor: name }),
   z.object({ action: z.literal("open-floor"), floor: name }),
   z.object({ action: z.literal("hire"), floor: name, like: z.enum(READY_MADE).optional(), ...describes, ...thinks }),
-  z.object({ action: z.literal("change-agent"), floor: name, agent, ...describes, name: describes.name.optional(), model: thinks.model.optional(), effort: thinks.effort.optional() }),
+  z.object({ action: z.literal("change-agent"), floor: name, agent, ...describes, name: describes.name.optional(), model: thinks.model.optional(), effort: thinks.effort.optional(), media: mediaSchema.optional() }),
   z.object({ action: z.literal("dismiss"), floor: name, agent }),
   z.object({ action: z.literal("limits"), sessionUsd: z.number(), dailyUsd: z.number(), monthlyUsd: z.number() }),
   z.object({ action: z.literal("new-build"), floor: name.optional(), name, goal: text(20_000).min(20, "please say a little more, in a sentence or two"), repository: z.string().optional(), askFirst: z.boolean(), /** The one it was made from. */ idea: z.string().optional() }),
@@ -80,6 +85,12 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("open-build-files"), build: name }),
   z.object({ action: z.literal("preview"), build: name }),
   z.object({ action: z.literal("open-preview"), build: name }),
+  z.object({ action: z.literal("media-key"), key: text(500).min(8, "that is too short for a key").regex(/^[\w.-]+$/, "that is not a key") }),
+  z.object({ action: z.literal("media-limit"), usd: z.number() }),
+  z.object({ action: z.literal("media-connect"), people: mediaPeople }),
+  z.object({ action: z.literal("media-people"), people: mediaPeople }),
+  z.object({ action: z.literal("media-try") }),
+  z.object({ action: z.literal("media-disconnect") }),
   z.object({ action: z.literal("gpu-key"), file: z.string().max(20_000, "that is not the file from Google") }),
   z.object({ action: z.literal("gpu-plan"), plan: z.enum(PLAN_IDS as [PlanId, ...PlanId[]]), units: z.number(), limit: z.number() }),
   z.object({ action: z.literal("gpu-floors"), floors: z.array(name).max(50) }),
@@ -147,7 +158,7 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
 
     case "start": {
       const project = await getReady(o, a.topic, a.withoutPublishing);
-      const { noGpu } = await startSession({ client, paths, project, fetcher: o.colab.fetcher, note: a.note || undefined, resultsToken: resultsToken(project), capUsd: a.usd, ignoreDaily: a.overDaily });
+      const { noGpu } = await startSession({ client, paths, project, fetcher: o.colab.fetcher, note: a.note || undefined, resultsToken: resultsToken(project), capUsd: a.usd, mediaUsd: a.mediaUsd, ignoreDaily: a.overDaily });
       return `Started. It runs in Anthropic's cloud, so you can close this page at any time.${noGpu ? ` It has no graphics cards: ${noGpu}.` : ""}`;
     }
 
@@ -169,7 +180,7 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       const approved = scriptsFor(o, a.build, a.scripts ?? []);
       const about = video?.from ? aboutThe("video", video.title, video.from.name) : script ? aboutThe("script", script.title, script.from.name) : approved.length ? `${approvedText(approved, o.timeZone)}\n\n` : "";
       const note = `${about}${a.note ?? ""}`.trim();
-      await answerBuild({ client, paths, project, kind: a.kind, note: note || undefined, usd: a.usd, resultsToken: resultsToken(project), ignoreDaily: a.overDaily });
+      await answerBuild({ client, paths, project, fetcher: o.colab.fetcher, kind: a.kind, note: note || undefined, usd: a.usd, mediaUsd: a.mediaUsd, resultsToken: resultsToken(project), ignoreDaily: a.overDaily });
       if (video) askedForChanges(paths, video.id);
       if (script) markScripts(paths, [script.id], "changing");
       // A yes to the whole plan is one to the scripts that came with it.
@@ -210,7 +221,7 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
     }
 
     case "change-agent":
-      changeAgent(paths, a.floor, a.agent, { name: a.name, job: a.job, can: a.can, count: a.count, model: a.model, effort: a.effort, skills: a.skills });
+      changeAgent(paths, a.floor, a.agent, { name: a.name, job: a.job, can: a.can, count: a.count, model: a.model, effort: a.effort, skills: a.skills, media: a.media });
       return `Saved. ${LATER}`;
 
     case "dismiss": {
@@ -318,6 +329,30 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
     case "open-preview":
       await o.openPreview(a.build);
       return "Anyone who has the link can open it now.";
+
+    case "media-key":
+      await useMediaKey(o.colab, a.key);
+      return "Google accepts the key.";
+
+    case "media-limit":
+      limitMedia(paths, a.usd);
+      return "Saved.";
+
+    case "media-connect":
+      await connectMedia(o.colab);
+      chooseMediaPeople(paths, a.people);
+      return `Connected. ${LATER}`;
+
+    case "media-people":
+      chooseMediaPeople(paths, a.people);
+      return `Saved. ${LATER}`;
+
+    case "media-try":
+      return o.tryMedia();
+
+    case "media-disconnect":
+      await disconnectMedia(o.colab);
+      return "Disconnected. The key is forgotten here and at Anthropic. You can delete it at Google too.";
 
     case "gpu-key":
       saveKey(paths, a.file);

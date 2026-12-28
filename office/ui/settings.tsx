@@ -1,4 +1,4 @@
-import { Activity, BookMarked, Bot, CalendarClock, Cpu, DollarSign, Download, ExternalLink, HeartPulse, KeyRound, ListChecks, MonitorPlay, Palette, RefreshCw, Wrench } from "lucide-react";
+import { Activity, BookMarked, Bot, CalendarClock, Cpu, DollarSign, Download, ExternalLink, HeartPulse, KeyRound, ListChecks, MonitorPlay, Palette, RefreshCw, Sparkles, Wrench } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import type { Account } from "../../src/accounts.ts";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
@@ -27,6 +27,7 @@ export function Settings() {
       <Menu
         entries={[
           { label: PLACES.rules.label, icon: ListChecks, onChoose: () => go({ at: "rules" }) },
+          { label: PLACES.media.label, hint: state.media ? "Google" : "Off", icon: Sparkles, onChoose: () => go({ at: "media" }) },
           { label: PLACES.gpu.label, hint: state.gpu ? "Connected" : "Off", icon: Cpu, onChoose: () => go({ at: "gpu" }) },
           { label: "YouTube", hint: state.channel.connected ? "Connected" : "Off", icon: MonitorPlay, onChoose: () => go({ at: "channel" }) },
           { label: PLACES.login.label, hint: accounts && `${accounts.filter((a) => a.how).length} of ${accounts.length}`, icon: KeyRound, onChoose: () => go({ at: "accounts" }) },
@@ -238,7 +239,7 @@ export function Accounts() {
             about: what,
             hint: broken.has(id) ? "Does not work" : (how ?? "Connect"),
             lit: broken.has(id) ? "bad" : how ? "good" : undefined,
-            onChoose: () => go(id === "google" ? { at: "gpu" } : { at: "account", of: id }),
+            onChoose: () => go(id === "google" ? { at: "gpu" } : id === "ai-studio" ? { at: "media-service" } : { at: "account", of: id }),
           }))}
         />
       )}

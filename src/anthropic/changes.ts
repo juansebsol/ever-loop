@@ -6,6 +6,7 @@ import { readSkill } from "../skills.ts";
 import { readSkillUploads, readState, type SkillUploads } from "../state.ts";
 import { attachmentOf, contentHash } from "./attachment.ts";
 import { EFFORT_NOTES, modelTitle } from "./pricing.ts";
+import { MEDIA_HEADING } from "./prompt.ts";
 import { renderAgentPrompt, skillRefs } from "./provision.ts";
 import { agentIdIn, agentIds, agentName, buildAgentParams, displayName, jobWord, MANAGER, member, roleOf, skillsOf, type Role } from "./resources.ts";
 
@@ -55,11 +56,13 @@ export async function changesSince(client: Anthropic, paths: Paths, project: Loa
     const changed = (part: Part) => old[part] !== now[part];
     const rest = new Set([...old.body.keys(), ...now.body.keys()].filter((title) => old.body.get(title) !== now.body.get(title)));
 
+    const media = id !== MANAGER && rest.has(MEDIA_HEADING);
     const list = [
       ...skills(paths, uploads, was.skills, skillsOf(c, id), new Map([...refs].map(([x, ref]) => [x, ref.version ?? null]))),
       ...model(was.model, is.model as { id: string; effort?: unknown }),
       ...(id === MANAGER ? [] : count(s.agent.system, agentName(c, id), member(c, id).count)),
       ...can,
+      ...(media ? [!now.body.has(MEDIA_HEADING) ? "no AI clips, pictures or music any more" : old.body.has(MEDIA_HEADING) ? "another choice for AI clips, pictures and music" : "may make AI clips, pictures and music now"] : []),
       ...(changed("job") || (role === null && rest.has("Your job")) ? ["a new job description"] : []),
     ];
     if (list.length) people.push({ who, what: list.join("; ") });
@@ -70,7 +73,7 @@ export async function changesSince(client: Anthropic, paths: Paths, project: Loa
     gpu.was ||= was.mcp_servers.length > 0;
     gpu.is ||= (is.mcp_servers ?? []).length > 0;
     // The manager reads who is on the team, and the others begin with what the work is about. That is told already.
-    const told = [id === MANAGER ? "Your team" : "", "The job", "The topic", "Your job", "What the team works on", ...(can.length || files ? ["The sandbox", "How to work"] : [])];
+    const told = [id === MANAGER ? "Your team" : "", "The job", "The topic", "Your job", "What the team works on", MEDIA_HEADING, ...(can.length || files ? ["The sandbox", "How to work"] : [])];
     whole.rest ||= [...rest].some((title) => !told.includes(title));
   }
   for (const id of before.keys()) if (!agentIds(c).includes(id)) people.push({ who: nameOf(id), what: "no longer on the team, but still in this session" });

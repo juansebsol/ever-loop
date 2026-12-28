@@ -5,7 +5,9 @@ import type { Action } from "../server/actions.ts";
 import type { FloorInfo, OfficeState, SessionInfo } from "../server/types.ts";
 import type { BoardId, DesignId, StyleId } from "../world/designs.ts";
 import type { Stage } from "../world/stage.ts";
+import type { MediaKind } from "../../src/media/offers.ts";
 import type { ChannelPart } from "./Channel.tsx";
+import type { MediaPart } from "./Media.tsx";
 import type { PostTab } from "./Posts.tsx";
 import type { ScriptTab } from "./Scripts.tsx";
 
@@ -37,7 +39,7 @@ export type View =
   | { at: "team" | "house-rules" | "floor-limit" | "close-floor" | "models" }
   /** `team`: the one that is chosen already. */
   | { at: "add-floor"; team?: TeamKind }
-  | { at: "settings" | "spending" | "automatic" | "rules" | "gpu" | "accounts" | "tools" | "instructions" }
+  | { at: "settings" | "spending" | "automatic" | "rules" | "media" | "gpu" | "accounts" | "tools" | "instructions" }
   | { at: "limit"; of: LimitOf }
   /** `as`: with a job that is written already. */
   | { at: "hire"; as?: "social" | "script" }
@@ -56,6 +58,9 @@ export type View =
   | { at: "voices" }
   | { at: "chat" | "call"; name: string }
   | { at: "agent"; agent: string }
+  /** What an agent makes clips, pictures and music with. */
+  | { at: "agent-media"; agent: string; kind?: MediaKind }
+  | { at: "media-service"; part?: MediaPart }
   | { at: "start-on"; topic: string }
   | { at: "continue-one"; session: string }
   | { at: "notes" | "experiments" | "direction" | "schedule-on"; topic: string }

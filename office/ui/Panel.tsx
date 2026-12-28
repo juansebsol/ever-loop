@@ -1,10 +1,12 @@
 import {
   CalendarClock, CalendarCheck, CirclePause, CirclePlay, ClipboardCheck, Compass, FileText, FlaskConical, History, Lightbulb, MapPin, MessageCircle,
-  Phone as Handset, NotebookText, Monitor, MonitorPlay, OctagonX, PackageCheck, Plus, ScrollText, Signpost, SquarePen, TrendingUp, TriangleAlert,
+  Phone as Handset, NotebookText, Monitor, MonitorPlay, OctagonX, PackageCheck, Plus, ScrollText, Signpost, Sparkles, SquarePen, TrendingUp, TriangleAlert,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
 import type { Change } from "../../src/anthropic/changes.ts";
+import { makesMedia } from "../../src/desk/writer.ts";
+import { KIND_TEXT, SERVICE_TEXT } from "../../src/media/offers.ts";
 import type { FeedItem, Role } from "../server/types.ts";
 import { isIdle } from "../world/apps.ts";
 import { calledOn, fromTo } from "../world/look.ts";
@@ -23,6 +25,7 @@ import { Gpu } from "./Gpu.tsx";
 import { Ideas } from "./Ideas.tsx";
 import { Idle } from "./Launcher.tsx";
 import { useLine } from "./line.ts";
+import { AgentMedia, Media, MEDIA_PARTS, mediaHint, MediaService } from "./Media.tsx";
 import { Phone, useRing } from "./Phone.tsx";
 import { Picture } from "./Picture.tsx";
 import { ChangePost, LeavePost, Posts, PostView } from "./Posts.tsx";
@@ -63,6 +66,7 @@ const TITLES: Partial<Record<View["at"], string>> = {
   automatic: MENUS.automatic,
   "schedule-on": PLACES["schedule --apply"].label,
   rules: PLACES.rules.label,
+  media: PLACES.media.label,
   gpu: PLACES.gpu.label,
   accounts: PLACES.login.label,
   appearance: APPEARANCE,
@@ -115,6 +119,10 @@ export function titleOf(view: View, { state, floor }: OfficeTools): string {
       return POST[view.how];
     case "channel":
       return view.part ? CHANNEL_PARTS[view.part] : "YouTube";
+    case "agent-media":
+      return view.kind ? KIND_TEXT[view.kind].title : PLACES.media.label;
+    case "media-service":
+      return view.part ? MEDIA_PARTS[view.part] : SERVICE_TEXT.google.title;
     case "start-on":
       return view.topic === state.topic?.name ? PLACES.run.label : view.topic === "exploration" ? PLACES.explore.label : nameOf(view.topic);
     case "rules-of":
@@ -290,6 +298,8 @@ export function Panel({ view }: { view: View }) {
       return floor ? <FloorTeam floor={floor} /> : nowhere;
     case "agent":
       return floor ? <AgentSettings floor={floor} agent={view.agent} /> : nowhere;
+    case "agent-media":
+      return floor ? <AgentMedia floor={floor} agent={view.agent} kind={view.kind} /> : nowhere;
     case "hire":
       return floor ? <HireAgent floor={floor} as={view.as} /> : nowhere;
     case "house-rules":
@@ -316,6 +326,10 @@ export function Panel({ view }: { view: View }) {
       return <Accounts />;
     case "account":
       return view.of === "elevenlabs" ? <ElevenLabsAccount /> : <AccountPage of={view.of} />;
+    case "media":
+      return <Media />;
+    case "media-service":
+      return <MediaService part={view.part} />;
     case "gpu":
       return <Gpu />;
     case "rules":
@@ -400,7 +414,19 @@ function PersonView({ name }: { name: string }) {
         </button>
       )}
       {settings && !stage.replay && (
-        <Menu entries={[{ label: thinks(settings), icon: SquarePen, about: `${priceOf(settings.model)}, for a million tokens. Change the model, the job or what it may do.`, onChoose: () => go({ at: "agent", agent: settings.agent }) }]} />
+        <Menu
+          entries={[
+            { label: thinks(settings), icon: SquarePen, about: `${priceOf(settings.model)}, for a million tokens. Change the model, the job or what it may do.`, onChoose: () => go({ at: "agent", agent: settings.agent }) },
+            settings.media !== null &&
+              (state.media || makesMedia({ name: settings.name, can: settings.can, like: undefined })) && {
+                label: PLACES.media.label,
+                icon: Sparkles,
+                hint: mediaHint(settings, state.media),
+                about: state.media ? "Clips, pictures and music" : "Connect a service first, such as Google",
+                onChoose: () => go({ at: "agent-media", agent: settings.agent }),
+              },
+          ]}
+        />
       )}
       {session?.running && !stage.replay && (
         <button type="button" className="wide" onClick={compose}>

@@ -3,7 +3,9 @@ import { join } from "node:path";
 import { parse, stringify } from "yaml";
 import { z } from "zod";
 import { AGENT_COLORS, agentsSchema, houseRules, managerSchema, RESERVED_IDS, WORK, type AgentSettings, type Work } from "./config/schema.ts";
-import { SCRIPT_WRITER } from "./desk/writer.ts";
+import { makesMedia, SCRIPT_WRITER } from "./desk/writer.ts";
+import { servicesOn } from "./media/connection.ts";
+import { USUAL } from "./media/offers.ts";
 import type { Paths } from "./paths.ts";
 import { requireSkill } from "./skills.ts";
 
@@ -94,7 +96,7 @@ export const TEAMS = {
   },
   production: {
     title: "Production",
-    about: "Writes, makes and edits videos, for now with animation and free footage",
+    about: "Writes, makes and edits videos, with AI clips if you connect Google",
     team: {
       work: "anything",
       manager: { name: "Studio Manager", ...manager },
@@ -259,8 +261,10 @@ function nameTaken(p: Paths, name: string, except?: string): void {
 export function addFloor(p: Paths, name: string, kind: TeamKind): Floor {
   nameTaken(p, name);
   const all = allFloors(p);
-  const { team } = TEAMS[kind];
-  return write(p, { id: idFor(name, [...all.map((f) => f.id), ...Object.keys(STARTERS), ...COMMAND_WORDS], "floor"), name: name.trim(), order: Math.max(0, ...all.map((f) => f.order)) + 1, budget: {}, ...(structuredClone(team) as Team) });
+  const team = structuredClone(TEAMS[kind].team) as Team;
+  // Costs nothing by itself: every job gets an amount of its own.
+  if (servicesOn(p).length) for (const a of Object.values(team.agents)) if (makesMedia(a)) a.media = { ...USUAL };
+  return write(p, { id: idFor(name, [...all.map((f) => f.id), ...Object.keys(STARTERS), ...COMMAND_WORDS], "floor"), name: name.trim(), order: Math.max(0, ...all.map((f) => f.order)) + 1, budget: {}, ...team });
 }
 
 export interface FloorChanges {
@@ -302,7 +306,7 @@ export function openFloor(p: Paths, id: string): Floor {
   return write(p, { ...f, order: Math.max(0, ...listFloors(p).map((x) => x.order)) + 1 });
 }
 
-export type AgentChanges = Partial<Pick<AgentSettings, "name" | "job" | "can" | "count" | "model" | "effort" | "skills">>;
+export type AgentChanges = Partial<Pick<AgentSettings, "name" | "job" | "can" | "count" | "model" | "effort" | "skills" | "media">>;
 
 /** Those it had already may stay, even if one cannot be used any more. */
 function chosenSkills(p: Paths, wanted: string[], had: string[] = []): string[] | undefined {
@@ -314,7 +318,7 @@ function chosenSkills(p: Paths, wanted: string[], had: string[] = []): string[] 
 export function changeAgent(p: Paths, floorId: string, id: string, c: AgentChanges): Floor {
   const f = readFloor(p, floorId);
   if (id === "manager") {
-    if (c.name !== undefined || c.job !== undefined || c.can !== undefined || c.count !== undefined) throw new FloorError("only the model, the thinking level and the skills of a manager can be changed. What it must do is in its rules");
+    if (c.name !== undefined || c.job !== undefined || c.can !== undefined || c.count !== undefined || c.media !== undefined) throw new FloorError("only the model, the thinking level and the skills of a manager can be changed. What it must do is in its rules");
     f.manager = { ...f.manager, model: c.model ?? f.manager.model, effort: c.effort ?? f.manager.effort, skills: c.skills ? chosenSkills(p, c.skills, f.manager.skills) : f.manager.skills };
     return write(p, f);
   }
@@ -323,6 +327,7 @@ export function changeAgent(p: Paths, floorId: string, id: string, c: AgentChang
   const next = { ...before, ...Object.fromEntries(Object.entries(c).filter(([, v]) => v !== undefined)) };
   if (next.like) delete next.can; // its tools come with its role
   if (!next.job) delete next.job;
+  if (!next.media || !Object.values(next.media).some(Boolean)) delete next.media; // so that somebody without it stays as they were
   if (c.skills) next.skills = chosenSkills(p, c.skills, before.skills);
   f.agents[id] = next;
   return write(p, f);

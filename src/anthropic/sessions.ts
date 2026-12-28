@@ -13,13 +13,17 @@ import { CONTINUE_WITHIN_DAYS, CONTINUED_KEY, formatContinued, isActive, listLab
 import { RemoteMemoryBackend } from "../memory/backend.ts";
 import { readConnection } from "../colab/connection.ts";
 import { gpuForSession, gpuProblem } from "../colab/machines.ts";
+import { GoogleError } from "../google.ts";
+import { readMedia } from "../media/connection.ts";
+import { checkKey } from "../media/google.ts";
+import { ALLOWANCE_PATH, giveMedia, MEDIA_SAYS, mediaForSession, mediaProblem, newAllowance, readMediaUse, renderAllowance, restOf } from "../media/use.ts";
 import { APPROVAL_PATH, DIRECTION_PATH, renderSessionContext } from "../memory/layout.ts";
 import { approvalOf, approvePlan, readApproval } from "../builds.ts";
 import { directedSince, otherTopics, readDirection } from "../topics.ts";
 import { attachmentOf } from "./attachment.ts";
 import { renderBuildAnswer, renderKickoff, renderWrapUp } from "./prompt.ts";
 import { staleResources } from "./provision.ts";
-import { buildSessionParams, redact, trustedGpu } from "./resources.ts";
+import { buildSessionParams, mediaOffers, redact, trustedGpu } from "./resources.ts";
 import { Seats } from "./seats.ts";
 
 /** A session could not be started; the message is meant for the user. */
@@ -45,6 +49,8 @@ export interface StartOptions {
   capUsd?: number;
   /** Start even if it goes over today's ceiling. */
   ignoreDaily?: boolean;
+  /** What it may spend on clips, pictures and music, besides the cap. Default: nothing. */
+  mediaUsd?: number;
   /** For tests: what answers for Google. */
   fetcher?: typeof fetch;
 }
@@ -135,6 +141,14 @@ export async function startSession(opts: StartOptions): Promise<StartResult> {
     pf = preflight(c, { todayUsd: 0, monthUsd: 0, gpuMonthUsd: 0 }, { paused: state.paused, capUsd });
   }
 
+  const timeZone = c.schedule.timezone;
+  const offers = mediaOffers(c);
+  const mediaUsd = opts.mediaUsd ?? 0;
+  if (mediaUsd) await checkMedia({ client, paths, sessions, timeZone, usd: mediaUsd, able: offers.length > 0, fetcher: opts.fetcher });
+  // While the team plans, it has no money for them. It can get some in the same session, and only a new one could get the key.
+  const planning = approvalOf(project) === "needed";
+  const wantsMedia = offers.length > 0 && (mediaUsd > 0 || planning);
+
   const notes = [
     opts.note,
     c.results_repository && !opts.resultsToken
@@ -143,10 +157,12 @@ export async function startSession(opts: StartOptions): Promise<StartResult> {
   ].filter(Boolean);
   const kickoff = renderKickoff(paths.prompts, c, { trigger: "manual", extra: notes.join("\n\n") || undefined, capUsd, otherTopics: otherTopics(paths, c.name), approval: approvalOf(project) });
   const attached = attachmentOf(paths, project);
-  const timeZone = c.schedule.timezone;
   const gpu = c.compute.colab && client && pf.allowed && !opts.dryRun ? await gpuForSession({ client, paths, sessions, timeZone, fetcher: opts.fetcher }) : null;
   const noGpu = gpu ? gpu.problem : c.compute.colab ? gpuProblem(paths, timeZone) : null;
+  const known = wantsMedia ? readMedia(paths) : null;
+  const media = !known ? undefined : client && pf.allowed && !opts.dryRun ? await mediaForSession({ client, paths, fetcher: opts.fetcher }) : { vaultId: known.vault_id!, toolId: known.tool?.file_id ?? "<program for AI clips, after the start>" };
   const request = buildSessionParams(c, {
+    media,
     gpuVaultId: gpu ? (gpu.vaultId ?? undefined) : c.compute.colab && !noGpu ? readConnection(paths).vault_id : undefined,
     agentId: state.agent_id ?? "<agent id, after provision>",
     agentVersion: state.agent_version,
@@ -177,13 +193,32 @@ export async function startSession(opts: StartOptions): Promise<StartResult> {
       maxExperiments: c.mode === "build" ? null : c.limits.max_experiments_per_session,
       maxMinutes: c.limits.max_session_minutes,
       gpu: gpu ? gpu.says : trustedGpu(c),
+      media: offers.length ? (mediaUsd ? MEDIA_SAYS.some(mediaUsd) : planning ? MEDIA_SAYS.planning : MEDIA_SAYS.none) : undefined,
       generatedAt: new Date().toISOString(),
       trigger: "manual",
     }),
   );
 
+  const allowance = newAllowance(mediaUsd);
+  if (offers.length) await memory.write(ALLOWANCE_PATH, renderAllowance(allowance, offers));
+
   const session = await client.beta.sessions.create(request);
+  if (media) giveMedia(paths, session.id, c.name, allowance);
   return { sessionId: session.id, request: redact(request), preflight: pf, spendKnown, capUsd, noGpu };
+}
+
+/** Whether a session can have this much for clips, pictures and music. Reads what the others have used first. */
+async function checkMedia(o: { client: Anthropic | null; paths: Paths; sessions: SessionSpend[]; timeZone: string; usd: number; able: boolean; except?: string; fetcher?: typeof fetch }): Promise<void> {
+  if (!o.able) throw new StartError("nobody on this team makes AI clips, pictures or music. Connect a service and choose who uses it first (run: everloop media)");
+  if (o.client) await readMediaUse({ ...o, client: o.client });
+  const problem = mediaProblem(o.paths, o.sessions, o.timeZone, o.usd, o.except);
+  if (problem) throw new StartError(problem);
+  if (!o.client) return;
+  try {
+    await checkKey(o, readMedia(o.paths).google!.key); // free, and better now than when the team needs it
+  } catch (e) {
+    if (e instanceof GoogleError && e.problem !== "unreachable") throw new StartError(`${e.message}. Look at the page about AI media (run: everloop media), or start without money for it`);
+  }
 }
 
 /** What finishing a stopped session may cost unless the owner says otherwise. */
@@ -203,6 +238,8 @@ export interface ContinueOptions {
   /** The whole message to the manager, instead of the usual one with the note. */
   message?: string;
   ignoreDaily?: boolean;
+  /** A new amount for clips, pictures and music, 0 for none. Default: what is left of the last one. */
+  mediaUsd?: number;
   /** For tests: what answers for Google. */
   fetcher?: typeof fetch;
 }
@@ -234,6 +271,8 @@ export async function continueSession(opts: ContinueOptions): Promise<{ sessionI
   const pf = checkMoney(paths, project, sessions, { paused: readState(paths, c.name).paused, capUsd: addUsd, ignoreDaily: opts.ignoreDaily });
   if (!pf.allowed) throw new PreflightError(pf);
 
+  const media = await mediaToGoOn(opts, s, sessions);
+
   const earlierEvents = new Set<string>();
   for await (const e of client.beta.sessions.events.list(s.id)) earlierEvents.add(e.id);
   const capUsd = Math.round((s.listCostUsd + addUsd) * 100) / 100;
@@ -247,8 +286,27 @@ export async function continueSession(opts: ContinueOptions): Promise<{ sessionI
     ? renderWrapUp(paths.prompts, c, { leftUsd: addUsd, note: opts.note })
     : opts.message ?? `The session may spend up to $${addUsd.toFixed(2)} more. Continue where you stopped.${opts.note ? ` ${opts.note}` : ""}`;
   const redirected = !opts.wrapUp && directedSince(project.dir, s.continued.at(-1)?.at ?? s.createdAt);
-  await messageSession(client, s.id, [text, redirected && "The owner gave a new direction after you began. Read `direction.md` in memory again before you go on.", gpu && `GPU: ${gpu.says}.`].filter(Boolean).join("\n\n"));
+  await messageSession(client, s.id, [text, redirected && "The owner gave a new direction after you began. Read `direction.md` in memory again before you go on.", gpu && `GPU: ${gpu.says}.`, media && `AI clips, pictures and music: ${media}.`].filter(Boolean).join("\n\n"));
   return { sessionId: s.id, spentUsd: s.listCostUsd, capUsd, earlierEvents };
+}
+
+/** Give a session that goes on its money for clips, pictures and music. Returns what the team is told. */
+async function mediaToGoOn({ client, paths, project, mediaUsd, wrapUp, fetcher }: ContinueOptions, s: SessionSpend, sessions: SessionSpend[]): Promise<string | null> {
+  const c = project.config;
+  const timeZone = c.schedule.timezone;
+  if (!s.media) {
+    if (mediaUsd) throw new StartError("this session was started without money for AI clips, pictures and music, and cannot get any later. Start a new one");
+    return null;
+  }
+  const offers = mediaOffers(c);
+  if (mediaUsd) await checkMedia({ client, paths, sessions, timeZone, usd: mediaUsd, able: offers.length > 0, except: s.id, fetcher });
+  else await readMediaUse({ client, paths, sessions });
+  const usd = wrapUp || !offers.length ? 0 : (mediaUsd ?? restOf(paths, sessions, timeZone, s.id));
+  const allowance = newAllowance(usd);
+  await new RemoteMemoryBackend(client, readState(paths, c.name).memory_store_id!).write(ALLOWANCE_PATH, renderAllowance(allowance, offers));
+  giveMedia(paths, s.id, c.name, allowance);
+  if (wrapUp) return null;
+  return usd ? MEDIA_SAYS.some(usd) : mediaUsd === undefined && approvalOf(project) === "needed" ? MEDIA_SAYS.planning : MEDIA_SAYS.none;
 }
 
 export type BuildAnswer = "approve" | "change" | "more";
@@ -258,27 +316,31 @@ export type BuildAnswer = "approve" | "change" | "more";
  * while it can be continued, because that team still knows everything it did.
  * Otherwise a new session starts from memory and the repository.
  */
-export async function answerBuild(opts: { client: Anthropic; paths: Paths; project: LoadedProject; kind: BuildAnswer; note?: string; usd: number; resultsToken?: string; ignoreDaily?: boolean }): Promise<{ sessionId: string; continued: boolean; earlierEvents?: Set<string> }> {
-  const { client, paths, project, kind, note, usd, ignoreDaily } = opts;
+export async function answerBuild(opts: { client: Anthropic; paths: Paths; project: LoadedProject; kind: BuildAnswer; note?: string; usd: number; mediaUsd?: number; resultsToken?: string; ignoreDaily?: boolean; fetcher?: typeof fetch }): Promise<{ sessionId: string; continued: boolean; earlierEvents?: Set<string> }> {
+  const { client, paths, project, kind, note, usd, mediaUsd, ignoreDaily, fetcher } = opts;
   const { name } = project.config;
   const store = readState(paths, name).memory_store_id;
   if (kind === "approve" && approvalOf(project) === "left") throw new StartError("you left this plan to the team, so there is nothing to approve");
   if (kind === "approve" && !store) throw new StartError("there is no plan to approve yet");
   if (staleResources(paths, project).includes("files")) throw new StartError(`the files for the team changed (run: everloop provision ${name}, it is free)`);
-  const last = (await listLabSessions(client, paths)).find((s) => s.topic === name);
+  const sessions = await listLabSessions(client, paths);
+  const last = sessions.find((s) => s.topic === name);
   if (last && isActive(last)) throw new StartError("the team is still working on it. Wait until it stops, or send it a message");
+  // Before the yes is written down, and once more when the team goes on.
+  if (mediaUsd) await checkMedia({ client, paths, sessions, timeZone: project.config.schedule.timezone, usd: mediaUsd, able: mediaOffers(project.config).length > 0, except: last?.id, fetcher });
   if (kind === "approve") await approvePlan(project.dir, new RemoteMemoryBackend(client, store!), note);
   // A session keeps the files and instructions it was created with, so newer ones need a new session.
   const state = readState(paths, name);
   const uploaded = attachmentOf(paths, project) ? state.harness?.uploaded_at : undefined;
-  const current = last && !(uploaded && uploaded > last.createdAt) && (last.agentVersion ?? state.agent_version) === state.agent_version;
+  // The key for clips, pictures and music is one of these things.
+  const current = last && !(mediaUsd && !last.media) && !(uploaded && uploaded > last.createdAt) && (last.agentVersion ?? state.agent_version) === state.agent_version;
   if (last && current && canContinue(last)) {
     const message = renderBuildAnswer(kind, { usd, approval: approvalOf(project), note, work: project.config.work });
-    const r = await continueSession({ client, paths, project, sessionId: last.id, addUsd: usd, message, ignoreDaily });
+    const r = await continueSession({ client, paths, project, sessionId: last.id, addUsd: usd, mediaUsd, message, ignoreDaily, fetcher });
     return { sessionId: r.sessionId, continued: true, earlierEvents: r.earlierEvents };
   }
   const said = note && kind === "change" ? `I want changes: ${note}` : note;
-  const r = await startSession({ client, paths, project, note: said, capUsd: usd, resultsToken: opts.resultsToken, ignoreDaily });
+  const r = await startSession({ client, paths, project, note: said, capUsd: usd, mediaUsd, resultsToken: opts.resultsToken, ignoreDaily, fetcher });
   return { sessionId: r.sessionId!, continued: false };
 }
 

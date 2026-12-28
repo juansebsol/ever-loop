@@ -2,9 +2,10 @@ import { createHash } from "node:crypto";
 import type Anthropic from "@anthropic-ai/sdk";
 import { AGENT_TOOLS, READY_MADE, type Ability, type AgentSettings, type ProjectConfig, type ReadyMade } from "../config/schema.ts";
 import type { ProjectState } from "../state.ts";
-import { GPU_KEY } from "../budget/ledger.ts";
+import { GPU_KEY, MEDIA_KEY } from "../budget/ledger.ts";
 import { usdToCents } from "../budget/policy.ts";
 import { COLAB_MCP } from "../colab/google.ts";
+import { offerOf, SERVICE_TEXT, type MediaChoice, type OfferId } from "../media/offers.ts";
 
 /**
  * Pure functions that translate a topic's configuration into Managed Agents
@@ -22,6 +23,8 @@ type DeploymentCreate = Anthropic.Beta.Deployments.DeploymentCreateParams;
 export function attachmentMount(c: ProjectConfig): string {
   return c.mode === "build" ? "/files.tar.gz" : "/harness.tar.gz";
 }
+/** Below `/mnt/session/uploads` as well. */
+export const MEDIA_MOUNT = "/media.py";
 export const RESULTS_MOUNT = "/workspace/results";
 
 export const METADATA_KEYS = { topic: "everloop_topic", role: "everloop_role", managedBy: "managed_by" } as const;
@@ -100,6 +103,20 @@ export function colabTools(c: ProjectConfig, id: string): string[] {
 }
 const COLAB_ALL = ["create_runtime", "get_runtime", "execute_code", "delete_runtime"];
 
+/**
+ * What somebody makes clips, pictures and music with, as far as a service for it is
+ * connected. Null: they work without one.
+ */
+export function mediaOf(c: ProjectConfig, id: string): MediaChoice | null {
+  const a = id === MANAGER ? null : member(c, id);
+  if (!a?.media || !runsPrograms(a)) return null;
+  const on = Object.entries(a.media).filter(([, offer]) => offer && c.media_services.includes(offerOf(offer).service));
+  return on.length ? (Object.fromEntries(on) as MediaChoice) : null;
+}
+
+/** Everything the team uses for that. */
+export const mediaOffers = (c: ProjectConfig): OfferId[] => teamIds(c).flatMap((id) => Object.values(mediaOf(c, id) ?? {}));
+
 /** The skills of somebody, by their ids. */
 export function skillsOf(c: ProjectConfig, id: string): string[] {
   return (id === MANAGER ? c.team.manager.skills : member(c, id).skills) ?? [];
@@ -176,8 +193,8 @@ export function buildEnvironmentParams(c: ProjectConfig): EnvironmentCreate {
           ? { type: "unrestricted" }
           : {
               type: "limited",
-              // Files go directly between the sandbox and a GPU machine.
-              allowed_hosts: c.compute.colab ? [...env.allowed_hosts, ...COLAB_HOSTS] : env.allowed_hosts,
+              // Files go directly between the sandbox and a GPU machine, and from the services for media.
+              allowed_hosts: [...env.allowed_hosts, ...(c.compute.colab ? COLAB_HOSTS : []), ...(mediaOffers(c).length ? c.media_services.flatMap((s) => SERVICE_TEXT[s].hosts) : [])],
               allow_package_managers: env.allow_package_managers,
               allow_mcp_servers: c.compute.colab,
             },
@@ -303,6 +320,13 @@ function buildTeam(c: ProjectConfig, team: ProjectState["team"]): NonNullable<Ag
   };
 }
 
+/** What a session needs to make clips, pictures and music. */
+export interface SessionMedia {
+  vaultId: string;
+  /** `tools/media.py`, as a file in the owner's account. */
+  toolId: string;
+}
+
 export interface SessionInputs {
   agentId: string;
   agentVersion?: number;
@@ -313,6 +337,8 @@ export interface SessionInputs {
   resultsToken?: string;
   /** Where the owner's sign-in to Google is, if the team may use its GPUs in this session. */
   gpuVaultId?: string;
+  /** For clips, pictures and music: where the owner's key is, and the program that uses it. */
+  media?: SessionMedia;
   /** Overrides budget.session_usd for one session. */
   capUsd?: number;
   kickoff: string;
@@ -320,7 +346,7 @@ export interface SessionInputs {
   trigger: "manual" | "scheduled";
 }
 
-export function buildResources(c: ProjectConfig, s: Pick<SessionInputs, "memoryStoreId" | "attachmentId" | "resultsToken">): NonNullable<SessionCreate["resources"]> {
+export function buildResources(c: ProjectConfig, s: Pick<SessionInputs, "memoryStoreId" | "attachmentId" | "resultsToken" | "media">): NonNullable<SessionCreate["resources"]> {
   const resources: NonNullable<SessionCreate["resources"]> = [
     {
       type: "memory_store",
@@ -334,6 +360,7 @@ export function buildResources(c: ProjectConfig, s: Pick<SessionInputs, "memoryS
   if (s.attachmentId) {
     resources.push({ type: "file", file_id: s.attachmentId, mount_path: attachmentMount(c) });
   }
+  if (s.media) resources.push({ type: "file", file_id: s.media.toolId, mount_path: MEDIA_MOUNT });
   if (c.results_repository && s.resultsToken) {
     resources.push({
       type: "github_repository",
@@ -347,6 +374,7 @@ export function buildResources(c: ProjectConfig, s: Pick<SessionInputs, "memoryS
 }
 
 export function buildSessionParams(c: ProjectConfig, s: SessionInputs): SessionCreate {
+  const vaults = [s.gpuVaultId, s.media?.vaultId].filter((id) => id !== undefined);
   return {
     agent: s.agentVersion ? { type: "agent", id: s.agentId, version: s.agentVersion } : s.agentId,
     environment_id: s.environmentId,
@@ -354,13 +382,13 @@ export function buildSessionParams(c: ProjectConfig, s: SessionInputs): SessionC
     budget: { type: "limit", max_list_cost: { amount: usdToCents(s.capUsd ?? c.budget.session_usd), currency: "USD" } },
     ...(c.agent.async_tools ? { async_tools: { type: "enabled" as const } } : {}),
     resources: buildResources(c, s),
-    ...(s.gpuVaultId ? { vault_ids: [s.gpuVaultId] } : {}),
-    metadata: { [METADATA_KEYS.topic]: c.name, trigger: s.trigger, [METADATA_KEYS.managedBy]: "everloop", ...(s.gpuVaultId ? { [GPU_KEY]: "colab" } : {}) },
+    ...(vaults.length ? { vault_ids: vaults } : {}),
+    metadata: { [METADATA_KEYS.topic]: c.name, trigger: s.trigger, [METADATA_KEYS.managedBy]: "everloop", ...(s.gpuVaultId ? { [GPU_KEY]: "colab" } : {}), ...(s.media ? { [MEDIA_KEY]: "on" } : {}) },
     initial_events: [{ type: "user.message", content: [{ type: "text", text: s.kickoff }] }],
   };
 }
 
-export function buildDeploymentParams(c: ProjectConfig, s: Omit<SessionInputs, "title" | "trigger" | "capUsd" | "gpuVaultId">): DeploymentCreate {
+export function buildDeploymentParams(c: ProjectConfig, s: Omit<SessionInputs, "title" | "trigger" | "capUsd" | "gpuVaultId" | "media">): DeploymentCreate {
   return {
     name: `${resourceName(c)}-schedule`,
     description: `Scheduled research sessions for ${c.name}. Each run is capped at $${c.budget.session_usd}.`,
