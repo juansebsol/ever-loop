@@ -1,0 +1,52 @@
+# A floor of the building: its team, and how much it may spend. You can change
+# it in the office, in the live screen or here. The office rewrites this file.
+name: Media Studio
+order: 3
+work: anything
+budget: {}
+manager:
+  name: Studio Manager
+  model: claude-opus-5-6
+  effort: high
+agents:
+  script-writer:
+    name: Script Writer
+    job: "Turns an idea into a script that keeps people watching: the opening line,
+      what is said, and a list of shots with their length and what is seen.
+      Decides first whom it is for and what they get out of it. Writes the way
+      people talk, never invents facts, and names the source of every claim."
+    can:
+      - web
+      - files
+    count: 1
+    model: claude-opus-5-6
+    effort: medium
+    color: pink
+  generative-artist:
+    name: Generative Artist
+    job: "Makes what is seen and heard: clips, pictures, voices and music, shot by
+      shot and in one style. Without an AI service for clips, animates with code
+      and uses footage and music that may be used commercially, and says so.
+      Never copies the face or voice of a real person. Checks single frames of
+      every shot and notes where everything comes from."
+    can:
+      - web
+      - files
+      - programs
+    count: 1
+    model: claude-opus-5-6
+    effort: high
+    color: teal
+  video-editor:
+    name: Video Editor
+    job: Cuts the shots into one finished video, with captions, voice, music and a
+      thumbnail. Checks that picture and sound are equally long, that no text is
+      cut off, and that the first seconds give a reason to stay. Sends weak
+      shots back, and says what it could only check on single frames.
+    can:
+      - files
+      - programs
+    count: 1
+    model: claude-sonnet-5-6
+    effort: high
+    color: indigo
