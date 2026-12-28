@@ -26,7 +26,7 @@ import { moneyLastsMs } from "../../src/cli/live/view.ts";
 import { capture } from "../../src/cli/ui.ts";
 import { floorIdOf, listProjects, listTopics, loadProject, type LoadedProject } from "../../src/config/load.ts";
 import type { ProjectConfig } from "../../src/config/schema.ts";
-import { writesScripts } from "../../src/desk/writer.ts";
+import { makesVideos, writesScripts } from "../../src/desk/writer.ts";
 import { allFloors, managerName, type Floor } from "../../src/floors.ts";
 import { RemoteMemoryBackend } from "../../src/memory/backend.ts";
 import { PLAN_PATH } from "../../src/memory/layout.ts";
@@ -509,8 +509,11 @@ export class Office {
   #status(): { status: BuildingStatus; info: BuildingInfo } {
     if (this.#building && Date.now() - this.#building.at < SESSION_EVERY_MS) return this.#building;
     const status = buildingStatus(this.paths, this.sessions);
+    const floors = status.floors.map((f) => this.#floorInfo(f));
+    // A connected channel without a team for it is for the owner's own videos. They must be found somewhere.
+    if (this.#channel.connected && !floors.some((f) => f.videos && !f.closed)) for (const f of floors) f.videos = f.work !== "research";
     const info: BuildingInfo = {
-      floors: status.floors.map((f) => this.#floorInfo(f)),
+      floors,
       sessionUsd: status.limits.sessionUsd,
       todayUsd: status.todayUsd,
       dailyUsd: status.limits.dailyUsd,
@@ -531,7 +534,9 @@ export class Office {
       { agent: MANAGER, role: MANAGER, color: null, ...floor.manager, name: "Manager", job: null, can: [], count: 1, skills: floor.manager.skills ?? [] },
       ...Object.entries(floor.agents).map(([id, a]) => ({ ...kindOf(floor, id), name: a.name, job: a.job ?? null, can: a.can ?? [], count: a.count, model: a.model, effort: a.effort, skills: a.skills ?? [] })),
     ];
-    const writes = floor.work !== "research" && writesScripts(floor.agents);
+    const research = floor.work === "research";
+    const writes = !research && writesScripts(floor.agents);
+    const hands = !research && handsIn(this.paths, floor.id);
     return {
       id: floor.id,
       name: floor.name,
@@ -544,8 +549,9 @@ export class Office {
       ...spend,
       sessionUsd: floor.budget.session_usd ?? null,
       waiting: projects.filter((name) => isBuild(this.paths, name) && this.planWaits(name)),
-      handsIn: floor.work !== "research" && handsIn(this.paths, floor.id),
+      handsIn: hands,
       writes,
+      videos: hands || (!research && makesVideos(floor.agents)),
       toRead: writes ? toRead(this.paths, floor.id) : [],
       used: projects.length > 0,
     };

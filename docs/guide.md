@@ -373,7 +373,8 @@ Scripts and ideas are kept in `.everloop/`, only on your computer.
 A team can hand in videos for your YouTube channel. You watch each one in the office and decide.
 Nothing goes out before your yes, and no agent ever gets your sign-in.
 
-Connect the channel once, in the office: "Posts" under "All apps". It goes through four steps like
+Connect the channel once, in the office: "Posts" on the floor that makes your videos, or "Settings",
+"YouTube" on any floor. It goes through four steps like
 [GPU time](#gpu-time): get a key from Google, sign in, turn on "YouTube Data API v3" for the key,
 and say how many videos may go out in a day and which floors hand them in. Make a key of its own for
 it: Google wants one for agents (GPU time) and another for the app itself.
@@ -385,8 +386,10 @@ again: the project `ever-loop`, the app `ever-loop-app` and the client `ever-loo
 wants a home page and a [privacy policy](../PRIVACY.md); use EverLoop's, which the step shows. Google may
 warn that the app is not verified: it is the one you just made yourself.
 
-"Posts" then offers to add a social media manager to the floor, who writes the texts and hands in
-the videos. You can also do without: then the manager of the floor does it.
+"Posts" is for floors that make videos: those with a team for it, such as Production, and those you
+chose to hand them in. On the others it shows the way there. If a team does not hand in its videos yet,
+"Let this team hand in videos" changes that. The manager of the floor then does it, or a social media
+manager, whom "Posts" offers to add and who writes the texts too.
 
 1. Give the team a job, such as "Make a Short about our new feature for the channel".
 2. When a video is there, "Posts" shows a number. Open the video and press play. It also plays on

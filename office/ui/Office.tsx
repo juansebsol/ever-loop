@@ -15,7 +15,7 @@ import { readState, readStory, send } from "./api.ts";
 import { clock, day, minutes, Portrait, usd, usdShort } from "./bits.tsx";
 import { jobOn } from "./builds.tsx";
 import { OfficeProvider, useOffice, type OfficeTools, type View } from "./context.ts";
-import { BuildingSide, Elevator, reached, Sign, Storey } from "./floors.tsx";
+import { BuildingSide, Elevator, reached, Sign, Storey, waitsOn } from "./floors.tsx";
 import { putAway } from "./film.ts";
 import { AllApps, AppMenu, plansOf, useLauncher } from "./Launcher.tsx";
 import { Opening } from "./Opening.tsx";
@@ -212,7 +212,9 @@ export function Office() {
 
   const floors = stage.storeys;
   const floor = floors.find((f) => f.id === stage.going) ?? null;
-  const apps = useLauncher(floor, state?.channel.waiting ?? 0, close);
+  // Like scripts, videos wait where a team is there for them.
+  const videos = floor?.videos ? (state?.channel.waiting ?? 0) : 0;
+  const apps = useLauncher(floor, videos, close);
   // Whatever is opened comes instead of it.
   useEffect(() => {
     if (views.length && apps.shown) apps.show(false);
@@ -343,7 +345,7 @@ export function Office() {
               onChoose={(name) => open({ at: "person", name })}
               onFloor={visit}
               onAddFloor={() => open({ at: "add-floor" })}
-              storey={(f) => <Storey floor={f} level={floors.indexOf(f) + 1} />}
+              storey={(f) => <Storey floor={f} level={floors.indexOf(f) + 1} waits={waitsOn(f, state)} />}
               onThing={onThing}
               onComputer={(name) => open({ at: "screen", name })}
               onMessage={(id) => open({ at: "message", id })}
@@ -378,7 +380,7 @@ export function Office() {
                     ))}
                   </ul>
                 )}
-                <Attention waiting={floor ? plansOf(floor) : []} scripts={floor?.toRead.length ?? 0} attention={here ? state.attention : null} dailyUsd={state.building && reached(state.building.todayUsd, state.building.dailyUsd) ? state.building.dailyUsd : null} videos={state.channel.waiting} replay={stage.replay} onVideos={() => open({ at: "posts", tab: "check" })} onScripts={() => open({ at: "scripts", tab: "read" })} onAnswer={(name) => open({ at: "build", name })} onLimit={() => open({ at: "limit", of: "day" })} />
+                <Attention waiting={floor ? plansOf(floor) : []} scripts={floor?.toRead.length ?? 0} attention={here ? state.attention : null} dailyUsd={state.building && reached(state.building.todayUsd, state.building.dailyUsd) ? state.building.dailyUsd : null} videos={videos} replay={stage.replay} onVideos={() => open({ at: "posts", tab: "check" })} onScripts={() => open({ at: "scripts", tab: "read" })} onAnswer={(name) => open({ at: "build", name })} onLimit={() => open({ at: "limit", of: "day" })} />
                 <Team floor={floor} people={here ? stage.people : resting(floor)} chosen={chosen} onChoose={(name) => open({ at: "person", name })} />
                 <AppMenu of={apps} at={views[0]?.at} />
                 {floor && <Money building={state.building} floor={floor} session={session} watched={stage.replay?.session ?? null} onOpen={() => open({ at: "spending" })} />}

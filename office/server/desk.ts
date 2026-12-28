@@ -57,13 +57,13 @@ const AHEAD_DAYS = 62;
 /** What has a date on a floor: videos, scripts and sessions. */
 export function calendarOf(o: Office, floor: string): CalendarItem[] {
   const { paths, timeZone } = o;
-  const { work } = o.floorInfo(floor);
+  const { work, videos: films } = o.floorInfo(floor);
   const items: CalendarItem[] = [];
   const day = (at: string) => localDate(at, timeZone);
 
-  // The owner's own videos belong to no floor, so they are on every one that could have made them.
+  // The owner's own videos belong to no floor, so they are on every one that looks after the channel.
   const posts = o.posts.list();
-  const videos = posts.connected ? posts.posts.filter((p) => p.when && (p.floor === floor || (p.floor === null && work !== "research"))) : [];
+  const videos = posts.connected ? posts.posts.filter((p) => p.when && (p.floor === floor || (p.floor === null && films))) : [];
   for (const p of videos) {
     const [kind, what] = ({ check: ["waits", "To check"], changing: ["planned", "Changing"], sending: ["planned", "Uploading"], planned: ["planned", "Planned"], posted: ["done", "Posted"] } as const)[p.state];
     items.push({ id: p.id, at: p.when!, kind, what, title: p.title || "Without a title", opens: { at: "post", id: p.id } });

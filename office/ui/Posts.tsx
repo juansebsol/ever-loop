@@ -1,6 +1,7 @@
-import { Check, Clapperboard, Clock, ExternalLink, Eye, Infinity as Endless, Maximize, MessageCircle, MonitorPlay, Play, Plus, Sparkles, Type, Undo2, UserPlus, X } from "lucide-react";
+import { Check, Clapperboard, Clock, ExternalLink, Eye, Infinity as Endless, Maximize, MessageCircle, MonitorPlay, Play, Plus, Sparkles, Type, Undo2, UserCheck, UserPlus, X } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { instantOf, localDate, localTime } from "../../src/budget/dates.ts";
+import { isSocial } from "../../src/desk/writer.ts";
 import type { PostInfo, PostsInfo } from "../server/types.ts";
 import { calledOn } from "../world/look.ts";
 import { capital, dayName, nextDays, whenShort, whenText } from "../world/when.ts";
@@ -34,7 +35,8 @@ export function Posts({ tab }: { tab: PostTab }) {
   // What goes out next is on top, and of those that did, the last one.
   const at = (p: PostInfo) => (p.when ? Date.parse(p.when) : 0);
   const shown = of(states).sort((a, b) => Number(a.state === "changing") - Number(b.state === "changing") || (at(a) - at(b)) * (tab === "posted" ? -1 : 1));
-  const helper = floor?.handsIn && !floor.agents.some((a) => !a.role && /social|channel/i.test(a.name));
+  const helper = floor?.handsIn && !floor.agents.some(isSocial);
+  const apart = floor && !floor.handsIn && floor;
   return (
     <>
       <div className="tabs">
@@ -70,10 +72,11 @@ export function Posts({ tab }: { tab: PostTab }) {
           ))}
         </ul>
       ) : (
-        <p>{empty}</p>
+        <p>{apart && tab === "check" ? `Nothing to check. The team of ${apart.name} does not hand in videos yet.` : empty}</p>
       )}
       <Menu
         entries={[
+          apart && { label: "Let this team hand in videos", icon: UserCheck, onChoose: () => go({ at: "channel", part: "floors" }) },
           { label: info.channel ?? "Your channel", about: "YouTube", hint: info.step === "ready" ? "Connected" : "Signed out", lit: info.step === "ready" ? "good" : "bad", icon: MonitorPlay, onChoose: () => go({ at: "channel" }) },
           helper && { label: "Add a social media manager", icon: UserPlus, about: `On ${floor.name}, it writes the texts and hands in the videos.`, onChoose: () => go({ at: "hire", as: "social" }) },
           { label: "Add a video of your own", hint: own.busy ? "One moment" : null, icon: Plus, onChoose: own.choose },

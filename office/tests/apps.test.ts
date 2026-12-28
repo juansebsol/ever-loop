@@ -2,17 +2,18 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { APPS, isIdle, MOST, pinAt, readPins, startPins, unpin, waitingElsewhere, type AppId } from "../world/apps.ts";
 
-const WEBSITES = { work: "software", writes: false } as const;
-const RESEARCH = { work: "research", writes: false } as const;
-const STUDIO = { work: "anything", writes: true } as const;
+const WEBSITES = { work: "software", writes: false, videos: false } as const;
+const RESEARCH = { work: "research", writes: false, videos: false } as const;
+const STUDIO = { work: "anything", writes: true, videos: true } as const;
 
 test("every floor starts with apps that somebody there works with", () => {
-  for (const floor of [WEBSITES, RESEARCH, STUDIO, { work: "anything", writes: false } as const]) {
+  for (const floor of [WEBSITES, RESEARCH, STUDIO, { work: "anything", writes: false, videos: false } as const]) {
     const pins = startPins(floor);
     assert.equal(new Set(pins).size, MOST);
     assert.deepEqual(pins.filter((a) => isIdle(a, floor)), []);
   }
-  assert.deepEqual(APPS.filter((a) => isIdle(a, RESEARCH)), ["work", "scripts"]);
+  assert.deepEqual(APPS.filter((a) => isIdle(a, RESEARCH)), ["work", "scripts", "posts"]);
+  assert.deepEqual(APPS.filter((a) => isIdle(a, WEBSITES)), ["scripts", "posts", "research"]);
   assert.deepEqual(APPS.filter((a) => isIdle(a, STUDIO)), ["research"]);
 });
 

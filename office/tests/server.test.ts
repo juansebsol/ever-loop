@@ -479,6 +479,7 @@ test("a video goes from the team to the channel, and nothing goes out without a 
   const [post] = (await posts()).posts;
   assert.deepEqual([post!.state, post!.title, post!.by, post!.job], ["check", "Bread in five steps", "Social media manager", "bread-video"]);
   assert.deepEqual((await state()).channel, { connected: true, waiting: 1 });
+  assert.deepEqual((await state()).building!.floors.filter((x) => x.videos).map((x) => x.id), [studio], "Posts is for the floors that hand in videos");
   assert.equal(g.youtube.uploads.size, 0);
 
   // The browser reads the video in pieces.
@@ -522,6 +523,13 @@ test("a video goes from the team to the channel, and nothing goes out without a 
   assert.match((await add(mine, "just some text, no video")).body.error, /not a video/i);
   assert.equal((await add(mine)).status, 200);
   assert.deepEqual((await posts()).posts.filter((x) => x.state === "check").map((x) => [x.title, x.by]), [["My first video", null]], "a video of the owner waits, also when nobody asks about those of the team");
+
+  // With no team for it, the owner still finds it on every floor that could make one. A team for videos needs no choice.
+  const onFloors = async () => (await o.reload(), (await state()).building!.floors.filter((x) => x.videos).map((x) => x.name));
+  await act({ action: "channel-change", floors: [] });
+  assert.deepEqual(await onFloors(), ["Websites", "Studio"]);
+  addFloor(p, "Media", "production");
+  assert.deepEqual(await onFloors(), ["Media"]);
 
   assert.doesNotMatch(JSON.stringify([await channel(), await posts()]), /lasting-|pass-|secret-of/, "the sign-in never reaches the browser");
   await act({ action: "channel-disconnect" });

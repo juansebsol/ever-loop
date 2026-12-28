@@ -12,14 +12,14 @@ export type AppId = (typeof APPS)[number];
 /** With "All apps" and "Settings" the menu has six lines. */
 export const MOST = 4;
 
-type Of = Pick<FloorInfo, "work" | "writes">;
+type Of = Pick<FloorInfo, "work" | "writes" | "videos">;
 
 /** What is pinned until the owner chooses. */
-export const startPins = ({ work, writes }: Of): AppId[] =>
+export const startPins = ({ work, writes }: Pick<Of, "work" | "writes">): AppId[] =>
   work === "research" ? ["research", "ideas", "read", "phone"] : work === "anything" && writes ? ["calendar", "scripts", "ideas", "posts"] : ["work", "read", "phone", "team"];
 
 /** Nobody on this floor works with it. It stays in its place, so that every floor looks the same, and says who could. */
-export const isIdle = (app: AppId, { work, writes }: Of): boolean => (app === "work" ? work === "research" : app === "research" ? work !== "research" : app === "scripts" ? !writes : false);
+export const isIdle = (app: AppId, { work, writes, videos }: Of): boolean => (app === "work" ? work === "research" : app === "research" ? work !== "research" : app === "scripts" ? !writes : app === "posts" ? !videos : false);
 
 /** What the owner pinned, by floor. */
 export type Pins = Record<string, AppId[]>;

@@ -245,9 +245,9 @@ function TurnOn({ info }: { info: ChannelInfo }) {
 }
 
 function FirstLimit({ info, ask }: { info: ChannelInfo; ask: Do }) {
-  const { floor } = useOffice();
+  const { state } = useOffice();
   const [most, setMost] = useState(1);
-  const [floors, setFloors] = useState(() => (floor?.work === "anything" ? [floor.id] : []));
+  const [floors, setFloors] = useState(() => state.building?.floors.flatMap((f) => (f.videos && !f.closed ? f.id : [])) ?? []);
   const [saving, setSaving] = useState(false);
   return (
     <form
@@ -316,10 +316,10 @@ export const CHANNEL_PARTS: Record<ChannelPart, string> = {
 
 /** `part`: one thing to change. Without it, everything as a menu. */
 export function Channel({ part }: { part?: ChannelPart }) {
-  const { go, open } = useOffice();
-  const { value: info, loaded } = useChannel();
+  const { go } = useOffice();
+  const { value: info, loaded, refresh } = useChannel();
   if (!info) return <Loaded from={loaded}>{() => null}</Loaded>;
-  if (!info.connected) return <ConnectChannel onReady={() => open({ at: "posts", tab: "check" })} />;
+  if (!info.connected) return <ConnectChannel onReady={() => void refresh()} />;
   if (part) return <ChangeChannel key={part} info={info} part={part} />;
   const to = (p: ChannelPart) => () => go({ at: "channel", part: p });
   const on = info.floors.filter((f) => f.on);
@@ -350,7 +350,7 @@ export function Channel({ part }: { part?: ChannelPart }) {
 }
 
 function ChangeChannel({ info, part }: { info: ChannelInfo; part: ChannelPart }) {
-  const { act, back, open } = useOffice();
+  const { act, back } = useOffice();
   const [unasked, setUnasked] = useState(info.unasked);
   const [most, setMost] = useState(info.aDay);
   const [time, setTime] = useState(info.time);
@@ -365,7 +365,7 @@ function ChangeChannel({ info, part }: { info: ChannelInfo; part: ChannelPart })
         yes="Yes, disconnect"
         danger
         onNo={back}
-        onYes={() => void act({ action: "channel-disconnect" }, "stay").then((ok) => ok && open({ at: "posts", tab: "check" }))}
+        onYes={() => void act({ action: "channel-disconnect" }, "back")}
       />
     );
   }

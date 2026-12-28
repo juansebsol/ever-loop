@@ -386,7 +386,7 @@ export function Idle({ app }: { app: AppId }) {
   const { floor, state, visit, open, go } = useOffice();
   if (!floor) return null;
   const Icon = iconOf(app, floor);
-  const other = state.building?.floors.find((f) => !f.closed && (app === "research" ? f.work === "research" : app === "scripts" ? f.writes : f.work !== "research"));
+  const other = state.building?.floors.find((f) => !f.closed && !isIdle(app, f));
   const there = other ? `the ${other.name} floor` : "a floor of their own";
   const { text, label, act } =
     app === "scripts" && floor.work !== "research"
@@ -397,10 +397,12 @@ export function Idle({ app }: { app: AppId }) {
               ? `Nobody here does research. Topics and experiments belong to ${there}, with a team for it.`
               : app === "scripts"
                 ? `This floor only does research. Scripts for videos belong to ${there}, with a team for it.`
-                : "This floor only does research. Builds are made on the other floors.",
+                : app === "posts"
+                  ? `Nobody here makes videos. ${other ? `They come from ${there}` : "With a Production team on a floor of its own, they appear here"}, and you check them before anything is posted.`
+                  : "This floor only does research. Builds are made on the other floors.",
           label: other ? `Go to ${other.name}` : PLACES.floor.label,
           act: () => {
-            if (!other) return go({ at: "add-floor" });
+            if (!other) return go({ at: "add-floor", team: app === "scripts" || app === "posts" ? "production" : undefined });
             visit(other.id);
             open(VIEWS[app]);
           },

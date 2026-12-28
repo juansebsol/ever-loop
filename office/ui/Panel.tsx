@@ -244,7 +244,7 @@ export function Panel({ view }: { view: View }) {
 
     // Videos for the channel
     case "posts":
-      return <Posts tab={view.tab} />;
+      return floor && isIdle("posts", floor) ? <Idle app="posts" /> : <Posts tab={view.tab} />;
     case "post":
       return <PostView id={view.id} />;
     case "post-change":
@@ -301,7 +301,7 @@ export function Panel({ view }: { view: View }) {
 
     // The whole building
     case "add-floor":
-      return <AddFloor />;
+      return <AddFloor team={view.team} />;
     case "models":
       return <Models />;
     case "settings":

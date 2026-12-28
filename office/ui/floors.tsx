@@ -3,8 +3,9 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 import { EFFORT_NOTES, MODEL_NOTES, MODEL_PRICES, modelTitle } from "../../src/anthropic/pricing.ts";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
 import { SCRIPT_WRITER } from "../../src/desk/writer.ts";
+import type { TeamKind } from "../../src/floors.ts";
 import type { Action } from "../server/actions.ts";
-import type { Ability, AgentInfo, BuildingInfo, FloorInfo, Role } from "../server/types.ts";
+import type { Ability, AgentInfo, BuildingInfo, FloorInfo, OfficeState, Role } from "../server/types.ts";
 import { calledOn } from "../world/look.ts";
 import { readList } from "./api.ts";
 import { Item, Loaded, Menu, Portrait, usd, usdShort, useLoaded } from "./bits.tsx";
@@ -47,21 +48,25 @@ export function Sign({ floor }: { floor: Pick<FloorInfo, "atWork"> }) {
 }
 
 /** Beside a floor of the building. */
-export function Storey({ floor, level }: { floor: FloorInfo; level: number }) {
+export function Storey({ floor, level, waits }: { floor: FloorInfo; level: number; waits: boolean }) {
   return (
     <>
       <i>{level}</i>
       <span>
         <b>{floor.name}</b>
         <Sign floor={floor} />
-        {floor.waiting.length > 0 && <em>Waits for you</em>}
+        {waits && <em>Waits for you</em>}
       </span>
     </>
   );
 }
 
+/** Whether a plan or a video there needs an answer. */
+export const waitsOn = (f: FloorInfo, state: OfficeState) => f.waiting.length > 0 || (f.videos && state.channel.waiting > 0);
+
 /** From one floor to another, like in an elevator: the top floor is on top. */
 export function Elevator({ floors, at, onFloor }: { floors: FloorInfo[]; at: string; onFloor(floor: string | null): void }) {
+  const { state } = useOffice();
   return (
     <div className="elevator" role="navigation" aria-label="Floors">
       <button type="button" onClick={() => onFloor(null)}>
@@ -74,7 +79,7 @@ export function Elevator({ floors, at, onFloor }: { floors: FloorInfo[]; at: str
             <i>{i + 1}</i>
             <span>{f.name}</span>
             {f.atWork.length > 0 && <small>Clocked in</small>}
-            {f.waiting.length > 0 && !f.atWork.length && <small>Waits for you</small>}
+            {waitsOn(f, state) && !f.atWork.length && <small>Waits for you</small>}
           </button>
         ))
         .toReversed()}
@@ -160,7 +165,7 @@ export function BuildingSide({ building: b, header, on }: { building: BuildingIn
                     <span>{usd(f.monthUsd)}</span>
                     <span className="bar">{f.monthUsd > 0 && <i style={{ width: `${Math.max(2, (f.monthUsd / most) * 100)}%` }} />}</span>
                     <Sign floor={f} />
-                    {(f.waiting.length > 0 || (f.handsIn && state.channel.waiting > 0)) && <em>Waits for you</em>}
+                    {waitsOn(f, state) && <em>Waits for you</em>}
                     {f.atWork.map((s) => (
                       <small key={s.id}>{s.title}</small>
                     ))}
@@ -190,11 +195,11 @@ export function BuildingSide({ building: b, header, on }: { building: BuildingIn
   );
 }
 
-export function AddFloor() {
+export function AddFloor({ team = "marketing" }: { team?: TeamKind }) {
   const { stage, act, visit } = useOffice();
   const teams = useLoaded(() => readList("teams"), "teams");
   const [name, setName] = useState("");
-  const [kind, setKind] = useState<"software" | "marketing" | "production" | "reports" | "solo">("marketing");
+  const [kind, setKind] = useState(team);
   const missing = name.trim().length < 2 ? "Give it a name first" : null;
   return (
     <Loaded from={teams}>

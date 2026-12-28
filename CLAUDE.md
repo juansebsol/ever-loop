@@ -536,6 +536,9 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   what YouTube told. An upload that broke at the very end is never repeated by itself, because it may have arrived.
   Only in the office, like the phone: a video has to be watched before the yes. A floor's build is told about it
   only when the channel is connected and the floor is chosen (`hands_in_videos`), so other instructions stay the same.
+  The app is there for floors with a team for videos (`makesVideos()`, by the names of its agents) or that were chosen; on the others it
+  says "Nobody here", and nothing about videos waits there (the owner, December 2026: "why can i open posts when there is no studio
+  manager?"). Only if no floor is for videos is it on all of them, for the owner's own.
   The owner approved a clickable draft first. Next, each only after the owner's yes: Buffer for TikTok and Instagram, and a
   video team that makes pictures, clips and voices with paid services, which needs a hard limit first.
 - The menu on the left (December 2026, the owner: with every new app "that menu is going to be huge", so "how on Mac you have the

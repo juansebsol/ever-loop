@@ -158,6 +158,8 @@ export interface FloorInfo {
   handsIn: boolean;
   /** Somebody here writes scripts for videos. */
   writes: boolean;
+  /** Its team is there for videos, so the channel is looked after here. */
+  videos: boolean;
   /** The jobs of the scripts that the owner has not read yet, once for each script. */
   toRead: string[];
   /** Whether anything was ever given to it. An empty floor is removed when it is closed. */
