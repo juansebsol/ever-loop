@@ -18,7 +18,7 @@ import { agentIds, displayName, member, modelOf, namesFor, redact, ROLES, runsPr
 import { findModel, MODEL_NOTES, MODEL_PRICES, modelTitle } from "../anthropic/pricing.ts";
 import { buildingStatus, changeLimits, closeFloorSafely, readLimits, type FloorStatus } from "../building.ts";
 import { ABILITIES, EFFORT_LEVELS, READY_MADE, type Ability, type AgentSettings } from "../config/schema.ts";
-import { addAgent, addFloor, changeAgent, changeFloor, openFloor, readFloor, removeAgent, TEAMS, whoHas, WORK_TEXT, type AgentChanges, type Floor, type TeamKind } from "../floors.ts";
+import { addAgent, addFloor, changeAgent, changeFloor, managerName, openFloor, readFloor, removeAgent, TEAMS, whoHas, WORK_TEXT, type AgentChanges, type Floor, type TeamKind } from "../floors.ts";
 import { listSkills, readSkill, SKILL_GROUPS } from "../skills.ts";
 import { approvalOf, codePlace, createBuild, pathFromInput } from "../builds.ts";
 import { choosePlan, chooseFloors, disconnect, isReady, planTitle, readConnection, readPlan, saveKey, startSignIn, stepOf } from "../colab/connection.ts";
@@ -640,7 +640,7 @@ function printFloor(f: Floor): void {
   table(
     ["AGENT", "NAME", "COUNT", "MODEL", "THINKING", "READ / WRITE", "WHAT"],
     [
-      ["manager", "Manager", 1, modelTitle(f.manager.model), f.manager.effort, price(f.manager.model), "leads the team"],
+      ["manager", managerName(f), 1, modelTitle(f.manager.model), f.manager.effort, price(f.manager.model), "leads the team"],
       ...Object.entries(f.agents).map(([id, a]) => [id, a.name, a.count, modelTitle(a.model), a.effort, price(a.model), a.job ?? `ready-made ${a.like}`]),
     ],
     { maxWidth: [16, 20, 5, 12, 8, 14, 60] },

@@ -2,6 +2,7 @@ import { Check, Clapperboard, Clock, ExternalLink, Eye, Infinity as Endless, Max
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { instantOf, localDate, localTime } from "../../src/budget/dates.ts";
 import type { PostInfo, PostsInfo } from "../server/types.ts";
+import { calledOn } from "../world/look.ts";
 import { capital, dayName, nextDays, whenShort, whenText } from "../world/when.ts";
 import { addVideo, coverAt, readList, videoAt } from "./api.ts";
 import { Loaded, Menu, Portrait, useWatched } from "./bits.tsx";
@@ -308,12 +309,13 @@ const Count = ({ what, n }: { what: string; n: number }) => (
 /** Whoever handed it in, and what they say about it. */
 function From({ post: p }: { post: PostInfo }) {
   const { state } = useOffice();
-  const agent = state.building?.floors.flatMap((f) => f.agents).find((a) => a.name === p.by);
+  const floor = state.building?.floors.find((f) => f.id === p.floor);
+  const agent = floor?.agents.find((a) => a.name === p.by);
   return (
     <div className="from">
       {agent && <Portrait name={agent.name} kind={agent} />}
       <p>
-        <b>{p.by}</b>
+        <b>{p.by && calledOn(floor)(p.by)}</b>
         {p.note}
       </p>
     </div>

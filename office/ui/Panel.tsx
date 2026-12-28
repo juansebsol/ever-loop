@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
 import type { Change } from "../../src/anthropic/changes.ts";
 import type { FeedItem, Role } from "../server/types.ts";
+import { calledOn, fromTo } from "../world/look.ts";
 import { APPEARANCE, TEAM } from "../world/places.ts";
 import { pictureAt, readList, readPage } from "./api.ts";
 import { clock, day, Loaded, Menu, minutes, nameOf, Portrait, Prose, Sections, usd, usdShort, useLoaded } from "./bits.tsx";
@@ -82,7 +83,7 @@ export function titleOf(view: View, { state, floor }: OfficeTools): string {
     case "new-build":
       return jobOn(floor).start;
     case "agent":
-      return floor?.agents.find((a) => a.agent === view.agent)?.name ?? "";
+      return calledOn(floor)(floor?.agents.find((a) => a.agent === view.agent)?.name ?? "");
     case "page":
       return view.title;
     case "limit":
@@ -92,9 +93,9 @@ export function titleOf(view: View, { state, floor }: OfficeTools): string {
     case "person":
     case "chat":
     case "call":
-      return view.name;
+      return calledOn(floor)(view.name);
     case "screen":
-      return `${view.name}'s computer`;
+      return `${calledOn(floor)(view.name)}'s computer`;
     case "build":
       return view.name;
     case "answer":
@@ -336,7 +337,7 @@ function PersonView({ name }: { name: string }) {
   const ring = useRing();
   const p = stage.people.find((x) => x.name === name);
   useEffect(() => void (floor && line.readVoices(floor.id).catch(() => {})), [floor?.id]);
-  if (!p) return <p>{name} is not here at this moment.</p>;
+  if (!p) return <p>{calledOn(floor)(name)} is not here at this moment.</p>;
   const mine = stage.history.filter((f) => f.who === name || f.to === name);
   const messages = mine.filter((f) => f.headline).toReversed();
   const steps = mine.filter((f) => f.step).slice(-15).toReversed();
@@ -410,13 +411,14 @@ function PersonView({ name }: { name: string }) {
 }
 
 function MessageList({ items, timeZone, onOpen }: { items: FeedItem[]; timeZone: string; onOpen(id: string): void }) {
+  const { floor } = useOffice();
   return (
     <ol className="messages">
       {items.map((f) => (
         <li key={f.id}>
           <button type="button" onClick={() => onOpen(f.id)}>
             <span>
-              <b>{f.to ? `${f.who} to ${f.to}` : f.who}</b>
+              <b>{fromTo(f, floor)}</b>
               <time>{clock(f.at, timeZone)}</time>
             </span>
             {f.headline}
@@ -428,12 +430,12 @@ function MessageList({ items, timeZone, onOpen }: { items: FeedItem[]; timeZone:
 }
 
 function Message({ item }: { item: FeedItem | undefined }) {
-  const { state } = useOffice();
+  const { state, floor } = useOffice();
   if (!item) return <p>This message is not here any more.</p>;
   return (
     <div className="said">
       <p className="from">
-        <b>{item.to ? `${item.who} to ${item.to}` : item.who}</b> at {clock(item.at, state.timeZone)}
+        <b>{fromTo(item, floor)}</b> at {clock(item.at, state.timeZone)}
       </p>
       <Prose>{item.text}</Prose>
     </div>
@@ -448,7 +450,7 @@ function Updates() {
 }
 
 function Log() {
-  const { stage, state, session } = useOffice();
+  const { stage, state, floor, session } = useOffice();
   const [count, setCount] = useState(200);
   const items = stage.history.slice(-count).toReversed();
   return (
@@ -465,7 +467,7 @@ function Log() {
           <li key={f.id} data-message={!f.step}>
             <time>{clock(f.at, state.timeZone)}</time>
             <span>
-              <b>{f.to ? `${f.who} to ${f.to}` : f.who}</b> {f.text}
+              <b>{fromTo(f, floor)}</b> {f.text}
             </span>
           </li>
         ))}

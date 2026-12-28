@@ -242,6 +242,11 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   about floors. Closing one keeps everything (one never used is removed). Research and
   exploration share the one `research` floor; every other floor gets work through the
   build machinery (`floor:` in the build's settings).
+- Production (December 2026, asked for by the owner: "Studio Manager, Script Writer, Editor, AI Generalist") is a ready-made
+  team for videos. The owner chose the name "Generative Artist"; "Video Editor", because "Editor" on Marketing checks texts. Its manager
+  has `name: Studio Manager` in the floor's file. That is only what is shown (`managerName()` in `floors.ts`, `calledOn()` in
+  `office/world/look.ts`): in the data, the chats and the voices the manager stays "Manager", the instructions do not change, and the
+  log of the live screen says "Manager". No service that generates clips is connected, and `about` says so; change that line when one is.
 - Skills (December 2026, asked for by the owner): `skills: [ids]` on an agent or the manager in the
   floor's file, absent when there are none, so agents without skills keep their fingerprint.
   `provision` uploads them before the agents, shared by all topics (`.everloop/skills.json`), and
@@ -537,8 +542,8 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 183 TypeScript and 45
-Python tests, `npm --prefix office run check` 95 more.
+repository) and the live screen. `npm run check` runs 184 TypeScript and 45
+Python tests, `npm --prefix office run check` 96 more.
 
 Posts (December 2026) are tested with a pretend Google and a pretend account only: the owner reached
 Google's sign-in page with a real key on 2026-12-27, which refused their brand channel. The ordinary key for it is not tried yet, nothing

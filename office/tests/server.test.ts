@@ -289,6 +289,9 @@ test("floors, agents and limits can be changed, and that sends nothing to Anthro
   await ok({ action: "add-floor", name: "Social media", kind: "solo" });
   assert.deepEqual((await floor("social-media"))!.agents.map((a) => a.agent), ["manager"]);
   await refused({ action: "add-floor", name: "Social media", kind: "solo" }, /already/);
+  await ok({ action: "add-floor", name: "Media Team", kind: "production" });
+  const media = (await floor("media-team"))!;
+  assert.deepEqual([media.managerName, media.agents.map((a) => a.name)], ["Studio Manager", ["Manager", "Script Writer", "Generative Artist", "Video Editor"]]);
   await ok({ action: "hire", floor: "social-media", name: "Trend spotter", job: "Finds what people talk about this week.", can: ["web"], model: "claude-haiku-5-5", effort: "low" });
   await ok({ action: "change-agent", floor: "social-media", agent: "trend-spotter", model: "claude-sonnet-5-6", effort: "medium", count: 2 });
   const agent = (await floor("social-media"))!.agents[1]!;

@@ -9,6 +9,7 @@ import type { Action } from "../server/actions.ts";
 import type { BuildingInfo, FeedItem, FloorInfo, OfficeState, SessionInfo } from "../server/types.ts";
 import { boardOf, designOf, styleOf, type BoardId, type DesignId, type StyleId } from "../world/designs.ts";
 import { DAY_OUTSIDE, hourIn, isDark, lightAt, MIDNIGHT, NOON } from "../world/light.ts";
+import { calledOn, fromTo } from "../world/look.ts";
 import { TEAM } from "../world/places.ts";
 import { Stage, teamOf, type Replay, type Seen } from "../world/stage.ts";
 import { readState, readStory, send } from "./api.ts";
@@ -373,7 +374,7 @@ export function Office() {
                   </ul>
                 )}
                 <Attention waiting={floor?.waiting ?? []} attention={here ? state.attention : null} dailyUsd={state.building && reached(state.building.todayUsd, state.building.dailyUsd) ? state.building.dailyUsd : null} videos={state.channel.waiting} replay={stage.replay} onVideos={() => open({ at: "posts", tab: "check" })} onAnswer={(name) => open({ at: "build", name })} onLimit={() => open({ at: "limit", of: "day" })} />
-                <Team people={here ? stage.people : resting(floor)} chosen={chosen} onChoose={(name) => open({ at: "person", name })} />
+                <Team floor={floor} people={here ? stage.people : resting(floor)} chosen={chosen} onChoose={(name) => open({ at: "person", name })} />
                 <nav aria-label="Menu">
                   <Item icon={BookOpen} label={MENUS.read} on={views[0]?.at === "read"} onClick={() => open({ at: "read" })} />
                   <Item icon={Handset} label="Phone" on={ON_PHONE.has(views[0]?.at)} onClick={() => open({ at: "phone" })} />
@@ -404,7 +405,7 @@ export function Office() {
 
           {!outside && (
             <section className="console" ref={measure} aria-label="Talk to the team">
-              {here && <Latest stage={stage} timeZone={state.timeZone} onMessage={(id) => open({ at: "message", id })} onAll={() => open({ at: "updates" })} />}
+              {here && <Latest floor={floor} stage={stage} timeZone={state.timeZone} onMessage={(id) => open({ at: "message", id })} onAll={() => open({ at: "updates" })} />}
               {stage.replay ? (
                 <Player stage={stage} replay={stage.replay} timeZone={state.timeZone} redraw={redraw} />
               ) : running ? (
@@ -509,14 +510,14 @@ function Attention({ waiting, videos, attention, dailyUsd, replay, onVideos, onA
 }
 
 /** What was said last. */
-function Latest({ stage, timeZone, onMessage, onAll }: { stage: Stage; timeZone: string; onMessage(id: string): void; onAll(): void }) {
+function Latest({ floor, stage, timeZone, onMessage, onAll }: { floor: FloorInfo | null; stage: Stage; timeZone: string; onMessage(id: string): void; onAll(): void }) {
   const last = stage.history.findLast((f): f is FeedItem & { headline: string } => Boolean(f.headline));
   if (!last) return null;
   return (
     <div className="latest">
       <button type="button" onClick={() => onMessage(last.id)}>
         <span>
-          <b>{last.to ? `${last.who} to ${last.to}` : last.who}</b> <time>{clock(last.at, timeZone)}</time>
+          <b>{fromTo(last, floor)}</b> <time>{clock(last.at, timeZone)}</time>
         </span>
         {last.headline}
       </button>
@@ -618,7 +619,7 @@ function Money({ building, floor, session, watched, onOpen }: { building: Buildi
 const STATE_TEXT = { working: "Working", waiting: "Waiting for the others", done: "Resting" };
 export const doingOf = (p: Seen) => (p.stopped ? "Stopped at the cap" : p.state === "working" && p.doing ? p.doing.charAt(0).toUpperCase() + p.doing.slice(1) : STATE_TEXT[p.state]);
 
-function Team({ people, chosen, onChoose }: { people: Seen[]; chosen: string | null; onChoose(name: string): void }) {
+function Team({ floor, people, chosen, onChoose }: { floor: FloorInfo | null; people: Seen[]; chosen: string | null; onChoose(name: string): void }) {
   // Who is at work comes first. Everyone else keeps their order.
   const sorted = people.toSorted((a, b) => Number(b.role === "manager") - Number(a.role === "manager") || Number(a.state === "done") - Number(b.state === "done"));
   return (
@@ -628,7 +629,7 @@ function Team({ people, chosen, onChoose }: { people: Seen[]; chosen: string | n
           <button type="button" aria-pressed={p.name === chosen} data-state={p.state} onClick={() => onChoose(p.name)}>
             <Portrait name={p.name} kind={p} state={p.state} />
             <span>
-              <b>{p.name}</b>
+              <b>{calledOn(floor)(p.name)}</b>
               <small>{doingOf(p)}</small>
             </span>
           </button>

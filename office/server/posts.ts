@@ -164,6 +164,7 @@ export class Posts {
       ai: p.ai,
       note: clean(p.note),
       by: p.from && (p.from.by ?? "The team"),
+      floor: p.from && floorIdOf(this.#o.paths, p.from.topic),
       job: p.from && isBuild(this.#o.paths, p.from.topic) ? p.from.topic : null,
       cover: p.cover !== null,
       progress: p.state === "sending" ? (p.upload?.sent ?? 0) / p.bytes : null,

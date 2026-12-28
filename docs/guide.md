@@ -127,8 +127,10 @@ with two: **Websites** and **Research**. Add as many as you like, for example on
 marketing. In the live screen: "Settings", then "Floors". In
 [the office](#the-office): click "Add a floor" beside the building.
 
-- **A new floor** starts with a ready-made team (websites and apps, marketing,
-  reports) or with a manager alone.
+- **A new floor** starts with a ready-made team (websites and apps, marketing, production,
+  reports) or with a manager alone. Production makes videos: a Studio Manager, a Script Writer, a
+  Generative Artist and a Video Editor. No service that generates clips is connected yet, so they
+  work with animation made by code and with footage and music that may be used freely.
 - **You put the team together.** Take a ready-made role, or describe an agent in your
   own words: its name, its job, and what it may do (search the web, write files, run
   programs). A floor has one manager and up to 12 others.

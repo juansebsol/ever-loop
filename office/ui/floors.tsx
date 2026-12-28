@@ -4,6 +4,7 @@ import { EFFORT_NOTES, MODEL_NOTES, MODEL_PRICES, modelTitle } from "../../src/a
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
 import type { Action } from "../server/actions.ts";
 import type { Ability, AgentInfo, BuildingInfo, FloorInfo, Role } from "../server/types.ts";
+import { calledOn } from "../world/look.ts";
 import { readList } from "./api.ts";
 import { Item, Loaded, Menu, Portrait, usd, usdShort, useLoaded } from "./bits.tsx";
 import { useOffice } from "./context.ts";
@@ -192,7 +193,7 @@ export function AddFloor() {
   const { stage, act, visit } = useOffice();
   const teams = useLoaded(() => readList("teams"), "teams");
   const [name, setName] = useState("");
-  const [kind, setKind] = useState<"software" | "marketing" | "reports" | "solo">("marketing");
+  const [kind, setKind] = useState<"software" | "marketing" | "production" | "reports" | "solo">("marketing");
   const missing = name.trim().length < 2 ? "Give it a name first" : null;
   return (
     <Loaded from={teams}>
@@ -346,7 +347,7 @@ export function FloorTeam({ floor }: { floor: FloorInfo }) {
               <Portrait name={a.name} kind={a} />
               <span>
                 <b>
-                  {a.name}
+                  {calledOn(floor)(a.name)}
                   {a.count > 1 && ` × ${a.count}`}
                 </b>
                 <small>

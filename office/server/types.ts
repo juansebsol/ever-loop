@@ -136,6 +136,8 @@ export interface AtWork {
 export interface FloorInfo {
   id: string;
   name: string;
+  /** What its manager is called on screen. Everywhere else they are "Manager". */
+  managerName: string;
   work: Work;
   /** Since when it is closed. */
   closed: string | null;
@@ -361,6 +363,8 @@ export interface PostInfo {
   note: string;
   /** Who handed it in. Null: the owner added it. */
   by: string | null;
+  /** Whose floor it comes from. */
+  floor: string | null;
   /** The job it comes from, if that is still there. */
   job: string | null;
   cover: boolean;

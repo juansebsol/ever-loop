@@ -1,7 +1,7 @@
 import { ArrowUp, AudioLines, BatteryFull, Check, ChevronDown, ChevronLeft, Hand, Mic, MicOff, Phone as Handset, PhoneOff, SlidersHorizontal, Wifi, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { PhoneInfo, PhoneMessage } from "../server/types.ts";
-import { colorOf } from "../world/look.ts";
+import { calledOn, colorOf } from "../world/look.ts";
 import { pictureAt } from "./api.ts";
 import { clock, day, Portrait, Prose, usd } from "./bits.tsx";
 import type { Call, CallState } from "./call.ts";
@@ -30,7 +30,7 @@ export function Phone({ view }: { view: { at: "phone" } | { at: "chat" | "call";
       <StatusBar />
       {call && !calling && call.state !== "over" && (
         <button type="button" className="return" onClick={() => open({ at: "call", name: call.who })}>
-          Back to the call with {call.who}, <Lasted call={call} />
+          Back to the call with <Callee call={call} />, <Lasted call={call} />
         </button>
       )}
       {!floor && !calling ? (
@@ -110,12 +110,12 @@ function Contacts() {
               <button type="button" onClick={() => go({ at: "chat", name: p.name })}>
                 <Portrait name={p.name} kind={p} state={p.state} size={50} />
                 <span>
-                  <b>{p.name}</b>
+                  <b>{calledOn(floor)(p.name)}</b>
                   {m && <time>{when(m.at, state.timeZone)}</time>}
                   <small>{w && !w.problem ? "Writing" : m ? `${m.from === "owner" ? "You: " : ""}${plain(m.text)}` : doingOf(p)}</small>
                 </span>
               </button>
-              <button type="button" className="ring" aria-label={`Call ${p.name}`} title={`Call ${p.name}`} onClick={() => ring(p.name)}>
+              <button type="button" className="ring" aria-label={`Call ${calledOn(floor)(p.name)}`} title={`Call ${calledOn(floor)(p.name)}`} onClick={() => ring(p.name)}>
                 <Handset size={18} strokeWidth={1.9} aria-hidden />
               </button>
             </li>
@@ -172,7 +172,7 @@ function Chat({ name, onBack }: { name: string; onBack(): void }) {
         <button type="button" className="who" onClick={() => go({ at: "person", name })}>
           {person && <Portrait name={name} kind={person} state={person.state} size={38} />}
           <span>
-            <h2>{name}</h2>
+            <h2>{calledOn(floor)(name)}</h2>
             <small>{person ? doingOf(person) : "Does not work here any more"}</small>
           </span>
         </button>
@@ -452,7 +452,9 @@ function OnCall({ call }: { call: Call }) {
       <div className="face" ref={ring}>
         <Portrait name={call.who} kind={call.kind} state="working" size={128} />
       </div>
-      <h2>{call.who}</h2>
+      <h2>
+        <Callee call={call} />
+      </h2>
       <p role="status">
         {stateOf(call)}
         {call.since !== null && !over && (
@@ -512,6 +514,12 @@ function OnCall({ call }: { call: Call }) {
   );
 }
 
+/** Who is on the line. It can be somebody on another floor than the one on screen. */
+function Callee({ call }: { call: Call }) {
+  const { state } = useOffice();
+  return calledOn(state.building?.floors.find((f) => f.id === call.floor))(call.who);
+}
+
 /** While the owner looks at something else, the call stays in sight. */
 export function CallBar() {
   const { open } = useOffice();
@@ -522,7 +530,10 @@ export function CallBar() {
     return (
       <div className="call-bar">
         <span>
-          <b>{call.who}</b> {call.problem}
+          <b>
+            <Callee call={call} />
+          </b>{" "}
+          {call.problem}
         </span>
         <button type="button" className="plain" aria-label="Close" onClick={() => void line.hangUp()}>
           <X size={17} aria-hidden />
@@ -534,7 +545,9 @@ export function CallBar() {
     <div className="call-bar">
       <button type="button" onClick={() => open({ at: "call", name: call.who })}>
         <AudioLines size={18} strokeWidth={2} aria-hidden />
-        <b>{call.who}</b>
+        <b>
+          <Callee call={call} />
+        </b>
         <span>
           {stateOf(call)}, <Lasted call={call} />
         </span>

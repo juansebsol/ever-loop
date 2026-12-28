@@ -10,7 +10,7 @@ import { StepIcon } from "../ui/bits.tsx";
 import type { FloorInfo } from "../server/types.ts";
 import type { BoardId, DesignId, StyleId } from "../world/designs.ts";
 import { isDark, type Light } from "../world/light.ts";
-import { colorOf } from "../world/look.ts";
+import { calledOn, colorOf } from "../world/look.ts";
 import { LEVEL, ROOM, WALL } from "../world/plan.ts";
 import type { Stage } from "../world/stage.ts";
 import { ADD, beside, Building, groundOf, heightOf } from "./Building.tsx";
@@ -116,6 +116,7 @@ export function Scene(props: SceneProps) {
   // Clicks go through walls, and the team is behind them also while the building is closed.
   const pointing = useMemo<typeof events>(() => (store) => ({ ...events(store), filter: (hits) => (stage.lid === 1 ? hits : []) }), [stage]);
 
+  const called = calledOn(stage.floor);
   const label = (name: string) => (el: HTMLElement | null) => {
     if (el) labels.current.set(name, el);
     else labels.current.delete(name);
@@ -172,19 +173,19 @@ export function Scene(props: SceneProps) {
               <button type="button" className={props.call.caption === null ? "tag" : "bubble"} style={{ "--role": colorOf(a) } as React.CSSProperties} onClick={props.onCall}>
                 {props.call.caption === null ? (
                   <>
-                    {a.name}
+                    {called(a.name)}
                     <PhoneCall size={12} strokeWidth={2.2} aria-label="On the phone with you" />
                   </>
                 ) : (
                   <>
-                    <strong>{a.name}</strong>
+                    <strong>{called(a.name)}</strong>
                     {props.call.caption}
                   </>
                 )}
               </button>
             ) : a.bubble ? (
               <button type="button" className="bubble" data-owner={a.bubble.owner} onClick={() => onMessage(a.bubble!.id)}>
-                <strong style={{ "--role": colorOf(a) } as React.CSSProperties}>{a.bubble.owner ? "You" : a.name}</strong>
+                <strong style={{ "--role": colorOf(a) } as React.CSSProperties}>{a.bubble.owner ? "You" : called(a.name)}</strong>
                 {a.bubble.text}
               </button>
             ) : (
@@ -198,7 +199,7 @@ export function Scene(props: SceneProps) {
                 onPointerEnter={() => setHovered(a.name)}
                 onPointerLeave={() => setHovered(null)}
               >
-                {a.name}
+                {called(a.name)}
                 <StepIcon doing={a.doing} state={a.state} />
                 {hovered === a.name && a.doing && <em>{a.doing}</em>}
               </button>
@@ -215,7 +216,7 @@ export function Scene(props: SceneProps) {
         {desk && computers.has(desk) && (
           <div key={desk} ref={label(`desk ${desk}`)} className="label" data-front>
             <span className="tag" data-thing>
-              {computers.get(desk)!.name}'s computer
+              {called(computers.get(desk)!.name)}'s computer
             </span>
           </div>
         )}

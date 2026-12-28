@@ -3,7 +3,7 @@ import type { SessionSpend } from "../../budget/ledger.ts";
 import { buildingStatus, changeLimits, closeFloorSafely, readLimits, type FloorStatus } from "../../building.ts";
 import { ABILITIES, EFFORT_LEVELS, MODEL_IDS, READY_MADE, type Ability, type AgentSettings, type ReadyMade } from "../../config/schema.ts";
 import { runsPrograms } from "../../anthropic/resources.ts";
-import { addAgent, addFloor, changeAgent, changeFloor, openFloor, readFloor, removeAgent, TEAMS, whoHas, WORK_TEXT, type Floor, type TeamKind } from "../../floors.ts";
+import { addAgent, addFloor, changeAgent, changeFloor, managerName, openFloor, readFloor, removeAgent, TEAMS, whoHas, WORK_TEXT, type Floor, type TeamKind } from "../../floors.ts";
 import type { Paths } from "../../paths.ts";
 import { listSkills, readSkill, SKILL_GROUPS, SUITS } from "../../skills.ts";
 import type { Entry } from "./app.ts";
@@ -82,7 +82,7 @@ function floorDetail(f: FloorStatus): Detail {
     facts: state(f),
     sections: [
       ["Works on", WORK_TEXT[floor.work]],
-      ["Manager", thinks(floor.manager)],
+      [managerName(floor), thinks(floor.manager)],
       ...Object.values(floor.agents).map((a) => [`${a.name}${a.count > 1 ? ` × ${a.count}` : ""}`, thinks(a)] as const),
       ...(floor.house_rules ? [["Everybody knows", line(floor.house_rules)] as const] : []),
       ["Most for one session", floor.budget.session_usd ? usd(floor.budget.session_usd) : "As in the whole building"],
@@ -235,7 +235,7 @@ function teamMenu(s: Asking, floorId: string): void {
   const detail = (id: string): Detail => {
     const f = floor();
     const has = (a: { skills?: string[] }) => (a.skills?.length ? [["Skills", a.skills.map((x) => readSkill(s.paths, x)?.title ?? x).join(", ")] as const] : []);
-    if (id === "manager") return { title: "Manager", facts: thinks(f.manager), sections: [["Job", "Leads the team: plans, gives out the work, checks it and publishes"], ...has(f.manager)] };
+    if (id === "manager") return { title: managerName(f), facts: thinks(f.manager), sections: [["Job", "Leads the team: plans, gives out the work, checks it and publishes"], ...has(f.manager)] };
     const a = f.agents[id]!;
     return {
       title: `${a.name}${a.count > 1 ? `, up to ${a.count} at once` : ""}`,

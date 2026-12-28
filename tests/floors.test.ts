@@ -12,7 +12,7 @@ import { buildingStatus, changeLimits, closeFloorSafely, moneyLeft, readLimits }
 import { createBuild } from "../src/builds.ts";
 import { loadProject } from "../src/config/load.ts";
 import { EFFORT_LEVELS, MODEL_IDS } from "../src/config/schema.ts";
-import { addAgent, addFloor, allFloors, changeAgent, changeFloor, FloorError, listFloors, openFloor, readFloor, removeAgent, TEAMS, type TeamKind } from "../src/floors.ts";
+import { addAgent, addFloor, allFloors, changeAgent, changeFloor, FloorError, listFloors, managerName, openFloor, readFloor, removeAgent, TEAMS, type TeamKind } from "../src/floors.ts";
 import { paths, type Paths } from "../src/paths.ts";
 import { fakeClient, fakeSession } from "./fake-client.ts";
 import { copyWorkspace, ROOT } from "./helpers.ts";
@@ -33,7 +33,7 @@ test("the owner's floors and every ready-made team are valid", () => {
     assert.deepEqual(project.findings.filter((x) => x.severity === "error"), []);
     for (const id of ["manager", ...Object.keys(f.agents)]) assert.doesNotMatch(renderAgentPrompt(p, project, id), /\{\{|undefined|\[object/, `${kind} ${id}`);
   }
-  assert.deepEqual(allFloors(p).map((f) => f.order), [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(allFloors(p).map((f) => f.order), Array.from({ length: 2 + Object.keys(TEAMS).length }, (_, i) => i + 1));
   assert.ok(existsSync(join(p.floors, "websites.yaml")), "the starters stay when the first floor is added");
 });
 
@@ -69,6 +69,21 @@ test("an agent the owner describes gets its own job, model and only the tools it
   await provision({ client: f.client, paths: p, project: loadProject(p, "spring-posts") });
   const manager = f.calls.findLast((c) => /^agents\.(create|update)/.test(c.op) && c.params.multiagent)!.params;
   assert.deepEqual(manager.multiagent.subagents, { type: "disabled" }, "a manager alone cannot call anybody");
+});
+
+test("a floor can call its manager something else, and nothing but the name changes", () => {
+  const p = workspace();
+  const floor = addFloor(p, "Media Team", "production");
+  assert.equal(managerName(floor), "Studio Manager");
+  assert.equal(managerName(readFloor(p, "websites")), "Manager");
+  assert.deepEqual(Object.values(floor.agents).map((a) => a.name), ["Script Writer", "Generative Artist", "Video Editor"]);
+  assert.equal(managerName(changeAgent(p, floor.id, "manager", { effort: "medium" })), "Studio Manager", "the name stays when the model or thinking level changes");
+  assert.throws(() => addAgent(p, floor.id, { name: "Studio manager", job: "Leads the team as well", model: "claude-sonnet-5-6", effort: "low" }), /name of the manager/);
+
+  const project = job(p, "first-video", floor.id);
+  const { name: _, ...unnamed } = project.config.team.manager;
+  const same = { ...project, config: { ...project.config, team: { ...project.config.team, manager: unnamed } } };
+  assert.equal(renderAgentPrompt(p, project, "manager"), renderAgentPrompt(p, same, "manager"), "a name alone never asks for an update of the team");
 });
 
 test("changing a floor is checked before anything is written", () => {

@@ -26,7 +26,7 @@ import { moneyLastsMs } from "../../src/cli/live/view.ts";
 import { capture } from "../../src/cli/ui.ts";
 import { floorIdOf, listProjects, listTopics, loadProject, type LoadedProject } from "../../src/config/load.ts";
 import type { ProjectConfig } from "../../src/config/schema.ts";
-import { allFloors, type Floor } from "../../src/floors.ts";
+import { allFloors, managerName, type Floor } from "../../src/floors.ts";
 import { RemoteMemoryBackend } from "../../src/memory/backend.ts";
 import { PLAN_PATH } from "../../src/memory/layout.ts";
 import { isBuild, projectStateDir, type Paths } from "../../src/paths.ts";
@@ -513,12 +513,13 @@ export class Office {
 
   #floorInfo({ floor, projects, atWork, spend }: FloorStatus): FloorInfo {
     const agents: AgentInfo[] = [
-      { agent: MANAGER, role: MANAGER, color: null, name: "Manager", job: null, can: [], count: 1, ...floor.manager, skills: floor.manager.skills ?? [] },
+      { agent: MANAGER, role: MANAGER, color: null, ...floor.manager, name: "Manager", job: null, can: [], count: 1, skills: floor.manager.skills ?? [] },
       ...Object.entries(floor.agents).map(([id, a]) => ({ ...kindOf(floor, id), name: a.name, job: a.job ?? null, can: a.can ?? [], count: a.count, model: a.model, effort: a.effort, skills: a.skills ?? [] })),
     ];
     return {
       id: floor.id,
       name: floor.name,
+      managerName: managerName(floor),
       work: floor.work,
       closed: floor.closed ?? null,
       agents,

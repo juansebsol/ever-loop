@@ -37,10 +37,14 @@ const floorSchema = z
     /** Since when it is closed. It keeps its team and its work, and starts nothing. */
     closed: z.string().optional(),
   })
-  .strict();
+  .strict()
+  .refine((f) => !Object.values(f.agents).some((a) => a.name.toLowerCase() === f.manager.name?.toLowerCase()), { path: ["agents"], message: "somebody has the name of the manager already" });
 
 export type FloorSettings = z.infer<typeof floorSchema>;
 export type Floor = FloorSettings & { id: string };
+
+/** What the manager of a floor is called. */
+export const managerName = (f: Pick<FloorSettings, "manager">): string => f.manager.name ?? "Manager";
 
 // ---------------------------------------------------------------------------
 // Ready-made teams
@@ -83,6 +87,31 @@ export const TEAMS = {
           name: "Editor",
           job: "Reads everything as a customer would, and as the owner would before putting their name on it. Finds what is untrue, unclear, too long or sounds like empty advertising, and says exactly what to change. Did not write it, and does not rewrite it.",
           can: ["web", "files"], count: 1, model: SONNET, effort: "high", color: "indigo",
+        },
+      },
+    },
+  },
+  production: {
+    title: "Production",
+    about: "Writes, makes and edits videos, for now with animation and free footage",
+    team: {
+      work: "anything",
+      manager: { name: "Studio Manager", ...manager },
+      agents: {
+        "script-writer": {
+          name: "Script Writer",
+          job: "Turns an idea into a script that keeps people watching: the opening line, what is said, and a list of shots with their length and what is seen. Decides first whom it is for and what they get out of it. Writes the way people talk, never invents facts, and names the source of every claim.",
+          can: ["web", "files"], count: 1, model: OPUS, effort: "medium", color: "pink",
+        },
+        "generative-artist": {
+          name: "Generative Artist",
+          job: "Makes what is seen and heard: clips, pictures, voices and music, shot by shot and in one style. Without an AI service for clips, animates with code and uses footage and music that may be used commercially, and says so. Never copies the face or voice of a real person. Checks single frames of every shot and notes where everything comes from.",
+          can: ["web", "files", "programs"], count: 1, model: OPUS, effort: "high", color: "teal",
+        },
+        "video-editor": {
+          name: "Video Editor",
+          job: "Cuts the shots into one finished video, with captions, voice, music and a thumbnail. Checks that picture and sound are equally long, that no text is cut off, and that the first seconds give a reason to stay. Sends weak shots back, and says what it could only check on single frames.",
+          can: ["files", "programs"], count: 1, model: SONNET, effort: "high", color: "indigo",
         },
       },
     },
@@ -287,7 +316,7 @@ export function changeAgent(p: Paths, floorId: string, id: string, c: AgentChang
   const f = readFloor(p, floorId);
   if (id === "manager") {
     if (c.name !== undefined || c.job !== undefined || c.can !== undefined || c.count !== undefined) throw new FloorError("only the model, the thinking level and the skills of a manager can be changed. What it must do is in its rules");
-    f.manager = { model: c.model ?? f.manager.model, effort: c.effort ?? f.manager.effort, skills: c.skills ? chosenSkills(p, c.skills, f.manager.skills) : f.manager.skills };
+    f.manager = { ...f.manager, model: c.model ?? f.manager.model, effort: c.effort ?? f.manager.effort, skills: c.skills ? chosenSkills(p, c.skills, f.manager.skills) : f.manager.skills };
     return write(p, f);
   }
   const before = f.agents[id];

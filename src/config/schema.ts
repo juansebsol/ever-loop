@@ -65,12 +65,15 @@ export const skillId = z
 /** What somebody can look up when a task needs it. Every skill takes room in each conversation, so there is a limit. */
 const skills = z.array(skillId).max(20, "20 skills are the most one agent can have").optional();
 
-export const managerSchema = z.object({ ...thinks, skills }).strict();
+/** What somebody is called in messages and in the office. */
+const personName = z.string().trim().min(1).max(32).regex(/^[\p{L}][\p{L}\d '&/-]*$/u, "use letters, digits and spaces, starting with a letter");
+
+/** `name`: only what the owner sees instead of "Manager". Nothing else goes by it. */
+export const managerSchema = z.object({ name: personName.optional(), ...thinks, skills }).strict();
 
 export const agentSchema = z
   .object({
-    /** What it is called in messages and in the office. */
-    name: z.string().trim().min(1).max(32).regex(/^[\p{L}][\p{L}\d '&/-]*$/u, "use letters, digits and spaces, starting with a letter"),
+    name: personName,
     /** Works by the ready-made instructions of this role. */
     like: z.enum(READY_MADE).optional(),
     /** What it does, in the owner's words. Needed without `like`; with it, it comes on top. */
