@@ -85,9 +85,9 @@ export type MediaChoice = Partial<Record<MediaKind, OfferId>>;
 
 /** How long a clip can be. */
 export const CLIP_SECONDS = { least: 3, most: 15 };
-/** A clip to see whether it works. */
-export const TRY = { offer: "omni-720p", seconds: 3, prompt: "A small paper boat sails across a puddle on a sunny street. Slow camera, soft light, no people, no text." } as const;
-export const TRY_USD = OFFERS[TRY.offer].usd * TRY.seconds;
+/** A picture to see whether it works: the cheapest there is. Nothing here is free, so only something paid shows that the credits work. */
+export const TRY = { offer: "banana-1k", prompt: "A small paper boat on a puddle in a sunny street. Soft light, no people, no text." } as const;
+export const TRY_USD = OFFERS[TRY.offer].usd;
 
 /** `$0.07`. Prices below ten cents keep the digit that tells them apart. */
 export const priceText = (usd: number): string => `$${usd.toFixed(2)}`;

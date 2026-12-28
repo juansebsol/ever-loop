@@ -11,7 +11,7 @@ import type { Paths } from "../paths.ts";
 import { fingerprint, type SessionMedia } from "../anthropic/resources.ts";
 import { changeMedia, MediaError, readMedia, servicesOn, vaultForSession, type MediaOptions } from "./connection.ts";
 import { KINDS, offerOf, OFFERS, priceText, SERVICE_TEXT, TRY, TRY_USD, type MediaKind, type OfferId } from "./offers.ts";
-import { tryClip } from "./google.ts";
+import { tryPicture } from "./google.ts";
 
 /**
  * What the teams make with the service, and what that costs. The service tells
@@ -237,16 +237,16 @@ export const MEDIA_SAYS = {
 
 // ---------------------------------------------------------------------------
 
-/** Where the clip is that the owner tried it with. */
-export const tryFile = (p: Paths) => join(p.state, "media-try.mp4");
+/** Where the picture is that the owner tried it with. */
+export const tryFile = (p: Paths) => join(p.state, "media-try.jpg");
 
-/** Make a short clip, to see that everything works. Costs `TRY_USD`. Returns where it is. */
-export async function tryMedia(o: MediaOptions & { sessions: SessionSpend[]; timeZone: string; waitMs?: number }): Promise<string> {
+/** Make a picture, to see that everything works. Costs `TRY_USD`. Returns where it is. */
+export async function tryMedia(o: MediaOptions & { sessions: SessionSpend[]; timeZone: string }): Promise<string> {
   const { key } = readMedia(o.paths).google ?? {};
   if (!key) throw new MediaError("enter a key first");
   if (mediaUse(o.paths, o.sessions, o.timeZone).left < TRY_USD) throw new MediaError("this month's limit is used up");
-  const call: Call = { id: randomBytes(6).toString("hex"), allowance: OWNER, at: new Date().toISOString().replace(/\.\d+Z$/, "Z"), with: TRY.offer, seconds: TRY.seconds, usd: TRY_USD };
-  const video = await tryClip(o, key, () => edit(o.paths, OWNER, null, (u) => void u.calls.push(call)), o.waitMs);
-  writeFileSync(tryFile(o.paths), video);
+  const call: Call = { id: randomBytes(6).toString("hex"), allowance: OWNER, at: new Date().toISOString().replace(/\.\d+Z$/, "Z"), with: TRY.offer, seconds: null, usd: TRY_USD };
+  const picture = await tryPicture(o, key, () => edit(o.paths, OWNER, null, (u) => void u.calls.push(call)));
+  writeFileSync(tryFile(o.paths), picture);
   return tryFile(o.paths);
 }

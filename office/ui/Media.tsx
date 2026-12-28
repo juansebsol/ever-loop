@@ -1,7 +1,7 @@
 import { CircleDollarSign, Clapperboard, FlaskConical, Image, KeyRound, Music, Unplug, Users } from "lucide-react";
 import { useId, useState } from "react";
 import { PLACES } from "../../src/cli/live/menu.ts";
-import { CLIPS_A_DAY, KEY_NAME, KIND_TEXT, KINDS, MONTHLY, offerOf, offersFor, PER_JOB, priceText, reach, SERVICE_TEXT, SERVICES, TRY, TRY_USD, type MediaChoice, type MediaKind, type OfferId } from "../../src/media/offers.ts";
+import { CLIPS_A_DAY, KEY_NAME, KIND_TEXT, KINDS, MONTHLY, offerOf, offersFor, PER_JOB, priceText, reach, SERVICE_TEXT, SERVICES, TRY_USD, type MediaChoice, type MediaKind, type OfferId } from "../../src/media/offers.ts";
 import type { Action } from "../server/actions.ts";
 import type { AgentInfo, FloorInfo, MediaInfo } from "../server/types.ts";
 import { readList, send } from "./api.ts";
@@ -258,11 +258,11 @@ function Connected({ info, refresh }: { info: MediaInfo; refresh(): Promise<void
           </p>
         </section>
         {info.trying ? (
-          <Waiting>{GOOGLE.title} is making the clip. That can take a few minutes.</Waiting>
+          <Waiting>{GOOGLE.title} is making the picture. That takes up to a minute.</Waiting>
         ) : (
           info.tried && (
             <figure className="tried">
-              <video key={info.tried} src={`/api/media/try?at=${encodeURIComponent(info.tried)}`} controls playsInline preload="metadata" aria-label="The clip you tried it with" />
+              <img src={`/api/media/try?at=${encodeURIComponent(info.tried)}`} alt="A paper boat on a puddle, made to try it" />
               <figcaption>
                 It works. Made {day(info.tried, state.timeZone)}, {clock(info.tried, state.timeZone)}
               </figcaption>
@@ -309,11 +309,11 @@ function Change({ info, part, refresh }: { info: MediaInfo; part: MediaPart; ref
       return (
         <>
           <Confirm
-            question={`Let ${GOOGLE.title} make a clip of ${TRY.seconds} seconds, for about ${priceText(TRY_USD)}?`}
+            question={`Let ${GOOGLE.title} make a small picture, for about ${priceText(TRY_USD)}?`}
             yes="Yes, try it"
             onNo={back}
             onYes={() => {
-              // It takes minutes, and the page before this one shows how it goes.
+              // It takes a while, and the page before this one shows how it goes.
               void send({ action: "media-try" }).then(refresh, () => {});
               setTimeout(() => void refresh().then(back, back), 300);
             }}

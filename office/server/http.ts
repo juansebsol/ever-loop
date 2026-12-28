@@ -117,10 +117,10 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
         if (!file) return send(res, 404, { error: "This video is not there any more" });
         return sendFile(req, res, file);
       }
-      /** The clip that the owner tried the service with. */
+      /** The picture that the owner tried the service with. */
       case "/api/media/try": {
         const file = tryFile(office.paths);
-        return existsSync(file) ? sendFile(req, res, file) : send(res, 404, { error: "This clip is not there any more" });
+        return existsSync(file) ? sendFile(req, res, file) : send(res, 404, { error: "This picture is not there any more" });
       }
       case "/api/page":
         return send(res, 200, await readPage(office, q));

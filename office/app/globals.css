@@ -4368,7 +4368,7 @@ img[data-known="false"] {
   margin: 0;
 }
 
-.tried video {
+.tried img {
   display: block;
   width: 100%;
   border-radius: 12px;

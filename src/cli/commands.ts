@@ -21,7 +21,7 @@ import { ABILITIES, EFFORT_LEVELS, READY_MADE, type Ability, type AgentSettings 
 import { addAgent, addFloor, changeAgent, changeFloor, managerName, openFloor, readFloor, removeAgent, TEAMS, whoHas, WORK_TEXT, type AgentChanges, type Floor, type TeamKind } from "../floors.ts";
 import { listSkills, readSkill, SKILL_GROUPS } from "../skills.ts";
 import { connectMedia, disconnectMedia, limitMedia, mediaStep, readMedia, useMediaKey } from "../media/connection.ts";
-import { KIND_TEXT, KINDS, OFFER_IDS, offerOf, priceText, SERVICE_TEXT, TRY, TRY_USD, type MediaChoice, type OfferId } from "../media/offers.ts";
+import { KIND_TEXT, KINDS, OFFER_IDS, offerOf, priceText, SERVICE_TEXT, TRY_USD, type MediaChoice, type OfferId } from "../media/offers.ts";
 import { chooseMediaPeople, mediaPeople } from "../media/people.ts";
 import { mediaUse, readMediaUse, tryMedia } from "../media/use.ts";
 import { approvalOf, codePlace, createBuild, pathFromInput } from "../builds.ts";
@@ -943,9 +943,9 @@ export async function cmdMedia(ctx: Ctx): Promise<void> {
       return printMedia(paths, await listLabSessions(client(), paths));
     }
     case "try": {
-      if (!ctx.flags.yes && !(await confirm(`Let ${google.title} make a clip of ${TRY.seconds} seconds? It costs about ${priceText(TRY_USD)}.`))) throw new UserError("cancelled; nothing was made");
-      out("Making the clip. That can take a few minutes.");
-      return out(`${mark.ok()} It works. The clip is in ${await tryMedia(await known())}`);
+      if (!ctx.flags.yes && !(await confirm(`Let ${google.title} make a small picture? It costs about ${priceText(TRY_USD)}.`))) throw new UserError("cancelled; nothing was made");
+      out("Making the picture. That takes up to a minute.");
+      return out(`${mark.ok()} It works. The picture is in ${await tryMedia(await known())}`);
     }
     case "disconnect":
       if (!ctx.flags.yes && !(await confirm(`Disconnect ${google.title}? The team can make no clips, pictures and music with it then.`))) throw new UserError("cancelled; nothing changed");

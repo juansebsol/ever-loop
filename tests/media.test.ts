@@ -98,14 +98,14 @@ test("connecting tries the key first, and keeps it where only the owner can read
   assert.ok(l.g.calls.every((c) => !c.includes("key")), "the key is never in an address");
 });
 
-test("trying it makes one clip, counts it, and asks nobody but Google", async () => {
+test("trying it makes one picture, counts it, and asks nobody but Google", async () => {
   const l = await connected();
-  const o = { ...l.o, sessions: [], timeZone: TZ, waitMs: 1 };
-  l.g.studio.slow = 2;
-  assert.equal(readFileSync(await tryMedia(o), "utf8"), MADE.video);
-  assert.deepEqual(l.g.studio.asked[0].response_format, { type: "video", duration: "3s", aspect_ratio: "16:9", resolution: "720p", delivery: "uri" });
+  const o = { ...l.o, sessions: [], timeZone: TZ };
+  assert.equal(readFileSync(await tryMedia(o), "utf8"), MADE.image);
+  assert.deepEqual(l.g.studio.asked[0].response_format, { type: "image", mime_type: "image/jpeg", aspect_ratio: "16:9", image_size: "1K" });
+  assert.ok(TRY_USD < 0.04, "the cheapest there is");
   const use = mediaUse(l.p, [], TZ);
-  assert.deepEqual([use.used, use.byKind.clips, use.by], [TRY_USD, { usd: TRY_USD, many: 3 }, [{ topic: null, usd: TRY_USD }]]);
+  assert.deepEqual([use.used, use.byKind.pictures, use.by], [TRY_USD, { usd: TRY_USD, many: 1 }, [{ topic: null, usd: TRY_USD }]]);
   l.g.studio.refuse = [402];
   await assert.rejects(tryMedia(o), /credits at Google are used up/);
   assert.equal(mediaUse(l.p, [], TZ).used, TRY_USD, "what Google refuses costs nothing");

@@ -364,7 +364,7 @@ After that:
 - **Each job gets its own amount,** beside what the team may cost: none, $5, $10, $20 or another one. $10 is
   about 145 seconds of clips, and a shot often takes two or three tries. While the team only plans or writes
   a script, it makes nothing.
-- **"Try whether it works"** makes a clip of 3 seconds for about $0.21.
+- **"Try whether it works"** makes a small picture for about $0.03.
 - **What was used** is on the same page. What a job did not use is free again a few minutes after it ended.
 
 | | Model | Price |

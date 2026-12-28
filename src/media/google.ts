@@ -3,8 +3,8 @@ import { offerOf, TRY } from "./offers.ts";
 
 /**
  * Google's Gemini API, as far as EverLoop calls it itself: to try a key, and to
- * make one short clip when the owner wants to see that it works. The team makes
- * its clips in the sandbox, with `tools/media.py`, which asks in the same way.
+ * make one picture when the owner wants to see that it works. The team makes its
+ * clips and pictures in the sandbox, with `tools/media.py`, which asks in the same way.
  *
  * https://aistudio.google.com/docs, read in December 2026.
  */
@@ -33,41 +33,24 @@ export async function checkKey(net: Net, key: string): Promise<void> {
   await res.body?.cancel();
 }
 
-const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
-
-/** Make the clip from `TRY`, and return the video. Costs money at Google: `onMade` is called as soon as it surely did. */
-export async function tryClip(net: Net, key: string, onMade: () => void, waitMs = 5_000): Promise<Buffer> {
+/** Make the picture from `TRY`, a JPEG. Costs money at Google: `onMade` is called as soon as it surely did. */
+export async function tryPicture(net: Net, key: string, onMade: () => void): Promise<Buffer> {
   const { model, size } = offerOf(TRY.offer);
   const res = await reach(
     net,
     `${API}/interactions`,
     {
       method: "POST",
-      headers: { ...auth(key), "Content-Type": "application/json" },
-      body: JSON.stringify({ model, input: TRY.prompt, response_format: { type: "video", duration: `${TRY.seconds}s`, aspect_ratio: "16:9", resolution: size, delivery: "uri" } }),
+      headers: { ...auth(key), "Content-Type": "application/json", "Api-Revision": "2026-05-20" },
+      body: JSON.stringify({ model, input: [{ type: "text", text: TRY.prompt }], response_format: { type: "image", mime_type: "image/jpeg", aspect_ratio: "16:9", image_size: size } }),
     },
-    10 * 60_000,
+    5 * 60_000,
   );
   if (!res.ok) throw await problemOf(res);
   onMade();
   const said = await json(res);
   const parts = (Array.isArray(said?.steps) ? said.steps : []).filter((s: any) => s?.type === "model_output").flatMap((s: any) => s.content ?? []);
-  const video = parts.find((c: any) => c?.type === "video");
-  if (typeof video?.data === "string") return Buffer.from(video.data, "base64");
-  // Only the id is used, so that the key goes nowhere else.
-  const id = /\/files\/([\w-]+)/.exec(String(video?.uri ?? ""))?.[1];
-  if (!id) throw new GoogleError("Google answered without a clip");
-  for (let tries = 0; ; tries++) {
-    const file = await reach(net, `${API}/files/${id}`, { headers: auth(key) });
-    if (!file.ok) throw await problemOf(file);
-    const { state } = (await json(file)) ?? {};
-    if (state === "ACTIVE") break;
-    if (state === "FAILED" || tries > 60) throw new GoogleError("Google could not finish the clip");
-    await pause(waitMs);
-  }
-  let got = await reach(net, `${API}/files/${id}:download?alt=media`, { headers: auth(key), redirect: "manual" }, 5 * 60_000);
-  const next = got.headers.get("location");
-  if (got.status >= 300 && got.status < 400 && next && /^https:\/\/([\w-]+\.)*(googleapis|googleusercontent)\.com\//.test(next)) got = await reach(net, next, {}, 5 * 60_000);
-  if (!got.ok) throw await problemOf(got);
-  return Buffer.from(await got.arrayBuffer());
+  const { data } = parts.find((c: any) => c?.type === "image") ?? {};
+  if (typeof data !== "string") throw new GoogleError("Google answered without a picture");
+  return Buffer.from(data, "base64");
 }

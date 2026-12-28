@@ -217,7 +217,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 - Gemini API (`generativelanguage.googleapis.com/v1beta`, header `x-goog-api-key`), read on aistudio.google.com/docs on 2026-12-28: everything is
   made with `POST /interactions`; a clip comes back as a file that has to become `ACTIVE`. There is no way to ask for the balance. The owner's
   "Monthly spend cap" (aistudio.google.com/spend) is the only hard limit, up to 10 minutes late. That the key works as a header for
-  `:download` is not documented; the first "Try whether it works" will tell.
+  `:download` is not documented; the first clip of a team will tell.
 - MCP: an agent lists `mcp_servers` and an `mcp_toolset` with the allowed tools; the environment needs
   `allow_mcp_servers`. The sign-in is a credential of type `mcp_oauth` in a vault (`client.beta.vaults`), given to a
   session as `vault_ids`; Anthropic renews it, and agents never see it. Steps are `agent.mcp_tool_use`
@@ -585,7 +585,8 @@ repository) and the live screen. `npm run check` runs 202 TypeScript and 45
 Python tests, `npm --prefix office run check` 104 more.
 
 AI media (December 2026) is tested with a pretend Google and a pretend account only: no real key was entered, and nothing was made or paid. The
-first real try is "Try whether it works" ($0.21).
+first real try is "Try whether it works": a picture for $0.03, because the owner found a clip for $0.21 too expensive for a test.
+It does not show whether clips can be fetched.
 
 Posts (December 2026) are tested with a pretend Google and a pretend account only: the owner reached
 Google's sign-in page with a real key on 2026-12-27, which refused their brand channel. The ordinary key for it is not tried yet, nothing

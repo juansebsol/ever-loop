@@ -629,9 +629,9 @@ test("Google is connected for clips in three steps, agents choose their models, 
 
   assert.equal((await ask("/api/media/try")).status, 404);
   assert.match((await act({ action: "media-try" })).body.said, /It works/);
-  assert.equal((await ask("/api/media/try")).body, MADE.video);
+  assert.equal((await ask("/api/media/try")).body, MADE.image);
   const tried = await media();
-  assert.deepEqual([Boolean(tried.tried), tried.trying, tried.use.byKind.clips.many], [true, false, 3]);
+  assert.deepEqual([Boolean(tried.tried), tried.trying, tried.use.byKind.pictures.many], [true, false, 1]);
 
   const artist = async () => (await state()).building!.floors.find((x) => x.id === "studio")!.agents.find((a) => a.agent === "generative-artist")!;
   await act({ action: "change-agent", floor: "studio", agent: "generative-artist", media: { ...(await artist()).media, clips: "omni-1080p" } });

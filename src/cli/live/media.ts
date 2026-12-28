@@ -3,7 +3,7 @@ import { describeApiError } from "../../anthropic/client.ts";
 import { readLimits } from "../../building.ts";
 import { changeAgent, readFloor } from "../../floors.ts";
 import { connectMedia, disconnectMedia, limitMedia, mediaStep, readMedia, servicesOn, useMediaKey, type MediaStep } from "../../media/connection.ts";
-import { CLIPS_A_DAY, KIND_TEXT, KINDS, MONTHLY, offerOf, offersFor, priceText, reach, SERVICE_TEXT, TRY, TRY_USD, type MediaChoice, type MediaKind } from "../../media/offers.ts";
+import { CLIPS_A_DAY, KIND_TEXT, KINDS, MONTHLY, offerOf, offersFor, priceText, reach, SERVICE_TEXT, TRY_USD, type MediaChoice, type MediaKind } from "../../media/offers.ts";
 import { chooseMediaPeople, mediaPeople } from "../../media/people.ts";
 import { mediaUse, tryMedia } from "../../media/use.ts";
 import type { AskingAccounts } from "./accounts.ts";
@@ -118,10 +118,10 @@ function people(s: Asking): void {
 }
 
 async function tryIt(s: AskingAccounts): Promise<void> {
-  if (!(await s.confirm(`Let ${GOOGLE} make a clip of ${TRY.seconds} seconds? It costs about ${priceText(TRY_USD)}.`, "Yes, try it"))) return;
-  const file = await s.send("Making the clip. That can take a few minutes", () => tryMedia({ ...s.colab, sessions: s.sessions(), timeZone: timeZone(s) }));
+  if (!(await s.confirm(`Let ${GOOGLE} make a small picture? It costs about ${priceText(TRY_USD)}.`, "Yes, try it"))) return;
+  const file = await s.send("Making the picture. That takes up to a minute", () => tryMedia({ ...s.colab, sessions: s.sessions(), timeZone: timeZone(s) }));
   s.open(file);
-  s.done(`It works. The clip is in ${file}`);
+  s.done(`It works. The picture is in ${file}`);
 }
 
 async function leave(s: AskingAccounts): Promise<void> {

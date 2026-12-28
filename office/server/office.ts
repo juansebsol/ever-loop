@@ -536,7 +536,7 @@ export class Office {
   }
 
   async tryMedia(): Promise<string> {
-    if (this.#making) throw new Error("a clip is being made already");
+    if (this.#making) throw new Error("a picture is being made already");
     this.#making = true;
     try {
       await tryMedia({ ...this.colab, sessions: this.sessions, timeZone: this.timeZone });
