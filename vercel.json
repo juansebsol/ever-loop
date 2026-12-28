@@ -1,0 +1,35 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "npm ci && npm --prefix office ci",
+  "buildCommand": "npm --prefix office run web",
+  "outputDirectory": "office/out",
+  "routes": [
+    {
+      "src": "/anthropic/v1/((?:agents|environments|sessions|memory_stores|deployments|vaults|files|skills)(?:/.*)?)",
+      "dest": "https://api.anthropic.com/v1/$1",
+      "headers": { "x-vercel-enable-rewrite-caching": "0", "cache-control": "no-store" },
+      "transforms": [
+        { "type": "request.headers", "op": "delete", "target": { "key": "origin" } },
+        { "type": "request.headers", "op": "delete", "target": { "key": "referer" } },
+        { "type": "request.headers", "op": "delete", "target": { "key": "cookie" } }
+      ]
+    },
+    {
+      "src": "/.*",
+      "headers": {
+        "content-security-policy": "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self' https://api.anthropic.com https://api.github.com https://api.vercel.com https://api.elevenlabs.io https://*.googleapis.com https://huggingface.co https://*.huggingface.co https://*.hf.co; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+        "cross-origin-opener-policy": "same-origin",
+        "cross-origin-embedder-policy": "require-corp",
+        "cross-origin-resource-policy": "same-origin",
+        "cache-control": "public, max-age=0, must-revalidate"
+      },
+      "continue": true
+    },
+    { "src": "/_next/static/.*", "headers": { "cache-control": "public, max-age=31536000, immutable" }, "continue": true },
+    { "handle": "filesystem" },
+    { "src": "/.*", "dest": "/404.html", "status": 404 }
+  ]
+}

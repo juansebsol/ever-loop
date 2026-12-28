@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { choosePlan, chooseFloors, colabOn, disconnect, readConnection, readPlan, saveKey, startSignIn, stepOf } from "../src/colab/connection.ts";
 import { COLAB_MCP, listMachines, stopMachine } from "../src/colab/google.ts";
-import { parseKey } from "../src/google.ts";
+import { parseKey, signIn } from "../src/google.ts";
 import { allowance, gpuForSession, gpuProblem, runningNow, SessionReader, stopAll, tryOut, Turns, watchMachines, worthWatching } from "../src/colab/machines.ts";
 import { hoursOn, hoursText, PLAN_IDS, PLANS, plansFor, unitsText } from "../src/colab/plans.ts";
 import type { SessionSpend } from "../src/budget/ledger.ts";
@@ -57,6 +57,27 @@ test("only a key for a desktop app is taken, and no address in the file is used"
   assert.throws(() => parseKey('{"type":"service_account"}'), /service account/);
   assert.throws(() => parseKey('{"installed":{"client_id":"evil.example","client_secret":"x","project_id":"p"}}'), /no complete key/);
   assert.throws(() => parseKey("null"), /no complete key/);
+});
+
+test("on a website, only a key that knows this website is taken", async () => {
+  const web = (redirect_uris?: string[]) => JSON.stringify({ web: { client_id: "123-abc.apps.googleusercontent.com", client_secret: "s", project_id: "p", ...(redirect_uris && { redirect_uris }) } });
+  const net = {} as Parameters<typeof signIn>[0];
+  const own = parseKey(KEY_FILE);
+  process.env.EVERLOOP_SITE = "https://everloop.example";
+  try {
+    const key = parseKey(web(["https://other.example/google", "https://everloop.example/google"]));
+    assert.deepEqual(key, { id: "123-abc.apps.googleusercontent.com", secret: "s", project: "p", site: "https://everloop.example" });
+    assert.throws(() => parseKey(web()), /everloop\.example\/google/);
+    assert.throws(() => parseKey(web(["https://everloop.example"])), /everloop\.example\/google/);
+    assert.throws(() => parseKey(KEY_FILE), /Web application/);
+    await assert.rejects(signIn(net, {} as never, own), /somewhere else/);
+    process.env.EVERLOOP_SITE = "https://moved.example";
+    await assert.rejects(signIn(net, {} as never, key), /somewhere else/);
+    delete process.env.EVERLOOP_SITE;
+    await assert.rejects(signIn(net, {} as never, key), /as a website/);
+  } finally {
+    delete process.env.EVERLOOP_SITE;
+  }
 });
 
 test("every step follows from what is there, for any plan", async () => {

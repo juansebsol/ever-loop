@@ -4,7 +4,7 @@ import { NotFoundError } from "@anthropic-ai/sdk";
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import type { Paths } from "../paths.ts";
-import { CONNECTIONS, forgetPass, GoogleError, keepPass, keyInUse, parseKey, passFor, signIn, signOut, TOKEN_ENDPOINT, type Net, type SigningIn } from "../google.ts";
+import { CONNECTIONS, forgetPass, GoogleError, keepPass, keyInUse, keySchema, parseKey, passFor, signIn, signOut, TOKEN_ENDPOINT, type Net, type SigningIn } from "../google.ts";
 import { COLAB_MCP, COLAB_PERMISSION, readAccount } from "./google.ts";
 import { PLAN_IDS, PLANS, type PlanId } from "./plans.ts";
 
@@ -21,7 +21,7 @@ import { PLAN_IDS, PLANS, type PlanId } from "./plans.ts";
 
 const schema = z
   .object({
-    key: z.object({ id: z.string(), secret: z.string(), project: z.string() }).optional(),
+    key: keySchema.optional(),
     /** The lasting sign-in. */
     refresh: z.string().optional(),
     /** Google does not accept it any more. */

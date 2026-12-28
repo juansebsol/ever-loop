@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { LoadedProject } from "./config/load.ts";
 import { projectStateDir, type Paths } from "./paths.ts";
+import { siteOf } from "./site.ts";
 
 /**
  * Previews: a build's website on Vercel, to click through while the team is
@@ -226,6 +227,8 @@ async function chooseTeam(o: PreviewOptions): Promise<string | undefined> {
 
 interface VercelProject {
   id: string;
+  /** Who has to sign in at Vercel to see it. Null: nobody. */
+  ssoProtection?: unknown;
 }
 
 /**
@@ -335,14 +338,16 @@ export async function readPreview(o: PreviewOptions): Promise<Preview> {
     madeAt: saved.made_at ?? null,
     problem: state === "failed" ? d.errorMessage || `Vercel could not build it (${d.readyState.toLowerCase()})` : null,
     outdated: state !== "building" && (await findPublished(o))?.version !== saved.version,
-    open: state === "ready" && url ? await isOpen(url, o.fetcher ?? fetch) : null,
+    open: state === "ready" && url ? await isOpen(o, saved, url) : null,
   };
 }
 
 /** Try the address the way a stranger would. Vercel answers those with its sign-in. */
-async function isOpen(url: string, fetcher: typeof fetch): Promise<boolean | null> {
+async function isOpen(o: PreviewOptions, saved: Saved, url: string): Promise<boolean | null> {
   try {
-    const res = await fetcher(url, { redirect: "manual", signal: AbortSignal.timeout(10_000) });
+    // A browser does not tell a website how another one answered, so there the settings of the project have to do.
+    if (siteOf()) return !(await vercel(o, saved.team)<VercelProject>("GET", `/v9/projects/${saved.project_id}`)).ssoProtection;
+    const res = await (o.fetcher ?? fetch)(url, { redirect: "manual", signal: AbortSignal.timeout(10_000) });
     return res.status !== 401 && res.status !== 403 && !/^https:\/\/vercel\.com\//.test(res.headers.get("location") ?? "");
   } catch {
     return null;
@@ -357,7 +362,7 @@ export async function openToAnyone(o: PreviewOptions, { everyMs = 1000, tries = 
   const url = address((await deployment(o, saved))?.url);
   if (!url) return;
   for (let i = 0; i < tries; i++) {
-    if (await isOpen(url, o.fetcher ?? fetch)) return;
+    if (await isOpen(o, saved, url)) return;
     await new Promise((r) => setTimeout(r, everyMs));
   }
   throw new PreviewError("Vercel still asks visitors to sign in. Look again in a minute, or check Deployment Protection in the settings of the project there");

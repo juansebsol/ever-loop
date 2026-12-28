@@ -1,5 +1,6 @@
 import { Check, Copy, ExternalLink, FileDown } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { RETURN_TO } from "./site.ts";
 
 /** What the pages have in common on which the owner connects something of Google. */
 
@@ -75,6 +76,13 @@ export const GetKey = ({ page, steps, onFile }: { page?: string; steps: ReactNod
       ))}
     </ol>
     <DropFile about="Its name begins with client_secret" most={20_000} onFile={onFile} />
+  </>
+);
+
+/** A step for a website only: Google sends people back to no address that it does not know. */
+export const ReturnTo = () => (
+  <>
+    Add this address under "Authorized redirect URIs": <Name>{RETURN_TO}</Name>
   </>
 );
 

@@ -6,7 +6,8 @@ import { readList, send } from "./api.ts";
 import { Loaded, Menu, useWatched } from "./bits.tsx";
 import { useOffice } from "./context.ts";
 import { Choices, Confirm, SendButton } from "./forms.tsx";
-import { GetKey, Name, Outside, Stages, Waiting } from "./google.tsx";
+import { GetKey, Name, Outside, ReturnTo, Stages, Waiting } from "./google.tsx";
+import { SITE } from "./site.ts";
 import { ChannelName, Chips, timeText } from "./Posts.tsx";
 
 /** The owner's YouTube channel: connecting it in four steps, and then what may go out on it. */
@@ -114,11 +115,11 @@ const appOf = (project: string | null) => (project?.startsWith("ever-loop") ? AP
 /** What to do for a key, with the words Google uses there. */
 const KEYS: Record<Whose, { page?: string; steps: ReactNode[] }> = {
   own: {
-    page: `${CONSOLE}/auth/overview/personal?clientType=desktop`,
+    page: `${CONSOLE}/auth/overview/personal${SITE ? "" : "?clientType=desktop"}`,
     steps: [
       "Sign in with the account that has your channel.",
       `If it asks for a project, choose "Create a new project". Google names it "${SHORT_APP}".`,
-      'Check that "Desktop app" is chosen, and leave the box for AI agents empty.',
+      ...(SITE ? ['Choose "Web application", and leave the box for AI agents empty.', <ReturnTo key="return" />] : ['Check that "Desktop app" is chosen, and leave the box for AI agents empty.']),
       "Accept Google's terms and continue.",
       'Choose "Download JSON" before you leave.',
     ],
@@ -157,8 +158,9 @@ const KEYS: Record<Whose, { page?: string; steps: ReactNode[] }> = {
         <At href={`${CONSOLE}/auth/audience`}>Publish it</At> with "Publish app". Otherwise Google ends the sign-in after 7 days.
       </>,
       <>
-        <At href={`${CONSOLE}/auth/clients/create`}>Create the client</At>. The type is "Desktop app", the name <Name>ever-loop-client</Name>. Leave a box for AI agents empty.
+        <At href={`${CONSOLE}/auth/clients/create`}>Create the client</At>. The type is "{SITE ? "Web application" : "Desktop app"}", the name <Name>ever-loop-client</Name>. Leave a box for AI agents empty.
       </>,
+      ...(SITE ? [<ReturnTo key="return" />] : []),
       "Download the JSON file before you close that window. Google shows it only once.",
     ],
   },

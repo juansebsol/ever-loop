@@ -258,6 +258,7 @@ src/
   reports/                       topic report and session brief
 tools/media.py                   the program with which agents make clips, pictures, music and voices
 office/                          the building in 3D in a browser
+office/web/                      the same as a website, with everything in the visitor's browser
 prompts/                         instructions per role, session protocols, kickoff messages
 skills/<skill>/SKILL.md          know-how for single agents, copied from others (catalog.yaml: from whom)
 building/                        everything the owner set up (git-ignored)
@@ -297,6 +298,7 @@ docs/                            guide, methodology, infrastructure, budget, lif
 | Skills listed with the agent, and pinned to a version | Everything about an agent stands in one place, and nothing changes in the middle of a job. |
 | Agents set up per floor, not per topic | The owner thinks in teams ("my marketing people"), and a team outlives its jobs. |
 | Floors only in EverLoop, not at Anthropic | A floor only groups work. Which one a session belongs to follows from its topic, so there is nothing to create or to keep in step. |
+| As a website, the same program runs in the browser, on stand-ins for Node | Every feature stays the same without a second version of it, and nobody's keys are on a server. Only calls that Anthropic refuses to browsers go through a relay. |
 | Several sessions at once, each counted with its whole cap | Limits hold even if every session uses up its cap, and nothing has to watch them. |
 | Exploration as a separate topic | It has its own memory and protocol, and cannot mix proposals with research in progress. |
 | Builds beside the topics, not as topics | They need a plan and a checklist instead of hypotheses, may be work for a client, and never run on a schedule. |

@@ -17,6 +17,18 @@ Google: that is your own copy of EverLoop, with a key that you made yourself.
   `building/` and `.everloop/`.
 - How the office looks, in the storage of your browser.
 
+## If you use EverLoop as a website
+
+EverLoop can also run as a website. Then the program runs in your browser, and "your computer" on this page
+means the storage of your browser for that website: keys, settings, chats and videos are there, and not with the people
+who made it. Clear that storage, and they are gone.
+
+One thing is different. Anthropic does not let websites start sessions directly, so requests about your team,
+its sessions, notes, files and sign-ins go through the website's own address, together with your Anthropic key. That relay passes them
+on and stores nothing. The company that hosts the website, Vercel, sees them pass, and keeps its usual records of requests, such as
+the time, the address that was asked and your IP address. Everything else goes from your browser directly to the services below.
+If you do not want that, run EverLoop on your own computer.
+
 ## Who gets what
 
 EverLoop sends data only to services that you connect yourself, and only what they need for their part:

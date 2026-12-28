@@ -3,7 +3,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import { z } from "zod";
 import type { Paths } from "./paths.ts";
+import { returnTo, siteOf } from "./site.ts";
 
 /**
  * Signing in at Google with a key the owner made there. GPU time (`colab/`)
@@ -39,27 +41,33 @@ export class GoogleError extends Error {
 }
 
 /** A key the owner made at Google. It says which app asks, and opens nothing without a sign-in. */
-export interface Key {
-  id: string;
-  secret: string;
-  project: string;
-}
+export const keySchema = z.object({
+  id: z.string(),
+  secret: z.string(),
+  project: z.string(),
+  /** Only for EverLoop as a website: the one it was made for. Google sends nobody back to another. */
+  site: z.string().optional(),
+});
+export type Key = z.infer<typeof keySchema>;
 
 /** Read the file Google offers for download. Addresses in it are not used. */
 export function parseKey(text: string): Key {
-  let file: { installed?: Record<string, unknown>; web?: unknown; type?: unknown };
+  const site = siteOf();
+  let file: { installed?: Record<string, unknown>; web?: Record<string, unknown>; type?: unknown };
   try {
     file = JSON.parse(text) as typeof file;
   } catch {
     throw new GoogleError("That is not the file from Google. Its name begins with client_secret and ends with .json");
   }
-  if (file?.web) throw new GoogleError('That key is for a website. Make another one, and choose "Desktop app" as the application type');
-  if (file?.type === "service_account") throw new GoogleError('That is the key of a service account. Make one for a "Desktop app" on the page above');
-  const { client_id: id, client_secret: secret, project_id: project } = file?.installed ?? {};
+  if (site && file?.installed) throw new GoogleError('That key is for a program on a computer. Make another one, and choose "Web application" as the application type');
+  if (site && file?.web && !(file.web.redirect_uris as unknown[] | undefined)?.includes(returnTo(site))) throw new GoogleError(`That key does not know this website yet. Add ${returnTo(site)} to its "Authorized redirect URIs" at Google, and download it again`);
+  if (!site && file?.web) throw new GoogleError('That key is for a website. Make another one, and choose "Desktop app" as the application type');
+  if (file?.type === "service_account") throw new GoogleError(`That is the key of a service account. Make one for a "${site ? "Web application" : "Desktop app"}" on the page above`);
+  const { client_id: id, client_secret: secret, project_id: project } = (site ? file?.web : file?.installed) ?? {};
   if (typeof id !== "string" || !/^[\w.-]+\.apps\.googleusercontent\.com$/.test(id) || typeof secret !== "string" || !secret || typeof project !== "string" || !/^[a-z0-9:.-]+$/.test(project)) {
     throw new GoogleError("That file has no complete key in it. Download it again from Google");
   }
-  return { id, secret, project };
+  return { id, secret, project, ...(site && { site }) };
 }
 
 export interface Net {
@@ -156,11 +164,13 @@ const page = (title: string, text: string) => `<!doctype html><html lang="en"><m
  * on this computer, which is there only for that. The password never comes near EverLoop.
  */
 export async function signIn(net: Net, permission: Permission, key: Key): Promise<SigningIn> {
+  const site = siteOf();
+  if (site !== key.site) throw new GoogleError(site ? "This key was made for EverLoop somewhere else, and Google brings nobody back here with it. Disconnect, and get a key for this website" : "This key was made for EverLoop as a website. Disconnect, and get one for this computer");
   const state = randomBytes(24).toString("base64url");
   const verifier = randomBytes(48).toString("base64url");
   const server = createServer();
   await new Promise<void>((ready, fail) => server.once("error", fail).listen(0, "127.0.0.1", ready));
-  const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const address = site ? returnTo(site) : `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   let cancel = (): void => {};
   const done = new Promise<Tokens & { refresh: string }>((resolve, reject) => {
     const timer = setTimeout(() => cancel(), SIGN_IN_WITHIN_MS);
@@ -176,7 +186,7 @@ export async function signIn(net: Net, permission: Permission, key: Key): Promis
       const show = (status: number, title: string, text: string) =>
         res.writeHead(status, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'", "Referrer-Policy": "no-referrer", Connection: "close" }).end(page(title, text));
       // Browsers also ask for an icon, and any website could send somebody here.
-      if (req.method !== "GET" || req.headers.host !== address.slice(7) || q.get("state") !== state) return void show(404, "Nothing here", "Go back to EverLoop.");
+      if (req.method !== "GET" || req.headers.host !== new URL(address).host || q.get("state") !== state) return void show(404, "Nothing here", "Go back to EverLoop.");
       const code = q.get("code");
       if (!code) {
         show(200, "Not connected", "Nothing was shared. You can close this tab and try again in EverLoop.");

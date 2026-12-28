@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { CONNECTIONS, forgetPass, GoogleError, keepPass, keyInUse, parseKey, passFor, signIn, signOut, type Net, type SigningIn } from "../google.ts";
+import { CONNECTIONS, forgetPass, GoogleError, keepPass, keyInUse, keySchema, parseKey, passFor, signIn, signOut, type Net, type SigningIn } from "../google.ts";
 import type { Paths } from "../paths.ts";
 import { readChannel, YOUTUBE_PERMISSION } from "./youtube.ts";
 
@@ -14,7 +14,7 @@ import { readChannel, YOUTUBE_PERMISSION } from "./youtube.ts";
 
 const schema = z
   .object({
-    key: z.object({ id: z.string(), secret: z.string(), project: z.string() }).optional(),
+    key: keySchema.optional(),
     refresh: z.string().optional(),
     /** Google does not accept the sign-in any more. */
     ended: z.boolean().optional(),

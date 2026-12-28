@@ -6,7 +6,8 @@ import type { GpuInfo } from "../server/types.ts";
 import { readList, send } from "./api.ts";
 import { Loaded, minutes, nameOf, useWatched } from "./bits.tsx";
 import { Choices, Confirm } from "./forms.tsx";
-import { GetKey, Outside, Stages, Waiting } from "./google.tsx";
+import { GetKey, Outside, ReturnTo, Stages, Waiting } from "./google.tsx";
+import { SITE } from "./site.ts";
 
 const COLAB = "https://colab.research.google.com";
 
@@ -100,7 +101,7 @@ function Connect({ info, ask }: { info: GpuInfo; ask: Do }) {
       <Stages
         now={info.step}
         steps={[
-          { step: "key", title: "Get a key from Google", done: <>The key of {info.project}. {another}</>, body: <GetKey page={KEY_PAGE} steps={KEY_STEPS} onFile={(file) => ask({ action: "gpu-key", file })} /> },
+          { step: "key", title: "Get a key from Google", done: <>The key of {info.project}. {another}</>, body: <GetKey {...(SITE ? ON_SITE : { page: KEY_PAGE, steps: KEY_STEPS })} onFile={(file) => ask({ action: "gpu-key", file })} /> },
           { step: "sign-in", title: "Sign in at Google", done: "Signed in", body: <SignIn info={info} /> },
           { step: "colab", title: "Turn on Colab", done: "It is on", body: <TurnOn info={info} /> },
           { step: "plan", title: "Say what the team may use", body: <PlanForm info={info} ask={ask} button="Connect" /> },
@@ -109,6 +110,17 @@ function Connect({ info, ask }: { info: GpuInfo; ask: Do }) {
     </>
   );
 }
+
+/** `KEY_PAGE` and `KEY_STEPS` for a website: Google has to know its address. */
+const ON_SITE = {
+  page: "https://console.cloud.google.com/auth/overview/personal?isAgent=true",
+  steps: [
+    ...KEY_STEPS.slice(0, 2),
+    'Choose "Web application", and check that "Use this client for an AI-powered agent" is chosen.',
+    <ReturnTo key="return" />,
+    ...KEY_STEPS.slice(3),
+  ],
+};
 
 function SignIn({ info }: { info: GpuInfo }) {
   return (

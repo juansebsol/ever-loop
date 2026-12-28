@@ -10,6 +10,7 @@ import { clock, day, Loaded, Menu, nameOf, usd, usdShort, useLoaded } from "./bi
 import { useOffice, type LimitOf, type Look } from "./context.ts";
 import { Meters } from "./floors.tsx";
 import { Amounts, Confirm, LEAST, SendButton, useAmount } from "./forms.tsx";
+import { SITE } from "./site.ts";
 
 /** What is set for the whole building. */
 
@@ -262,7 +263,9 @@ function OneAccount({ account: a, again }: { account: AccountInfo; again(): void
   const [doing, setDoing] = useState<"key" | "sign-in" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
-  const [withKey, setWithKey] = useState(missing && (a.id !== "anthropic" || a.own));
+  // The sign-in needs a program on the computer, so a website only takes a key.
+  const signIn = a.id === "anthropic" && !SITE;
+  const [withKey, setWithKey] = useState(missing && (!signIn || a.own));
 
   const ask = async (what: "key" | "sign-in", action: Parameters<typeof send>[0]) => {
     setDoing(what);
@@ -287,7 +290,7 @@ function OneAccount({ account: a, again }: { account: AccountInfo; again(): void
           {a.says}
         </p>
       )}
-      {a.id === "anthropic" && (
+      {signIn && (
         <>
           <button type="button" className={missing ? "primary wide" : "wide"} disabled={doing !== null} onClick={() => void ask("sign-in", { action: "account-sign-in" })}>
             {doing === "sign-in" ? "Waiting for you in the browser" : a.signedIn ? "Sign in again" : "Sign in with your browser"}
@@ -297,7 +300,7 @@ function OneAccount({ account: a, again }: { account: AccountInfo; again(): void
       )}
       {!withKey && (
         <button type="button" className="wide" disabled={doing !== null} onClick={() => setWithKey(true)}>
-          {a.id === "anthropic" && !a.own ? "Use a key instead" : "Use another key"}
+          {signIn && !a.own ? "Use a key instead" : "Use another key"}
         </button>
       )}
       {withKey && (
@@ -326,7 +329,7 @@ function OneAccount({ account: a, again }: { account: AccountInfo; again(): void
             <label htmlFor="account-key">Your key</label>
             <input id="account-key" type="password" value={key} autoComplete="off" spellCheck={false} placeholder="Paste it here" onChange={(e) => setKey(e.target.value)} />
           </div>
-          <button type="submit" className={a.id === "anthropic" ? "wide" : "primary wide"} aria-disabled={!key.trim() || doing !== null}>
+          <button type="submit" className={signIn ? "wide" : "primary wide"} aria-disabled={!key.trim() || doing !== null}>
             {doing === "key" ? "Trying it" : "Save the key"}
           </button>
         </form>

@@ -116,6 +116,11 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   `picture.ts` light and the finished picture, `fuse.ts` makes one mesh of all parts that
   never move. `server/screens.ts` keeps what was on the team's computers. `ui/` has the panels
   (`floors.tsx`: building, floors, agents, models, limits; `settings.tsx`: settings, spending, appearance, accounts, tools; `Gpu.tsx`: GPU time; `Media.tsx`: AI media, `Narrator.tsx`: who speaks in a video; `Phone.tsx`, `Voices.tsx`) and the opening (`Opening.tsx`; its times are in `world/opening.ts`), `app/globals.css` all colors and sizes. `src/` knows nothing about it.
+- `office/web/` the office as a website (`docs/website.md`): `build.ts` exports the page (`next.config.ts`, `NEXT_PUBLIC_EVERLOOP_WEB`) and bundles
+  `src/` and `server/` into `office/out`; `worker.ts` is the office in a shared worker, `boot.ts` runs in the page before everything else and takes over
+  `fetch` for `/api/` and `/files/`, `sw.ts` does it for pictures, videos and links, `way.ts` is how an answer gets from one to the other, `folder.ts` stands in for Finder and the text
+  editor, `voices.ts` and `models.ts` are the free voices, `node/` is what stands in for Node (`fs.ts` is the disk, kept in IndexedDB). `serve.ts` tries it on this computer with
+  the rules of `vercel.json`. `src/site.ts` and `office/ui/site.ts` say whether it is a website.
 - The phone, in the office only: `prompts/phone.md` is what the one who answers is told, `server/phone/`
   has the notes they read (`notes.ts`), the answers and their cost (`phone.ts`), the chats and the voices
   (`free.ts`, `voices.ts` chooses). In the browser, `ui/call.ts` is one call, `ui/line.ts`
@@ -526,6 +531,16 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   The owner chose the other designer rules (from published design guides) and Turso
   as the database, and had the manager and researcher rules added from published
   guides for agent teams. Rules only say what `prompts/` does not say already.
+- EverLoop as a website (December 2026, asked for by the owner: "exactly the same. The only difference is I can run it in Vercel", no demo, nothing
+  left for later). So there is no second version of anything: the same page, `src/` and `server/` run in the visitor's browser, on stand-ins for Node, and
+  a change to the app is one for both. Keep it so: ask `siteOf()` or `SITE` only where a browser cannot do it. That is the case for the sign-in
+  with `ant`, the key from Google ("Web application" with `<site>/google`), whether a preview is open, and three lines of `doctor`. No database, no accounts, no keys at Vercel.
+  Anthropic answers browsers only for `/v1/messages` and `/v1/models` (checked in December 2026), so agents, environments, sessions, memory stores,
+  deployments, vaults, files and skills go through the relay in `vercel.json`, which passes on the key and drops cookies, origin and referrer. The owner knows that Vercel's
+  rules do not allow proxies, and wants to ask them before many people use it.
+  A new import from `node:` needs its stand-in in `office/web/node/`; `npm --prefix office run web` fails without it. `tests/web.test.ts` compares the stand-ins with the real ones.
+  `sherpa-onnx` for browsers uses one processor only (1.9 seconds for a short sentence), so `models.ts` does the same with ONNX Runtime: about 1.3 seconds, natively 0.6. Its threads need the two
+  `cross-origin` headers. A private window of Safari keeps no Blob, so files are plain bytes there.
 - Budget ceilings and the one-schedule rule apply across all floors.
 - Polling instead of webhooks (no public endpoint).
 - Tool permission default `always_allow` (unattended runs must not stall;
@@ -615,8 +630,12 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 226 TypeScript and 45
-Python tests, `npm --prefix office run check` 107 more.
+repository) and the live screen. `npm run check` runs 228 TypeScript and 45
+Python tests, `npm --prefix office run check` 116 more.
+
+The website (December 2026, branch `remote-build`) was compared with the version for a computer, both with the same pretend services: 118 answers of the
+server, every request that was sent, 28 pages and their pictures, in Chrome; the main steps also in Safari's engine. What differed were
+random ids, times and what is listed above. Not tried: the real Vercel, real keys, Firefox, Windows. `main-lts` is a copy of `main` from before, which the owner wants to keep.
 
 Backup, the key file, going back, starting fresh and the new building (December 2026) are tested with a pretend GitHub and a
 pretend account, also by clicking through them in Chrome: every file came back the same. Nothing was sent to the real GitHub yet; not

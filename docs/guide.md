@@ -13,6 +13,7 @@ How to use EverLoop, part by part. New here? Start with the
 - [Results repository](#results-repository)
 - [Backup](#backup), another computer, and starting fresh
 - [Commands](#commands)
+- [EverLoop as a website](website.md), in the browser alone
 
 The pictures show a practice team with made-up work.
 

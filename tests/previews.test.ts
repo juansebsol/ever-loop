@@ -156,6 +156,21 @@ test("a project that is closed to others stays closed until the owner opens it",
   await assert.rejects(openToAnyone(o, { everyMs: 1, tries: 2 }), /still asks visitors to sign in/);
 });
 
+test("on a website, Vercel says whether a preview is open, because a browser cannot see it", async () => {
+  const { o, vercel, calls } = setUp({ ...NEXT_APP });
+  process.env.EVERLOOP_SITE = "https://everloop.example";
+  try {
+    await makePreview(o);
+    vercel.state = "READY";
+    assert.equal((await readPreview(o)).open, true);
+    vercel.project!.ssoProtection = { deploymentType: "all" };
+    assert.equal((await readPreview(o)).open, false);
+    assert.ok(!calls.some((c) => c.url.hostname === "bakery-1.vercel.app"));
+  } finally {
+    delete process.env.EVERLOOP_SITE;
+  }
+});
+
 test("problems are said in words, before anything is uploaded", async () => {
   const { o, vercel, to } = setUp({ ...NEXT_APP });
   await assert.rejects(makePreview({ ...o, vercelToken: undefined }), /previews need a key from Vercel \(run: everloop login\)/);

@@ -36,6 +36,7 @@ import { CARDS, COLAB_API, hoursOn, hoursText, KEY_PAGE, KEY_STEPS, PLAN_IDS, PL
 import { checkResultsRepository } from "../github.ts";
 import { checkVercel, makePreview, openToAnyone, PreviewError, readPreview, vercelSettings, waitForPreview, type PreviewOptions } from "../previews.ts";
 import { addRule, listRules, removeRule, ROLE_PLURAL, rulesFile } from "../rules.ts";
+import { siteOf } from "../site.ts";
 import { DIRECTION_PATH, PLAN_PATH } from "../memory/layout.ts";
 import {
   activeTopic,
@@ -182,19 +183,22 @@ export async function cmdLogin(ctx: Ctx): Promise<void> {
 export async function cmdDoctor(ctx: Ctx): Promise<void> {
   heading("EverLoop doctor");
   const checks: Array<[boolean | "warn", string]> = [];
-  const nodeMajor = Number(process.versions.node.split(".")[0]);
-  checks.push([nodeMajor >= 24, `Node ${process.versions.node} (needs >= 24 for native TypeScript)`]);
-  try {
-    execFileSync("tar", ["--version"], { stdio: "ignore" });
-    checks.push([true, "tar available (harness packaging)"]);
-  } catch {
-    checks.push([false, "tar not found (needed to package the experiment harness)"]);
+  // A website needs nothing of the computer.
+  if (!siteOf()) {
+    const nodeMajor = Number(process.versions.node.split(".")[0]);
+    checks.push([nodeMajor >= 24, `Node ${process.versions.node} (needs >= 24 for native TypeScript)`]);
+    try {
+      execFileSync("tar", ["--version"], { stdio: "ignore" });
+      checks.push([true, "tar available (harness packaging)"]);
+    } catch {
+      checks.push([false, "tar not found (needed to package the experiment harness)"]);
+    }
+    const py = findPython(ctx.paths);
+    if (py) {
+      const r = spawnSync(py, ["-c", "import sys, numpy; print(sys.version.split()[0], numpy.__version__)"], { encoding: "utf8" });
+      checks.push(r.status === 0 ? [true, `Python ${r.stdout.trim().replace(" ", " with numpy ")} (${py})`] : ["warn", `${py} found but numpy is missing (run: npm run setup:python)`]);
+    } else checks.push(["warn", "Python 3.10+ not found (only needed for the offline demo and harness tests)"]);
   }
-  const py = findPython(ctx.paths);
-  if (py) {
-    const r = spawnSync(py, ["-c", "import sys, numpy; print(sys.version.split()[0], numpy.__version__)"], { encoding: "utf8" });
-    checks.push(r.status === 0 ? [true, `Python ${r.stdout.trim().replace(" ", " with numpy ")} (${py})`] : ["warn", `${py} found but numpy is missing (run: npm run setup:python)`]);
-  } else checks.push(["warn", "Python 3.10+ not found (only needed for the offline demo and harness tests)"]);
 
   const cred = credentialHint();
   if (cred === "none found") checks.push(["warn", "not connected to Anthropic (run: everloop login); the offline demo still works"]);
