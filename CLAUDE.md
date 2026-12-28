@@ -635,7 +635,8 @@ Python tests, `npm --prefix office run check` 116 more.
 
 The website (December 2026, branch `remote-build`) was compared with the version for a computer, both with the same pretend services: 118 answers of the
 server, every request that was sent, 28 pages and their pictures, in Chrome; the main steps also in Safari's engine. What differed were
-random ids, times and what is listed above. Not tried: the real Vercel, real keys, Firefox, Windows. `main-lts` is a copy of `main` from before, which the owner wants to keep.
+random ids, times and what is listed above. Live since 2026-12-28 at https://ever-loop.vercel.app (Vercel project `ever-loop`,
+production branch `remote-build`, so each push goes online); start, saving, reloads and the relay were checked there. Not tried: real keys, Firefox, Windows. `main-lts` is a copy of `main` from before, which the owner wants to keep.
 
 Backup, the key file, going back, starting fresh and the new building (December 2026) are tested with a pretend GitHub and a
 pretend account, also by clicking through them in Chrome: every file came back the same. Nothing was sent to the real GitHub yet; not
