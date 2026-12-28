@@ -4,7 +4,8 @@ import { NotFoundError } from "@anthropic-ai/sdk";
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import type { Paths } from "../paths.ts";
-import { COLAB_MCP, GoogleError, parseKey, readAccount, renew, signIn, signOut, TOKEN_ENDPOINT, type Net, type SigningIn, type Tokens } from "./google.ts";
+import { CONNECTIONS, forgetPass, GoogleError, keepPass, keyInUse, parseKey, passFor, signIn, signOut, TOKEN_ENDPOINT, type Net, type SigningIn } from "../google.ts";
+import { COLAB_MCP, COLAB_PERMISSION, readAccount } from "./google.ts";
 import { PLAN_IDS, PLANS, type PlanId } from "./plans.ts";
 
 /**
@@ -48,7 +49,7 @@ export interface ColabOptions extends Net {
   paths: Paths;
 }
 
-const fileOf = (p: Paths) => join(p.state, "google.json");
+const fileOf = (p: Paths) => join(p.state, CONNECTIONS.colab);
 
 export function readConnection(p: Paths): Connection {
   if (!existsSync(fileOf(p))) return schema.parse({});
@@ -111,20 +112,18 @@ export function saveKey(p: Paths, text: string): Connection {
   return save(p, { cards: [], floors: c.floors, key });
 }
 
-/** Short-lived, so they are only kept in memory. */
-const passes = new Map<string, Tokens>();
-
 /** A pass for Google's machines that is good for a few more minutes at least. */
 export async function access(o: Pick<ColabOptions, "paths" | "fetcher">): Promise<string> {
-  const { key, refresh } = readConnection(o.paths);
+  return (await currentPass(o)).access;
+}
+
+async function currentPass(o: Pick<ColabOptions, "paths" | "fetcher">) {
+  const { key, refresh, ended } = readConnection(o.paths);
   if (!key || !refresh) throw new GoogleError("Google is not connected", "signed-out");
-  const known = passes.get(refresh);
-  if (known && Date.parse(known.expiresAt) - Date.now() > 5 * 60_000) return known.access;
   try {
-    const fresh = await renew(o, key, refresh);
-    passes.set(refresh, fresh);
-    if (readConnection(o.paths).ended) change(o.paths, { ended: undefined });
-    return fresh.access;
+    const pass = await passFor(o, COLAB_PERMISSION, key, refresh);
+    if (ended) change(o.paths, { ended: undefined });
+    return pass;
   } catch (e) {
     if (e instanceof GoogleError && e.problem === "signed-out") change(o.paths, { ended: true });
     throw e;
@@ -135,14 +134,14 @@ export async function access(o: Pick<ColabOptions, "paths" | "fetcher">): Promis
 export async function startSignIn(o: ColabOptions): Promise<SigningIn> {
   const { key } = readConnection(o.paths);
   if (!key) throw new GoogleError("There is no key from Google yet");
-  const way = await signIn(o, key);
+  const way = await signIn(o, COLAB_PERMISSION, key);
   const done = way.done.then(async (t) => {
-    passes.set(t.refresh, t);
+    keepPass(t);
     const c = change(o.paths, { refresh: t.refresh, ended: undefined, read_at: undefined });
     if (c.vault_id) await putIntoVault(o);
     // Colab may still be off for this key. That is the next step then, not a failed sign-in.
     await readPlan(o).catch((e: unknown) => {
-      if (!(e instanceof GoogleError && e.problem === "colab-off")) throw e;
+      if (!(e instanceof GoogleError && e.problem === "off")) throw e;
     });
     return t;
   });
@@ -179,7 +178,7 @@ export function chooseFloors(p: Paths, floors: string[]): Connection {
 
 async function putIntoVault(o: ColabOptions): Promise<Connection> {
   const { vaults } = o.client.beta;
-  const pass = await access(o);
+  const pass = await currentPass(o);
   const c = readConnection(o.paths);
   const { key, refresh } = c;
   let vault = c.vault_id;
@@ -195,8 +194,8 @@ async function putIntoVault(o: ColabOptions): Promise<Connection> {
       auth: {
         type: "mcp_oauth",
         mcp_server_url: COLAB_MCP,
-        access_token: pass,
-        expires_at: passes.get(refresh!)!.expiresAt,
+        access_token: pass.access,
+        expires_at: pass.expiresAt,
         refresh: { client_id: key!.id, refresh_token: refresh!, token_endpoint: TOKEN_ENDPOINT, token_endpoint_auth: { type: "client_secret_post", client_secret: key!.secret } },
       },
     });
@@ -224,8 +223,9 @@ export async function disconnect(o: ColabOptions): Promise<void> {
     });
   }
   if (c.refresh) {
-    await signOut(o, c.refresh).catch(() => {}); // Google's own page can end it too
-    passes.delete(c.refresh);
+    // Google would end the sign-in for the channel too.
+    if (!keyInUse(o.paths, c.key!, "youtube")) await signOut(o, c.refresh).catch(() => {}); // Google's own page can end it too
+    forgetPass(c.refresh);
   }
   rmSync(fileOf(o.paths), { force: true });
 }

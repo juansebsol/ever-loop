@@ -90,6 +90,8 @@ export function Person({ actor, style, world, chosen, call, still, onChoose, onH
     let apart: Pair = [0, 0];
     /** How far the arms are from the body. */
     let out: Pair = [-usual, usual];
+    /** How far their elbows point to the side. */
+    let turned: Pair = [0, 0];
     /** How exactly they do what is asked, from 0 to 1: a hand that holds something must not be late. */
     let sure = 0;
     let talks = a.pose === "talk" || call === "speaks";
@@ -99,6 +101,7 @@ export function Person({ actor, style, world, chosen, call, still, onChoose, onH
       arm = [mix(arm[0], -2.7 + cheers, glad), mix(arm[1], -2.7 + cheers, glad)];
       out = [mix(out[0], -spread - 0.25, glad), mix(out[1], spread + 0.25, glad)];
       elbow = [mix(elbow[0], -0.4, glad), mix(elbow[1], -0.4, glad)];
+      turned = [mix(turned[0], 0, glad), mix(turned[1], 0, glad)];
     };
     /** Turns the head to a place in the room. */
     const watch = (at: Place, most: number) => {
@@ -216,8 +219,8 @@ export function Person({ actor, style, world, chosen, call, still, onChoose, onH
         if (it) [lean, twist] = [mix(lean, it.lean, sure), TURN * sure];
         if (glad) lean = mix(lean, -0.12, glad);
         const [left, right] = ([0, 1] as const).map((i) => onKnee(f, i, apart[i], lean, twist)) as [Arm, Arm];
-        const to = (i: 0 | 1 | 2): Pair => [left[i], it ? mix(right[i], it.arm[i], sure) : right[i]];
-        [arm, out, elbow] = [to(0), to(1), to(2)];
+        const to = (i: 0 | 1 | 2 | 3): Pair => [left[i], it ? mix(right[i], it.arm[i], sure) : right[i]];
+        [arm, out, elbow, turned] = [to(0), to(1), to(2), to(3)];
         if (glad) cheer(glad);
         nod = glad ? -0.1 : limit(down * 0.85 - lean * 0.3, -0.1, 0.65);
         break;
@@ -257,8 +260,10 @@ export function Person({ actor, style, world, chosen, call, still, onChoose, onH
     if (call) {
       [arm, elbow] = [[arm[0], -0.85], [elbow[0], -2.3]];
       if (call === "listens") nod += Math.max(0, Math.sin(t * 1.9)) * 0.08;
-      if (call === "speaks" && a.pose !== "type" && a.pose !== "walk") arm[0] = -0.3 + Math.sin(t * 2.9) * 0.16;
-      out = [-usual, usual];
+      const gestures = call === "speaks" && a.pose !== "type" && a.pose !== "walk";
+      if (gestures) arm[0] = -0.3 + Math.sin(t * 2.9) * 0.16;
+      // The other one stays on the knee while they listen.
+      [out, turned] = turned[0] && !gestures ? [[out[0], usual], [turned[0], 0]] : [[-usual, usual], [0, 0]];
       if (a.pose === "book" || a.pose === "console") nod = 0.05;
     }
 
@@ -275,6 +280,7 @@ export function Person({ actor, style, world, chosen, call, still, onChoose, onH
     else feet.leave();
     for (const i of [0, 1] as const) {
       f.arms[i].rotation.x = to(f.arms[i].rotation.x, arm[i]);
+      f.arms[i].rotation.y = to(f.arms[i].rotation.y, turned[i]);
       f.arms[i].rotation.z = to(f.arms[i].rotation.z, out[i]);
       f.elbows[i].rotation.x += (elbow[i] - f.elbows[i].rotation.x) * quick;
       f.legs[i].rotation.x = to(f.legs[i].rotation.x, leg[i]);

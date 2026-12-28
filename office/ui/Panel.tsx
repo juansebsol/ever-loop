@@ -6,20 +6,28 @@ import { useEffect, useState } from "react";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
 import type { Change } from "../../src/anthropic/changes.ts";
 import type { FeedItem, Role } from "../server/types.ts";
+import { isIdle } from "../world/apps.ts";
+import { calledOn, fromTo } from "../world/look.ts";
 import { APPEARANCE, TEAM } from "../world/places.ts";
 import { pictureAt, readList, readPage } from "./api.ts";
 import { clock, day, Loaded, Menu, minutes, nameOf, Portrait, Prose, Sections, usd, usdShort, useLoaded } from "./bits.tsx";
-import { useOffice, type OfficeTools, type View } from "./context.ts";
+import { useOffice, type OfficeTools, type Seed, type View } from "./context.ts";
 import { Answer, BuildView, Builds, jobOn, NewBuild, StartOn } from "./builds.tsx";
 import { AddFloor, AgentSettings, CloseFloor, FloorLimit, FloorTeam, HireAgent, HouseRules, Models, priceOf, ROLE_JOBS, thinks } from "./floors.tsx";
+import { Calendar } from "./Calendar.tsx";
+import { Channel, CHANNEL_PARTS } from "./Channel.tsx";
 import { Computer } from "./Computer.tsx";
 import { Choices, Confirm, SendButton, Spend, TextField } from "./forms.tsx";
 import { doingOf } from "./Office.tsx";
 import { Gpu } from "./Gpu.tsx";
+import { Ideas } from "./Ideas.tsx";
+import { Idle } from "./Launcher.tsx";
 import { useLine } from "./line.ts";
 import { Phone, useRing } from "./Phone.tsx";
 import { Picture } from "./Picture.tsx";
+import { ChangePost, LeavePost, Posts, PostView } from "./Posts.tsx";
 import { Preview } from "./Preview.tsx";
+import { DropScript, Scripts, ScriptView } from "./Scripts.tsx";
 import { AccountPage, Accounts, Appearance, Limit, limitTitle, Settings, Spending, Tools } from "./settings.tsx";
 import { ElevenLabsAccount, Voices } from "./Voices.tsx";
 
@@ -40,7 +48,7 @@ const TITLES: Partial<Record<View["at"], string>> = {
   "wrap-up": "Wrap up",
   stop: PLACES.stop.label,
   research: MENUS.research,
-  ideas: PLACES.ideas.label,
+  ideas: "Ideas",
   topics: PLACES.topic.label,
   "new-topic": PLACES["topic new"].label,
   team: TEAM,
@@ -64,10 +72,17 @@ const TITLES: Partial<Record<View["at"], string>> = {
   experiments: PLACES.experiments.label,
   direction: PLACES.steer.label,
   preview: PLACES.preview.label,
+  posts: "Posts",
+  post: "Video",
+  calendar: "Calendar",
+  scripts: "Scripts",
+  script: "Script",
+  "script-drop": "Do not make it",
   phone: "Phone",
   voices: "Voices for calls",
 };
 
+const POST = { when: "When", see: "Who can see it", ai: "Made with AI", words: "Title and description", drop: "Do not post it", back: "Take it back" };
 const ACCOUNTS = { anthropic: "Anthropic", github: "GitHub", vercel: "Vercel", elevenlabs: "ElevenLabs" };
 
 export function titleOf(view: View, { state, floor }: OfficeTools): string {
@@ -77,7 +92,7 @@ export function titleOf(view: View, { state, floor }: OfficeTools): string {
     case "new-build":
       return jobOn(floor).start;
     case "agent":
-      return floor?.agents.find((a) => a.agent === view.agent)?.name ?? "";
+      return calledOn(floor)(floor?.agents.find((a) => a.agent === view.agent)?.name ?? "");
     case "page":
       return view.title;
     case "limit":
@@ -87,12 +102,19 @@ export function titleOf(view: View, { state, floor }: OfficeTools): string {
     case "person":
     case "chat":
     case "call":
-      return view.name;
+      return calledOn(floor)(view.name);
     case "screen":
-      return `${view.name}'s computer`;
+      return `${calledOn(floor)(view.name)}'s computer`;
     case "build":
-    case "answer":
       return view.name;
+    case "answer":
+      return view.post || view.script ? "Ask for changes" : view.scripts ? (view.scripts.length === 1 ? "Make the video" : "Make the videos") : view.name;
+    case "post-change":
+      return POST[view.what];
+    case "post-leave":
+      return POST[view.how];
+    case "channel":
+      return view.part ? CHANNEL_PARTS[view.part] : "YouTube";
     case "start-on":
       return view.topic === state.topic?.name ? PLACES.run.label : view.topic === "exploration" ? PLACES.explore.label : nameOf(view.topic);
     case "rules-of":
@@ -143,7 +165,7 @@ export function Panel({ view }: { view: View }) {
     case "start-on":
       return <StartOn topic={view.topic} />;
     case "new-build":
-      return floor ? <NewBuild floor={floor} /> : nowhere;
+      return floor ? <NewBuild floor={floor} from={view.from} /> : nowhere;
     case "continue":
       return <SessionList continuable />;
     case "continue-one":
@@ -200,16 +222,41 @@ export function Panel({ view }: { view: View }) {
 
     // Builds
     case "builds":
-      return floor ? <Builds floor={floor} /> : nowhere;
+      return floor ? isIdle("work", floor) ? <Idle app="work" /> : <Builds floor={floor} /> : nowhere;
     case "build":
       return <BuildView name={view.name} />;
     case "preview":
       return <Preview name={view.name} />;
     case "answer":
-      return <Answer name={view.name} kind={view.kind} approved={view.approved} />;
+      return <Answer name={view.name} kind={view.kind} approved={view.approved} post={view.post} script={view.script} scripts={view.scripts} />;
+
+    // Scripts, ideas and dates
+    case "calendar":
+      return floor ? <Calendar key={floor.id} floor={floor} /> : nowhere;
+    case "ideas":
+      return floor ? <Ideas key={floor.id} floor={floor} /> : nowhere;
+    case "scripts":
+      return floor ? isIdle("scripts", floor) ? <Idle app="scripts" /> : <Scripts floor={floor} tab={view.tab} /> : nowhere;
+    case "script":
+      return floor ? <ScriptView floor={floor} id={view.id} /> : nowhere;
+    case "script-drop":
+      return floor ? <DropScript floor={floor} id={view.id} /> : nowhere;
+
+    // Videos for the channel
+    case "posts":
+      return <Posts tab={view.tab} />;
+    case "post":
+      return <PostView id={view.id} />;
+    case "post-change":
+      return <ChangePost id={view.id} what={view.what} />;
+    case "post-leave":
+      return <LeavePost id={view.id} how={view.how} />;
+    case "channel":
+      return <Channel part={view.part} />;
 
     // Research
     case "research":
+      if (floor && isIdle("research", floor)) return <Idle app="research" />;
       return (
         <>
           <Menu
@@ -229,8 +276,6 @@ export function Panel({ view }: { view: View }) {
           />
         </>
       );
-    case "ideas":
-      return <Ideas />;
     case "experiments":
       return <Experiments topic={view.topic} />;
     case "direction":
@@ -238,7 +283,7 @@ export function Panel({ view }: { view: View }) {
     case "topics":
       return <Topics />;
     case "new-topic":
-      return <NewTopic />;
+      return <NewTopic from={view.from} />;
 
     // The team of this floor
     case "team":
@@ -246,7 +291,7 @@ export function Panel({ view }: { view: View }) {
     case "agent":
       return floor ? <AgentSettings floor={floor} agent={view.agent} /> : nowhere;
     case "hire":
-      return floor ? <HireAgent floor={floor} /> : nowhere;
+      return floor ? <HireAgent floor={floor} as={view.as} /> : nowhere;
     case "house-rules":
       return floor ? <HouseRules floor={floor} /> : nowhere;
     case "floor-limit":
@@ -312,7 +357,7 @@ function PersonView({ name }: { name: string }) {
   const ring = useRing();
   const p = stage.people.find((x) => x.name === name);
   useEffect(() => void (floor && line.readVoices(floor.id).catch(() => {})), [floor?.id]);
-  if (!p) return <p>{name} is not here at this moment.</p>;
+  if (!p) return <p>{calledOn(floor)(name)} is not here at this moment.</p>;
   const mine = stage.history.filter((f) => f.who === name || f.to === name);
   const messages = mine.filter((f) => f.headline).toReversed();
   const steps = mine.filter((f) => f.step).slice(-15).toReversed();
@@ -386,13 +431,14 @@ function PersonView({ name }: { name: string }) {
 }
 
 function MessageList({ items, timeZone, onOpen }: { items: FeedItem[]; timeZone: string; onOpen(id: string): void }) {
+  const { floor } = useOffice();
   return (
     <ol className="messages">
       {items.map((f) => (
         <li key={f.id}>
           <button type="button" onClick={() => onOpen(f.id)}>
             <span>
-              <b>{f.to ? `${f.who} to ${f.to}` : f.who}</b>
+              <b>{fromTo(f, floor)}</b>
               <time>{clock(f.at, timeZone)}</time>
             </span>
             {f.headline}
@@ -404,12 +450,12 @@ function MessageList({ items, timeZone, onOpen }: { items: FeedItem[]; timeZone:
 }
 
 function Message({ item }: { item: FeedItem | undefined }) {
-  const { state } = useOffice();
+  const { state, floor } = useOffice();
   if (!item) return <p>This message is not here any more.</p>;
   return (
     <div className="said">
       <p className="from">
-        <b>{item.to ? `${item.who} to ${item.to}` : item.who}</b> at {clock(item.at, state.timeZone)}
+        <b>{fromTo(item, floor)}</b> at {clock(item.at, state.timeZone)}
       </p>
       <Prose>{item.text}</Prose>
     </div>
@@ -424,7 +470,7 @@ function Updates() {
 }
 
 function Log() {
-  const { stage, state, session } = useOffice();
+  const { stage, state, floor, session } = useOffice();
   const [count, setCount] = useState(200);
   const items = stage.history.slice(-count).toReversed();
   return (
@@ -441,7 +487,7 @@ function Log() {
           <li key={f.id} data-message={!f.step}>
             <time>{clock(f.at, state.timeZone)}</time>
             <span>
-              <b>{f.to ? `${f.who} to ${f.to}` : f.who}</b> {f.text}
+              <b>{fromTo(f, floor)}</b> {f.text}
             </span>
           </li>
         ))}
@@ -693,14 +739,16 @@ const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(
 // ---------------------------------------------------------------------------
 // Research
 
-function Ideas() {
+/** What exploring found. `heading`: something else is above it. */
+export function FoundIdeas({ heading }: { heading: boolean }) {
   const ideas = useLoaded(() => readList("ideas"), "ideas");
   return (
     <Loaded from={ideas}>
       {({ ideas: list, problem }) => (
         <>
+          {heading && list.length > 0 && <h3>Found by the team</h3>}
           {problem && <p className="note">{problem}</p>}
-          {!list.length && !problem && <p>There are no ideas yet. "{PLACES.explore.label}" starts a session that searches for some.</p>}
+          {!list.length && !problem && !heading && <p>There are no ideas yet. "{PLACES.explore.label}" starts a session that searches for some.</p>}
           {list.map((idea) => (
             <Idea key={idea.id} idea={idea} again={ideas.again} />
           ))}
@@ -855,13 +903,13 @@ function Topics() {
   );
 }
 
-function NewTopic() {
+function NewTopic({ from }: { from?: Seed }) {
   const { act } = useOffice();
-  const [name, setName] = useState("");
-  const [goal, setGoal] = useState("");
+  const [name, setName] = useState(from?.name ?? "");
+  const [goal, setGoal] = useState(from?.goal ?? "");
   const missing = !/^[a-z][a-z0-9-]+$/.test(name) ? "Give it a short name first" : goal.trim().length < 20 ? "Describe the goal first" : null;
   return (
-    <form className="form" onSubmit={(e) => (e.preventDefault(), missing || void act({ action: "new-topic", name, goal }))}>
+    <form className="form" onSubmit={(e) => (e.preventDefault(), missing || void act({ action: "new-topic", name, goal, idea: from?.idea }))}>
       <TextField label="A short name" hint="Lowercase letters, numbers and dashes." placeholder="battery-life" value={name} onChange={(v) => setName(asName(v))} />
       <TextField label="What do you want to find out?" hint="One or two sentences. The team works towards this." long={5} value={goal} onChange={setGoal} />
       <SendButton label="Create the topic" missing={missing} />

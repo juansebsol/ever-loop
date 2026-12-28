@@ -1,6 +1,9 @@
+import { createReadStream, statSync } from "node:fs";
 import type { IncomingMessage, RequestListener, ServerResponse } from "node:http";
+import { pipeline } from "node:stream/promises";
 import { z } from "zod";
 import { describeApiError } from "../../src/anthropic/client.ts";
+import { coverFile, readPost, videoFile } from "../../src/posts/posts.ts";
 import { act, actionSchema } from "./actions.ts";
 import type { Office } from "./office.ts";
 import { NoMoney } from "./phone/phone.ts";
@@ -77,7 +80,7 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
       if (parsed.data.action === "preview" || parsed.data.action === "open-preview") return send(res, 200, { said: await act(office, parsed.data) });
       if (parsed.data.action === "gpu-try") return send(res, 200, { said: await act(office, parsed.data) });
       if (ON_THEIR_OWN.has(parsed.data.action)) return send(res, 200, { said: await act(office, parsed.data) });
-      if (parsed.data.action.startsWith("gpu-")) return send(res, 200, { said: await withGoogle(() => act(office, parsed.data)) });
+      if (/^(gpu|channel|post)-/.test(parsed.data.action)) return send(res, 200, { said: await withGoogle(() => act(office, parsed.data)) });
       const said = await inTurn(async () => {
         try {
           return await act(office, parsed.data);
@@ -91,6 +94,10 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
       if (!isOwnPage(req)) return send(res, 403, { error: "Only the office itself may do that" });
       return phone(req, res, url.pathname.slice("/api/phone/".length));
     }
+    if (req.method === "POST" && url.pathname === "/api/post/add") {
+      if (!isOwnPage(req)) return send(res, 403, { error: "Only the office itself may do that" });
+      return send(res, 200, { id: (await office.posts.add(q.get("name") ?? "", req)).id });
+    }
     if (req.method !== "GET") return send(res, 405, { error: "Not possible" });
     switch (url.pathname) {
       case "/api/state":
@@ -102,6 +109,13 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
         if (!picture) return send(res, 404, { error: "This picture is not there any more" });
         return void res.writeHead(200, { "Content-Type": picture.type, "Content-Length": picture.data.length, "Cache-Control": "private, max-age=86400, immutable" }).end(picture.data);
       }
+      case "/api/post/video":
+      case "/api/post/cover": {
+        const post = readPost(office.paths, q.get("id") ?? "");
+        const file = post && post.state !== "dropped" && (url.pathname.endsWith("video") ? videoFile(office.paths, post) : coverFile(office.paths, post));
+        if (!file) return send(res, 404, { error: "This video is not there any more" });
+        return sendFile(req, res, file);
+      }
       case "/api/page":
         return send(res, 200, await readPage(office, q));
       case "/api/list":
@@ -109,7 +123,7 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
       case "/api/google":
         // A link, because browsers block tabs that a page opens later. Only a click in the office counts.
         if (req.headers["sec-fetch-site"] !== "same-origin") return send(res, 403, { error: "Only the office itself may do that" });
-        return void res.writeHead(302, { Location: await withGoogle(() => office.signIn()), "Cache-Control": "no-store" }).end();
+        return void res.writeHead(302, { Location: await withGoogle(() => (q.get("for") === "youtube" ? office.posts.signIn() : office.signIn())), "Cache-Control": "no-store" }).end();
       default:
         return send(res, 404, { error: "There is nothing here" });
     }
@@ -163,6 +177,23 @@ function queue() {
 
 function send(res: ServerResponse, status: number, value: unknown): void {
   res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(value));
+}
+
+/** Browsers play MOV files too, as long as they are called MP4. */
+const TYPES: Record<string, string> = { mp4: "video/mp4", mov: "video/mp4", webm: "video/webm", jpg: "image/jpeg", png: "image/png" };
+
+/** A file, or the part of it the browser asks for: to jump in a video, it reads from the middle. */
+async function sendFile(req: IncomingMessage, res: ServerResponse, file: string): Promise<void> {
+  const { size } = statSync(file);
+  const asked = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "");
+  const last = asked?.[1] === "";
+  const from = asked ? (last ? Math.max(0, size - Number(asked[2])) : Number(asked[1])) : 0;
+  const to = asked && !last && asked[2] ? Math.min(size - 1, Number(asked[2])) : size - 1;
+  const about = { "Content-Type": TYPES[file.split(".").at(-1)!]!, "Accept-Ranges": "bytes", "Cache-Control": "private, no-cache" };
+  if (from > to) return void res.writeHead(416, { "Content-Range": `bytes */${size}` }).end();
+  res.writeHead(asked ? 206 : 200, { ...about, "Content-Length": to - from + 1, ...(asked ? { "Content-Range": `bytes ${from}-${to}/${size}` } : {}) });
+  // Browsers break off all the time, such as when somebody jumps.
+  await pipeline(createReadStream(file, { start: from, end: to }), res).catch(() => {});
 }
 
 const body = async (req: IncomingMessage): Promise<string> => (await bytes(req, MAX_BODY)).toString("utf8");

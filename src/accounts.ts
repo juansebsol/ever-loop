@@ -24,7 +24,7 @@ export const ACCOUNT_TEXT: Record<Account, { title: string; for: string; page: s
     title: "Anthropic",
     for: "Does the work",
     page: "https://platform.claude.com/keys/api-keys",
-    steps: ["Create a key for the one workspace where your team is.", "Paste it here. It stays on this computer."],
+    steps: ['Create a key named "ever-loop" for the one workspace where your team is.', "Paste it here. It stays on this computer."],
   },
   github: {
     title: "GitHub",
@@ -36,7 +36,7 @@ export const ACCOUNT_TEXT: Record<Account, { title: string; for: string; page: s
     title: "Vercel",
     for: "Website previews",
     page: VERCEL_KEY_PAGE,
-    steps: ["Create a token. A free account is enough for your own projects; for paid client work, Vercel asks for its paid plan.", "Paste it here. It stays on this computer, and the team never gets it."],
+    steps: ['Create a token named "ever-loop". A free account is enough for your own projects; for paid client work, Vercel asks for its paid plan.', "Paste it here. It stays on this computer, and the team never gets it."],
   },
 };
 

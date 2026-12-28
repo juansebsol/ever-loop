@@ -5,6 +5,8 @@ import type { Step } from "../../src/colab/connection.ts";
 import type { PlanId, Tier } from "../../src/colab/plans.ts";
 import type { Ability, AgentSettings, Work } from "../../src/config/schema.ts";
 import type { Role } from "../../src/anthropic/resources.ts";
+import type { ChannelStep } from "../../src/posts/channel.ts";
+import type { Privacy } from "../../src/posts/youtube.ts";
 
 export type { Ability, Role, Work };
 export type Mode = "research" | "explore" | "build";
@@ -134,6 +136,8 @@ export interface AtWork {
 export interface FloorInfo {
   id: string;
   name: string;
+  /** What its manager is called on screen. Everywhere else they are "Manager". */
+  managerName: string;
   work: Work;
   /** Since when it is closed. */
   closed: string | null;
@@ -150,6 +154,12 @@ export interface FloorInfo {
   sessionUsd: number | null;
   /** Builds whose plan waits for an answer. */
   waiting: string[];
+  /** Its team hands in videos for the channel. */
+  handsIn: boolean;
+  /** Somebody here writes scripts for videos. */
+  writes: boolean;
+  /** The jobs of the scripts that the owner has not read yet, once for each script. */
+  toRead: string[];
   /** Whether anything was ever given to it. An empty floor is removed when it is closed. */
   used: boolean;
 }
@@ -174,6 +184,8 @@ export interface OfficeState {
   timeZone: string;
   /** Whether the teams can use the GPU time of the owner's Google plan. */
   gpu: boolean;
+  /** The channel for videos: whether it is connected, and how many videos wait for the owner. */
+  channel: { connected: boolean; waiting: number };
   /** Null when the settings of the building cannot be read; `problem` says why. */
   building: BuildingInfo | null;
   /** The id of the floor shown. */
@@ -317,6 +329,113 @@ export interface GpuInfo {
   /** A small machine is being tried out, or was. */
   trying: boolean;
   tried: string | null;
+}
+
+/** The owner's YouTube channel, and how far it is connected. */
+export interface ChannelInfo {
+  /** What the owner has to do next. */
+  step: ChannelStep;
+  /** All steps were done once. With another step than "ready", Google has ended the sign-in. */
+  connected: boolean;
+  /** The project at Google that the key belongs to. */
+  project: string | null;
+  /** Where to turn on YouTube for that key. */
+  page: string | null;
+  signingIn: boolean;
+  problem: string | null;
+  title: string | null;
+  /** The account that signed in has no channel. */
+  noChannel: boolean;
+  aDay: number;
+  /** When a video goes out if nobody chooses another time: "18:00". */
+  time: string;
+  kids: boolean;
+  unasked: boolean;
+  floors: Array<{ id: string; name: string; on: boolean }>;
+}
+
+/** A video on its way to the channel. */
+export interface PostInfo {
+  id: string;
+  state: "check" | "changing" | "sending" | "planned" | "posted";
+  title: string;
+  description: string;
+  privacy: Privacy;
+  /** When it goes or went live. Null: as soon as the owner says yes. */
+  when: string | null;
+  ai: boolean;
+  note: string;
+  /** Who handed it in. Null: the owner added it. */
+  by: string | null;
+  /** Whose floor it comes from. */
+  floor: string | null;
+  /** The job it comes from, if that is still there. */
+  job: string | null;
+  cover: boolean;
+  /** How much of it is uploaded, from 0 to 1. */
+  progress: number | null;
+  /** What YouTube would not take about its texts. */
+  wrong: string | null;
+  problem: string | null;
+  url: string | null;
+  facts: { views: number; likes: number | null; comments: number | null } | null;
+}
+
+export interface PostsInfo {
+  channel: string | null;
+  step: ChannelStep;
+  connected: boolean;
+  aDay: number;
+  /** The usual time: "18:00". */
+  time: string;
+  unasked: boolean;
+  /** What a team handed in that cannot be used. */
+  problems: string[];
+  posts: PostInfo[];
+}
+
+/** A script for a video, handed in by a team. */
+export interface ScriptInfo {
+  id: string;
+  /** `making`: the team is making the video, or has made it. */
+  state: "read" | "changing" | "approved" | "making";
+  title: string;
+  seconds: number | null;
+  shots: Array<{ at: number | null; say: string; see: string }>;
+  note: string;
+  when: string | null;
+  by: string;
+  /** The job it comes from, if that is still there. */
+  job: string | null;
+  /** The plan of that job waits for the owner, too. One yes is enough for both. */
+  planning: boolean;
+  /** The team is at work on that job now. */
+  running: boolean;
+}
+
+export interface ScriptsInfo {
+  /** What a team handed in that cannot be shown. */
+  problems: string[];
+  scripts: ScriptInfo[];
+}
+
+/** Ideas of a floor that nobody has decided about. */
+export interface FloorIdeas {
+  problems: string[];
+  /** `by`: null for those of the owner. */
+  ideas: Array<{ id: string; title: string; why: string; by: string | null }>;
+}
+
+/** Something with a date. */
+export interface CalendarItem {
+  id: string;
+  at: string;
+  /** `waits`: for the owner. */
+  kind: "waits" | "planned" | "done";
+  title: string;
+  /** What it is, or how far it is. */
+  what: string;
+  opens: { at: "post" | "script" | "session" | "brief"; id: string } | { at: "automatic" };
 }
 
 /** What has to be true before a session can start. */

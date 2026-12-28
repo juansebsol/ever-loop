@@ -1,11 +1,13 @@
+import { instantOf, localDate } from "../budget/dates.ts";
+
 /**
  * Minimal 5-field POSIX cron support, matching what Managed Agents scheduled
  * deployments accept (no seconds, no L/W/#/?, no @daily macros).
  *
  * EverLoop uses this only for budget math: how many sessions can a schedule
  * start per day / per month, so `runs × session_cap` can be checked against
- * the daily and monthly ceilings before a deployment is created. The platform
- * remains the source of truth for actual fire times (`schedule.upcoming_runs_at`).
+ * the daily and monthly ceilings before a deployment is created, and for the
+ * calendar of the office. The platform remains the source of truth for actual fire times (`schedule.upcoming_runs_at`).
  */
 
 export interface CronSchedule {
@@ -180,4 +182,18 @@ export function remainingFires(expression: string, timeZone: string, now: Date =
     else rest += fireTimes.length;
   }
   return { today, month: today + rest };
+}
+
+/** When it fires in the next days, at most this many times. The clock of its own timezone counts. */
+export function nextFires(expression: string, timeZone: string, days: number, most: number, now: Date = new Date()): Date[] {
+  const s = parseCron(expression);
+  const times = [...s.hours].flatMap((h) => [...s.minutes].map((m) => `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`)).sort();
+  const noon = Date.parse(`${localDate(now, timeZone)}T12:00:00Z`);
+  const out: Date[] = [];
+  for (let d = 0; d < days && out.length < most; d++) {
+    const date = new Date(noon + d * 86_400_000);
+    if (!dayMatches(s, date.getUTCDate(), date.getUTCMonth() + 1, date.getUTCDay())) continue;
+    out.push(...times.map((time) => instantOf(date.toISOString().slice(0, 10), time, timeZone)).filter((at) => at > now));
+  }
+  return out.slice(0, most);
 }

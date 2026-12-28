@@ -2,8 +2,10 @@ import { BookMarked, Building2, CircleDollarSign, DoorClosed, Phone, Plus, Slide
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { EFFORT_NOTES, MODEL_NOTES, MODEL_PRICES, modelTitle } from "../../src/anthropic/pricing.ts";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
+import { SCRIPT_WRITER } from "../../src/desk/writer.ts";
 import type { Action } from "../server/actions.ts";
 import type { Ability, AgentInfo, BuildingInfo, FloorInfo, Role } from "../server/types.ts";
+import { calledOn } from "../world/look.ts";
 import { readList } from "./api.ts";
 import { Item, Loaded, Menu, Portrait, usd, usdShort, useLoaded } from "./bits.tsx";
 import { useOffice } from "./context.ts";
@@ -128,7 +130,7 @@ function Aside({ building: b }: { building: BuildingInfo }) {
 }
 
 export function BuildingSide({ building: b, header, on }: { building: BuildingInfo; header: ReactNode; on: string | undefined }) {
-  const { visit, open: show, act, busy } = useOffice();
+  const { state, visit, open: show, act, busy } = useOffice();
   const open = b.floors.filter((f) => !f.closed);
   const closed = b.floors.filter((f) => f.closed);
   const lit = open.filter((f) => f.atWork.length);
@@ -158,7 +160,7 @@ export function BuildingSide({ building: b, header, on }: { building: BuildingIn
                     <span>{usd(f.monthUsd)}</span>
                     <span className="bar">{f.monthUsd > 0 && <i style={{ width: `${Math.max(2, (f.monthUsd / most) * 100)}%` }} />}</span>
                     <Sign floor={f} />
-                    {f.waiting.length > 0 && <em>Waits for you</em>}
+                    {(f.waiting.length > 0 || (f.handsIn && state.channel.waiting > 0)) && <em>Waits for you</em>}
                     {f.atWork.map((s) => (
                       <small key={s.id}>{s.title}</small>
                     ))}
@@ -192,7 +194,7 @@ export function AddFloor() {
   const { stage, act, visit } = useOffice();
   const teams = useLoaded(() => readList("teams"), "teams");
   const [name, setName] = useState("");
-  const [kind, setKind] = useState<"software" | "marketing" | "reports" | "solo">("marketing");
+  const [kind, setKind] = useState<"software" | "marketing" | "production" | "reports" | "solo">("marketing");
   const missing = name.trim().length < 2 ? "Give it a name first" : null;
   return (
     <Loaded from={teams}>
@@ -346,7 +348,7 @@ export function FloorTeam({ floor }: { floor: FloorInfo }) {
               <Portrait name={a.name} kind={a} />
               <span>
                 <b>
-                  {a.name}
+                  {calledOn(floor)(a.name)}
                   {a.count > 1 && ` × ${a.count}`}
                 </b>
                 <small>
@@ -437,13 +439,24 @@ function CanField({ value, onChange }: { value: Ability[]; onChange(can: Ability
 
 const JOB_HINT = "What it is good at, what it must watch out for, what it never does. A few sentences are enough.";
 
+/** Offered where somebody like that is missing. The owner can change every word before saving. */
+const READY = {
+  script: SCRIPT_WRITER,
+  social: {
+    name: "Social media manager",
+    job: "Looks after the YouTube channel. Writes a title that says what the video shows, a short description, and a note for the owner. Checks every video before handing it in: nothing is cut off, picture and sound fit together, and the license of music, clips and voices allows it. Sends back what looks mass-produced or promises what it does not show.",
+    can: ["web", "files", "programs"] as Ability[],
+  },
+};
+
 /** Somebody new. */
-export function HireAgent({ floor }: { floor: FloorInfo }) {
+export function HireAgent({ floor, as }: { floor: FloorInfo; as?: keyof typeof READY }) {
+  const ready = as && READY[as];
   const { act } = useOffice();
   const [like, setLike] = useState<ReadyMade | "own">("own");
-  const [name, setName] = useState("");
-  const [job, setJob] = useState("");
-  const [can, setCan] = useState<Ability[]>(["web", "files"]);
+  const [name, setName] = useState(ready?.name ?? "");
+  const [job, setJob] = useState(ready?.job ?? "");
+  const [can, setCan] = useState<Ability[]>(ready?.can ?? ["web", "files"]);
   const [model, setModel] = useState<Model>("claude-sonnet-5-6");
   const [effort, setEffort] = useState<Effort>("medium");
   const [count, setCount] = useState(1);
@@ -473,7 +486,7 @@ export function HireAgent({ floor }: { floor: FloorInfo }) {
         ]}
       />
       <TextField label="Its name" placeholder="Fact checker" value={name} onChange={setName} />
-      <TextField label={own ? "What does it do?" : "Anything special about its job here?"} hint={own ? JOB_HINT : "Leave it empty if there is nothing to add."} long={own ? 5 : 3} value={job} onChange={setJob} />
+      <TextField label={own ? "What does it do?" : "Anything special about its job here?"} hint={own ? JOB_HINT : "Leave it empty if there is nothing to add."} long={ready ? 9 : own ? 5 : 3} value={job} onChange={setJob} />
       {own && <CanField value={can} onChange={setCan} />}
       <SkillsField value={skills} onChange={setSkills} role={own ? null : like} can={can} />
       <ModelField value={model} onChange={setModel} />

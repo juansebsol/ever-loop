@@ -2,6 +2,8 @@ import type { Action } from "../server/actions.ts";
 import type { Lists } from "../server/reads.ts";
 import type { OfficeState, Page, PhoneMessage, PhoneReply, Story, VoiceEngine } from "../server/types.ts";
 
+const own = { "X-EverLoop": "office" };
+
 async function reach(url: string, init: RequestInit = {}): Promise<Response> {
   try {
     return await fetch(url, init);
@@ -29,18 +31,21 @@ export const readState = (q: { floor: string | null; pick: string | null; sessio
 export const readStory = (session: string) => get<Story>("story", { session });
 /** Where a picture from someone's computer is. */
 export const pictureAt = (session: string, id: string) => `/api/picture?${new URLSearchParams({ session, id })}`;
+/** Where a video for the channel is, and the picture that belongs to it. */
+export const videoAt = (id: string) => `/api/post/video?${new URLSearchParams({ id })}`;
+export const coverAt = (id: string) => `/api/post/cover?${new URLSearchParams({ id })}`;
+/** Hand in a video of the owner's own. Resolves to its id. */
+export const addVideo = async (file: File) => (await answer<{ id: string }>(await reach(`/api/post/add?${new URLSearchParams({ name: file.name })}`, { method: "POST", headers: { "Content-Type": "application/octet-stream", ...own }, body: file }))).id;
 export const readPage = (query: Record<string, string | undefined>) => get<Page>("page", query);
 export const readList = <K extends keyof Lists>(name: K, query: Record<string, string> = {}) => get<Lists[K]>("list", { ...query, name });
 
 /** Do something. Resolves to a sentence that says what happened. */
 export async function send(action: Action): Promise<string> {
-  const r = await reach("/api/do", { method: "POST", headers: { "Content-Type": "application/json", "X-EverLoop": "office" }, body: JSON.stringify(action) });
+  const r = await reach("/api/do", { method: "POST", headers: { "Content-Type": "application/json", ...own }, body: JSON.stringify(action) });
   return (await answer<{ said: string }>(r)).said;
 }
 
 // ---- The phone ----
-
-const own = { "X-EverLoop": "office" };
 
 export class OutOfMoney extends Error {}
 

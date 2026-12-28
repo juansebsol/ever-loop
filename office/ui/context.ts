@@ -4,11 +4,24 @@ import type { Action } from "../server/actions.ts";
 import type { FloorInfo, OfficeState, SessionInfo } from "../server/types.ts";
 import type { BoardId, DesignId, StyleId } from "../world/designs.ts";
 import type { Stage } from "../world/stage.ts";
+import type { ChannelPart } from "./Channel.tsx";
+import type { PostTab } from "./Posts.tsx";
+import type { ScriptTab } from "./Scripts.tsx";
 
 /** What has a limit: a day, a month, or one session. */
 export type LimitOf = "day" | "month" | "session";
 /** What can look different. */
 export type Look = "building" | "team" | "board";
+
+/** What is written into a form already. The owner can change every word. */
+export interface Seed {
+  goal: string;
+  name: string;
+  /** The idea it comes from. */
+  idea?: string;
+  /** Nothing of it has to be approved in between. */
+  whole?: true;
+}
 
 /** What the panel on the right can show. */
 export type View =
@@ -17,11 +30,22 @@ export type View =
   | { at: "message"; id: string }
   /** `onBoard`: opened with a click on the board, so the camera goes there. */
   | { at: "updates"; onBoard?: true }
-  | { at: "start" | "new-build" | "continue" | "read" | "log" | "sessions" | "session" | "raise" | "wrap-up" | "stop" }
-  | { at: "builds" | "research" | "ideas" | "topics" | "new-topic" }
-  | { at: "team" | "hire" | "house-rules" | "floor-limit" | "close-floor" | "add-floor" | "models" }
+  | { at: "start" | "continue" | "read" | "log" | "sessions" | "session" | "raise" | "wrap-up" | "stop" }
+  | { at: "builds" | "research" | "ideas" | "topics" }
+  | { at: "new-build" | "new-topic"; from?: Seed }
+  | { at: "team" | "house-rules" | "floor-limit" | "close-floor" | "add-floor" | "models" }
   | { at: "settings" | "spending" | "automatic" | "rules" | "gpu" | "accounts" | "tools" | "instructions" }
   | { at: "limit"; of: LimitOf }
+  /** `as`: with a job that is written already. */
+  | { at: "hire"; as?: "social" | "script" }
+  | { at: "calendar" }
+  | { at: "scripts"; tab: ScriptTab }
+  | { at: "script" | "script-drop"; id: string }
+  | { at: "posts"; tab: PostTab }
+  | { at: "post"; id: string }
+  | { at: "post-change"; id: string; what: "when" | "see" | "ai" | "words" }
+  | { at: "post-leave"; id: string; how: "drop" | "back" }
+  | { at: "channel"; part?: ChannelPart }
   | { at: "account"; of: Account | "elevenlabs" }
   /** What is chosen decides where the camera looks. */
   | { at: "appearance"; tab: Look }
@@ -33,7 +57,7 @@ export type View =
   | { at: "continue-one"; session: string }
   | { at: "notes" | "experiments" | "direction" | "schedule-on"; topic: string }
   | { at: "build" | "preview"; name: string }
-  | { at: "answer"; name: string; kind: "approve" | "change" | "more"; approved: boolean }
+  | { at: "answer"; name: string; kind: "approve" | "change" | "more"; approved: boolean; /** The video or script that should change. */ post?: string; script?: string; /** The scripts that should be made. */ scripts?: string[] }
   | { at: "rules-of"; role: string }
   | { at: "page"; title: string; query: Record<string, string> };
 
@@ -59,6 +83,8 @@ export interface OfficeTools {
   /** Send an action and show what happened. Resolves to false when it failed. */
   act(action: Action, after?: "close" | "stay" | "back"): Promise<boolean>;
   busy: boolean;
+  /** Which of several sessions at work on this floor to look at. */
+  show(session: string): void;
   /** See a session again, on the floor where it was. */
   watch(session: string, floor: string): Promise<void>;
   /** Puts the cursor where messages to the team are written. */

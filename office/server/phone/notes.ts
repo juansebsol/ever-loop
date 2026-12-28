@@ -1,5 +1,6 @@
 import { basename } from "node:path";
 import type { FeedItem, FloorInfo, Kind, ScreenItem, ScreenText, SessionInfo } from "../types.ts";
+import { calledOn } from "../../world/look.ts";
 
 /**
  * What somebody on the team knows on the phone: their own messages in full,
@@ -69,8 +70,8 @@ export function notesFor(k: Known): Notes {
   const part = (title: string, text: string | null | undefined) => text?.trim() && parts.push(`# ${title}\n\n${text.trim()}`);
 
   const me = floor.agents.find((a) => a.agent === person.agent);
-  const others = floor.agents.filter((a) => a.agent !== person.agent || a.count > 1).map((a) => (a.count > 1 ? `${a.name} (${a.count} of them)` : a.name));
-  part("Who you are", [`You are ${person.name} on the floor "${floor.name}".`, person.role && ROLE_TEXT[person.role], me?.job && `Your job, as the owner wrote it: ${cut(me.job, 1200)}`, others.length && `On this floor also work: ${others.join(", ")}.`, floor.houseRules && `House rules of the floor: ${cut(floor.houseRules, 800)}`].filter(Boolean).join("\n"));
+  const others = floor.agents.filter((a) => a.agent !== person.agent || a.count > 1).map((a) => (a.count > 1 ? `${a.name} (${a.count} of them)` : calledOn(floor)(a.name)));
+  part("Who you are", [`You are ${calledOn(floor)(person.name)} on the floor "${floor.name}".`, person.role && ROLE_TEXT[person.role], me?.job && `Your job, as the owner wrote it: ${cut(me.job, 1200)}`, others.length && `On this floor also work: ${others.join(", ")}.`, floor.houseRules && `House rules of the floor: ${cut(floor.houseRules, 800)}`].filter(Boolean).join("\n"));
 
   part("Now", `These notes were written ${nowText(k.now, k.timeZone)}.`);
 

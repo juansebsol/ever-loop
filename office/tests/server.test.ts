@@ -7,10 +7,13 @@ import { test, type TestContext } from "node:test";
 import { PLACES } from "../../src/cli/live/menu.ts";
 import { loadProject } from "../../src/config/load.ts";
 import { provision } from "../../src/anthropic/provision.ts";
+import { createBuild } from "../../src/builds.ts";
 import { keepSetting } from "../../src/env.ts";
+import { RemoteMemoryBackend } from "../../src/memory/backend.ts";
 import { paths } from "../../src/paths.ts";
-import { changeAgent, readFloor } from "../../src/floors.ts";
+import { addFloor, changeAgent, readFloor } from "../../src/floors.ts";
 import { addRule, listRules } from "../../src/rules.ts";
+import { readState, writeState } from "../../src/state.ts";
 import { setActiveTopic } from "../../src/topics.ts";
 import { fakeClient, fakeSession } from "../../tests/fake-client.ts";
 import { comeBack, fakeGoogle, KEY_FILE } from "../../tests/fake-google.ts";
@@ -18,7 +21,7 @@ import { copyWorkspace, writeSkill } from "../../tests/helpers.ts";
 import { handler } from "../server/http.ts";
 import { Office, type OfficeOptions } from "../server/office.ts";
 import type { Action } from "../server/actions.ts";
-import type { AccountRow, GpuInfo, OfficeState } from "../server/types.ts";
+import type { AccountRow, CalendarItem, ChannelInfo, FloorIdeas, GpuInfo, OfficeState, PostsInfo, ScriptsInfo } from "../server/types.ts";
 
 const MINE = { managed_by: "everloop", everloop_topic: "video-upscaling" };
 const now = () => new Date().toISOString();
@@ -288,6 +291,9 @@ test("floors, agents and limits can be changed, and that sends nothing to Anthro
   await ok({ action: "add-floor", name: "Social media", kind: "solo" });
   assert.deepEqual((await floor("social-media"))!.agents.map((a) => a.agent), ["manager"]);
   await refused({ action: "add-floor", name: "Social media", kind: "solo" }, /already/);
+  await ok({ action: "add-floor", name: "Media Team", kind: "production" });
+  const media = (await floor("media-team"))!;
+  assert.deepEqual([media.managerName, media.agents.map((a) => a.name)], ["Studio Manager", ["Manager", "Script Writer", "Generative Artist", "Video Editor"]]);
   await ok({ action: "hire", floor: "social-media", name: "Trend spotter", job: "Finds what people talk about this week.", can: ["web"], model: "claude-haiku-5-5", effort: "low" });
   await ok({ action: "change-agent", floor: "social-media", agent: "trend-spotter", model: "claude-sonnet-5-6", effort: "medium", count: 2 });
   const agent = (await floor("social-media"))!.agents[1]!;
@@ -443,4 +449,154 @@ test("everything the CLI can do has its place here", () => {
   // `build` is the menu itself, `floors` the building, `results` shows the experiments, and the offline demo runs in a terminal.
   const elsewhere = ["build", "floors", "results", "demo"];
   assert.deepEqual(Object.keys(PLACES).filter((key) => !elsewhere.includes(key) && !code.includes(`PLACES.${key}.`) && !code.includes(`PLACES["${key}"]`)), []);
+});
+
+test("a video goes from the team to the channel, and nothing goes out without a yes", async (t) => {
+  const { p, f, g, o, own, ask, act, state } = await office(t);
+  const channel = async () => (await ask("/api/list?name=channel")).body as ChannelInfo;
+  const posts = async () => (await ask("/api/list?name=posts")).body as PostsInfo;
+  const click = async () => (await ask("/api/google?for=youtube", { headers: { "Sec-Fetch-Site": "same-origin" } })).headers as { location: string };
+
+  const studio = addFloor(p, "Studio", "solo").id;
+  createBuild(p, { name: "bread-video", floor: studio, goal: "A video about baking bread", askFirst: false });
+  const film = Buffer.concat([Buffer.from("\0\0\0\x20ftypisom", "latin1"), Buffer.alloc(5000, 7)]);
+  const file = (id: string, filename: string, content: string | Buffer, created_at = now()) => f.files.push({ id, filename, content, size_bytes: content.length, created_at, downloadable: true });
+  const session = fakeSession({ id: "sesn_v", metadata: { managed_by: "everloop", everloop_topic: "bread-video" }, status: "idle", created_at: now(), usage: { list_cost: { amount: "100" }, active_seconds: 60 } });
+  f.sessions.push(session);
+  file("v1", "bread.mp4", film);
+  file("j1", "post-bread.json", JSON.stringify({ video: "bread.mp4", title: "Bread in five steps", description: "How to", ai: false, by: "Social media manager" }));
+
+  assert.equal((await channel()).step, "key");
+  await act({ action: "channel-key", file: KEY_FILE });
+  assert.equal((await ask("/api/google?for=youtube", { headers: { "Sec-Fetch-Site": "cross-site" } })).status, 403);
+  await comeBack((await click()).location);
+  assert.deepEqual([(await channel()).step, (await channel()).title], ["limit", "EverLoop"]);
+  await o.reload();
+  assert.equal((await posts()).posts.length, 0, "nothing is taken in before the channel is connected");
+  await act({ action: "channel-connect", aDay: 1, floors: [studio] });
+  await o.reload();
+  await o.look();
+  const [post] = (await posts()).posts;
+  assert.deepEqual([post!.state, post!.title, post!.by, post!.job], ["check", "Bread in five steps", "Social media manager", "bread-video"]);
+  assert.deepEqual((await state()).channel, { connected: true, waiting: 1 });
+  assert.equal(g.youtube.uploads.size, 0);
+
+  // The browser reads the video in pieces.
+  const piece = await ask(`/api/post/video?id=${post!.id}`, { headers: { Range: "bytes=4-7" } });
+  assert.deepEqual([piece.status, piece.body, piece.headers["content-range"]], [206, "ftyp", `bytes 4-7/${film.length}`]);
+  assert.equal((await ask(`/api/post/video?id=${post!.id}`, { headers: { Range: "bytes=-3" } })).body.length, 3);
+  assert.equal((await ask(`/api/post/video?id=${post!.id}`, { headers: { Range: "bytes=99999-" } })).status, 416);
+  assert.equal((await ask("/api/post/video?id=../../youtube")).status, 404);
+
+  // The yes, and taking it back.
+  assert.equal((await act({ action: "post-yes", id: post!.id, when: post!.when })).status, 200);
+  await o.posts.sent;
+  assert.equal((await posts()).posts[0]!.state, "planned");
+  assert.equal([...g.youtube.videos.values()][0]!.status.publishAt, post!.when);
+  assert.match((await act({ action: "post-yes", id: post!.id, when: null })).body.error, /decided already/);
+  await act({ action: "post-back", id: post!.id });
+  assert.equal(g.youtube.videos.size, 0);
+
+  // Changes cost money, so they need an amount. The team learns which video is meant.
+  const answer = { action: "answer", build: "bread-video", kind: "change", note: "Shorter, please", usd: 2, withoutPublishing: true, post: post!.id } as const;
+  await provision({ client: f.client, paths: p, project: loadProject(p, "bread-video") });
+  assert.equal((await act(answer)).status, 200);
+  assert.equal((await posts()).posts[0]!.state, "changing");
+  assert.match(JSON.stringify(f.calls), /\\"Bread in five steps\\", which you handed in as `post-bread\.json`/);
+  // It worked again, so it cost more, and has to be looked at once more.
+  session.usage.list_cost!.amount = "180";
+  file("v2", "bread.mp4", Buffer.concat([film, film]), new Date(Date.now() + 1000).toISOString());
+  file("j2", "post-bread.json", JSON.stringify({ video: "bread.mp4", title: "Bread in four steps", by: "Social media manager" }), new Date(Date.now() + 1000).toISOString());
+
+  // From now on nobody asks. What is handed in goes out by itself, within the limit for a day.
+  await act({ action: "channel-change", unasked: true });
+  await o.reload();
+  await o.look();
+  await o.posts.sent;
+  assert.deepEqual((await posts()).posts.map((x) => [x.state, x.title]), [["planned", "Bread in four steps"]]);
+
+  // A video of the owner's own, which no other page can send.
+  const add = (headers: Record<string, string>, body = film.toString("latin1")) => ask("/api/post/add?name=My_first-video.mp4", { method: "POST", headers, body });
+  assert.equal((await add({ Origin: "https://evil.example", "X-EverLoop": "office" })).status, 403);
+  const mine = { Origin: `http://${own}`, "X-EverLoop": "office" };
+  assert.match((await add(mine, "just some text, no video")).body.error, /not a video/i);
+  assert.equal((await add(mine)).status, 200);
+  assert.deepEqual((await posts()).posts.filter((x) => x.state === "check").map((x) => [x.title, x.by]), [["My first video", null]], "a video of the owner waits, also when nobody asks about those of the team");
+
+  assert.doesNotMatch(JSON.stringify([await channel(), await posts()]), /lasting-|pass-|secret-of/, "the sign-in never reaches the browser");
+  await act({ action: "channel-disconnect" });
+  assert.equal((await channel()).step, "key");
+  assert.ok(g.calls.includes("POST oauth2.googleapis.com/revoke"));
+  assert.deepEqual((await posts()).posts.map((x) => x.state), ["check"]);
+});
+
+test("scripts are read before anything is made, and making them needs an amount", async (t) => {
+  const { p, f, o, ask, act, state } = await office(t);
+  const studio = addFloor(p, "Studio", "production").id;
+  const list = async () => ((await ask(`/api/list?name=scripts&floor=${studio}`)).body as ScriptsInfo).scripts;
+  const dates = async () => (await ask(`/api/list?name=calendar&floor=${studio}`)).body as CalendarItem[];
+  const file = (id: string, filename: string, content: unknown) => f.files.push({ id, filename, content: JSON.stringify(content), size_bytes: 500, created_at: now(), downloadable: true });
+  const messages = () => f.calls.filter((c) => c.op.startsWith("events.send")).map((c) => JSON.stringify(c.params));
+
+  await act({ action: "note-add", floor: studio, title: "Bread in five steps" });
+  const ideas = async () => ((await ask(`/api/list?name=floor-ideas&floor=${studio}`)).body as FloorIdeas).ideas;
+  const [idea] = await ideas();
+  await act({ action: "new-build", floor: studio, name: "bread-video", goal: "Make a video about baking bread", askFirst: true, idea: idea!.id });
+  assert.deepEqual(await ideas(), [], "there is a job for it now");
+  await provision({ client: f.client, paths: p, project: loadProject(p, "bread-video") });
+
+  const session = fakeSession({ id: "sesn_s", metadata: { managed_by: "everloop", everloop_topic: "bread-video" }, status: "idle", created_at: now(), budget: { max_list_cost: { amount: "500" } }, usage: { list_cost: { amount: "100" }, active_seconds: 60 } });
+  f.sessions.push(session);
+  const shots = [{ at: 0, say: "You need four things.", see: "Four bowls" }];
+  file("s1", "script-bread.json", { title: "Bread in five steps", seconds: 38, when: "2027-01-15 18:00", by: "Script Writer", shots });
+  file("s2", "script-rolls.json", { title: "Rolls", shots });
+  file("s3", "ideas-more.json", { by: "Script Writer", ideas: [{ title: "Why bread gets hard", why: "Nobody explains it." }] });
+  await o.reload();
+  await o.look();
+  assert.deepEqual((await ideas()).map((i) => i.title), ["Why bread gets hard"]);
+  const floor = async () => (await state()).building!.floors.find((x) => x.id === studio)!;
+  o.recount();
+  assert.deepEqual([(await floor()).writes, (await floor()).toRead], [true, ["bread-video", "bread-video"]]);
+  const [bread, rolls] = await list();
+  assert.deepEqual([bread!.title, bread!.state, bread!.job, bread!.planning, bread!.running], ["Bread in five steps", "read", "bread-video", true, false]);
+  assert.deepEqual((await dates()).map((x) => [x.kind, x.what, x.title]), [["done", "$1.00", "Bread video"], ["waits", "Script to read", "Bread in five steps"]].sort((a, b) => (a[0] === "done" ? -1 : 1)));
+
+  // Yes to one of them costs nothing and starts nothing.
+  await act({ action: "script-yes", id: bread!.id });
+  assert.deepEqual((await list()).map((s) => s.state), ["approved", "read"]);
+  assert.deepEqual((await floor()).toRead, ["bread-video"]);
+  assert.deepEqual(messages(), []);
+
+  // Making it goes through the same limits as every answer.
+  const make = { action: "answer" as const, build: "bread-video", kind: "approve" as const, scripts: [bread!.id], withoutPublishing: true };
+  assert.notEqual((await act({ ...make, usd: 90 })).status, 200);
+  assert.deepEqual((await list()).map((s) => s.state), ["approved", "read"], "nothing changes when it fails");
+  assert.match((await act({ ...make, scripts: ["nobody"], usd: 5 })).body.error, /not there any more/);
+  const store = readState(p, "bread-video").memory_store_id!;
+  await new RemoteMemoryBackend(f.client, store).write("/plan.md", "# Plan\n\n## Done means\n\n- [ ] The video is there\n");
+  const made = await act({ ...make, usd: 5 });
+  assert.equal(made.status, 200, made.body.error);
+  assert.match(messages().at(-1)!, /I approve this script[\s\S]*You need four things/);
+  assert.deepEqual((await list()).map((s) => s.state), ["making", "read"]);
+
+  // While the team works, a wish goes to the manager.
+  session.status = "running";
+  await o.reload();
+  assert.match((await act({ action: "script-tell", id: rolls!.id, text: "Begin with the oven" })).body.said, /Sent/);
+  assert.match(messages().at(-1)!, /script-rolls\.json[\s\S]*Begin with the oven/);
+  assert.deepEqual((await list()).map((s) => s.state), ["making", "changing"]);
+  await act({ action: "script-back", id: rolls!.id });
+  await act({ action: "script-drop", id: rolls!.id });
+  assert.deepEqual((await list()).map((s) => s.title), ["Bread in five steps"]);
+});
+
+test("the calendar of the research floor has the sessions that start by themselves", async (t) => {
+  const { p, o, ask } = await office(t);
+  const dates = async (floor: string) => (await ask(`/api/list?name=calendar&floor=${floor}`)).body as CalendarItem[];
+  await o.reload();
+  assert.deepEqual(await dates("research"), []);
+  writeState(p, "video-upscaling", { ...readState(p, "video-upscaling"), deployment_id: "dep_1", schedule: { cron: "0 9 * * *", timezone: "UTC", session_usd: 5 } });
+  const coming = await dates("research");
+  assert.ok(coming.length > 50 && coming.every((x) => x.kind === "planned" && x.what === "Up to $5" && Date.parse(x.at) > Date.now()));
+  assert.deepEqual(await dates("websites"), []);
 });

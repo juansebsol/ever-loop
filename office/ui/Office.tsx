@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowUp, BookOpen, ClipboardList, FlaskConical, Hammer, Moon, Pause, Phone as Handset, Play, Scan, SlidersHorizontal, Sun, Users, X } from "lucide-react";
+import { ArrowLeft, ArrowUp, Moon, Pause, Play, Scan, Sun, X } from "lucide-react";
 import { Component, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
 import { Scene } from "../scene/Scene.tsx";
@@ -9,13 +9,15 @@ import type { Action } from "../server/actions.ts";
 import type { BuildingInfo, FeedItem, FloorInfo, OfficeState, SessionInfo } from "../server/types.ts";
 import { boardOf, designOf, styleOf, type BoardId, type DesignId, type StyleId } from "../world/designs.ts";
 import { DAY_OUTSIDE, hourIn, isDark, lightAt, MIDNIGHT, NOON } from "../world/light.ts";
-import { TEAM } from "../world/places.ts";
+import { calledOn, fromTo } from "../world/look.ts";
 import { Stage, teamOf, type Replay, type Seen } from "../world/stage.ts";
 import { readState, readStory, send } from "./api.ts";
-import { clock, day, Item, minutes, Portrait, usd, usdShort } from "./bits.tsx";
+import { clock, day, minutes, Portrait, usd, usdShort } from "./bits.tsx";
 import { jobOn } from "./builds.tsx";
 import { OfficeProvider, useOffice, type OfficeTools, type View } from "./context.ts";
 import { BuildingSide, Elevator, reached, Sign, Storey } from "./floors.tsx";
+import { putAway } from "./film.ts";
+import { AllApps, AppMenu, plansOf, useLauncher } from "./Launcher.tsx";
 import { Opening } from "./Opening.tsx";
 import { Panel, titleOf } from "./Panel.tsx";
 import { useLine } from "./line.ts";
@@ -208,13 +210,25 @@ export function Office() {
     }
   };
 
+  const floors = stage.storeys;
+  const floor = floors.find((f) => f.id === stage.going) ?? null;
+  const apps = useLauncher(floor, state?.channel.waiting ?? 0, close);
+  // Whatever is opened comes instead of it.
   useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === "Escape" && back();
+    if (views.length && apps.shown) apps.show(false);
+  }, [views]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => e.key === "Escape" && !apps.escape() && back();
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
-  }, [back]);
+  });
 
   const view = views.at(-1) ?? null;
+  /** A video is open, or something about it. Then it is on the screen on the wall, too. */
+  const filming = views.some((v) => v.at === "post");
+  useEffect(() => {
+    if (!filming) putAway();
+  }, [filming]);
   const { call } = useLine();
   const [dock, setDock] = useState(130);
   const [top, setTop] = useState(180);
@@ -259,8 +273,6 @@ export function Office() {
     );
   }
 
-  const floors = stage.storeys;
-  const floor = floors.find((f) => f.id === stage.going) ?? null;
   // On the way to another floor, what was read is still about the last one.
   const here = floor !== null && state.floor === floor.id && !state.loading;
   const session = here ? state.session : null;
@@ -272,7 +284,7 @@ export function Office() {
     setViews([]);
     composer.current?.focus();
   };
-  const tools: OfficeTools = { stage, state, floor, visit, session, go: (v) => setViews((all) => [...all, v]), open, swap, back, deep: views.length > 1, close, act, busy, watch, compose, design, redesign, style, restyle, board, rehang };
+  const tools: OfficeTools = { stage, state, floor, visit, session, go: (v) => setViews((all) => [...all, v]), open, swap, back, deep: views.length > 1, close, act, busy, show, watch, compose, design, redesign, style, restyle, board, rehang };
 
   const things: Record<Thing, string> = {
     door: running ? MENUS.session : begin.label,
@@ -305,13 +317,13 @@ export function Office() {
   const chosen = view?.at === "person" || view?.at === "screen" || view?.at === "chat" ? view.name : view?.at === "call" ? (onLine?.who ?? null) : null;
   // The camera goes to a person who was chosen or is on the phone, and stays there while their computer is open.
   const visited = chosen !== null && (view?.at === "call" || views.some((v) => v.at === "person" && v.name === chosen)) ? chosen : null;
-  // It goes to the board while another one is chosen, and after a click on it, also while one of its updates is read.
-  const facing = !outside && ((view?.at === "appearance" && view.tab === "board") || views.some((v) => v.at === "updates" && v.onBoard));
+  // It goes to the board while another one is chosen, and after a click on it, also while one of its updates is read, or a video plays there.
+  const facing = !outside && ((view?.at === "appearance" && view.tab === "board") || (filming && board === "screen") || views.some((v) => v.at === "updates" && v.onBoard));
 
   return (
     <>
       <OfficeProvider value={tools}>
-        <main className="office" data-panel={view !== null} data-outside={outside} data-behind={opening === "behind"} style={{ "--dock": `${outside ? 0 : dock}px`, "--top": `${top}px` } as CSSProperties}>
+        <main className="office" data-panel={view !== null} data-all={apps.shown} data-outside={outside} data-behind={opening === "behind"} style={{ "--dock": `${outside ? 0 : dock}px`, "--top": `${top}px` } as CSSProperties}>
           <NoPicture>
             <Scene
               stage={stage}
@@ -366,24 +378,15 @@ export function Office() {
                     ))}
                   </ul>
                 )}
-                <Attention waiting={floor?.waiting ?? []} attention={here ? state.attention : null} dailyUsd={state.building && reached(state.building.todayUsd, state.building.dailyUsd) ? state.building.dailyUsd : null} replay={stage.replay} onAnswer={(name) => open({ at: "build", name })} onLimit={() => open({ at: "limit", of: "day" })} />
-                <Team people={here ? stage.people : resting(floor)} chosen={chosen} onChoose={(name) => open({ at: "person", name })} />
-                <nav aria-label="Menu">
-                  <Item icon={BookOpen} label={MENUS.read} on={views[0]?.at === "read"} onClick={() => open({ at: "read" })} />
-                  <Item icon={Handset} label="Phone" on={ON_PHONE.has(views[0]?.at)} onClick={() => open({ at: "phone" })} />
-                  {research ? (
-                    <Item icon={FlaskConical} label={MENUS.research} on={views[0]?.at === "research"} onClick={() => open({ at: "research" })} />
-                  ) : (
-                    <Item icon={jobs.one === "job" ? ClipboardList : Hammer} label={jobs.many} on={views[0]?.at === "builds"} badge={floor?.waiting.length} onClick={() => open({ at: "builds" })} />
-                  )}
-                  <Item icon={Users} label={TEAM} on={views[0]?.at === "team"} onClick={() => open({ at: "team" })} />
-                  <Item icon={SlidersHorizontal} label={MENUS.settings} on={views[0]?.at === "settings" || views[0]?.at === "spending"} onClick={() => open({ at: "settings" })} />
-                </nav>
+                <Attention waiting={floor ? plansOf(floor) : []} scripts={floor?.toRead.length ?? 0} attention={here ? state.attention : null} dailyUsd={state.building && reached(state.building.todayUsd, state.building.dailyUsd) ? state.building.dailyUsd : null} videos={state.channel.waiting} replay={stage.replay} onVideos={() => open({ at: "posts", tab: "check" })} onScripts={() => open({ at: "scripts", tab: "read" })} onAnswer={(name) => open({ at: "build", name })} onLimit={() => open({ at: "limit", of: "day" })} />
+                <Team floor={floor} people={here ? stage.people : resting(floor)} chosen={chosen} onChoose={(name) => open({ at: "person", name })} />
+                <AppMenu of={apps} at={views[0]?.at} />
                 {floor && <Money building={state.building} floor={floor} session={session} watched={stage.replay?.session ?? null} onOpen={() => open({ at: "spending" })} />}
               </>
             )}
             {small && elevator}
           </aside>
+          <AllApps of={apps} />
 
           <div className="corner">
             {!small && elevator}
@@ -397,7 +400,7 @@ export function Office() {
 
           {!outside && (
             <section className="console" ref={measure} aria-label="Talk to the team">
-              {here && <Latest stage={stage} timeZone={state.timeZone} onMessage={(id) => open({ at: "message", id })} onAll={() => open({ at: "updates" })} />}
+              {here && <Latest floor={floor} stage={stage} timeZone={state.timeZone} onMessage={(id) => open({ at: "message", id })} onAll={() => open({ at: "updates" })} />}
               {stage.replay ? (
                 <Player stage={stage} replay={stage.replay} timeZone={state.timeZone} redraw={redraw} />
               ) : running ? (
@@ -477,8 +480,8 @@ function Status({ stage: { session: s, replay }, state: { timeZone } }: { stage:
   );
 }
 
-function Attention({ waiting, attention, dailyUsd, replay, onAnswer, onLimit }: { waiting: string[]; attention: string | null; /** Today's limit, if it is reached. */ dailyUsd: number | null; replay: Replay | null; onAnswer(name: string): void; onLimit(): void }) {
-  if (replay || (!waiting.length && !attention && dailyUsd === null)) return null;
+function Attention({ waiting, videos, scripts, attention, dailyUsd, replay, onVideos, onScripts, onAnswer, onLimit }: { waiting: string[]; /** How many wait for an answer. */ videos: number; scripts: number; attention: string | null; /** Today's limit, if it is reached. */ dailyUsd: number | null; replay: Replay | null; onVideos(): void; onScripts(): void; onAnswer(name: string): void; onLimit(): void }) {
+  if (replay || (!waiting.length && !videos && !scripts && !attention && dailyUsd === null)) return null;
   return (
     <div className="attention">
       {dailyUsd !== null && (
@@ -491,20 +494,30 @@ function Attention({ waiting, attention, dailyUsd, replay, onAnswer, onLimit }: 
           The plan for {name} is waiting for your answer
         </button>
       ))}
+      {scripts > 0 && (
+        <button type="button" onClick={onScripts}>
+          {scripts === 1 ? "A script is waiting for you" : `${scripts} scripts are waiting for you`}
+        </button>
+      )}
+      {videos > 0 && (
+        <button type="button" onClick={onVideos}>
+          {videos === 1 ? "A video is waiting for your answer" : `${videos} videos are waiting for your answer`}
+        </button>
+      )}
       {attention && <p>{attention}</p>}
     </div>
   );
 }
 
 /** What was said last. */
-function Latest({ stage, timeZone, onMessage, onAll }: { stage: Stage; timeZone: string; onMessage(id: string): void; onAll(): void }) {
+function Latest({ floor, stage, timeZone, onMessage, onAll }: { floor: FloorInfo | null; stage: Stage; timeZone: string; onMessage(id: string): void; onAll(): void }) {
   const last = stage.history.findLast((f): f is FeedItem & { headline: string } => Boolean(f.headline));
   if (!last) return null;
   return (
     <div className="latest">
       <button type="button" onClick={() => onMessage(last.id)}>
         <span>
-          <b>{last.to ? `${last.who} to ${last.to}` : last.who}</b> <time>{clock(last.at, timeZone)}</time>
+          <b>{fromTo(last, floor)}</b> <time>{clock(last.at, timeZone)}</time>
         </span>
         {last.headline}
       </button>
@@ -606,7 +619,7 @@ function Money({ building, floor, session, watched, onOpen }: { building: Buildi
 const STATE_TEXT = { working: "Working", waiting: "Waiting for the others", done: "Resting" };
 export const doingOf = (p: Seen) => (p.stopped ? "Stopped at the cap" : p.state === "working" && p.doing ? p.doing.charAt(0).toUpperCase() + p.doing.slice(1) : STATE_TEXT[p.state]);
 
-function Team({ people, chosen, onChoose }: { people: Seen[]; chosen: string | null; onChoose(name: string): void }) {
+function Team({ floor, people, chosen, onChoose }: { floor: FloorInfo | null; people: Seen[]; chosen: string | null; onChoose(name: string): void }) {
   // Who is at work comes first. Everyone else keeps their order.
   const sorted = people.toSorted((a, b) => Number(b.role === "manager") - Number(a.role === "manager") || Number(a.state === "done") - Number(b.state === "done"));
   return (
@@ -616,7 +629,7 @@ function Team({ people, chosen, onChoose }: { people: Seen[]; chosen: string | n
           <button type="button" aria-pressed={p.name === chosen} data-state={p.state} onClick={() => onChoose(p.name)}>
             <Portrait name={p.name} kind={p} state={p.state} />
             <span>
-              <b>{p.name}</b>
+              <b>{calledOn(floor)(p.name)}</b>
               <small>{doingOf(p)}</small>
             </span>
           </button>

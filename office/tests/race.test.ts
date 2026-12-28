@@ -141,14 +141,19 @@ test("long and short arms reach the die and every field, and rest on the knees",
           assert.ok(apart(hand, at) < 0.004, `${thigh} misses by ${apart(hand, at).toFixed(3)}`);
         }
       }
-      const [swing, side, bent] = onKnee(f, 0, -0.25, 0.3, -0.2);
-      torso.rotation.set(0.3, -0.2, 0);
-      arms[0].rotation.set(swing, 0, side);
-      elbows[0].rotation.x = bent;
-      body.updateWorldMatrix(true, true);
-      const hand = body.worldToLocal(elbows[0].localToWorld(new Vector3(0, -down, ahead)));
-      const knee = new Vector3(legs[0].position.x - thigh * 0.8 * Math.sin(0.25), 0.1, thigh * 0.8 * Math.cos(0.25));
-      assert.ok(hand.distanceTo(knee) < 0.004, "the hand lies on the knee");
+      // While they wait, and while the other hand reaches.
+      for (const [lean, twist] of [[0.14, 0], [0.3, -0.2], [0.14, TURN], [0.6, TURN]] as const) {
+        const [swing, side, bent, turn] = onKnee(f, 0, -0.25, lean, twist);
+        torso.rotation.set(lean, twist, 0);
+        arms[0].rotation.set(swing, turn, side);
+        elbows[0].rotation.x = bent;
+        body.updateWorldMatrix(true, true);
+        const hand = body.worldToLocal(elbows[0].localToWorld(new Vector3(0, -down, ahead)));
+        const knee = new Vector3(legs[0].position.x - thigh * 0.8 * Math.sin(0.25) - 0.03, 0.09, thigh * 0.8 * Math.cos(0.25));
+        assert.ok(hand.distanceTo(knee) < 0.004, "the hand lies on the knee");
+        const elbow = torso.worldToLocal(elbows[0].getWorldPosition(new Vector3()));
+        assert.ok(elbow.x < -wide, `the elbow is beside the body and not in it: ${elbow.x.toFixed(3)}`);
+      }
     }
   }
 });

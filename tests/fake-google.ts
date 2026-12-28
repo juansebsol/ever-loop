@@ -1,13 +1,24 @@
-/** A pretend Google: signs anybody in, and has machines that exist only here. */
+/** A pretend Google: signs anybody in, and has machines and a YouTube channel that exist only here. */
 export interface FakeGoogle {
   fetcher: typeof fetch;
   calls: string[];
   /** What the account has. Change it to see what EverLoop makes of it. */
   account: { tier: string; colabOn: boolean; cards: string[]; signedIn: boolean; hasRoom: boolean };
   machines: Map<string, string>;
+  youtube: {
+    on: boolean;
+    channel: { id: string; title: string } | null;
+    videos: Map<string, { snippet: any; status: any; bytes: number }>;
+    uploads: Map<string, { resource: any; size: number; got: number; id?: string }>;
+    /** What goes wrong with the next parts of an upload, one after the other. `lost`: it arrived, but the answer did not. */
+    trouble: Array<"broken" | "lost" | "forgotten" | null>;
+    /** What YouTube refuses the next upload with. */
+    refuse: string | null;
+  };
 }
 
-const SCOPE = "https://www.googleapis.com/auth/colaboratory";
+/** What the account allows: Colab and YouTube. */
+const SCOPE = "https://www.googleapis.com/auth/colaboratory https://www.googleapis.com/auth/youtube";
 export const KEY_FILE = JSON.stringify({ installed: { client_id: "123-abc.apps.googleusercontent.com", project_id: "personal-mode-app-1", client_secret: "secret-of-the-key", auth_uri: "https://evil.example/auth", token_uri: "https://evil.example/token" } });
 
 export function fakeGoogle(): FakeGoogle {
@@ -15,6 +26,7 @@ export function fakeGoogle(): FakeGoogle {
     calls: [],
     account: { tier: "SUBSCRIPTION_TIER_PRO", colabOn: true, cards: ["T4", "L4", "G4"], signedIn: true, hasRoom: true },
     machines: new Map(),
+    youtube: { on: true, channel: { id: "UC1", title: "EverLoop" }, videos: new Map(), uploads: new Map(), trouble: [], refuse: null },
   };
   const say = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
   const spec = (accelerator: string, eligible: boolean) => ({ key: { variant: accelerator === "NONE" ? "VARIANT_CPU" : "VARIANT_GPU", accelerator, shape: "SHAPE_STANDARD" }, eligible });
@@ -32,6 +44,52 @@ export function fakeGoogle(): FakeGoogle {
     return new Response(`event: message\ndata: ${JSON.stringify(event)}\n\n`, { headers: { "content-type": "text/event-stream" } });
   };
 
+  /** It clears what is left out of a part that is written, like the real one. */
+  const youtube = (method: string, url: URL, init: RequestInit): Response => {
+    const y = g.youtube;
+    const headers = new Headers(init.headers);
+    const upload = y.uploads.get(url.searchParams.get("upload_id") ?? "");
+    if (url.searchParams.has("upload_id")) {
+      if (!upload) return new Response("gone", { status: 404 });
+      const [, from, to, size] = /^bytes (?:(\d+)-(\d+)|\*)\/(\d+)$/.exec(headers.get("content-range")!)!;
+      if (Number(size) !== upload.size) return refuse(400, "badRequest", "another size");
+      const trouble = from === undefined ? null : y.trouble.shift();
+      if (trouble === "broken") throw new TypeError("fetch failed");
+      if (trouble === "forgotten") {
+        y.uploads.delete(url.searchParams.get("upload_id")!);
+        throw new TypeError("fetch failed");
+      }
+      if (from !== undefined) {
+        if (Number(from) !== upload.got || (init.body as Uint8Array).length !== Number(to) - Number(from) + 1) return refuse(400, "badRequest", "not the part that is missing");
+        upload.got = Number(to) + 1;
+      }
+      if (upload.got === upload.size && !upload.id) {
+        upload.id = `video-${y.videos.size + 1}`;
+        y.videos.set(upload.id, { ...structuredClone(upload.resource), bytes: upload.size });
+      }
+      if (trouble === "lost") throw new TypeError("fetch failed");
+      if (upload.id) return say({ id: upload.id, ...upload.resource }, 201);
+      return new Response(null, { status: 308, headers: upload.got ? { range: `bytes=0-${upload.got - 1}` } : {} });
+    }
+    if (!y.on) return refuse(403, "SERVICE_DISABLED", "YouTube Data API v3 has not been used in project 1 before or it is disabled");
+    if (url.pathname === "/upload/youtube/v3/videos") {
+      if (y.refuse) return say({ error: { code: 403, message: "no", errors: [{ reason: y.refuse }] } }, 403);
+      const id = `up${y.uploads.size + 1}`;
+      y.uploads.set(id, { resource: JSON.parse(String(init.body)), size: Number(headers.get("x-upload-content-length")), got: 0 });
+      return new Response(null, { status: 200, headers: { location: `https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&upload_id=${id}` } });
+    }
+    if (url.pathname === "/upload/youtube/v3/thumbnails/set") return say({ items: [] });
+    if (url.pathname === "/youtube/v3/channels") return say({ items: y.channel ? [{ id: y.channel.id, snippet: { title: y.channel.title } }] : [] });
+    if (method === "DELETE") return y.videos.delete(url.searchParams.get("id")!) ? new Response(null, { status: 204 }) : refuse(404, "videoNotFound", "not there");
+    if (method === "PUT") {
+      const { id, ...parts } = JSON.parse(String(init.body));
+      const video = y.videos.get(id);
+      if (!video) return refuse(404, "videoNotFound", "not there");
+      return say(Object.assign(video, parts));
+    }
+    return say({ items: url.searchParams.get("id")!.split(",").flatMap((id) => (y.videos.has(id) ? [{ id, ...y.videos.get(id), statistics: { viewCount: "12", likeCount: "3" } }] : [])) });
+  };
+
   const fetcher = (async (input: string | URL | Request, init: RequestInit = {}) => {
     const url = new URL(String(input));
     const method = init.method ?? "GET";
@@ -46,6 +104,9 @@ export function fakeGoogle(): FakeGoogle {
         return say({ access_token: "pass-1", expires_in: 3600, refresh_token: `lasting-${g.calls.length}`, scope: SCOPE });
       }
       return g.account.signedIn ? say({ access_token: "pass-2", expires_in: 3600, scope: SCOPE }) : say({ error: "invalid_grant" }, 400);
+    }
+    if (url.hostname === "youtube.googleapis.com" || url.hostname === "www.googleapis.com") {
+      return new Headers(init.headers).get("authorization")?.startsWith("Bearer pass-") ? youtube(method, url, init) : refuse(401, "CREDENTIALS_MISSING", "no");
     }
     if (url.hostname !== "colaboratory.googleapis.com") throw new Error(`nobody should ask ${url.hostname}`);
     if (!new Headers(init.headers).get("authorization")?.startsWith("Bearer pass-")) return refuse(401, "CREDENTIALS_MISSING", "no");

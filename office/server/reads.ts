@@ -18,6 +18,7 @@ import { listRules, ROLE_PLURAL } from "../../src/rules.ts";
 import { listSkills, SKILL_GROUPS, SUITS } from "../../src/skills.ts";
 import { readState } from "../../src/state.ts";
 import { activeTopic, EXPLORATION_TOPIC, FEEDBACK_PATH, IDEAS_PATH, orderIdeas, parseIdeas, parseMarks, readDirection } from "../../src/topics.ts";
+import { calendarOf, ideasOf, scriptsOf } from "./desk.ts";
 import type { Office } from "./office.ts";
 import type { AccountInfo, AccountRow, BuildInfo, BuildRow, IdeaRow, Page, SkillInfo } from "./types.ts";
 
@@ -180,6 +181,11 @@ const LISTS = {
   },
 
   gpu: async (o: Office) => o.gpu(),
+  channel: async (o: Office) => o.posts.channel(),
+  posts: async (o: Office) => o.posts.list(),
+  scripts: async (o: Office, q: Query) => (await o.known().catch(() => {}), scriptsOf(o, need(q, "floor"))),
+  "floor-ideas": async (o: Office, q: Query) => ideasOf(o, need(q, "floor")),
+  calendar: async (o: Office, q: Query) => (await o.known().catch(() => {}), calendarOf(o, need(q, "floor"))),
 
   phone: async (o: Office, q: Query) => {
     await o.known();

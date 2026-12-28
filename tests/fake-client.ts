@@ -120,7 +120,8 @@ export function fakeClient() {
           retrieve: async (id: string) => [...memories.values()].find((m) => m.id === id)!,
         },
       },
-      files: { upload: async () => ({ id: "file_1" }), list: () => each(files), download: async (id: string) => new Response(id) },
+      /** A file can have its `content`. Without it, its text is its id. */
+      files: { upload: async () => ({ id: "file_1" }), list: () => each(files), download: async (id: string) => new Response(files.find((x) => x.id === id)?.content ?? id) },
       agents: {
         create: async (p: any) => {
           log("agents.create", p);

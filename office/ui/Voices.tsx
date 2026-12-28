@@ -2,6 +2,7 @@ import { ExternalLink, Volume2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Action } from "../server/actions.ts";
 import type { FloorInfo, VoicesInfo } from "../server/types.ts";
+import { calledOn } from "../world/look.ts";
 import { send, speech } from "./api.ts";
 import { day, Portrait } from "./bits.tsx";
 import { useOffice } from "./context.ts";
@@ -103,7 +104,7 @@ function ElevenLabs({ info: { elevenlabs: e, engine }, ask, alone }: { info: Voi
       <p>The most natural voices, one for everybody. It uses the credits of your subscription.</p>
       <ol className="how">
         <li>
-          Make a key at ElevenLabs. Allow <b>Text to Speech</b>, <b>Speech to Text</b>, <b>Voices</b> and <b>User</b>, the last two only for reading.
+          Make a key named <b>ever-loop</b> at ElevenLabs. Allow <b>Text to Speech</b>, <b>Speech to Text</b>, <b>Voices</b> and <b>User</b>, the last two only for reading.
         </li>
         <li>Give the key a credit limit there. That is the only limit that surely holds.</li>
         <li>Paste it here. It stays on this computer.</li>
@@ -210,7 +211,7 @@ function Everybody({ floor, info, ask, onProblem }: { floor: FloorInfo; info: Vo
             <li key={p.name}>
               <Portrait name={p.name} kind={p} state="working" size={36} />
               <label>
-                <b>{p.name}</b>
+                <b>{calledOn(floor)(p.name)}</b>
                 <select
                   value={voice}
                   onChange={(e) => {
@@ -226,7 +227,7 @@ function Everybody({ floor, info, ask, onProblem }: { floor: FloorInfo; info: Vo
                   ))}
                 </select>
               </label>
-              <button type="button" className="plain" data-on={hears === p.name} aria-label={`Hear ${p.name}`} title="Hear it" onClick={() => void play(p.name, voice)}>
+              <button type="button" className="plain" data-on={hears === p.name} aria-label={`Hear ${calledOn(floor)(p.name)}`} title="Hear it" onClick={() => void play(p.name, voice)}>
                 <Volume2 size={18} strokeWidth={1.8} aria-hidden />
               </button>
             </li>

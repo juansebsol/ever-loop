@@ -1,5 +1,7 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { createWriteStream, mkdirSync } from "node:fs";
 import { dirname, join, parse } from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import Anthropic from "@anthropic-ai/sdk";
 import { loadProject, type LoadedProject } from "../config/load.ts";
@@ -565,7 +567,8 @@ export async function downloadOutputs(client: Anthropic, paths: Paths, project: 
       taken.add(target);
       mkdirSync(dirname(target), { recursive: true });
       const res = await client.beta.files.download(f.id);
-      writeFileSync(target, Buffer.from(await res.arrayBuffer()));
+      // Videos are too large to hold in memory.
+      await pipeline(Readable.fromWeb(res.body as Parameters<typeof Readable.fromWeb>[0]), createWriteStream(target));
       saved.push(target);
     }
     if (saved.length) break;

@@ -1,4 +1,4 @@
-import { Activity, BookMarked, Bot, CalendarClock, Cpu, DollarSign, Download, ExternalLink, HeartPulse, KeyRound, ListChecks, Palette, RefreshCw, Wrench } from "lucide-react";
+import { Activity, BookMarked, Bot, CalendarClock, Cpu, DollarSign, Download, ExternalLink, HeartPulse, KeyRound, ListChecks, MonitorPlay, Palette, RefreshCw, Wrench } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import type { Account } from "../../src/accounts.ts";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
@@ -28,6 +28,7 @@ export function Settings() {
         entries={[
           { label: PLACES.rules.label, icon: ListChecks, onChoose: () => go({ at: "rules" }) },
           { label: PLACES.gpu.label, hint: state.gpu ? "Connected" : "Off", icon: Cpu, onChoose: () => go({ at: "gpu" }) },
+          { label: "YouTube", hint: state.channel.connected ? "Connected" : "Off", icon: MonitorPlay, onChoose: () => go({ at: "channel" }) },
           { label: PLACES.login.label, hint: accounts && `${accounts.filter((a) => a.how).length} of ${accounts.length}`, icon: KeyRound, onChoose: () => go({ at: "accounts" }) },
         ]}
       />

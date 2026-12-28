@@ -1038,7 +1038,7 @@ test("Google is connected step by step from the menu, and tried out", async (t) 
   await terminal.choose("GPU time");
   await terminal.sees(/Step 1 of 4/);
   await terminal.choose("Open Google's page");
-  assert.match(opened.at(-1)!, /^https:\/\/console\.cloud\.google\.com\/auth\/overview\/personal$/);
+  assert.match(opened.at(-1)!, /^https:\/\/console\.cloud\.google\.com\/auth\/overview\/personal\?clientType=desktop&isAgent=true$/);
   await terminal.choose("I have the file");
   const file = join(p.root, "client_secret_1.json");
   terminal.type(join(p.root, "nothing.json"));

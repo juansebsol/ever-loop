@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { count, together } from "../world/pastimes.ts";
 import { DOOR, LOUNGE, MAX_DESKS, planFor, STROLL, type Point, type Team } from "../world/plan.ts";
 import { ENDS, openingAt, SEEN } from "../world/opening.ts";
+import { fromTo } from "../world/look.ts";
 import { Stage, teamOf } from "../world/stage.ts";
 import { World, type Wanted } from "../world/world.ts";
 import type { FeedItem, FloorInfo, Kind, OfficeState, Role, ScreenItem, SessionInfo } from "../server/types.ts";
@@ -415,4 +416,11 @@ test("someone new on the floor comes in through the door, and gets a desk", () =
   assert.equal(translator.x, DOOR.outside.x);
   assert.ok(s.world.plan.desks.some((d) => d.agent === "translator"));
   assert.ok([...s.world.actors.values()].every((a) => a === translator || a.x > DOOR.inside.x - 0.5), "the others are not sent out");
+});
+
+test("a floor can call its manager something else", () => {
+  const studio = { managerName: "Studio Manager" };
+  assert.equal(fromTo({ who: "Video Editor", to: "Manager" }, studio), "Video Editor to Studio Manager");
+  assert.equal(fromTo({ who: "Manager" }, studio), "Studio Manager");
+  assert.equal(fromTo({ who: "You", to: "Manager" }, null), "You to Manager");
 });

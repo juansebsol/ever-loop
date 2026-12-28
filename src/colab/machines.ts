@@ -3,9 +3,10 @@ import { join } from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { isActive, localDate, type SessionSpend } from "../budget/ledger.ts";
+import { GoogleError } from "../google.ts";
 import type { Paths } from "../paths.ts";
 import { access, isReady, readConnection, readPlan, stepOf, type ColabOptions } from "./connection.ts";
-import { GoogleError, listMachines, stopMachine, tryMachine, type Tried } from "./google.ts";
+import { listMachines, stopMachine, tryMachine, type Tried } from "./google.ts";
 import { CARDS, hoursOn, hoursText, LEAST_UNITS, rateOf, unitsText } from "./plans.ts";
 
 /**

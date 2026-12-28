@@ -35,6 +35,11 @@ scroll to get closer.
 
 ![The office from outside: a brick building with three floors, two of them lit, and what the whole building spent today and this month](images/building.jpg)
 
+The menu on the left has four apps of your choice. **All apps** opens the rest: drag one onto the menu,
+or click its pin. Every floor has its own four, and starts with those that suit its team. An app that nobody
+on a floor works with says "Nobody here", and shows where to go instead. An orange number is how many
+things wait for you.
+
 The building comes in four designs: Brick works, Timber house, Bronze tower and Stone
 hall. Choose one under "Settings", "Appearance"; floors and teams stay as
 they are. The people on the plaza and the roof are only decoration, and
@@ -66,14 +71,14 @@ npm --prefix office install   # once
 npm --prefix office start     # then open http://localhost:4310
 ```
 
-Looking is free. Under "Read", "All sessions", you can watch any session of the last weeks
+Looking is free. Under "All apps", "Read", "All sessions", you can watch any session of the last weeks
 again. The office only answers your own computer, uses the same limits as the
 CLI, and asks before it spends anything, except for answers on the phone, which cost about
 a cent. Closing it does not stop a session.
 
 ### The phone
 
-Text or call anyone on a floor: "Phone" in the menu, the phone on the wall, or the buttons on a
+Text or call anyone on a floor: "Phone" under "All apps", the phone on the wall, or the buttons on a
 person's page.
 
 ![A call with the designer: the office shows the person on the phone, and the phone shows what was said and a picture from their computer](images/phone.jpg)
@@ -89,8 +94,8 @@ person's page.
   ones are less. Five minutes on the phone are about 10 to 15 cents. These are estimates. It counts for
   the day and the month, and when the day is used up, it asks before it goes on.
 
-Claude writes the answers but has no voice. Choose where the voices come from under "Team and
-settings", "Voices for calls":
+Claude writes the answers but has no voice. Choose where the voices come from with the button
+"Voices for calls" at the top of the phone:
 
 | | ElevenLabs | Free voices |
 |---|---|---|
@@ -112,7 +117,7 @@ All keys are in one place: "Settings", "Accounts", in the office and in the live
 | Anthropic | does the work | sign in with your browser, or paste a key |
 | GitHub | keeps the results | a key for [one repository](#results-repository) |
 | Vercel | [website previews](#see-the-website) | a key |
-| Google | [GPU time](#gpu-time) | sign in at Google |
+| Google | [GPU time](#gpu-time) and [your YouTube channel](#videos-for-youtube) | sign in at Google |
 | ElevenLabs | voices for calls, only in the office | a key |
 
 Each page says where to make the key. EverLoop tries it first and keeps it only if it works. Keys
@@ -127,8 +132,10 @@ with two: **Websites** and **Research**. Add as many as you like, for example on
 marketing. In the live screen: "Settings", then "Floors". In
 [the office](#the-office): click "Add a floor" beside the building.
 
-- **A new floor** starts with a ready-made team (websites and apps, marketing,
-  reports) or with a manager alone.
+- **A new floor** starts with a ready-made team (websites and apps, marketing, production,
+  reports) or with a manager alone. Production makes videos: a Studio Manager, a Script Writer, a
+  Generative Artist and a Video Editor. No service that generates clips is connected yet, so they
+  work with animation made by code and with footage and music that may be used freely.
 - **You put the team together.** Take a ready-made role, or describe an agent in your
   own words: its name, its job, and what it may do (search the web, write files, run
   programs). A floor has one manager and up to 12 others.
@@ -294,7 +301,8 @@ screen: "Settings", "GPU time". It goes through four steps:
 
 1. **Get a key from Google.** It is free and takes about two minutes on
    [Google's page](https://console.cloud.google.com/auth/overview/personal). Use the Google
-   account that has your plan, because a key works only for the account that made it.
+   account that has your plan, because a key works only for the account that made it, and tick
+   "Use this client for an AI-powered agent".
 2. **Sign in at Google.** It asks whether EverLoop may use Colab, and nothing else.
 3. **Turn on Colab** for that key, on a page that EverLoop opens.
 4. **Say what the team may use.** EverLoop reads your plan from Google. Google tells only
@@ -335,6 +343,77 @@ npm run everloop -- gpu connect ~/Downloads/client_secret_....json
 npm run everloop -- gpu plan ai-pro --limit 150          # the plan, and how much the team may use
 npm run everloop -- gpu stop                             # stops all machines of the team
 ```
+
+## Scripts, ideas and the calendar
+
+Three apps of the office, on every floor under "All apps". They cost nothing themselves.
+
+**Scripts.** On a floor with a Script Writer, such as Production, you read what will be said and seen before
+a video is made, because making one costs many times more than writing.
+
+1. Give the team a job. "Show me the script first" is chosen already: the team writes and plans, for a small
+   amount, and stops.
+2. "Scripts" shows a number. Read it, approve it, ask for changes or leave it out. Approving costs nothing
+   and starts nothing.
+3. "Let the team make the video" asks what it may cost at most. The team gets exactly the text you approved.
+
+With "From start to finish" nobody waits for you, and the scripts are under "Approved" to read.
+
+**Ideas.** Write one down whenever you have it. "Make it" turns it into a job, and on the research floor
+"Look into it" turns it into a topic. "Let the team look for ideas" fills in a job that finds some; you still
+choose what it may cost. What you take off the list does not come back.
+
+**Calendar.** What goes out and when, scripts with a date, and sessions with what they cost. On the
+research floor also the automatic sessions to come. Orange waits for you.
+
+Scripts and ideas are kept in `.everloop/`, only on your computer.
+
+## Videos for YouTube
+
+A team can hand in videos for your YouTube channel. You watch each one in the office and decide.
+Nothing goes out before your yes, and no agent ever gets your sign-in.
+
+Connect the channel once, in the office: "Posts" under "All apps". It goes through four steps like
+[GPU time](#gpu-time): get a key from Google, sign in, turn on "YouTube Data API v3" for the key,
+and say how many videos may go out in a day and which floors hand them in. Make a key of its own for
+it: Google wants one for agents (GPU time) and another for the app itself.
+
+If you switch to the channel under your own account on YouTube, it is a **brand channel**. Google's
+quick key does not let it in ("Access blocked", `client_user_mismatch`). Choose "Brand channel" in the
+first step, which shows how to make an ordinary key. The names are always the same, so that you find them
+again: the project `ever-loop`, the app `ever-loop-app` and the client `ever-loop-client`. Google also
+wants a home page and a [privacy policy](../PRIVACY.md); use EverLoop's, which the step shows. Google may
+warn that the app is not verified: it is the one you just made yourself.
+
+"Posts" then offers to add a social media manager to the floor, who writes the texts and hands in
+the videos. You can also do without: then the manager of the floor does it.
+
+1. Give the team a job, such as "Make a Short about our new feature for the channel".
+2. When a video is there, "Posts" shows a number. Open the video and press play. It also plays on
+   the wall screen of the office.
+3. Change the time, the title, the description or who can see it. Ask for changes, which costs
+   what you allow. Or leave it out.
+4. "Post it tomorrow at 6:00 PM" uploads it. Keep the office open until that is done. From then on
+   it waits on YouTube, hidden, and YouTube publishes it at that time, also when your computer is off.
+   Until then you can take it back.
+
+"Add a video of your own" does the same with a file from your computer.
+
+- **At most one a day** goes out, unless you change it. YouTube does not pay for videos that look
+  mass-produced.
+- **Made with AI.** YouTube wants a label on videos that look or sound real but were made with AI. The
+  team proposes it, and you decide.
+- **Without asking you.** Under "Posts", your channel, "Before something goes out", you can choose
+  "Nobody asks". What the team finishes is then planned by itself, within the limit for a day. Uploads
+  happen only while the office is open.
+- **What the team can make.** Screen recordings, animations, cuts and captions, with free tools in
+  its sandbox. It has no paid tools for pictures, clips or voices, and nobody on it can watch or hear a
+  video, so do that yourself.
+- **What is kept.** The sign-in is in `.everloop/youtube.json` and the videos are in `.everloop/posts/`,
+  only on your computer. "Disconnect" deletes both, except for videos that still wait for you, and ends
+  the sign-in at Google too, unless GPU time uses the same key.
+- YouTube allows up to 15 minutes for a video until your channel is
+  [verified](https://www.youtube.com/verify).
 
 ## Results repository
 
