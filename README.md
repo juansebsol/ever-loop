@@ -111,7 +111,7 @@ and change the limits from there.
 
 ![Walkthrough of the office: the EverLoop sign opens into the room, the building shows its floors, the tester walks to the manager to report, pictures on the designer's computer are opened and put side by side, a model is chosen, and a message goes to the team](docs/images/walkthrough.gif)
 
-<sub>36 seconds, with the waiting cut short.</sub>
+<sub>38 seconds, with the waiting cut short.</sub>
 
 ```bash
 npm --prefix office install          # once
@@ -120,7 +120,7 @@ npm --prefix office start            # then open http://localhost:4310
 
 | The building: every floor is a team | A computer: what the designer looks at |
 |---|---|
-| ![A brick building with three floors. Websites and Research are clocked in and their windows are lit, Marketing is clocked out](docs/images/building.jpg) | ![The designer's computer: a window with all pictures, and one of them in a window of its own](docs/images/computer.jpg) |
+| ![A brick building with three floors. Websites and Research are clocked in and their windows are lit, Production is clocked out](docs/images/building.jpg) | ![The designer's computer: a window with all pictures, and one of them in a window of its own](docs/images/computer.jpg) |
 
 **The live screen** (`npm start`) does the same in a terminal, with arrow keys only. Closing
 either one does not stop a session.
