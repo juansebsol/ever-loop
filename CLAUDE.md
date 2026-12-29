@@ -262,9 +262,9 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 - Memory store is the research memory; experiment records are JSON in it
   (compact copy; full record in session outputs).
 - Harness uploaded via Files API (re-uploaded only on content change).
-- Starter teams: Research has 1 manager (Opus 5.6), 2 researchers (Sonnet 5.6, no shell) and 2
-  developers (Opus 5.6). Websites has one of each, with a designer (Opus 5.6) and a tester (Sonnet
-  5.6, no web); the owner, December 2026: "one developer and one researcher is more than enough". `agentIds(c)` says who is in a team. Team counts are instructions, not platform limits.
+- Starter teams have one of each (the owner, December 2026: "one developer and one researcher is more than enough"; it was
+  two before, and floors from then keep them): a manager (Opus 5.6), a researcher (Sonnet 5.6, no shell) and a
+  developer (Opus 5.6); on Websites also a designer (Opus 5.6) and a tester (Sonnet 5.6, no web). `agentIds(c)` says who is in a team. Team counts are instructions, not platform limits.
 - Floors (December 2026, asked for by the owner: separate offices for separate groups of
   agents, in one building). A floor groups topics and builds, and has the team: ready-made
   roles (`like`) or agents the owner described (`job`, `can`: web, files, programs), each

@@ -137,7 +137,7 @@ the building.
 
 - **A new floor** starts with a ready-made team or with a manager alone:
   - **Websites:** a Researcher, a Designer, a Developer and a Tester.
-  - **Research:** two Researchers and two Developers. There is one of these in a building.
+  - **Research:** a Researcher and a Developer. There is one of these in a building.
   - **Production:** a Studio Manager leads a Script Writer, a Generative Artist and a Video Editor.
   - **Custom:** only your manager. You add who you want.
 - **Production makes videos.** The team works with animation made by code and with footage and

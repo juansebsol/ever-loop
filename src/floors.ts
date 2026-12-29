@@ -73,7 +73,7 @@ export const TEAMS = {
   research: {
     title: "Research",
     about: "Finds topics worth exploring, and tests ideas with experiments",
-    team: { work: "research", manager, agents: { researcher: one("researcher", { count: 2 }), developer: one("developer", { count: 2 }) } },
+    team: { work: "research", manager, agents: { researcher: one("researcher"), developer: one("developer") } },
   },
   production: {
     title: "Production",

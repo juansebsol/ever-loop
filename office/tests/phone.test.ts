@@ -220,6 +220,8 @@ test("earlier messages become turns that begin with the owner", () => {
 
 test("the voices of ElevenLabs need a key that works, and it stays on this computer", async (t) => {
   const { act, list, p, phone, v } = await office(t);
+  await act({ action: "change-agent", floor: "research", agent: "researcher", model: "claude-sonnet-5-6", effort: "medium", count: 2 });
+  await act({ action: "change-agent", floor: "research", agent: "developer", model: "claude-opus-5-6", effort: "high", count: 2 });
   assert.equal((await list<VoicesInfo>("voices")).engine, null);
   assert.match((await list("phone-ready", "&session=sesn_1&who=Developer")).error!, /no voices yet/);
   assert.match((await act({ action: "voice-key", key: "xi_wrong_key" })).error!, /does not accept the key/);

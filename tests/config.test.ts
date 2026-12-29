@@ -28,13 +28,13 @@ test("the topics in the repository are valid, with nothing to warn about", () =>
 test("topic settings override lab settings key by key, lists as a whole", () => {
   const topic = {
     name: "small-topic", title: "t", objective: "x".repeat(30), research_question: "a question here",
-    budget: { session_usd: 3 }, team: { agents: { developer: { count: 1 }, tester: { count: 3 } } }, environment: { allowed_hosts: ["example.org"] },
+    budget: { session_usd: 3 }, team: { agents: { developer: { count: 2 }, tester: { count: 3 } } }, environment: { allowed_hosts: ["example.org"] },
   };
   const { config } = parseProjectConfig(EMPTY, stringify(topic), "topic", LAB);
   assert.equal(config.budget.session_usd, 3);
   assert.equal(config.budget.monthly_usd, 100);
-  assert.deepEqual(config.team.agents.developer, { name: "Developer", like: "developer", count: 1, model: "claude-opus-5-6", effort: "high" });
-  assert.equal(config.team.agents.researcher!.count, 2);
+  assert.deepEqual(config.team.agents.developer, { name: "Developer", like: "developer", count: 2, model: "claude-opus-5-6", effort: "high" });
+  assert.equal(config.team.agents.researcher!.count, 1);
   assert.equal(config.team.agents.tester, undefined, "a topic cannot bring in somebody its floor does not have");
   assert.deepEqual(config.environment.allowed_hosts, ["example.org"]);
   assert.throws(() => parseProjectConfig(EMPTY, stringify(topic), "topic", "surprise: 1\n"), ConfigError);

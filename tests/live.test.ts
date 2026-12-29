@@ -332,7 +332,7 @@ test("whoever continues a session is told what changed since, and can start a ne
   addRule(p, "researcher", "Only papers from the last two years");
   await terminal.choose("Continue a session");
   await terminal.sees(/keeps the team it started with\. Changed since then, and not used if you continue it:/);
-  assert.match(terminal.text, /- Developer: Sonnet 5\.6 instead of Opus 5\.6; 3 at once instead of 2\n +- Your rules for researchers\n/);
+  assert.match(terminal.text, /- Developer: Sonnet 5\.6 instead of Opus 5\.6; 3 at once instead of 1\n +- Your rules for researchers\n/);
   assert.match(terminal.selected, /^Start a new session with the changes/);
   await terminal.choose("Continue without them");
   await terminal.sees(/What should the session of .* do\?/);
