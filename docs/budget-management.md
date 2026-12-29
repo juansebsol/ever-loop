@@ -48,9 +48,8 @@ Every session carries
 list price, web searches ($10 per 1,000) and running time ($0.08 per hour).
 
 - The check runs before each model request, so the total can exceed the cap by
-  **one request per agent that is working at that moment**: with a manager,
-  two researchers and two developers, at most five; with the website team, at most
-  seven. That is typically cents
+  **one request per agent that is working at that moment**: with the
+  ready-made team for research or for websites, at most five. That is typically cents
   each, and can be more for a very long answer. Several sessions at once each have
   their own small overshoot.
 - At the cap everyone stops (`budget_reached`). Work saved to memory by then

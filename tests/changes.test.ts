@@ -45,14 +45,14 @@ test("everything the owner changed since is named, before and after the team is 
   changeAgent(p, floor, "manager", { effort: "max" });
   changeAgent(p, floor, "designer", { skills: ["color", "type"] });
   writeSkill(p.root, "color", "Whenever you decide about color, or light");
-  changeAgent(p, floor, "developer", { model: "claude-sonnet-5-6", effort: "medium", count: 1 });
+  changeAgent(p, floor, "developer", { model: "claude-sonnet-5-6", effort: "medium", count: 2 });
   changeAgent(p, floor, "copywriter", { job: "Writes the texts of the shop, in two languages", can: ["files"], count: 3 });
   addRule(p, "developer", "Always write tests");
   changeFloor(p, floor, { houseRules: "We are a bakery in Lisbon" });
 
   const all = [
     "Manager: maximum thinking instead of high",
-    "Developer: Sonnet 5.6 instead of Opus 5.6; medium thinking instead of high; 1 at once instead of 2",
+    "Developer: Sonnet 5.6 instead of Opus 5.6; medium thinking instead of high; 2 at once instead of 1",
     "Designer: 1 skill added (Type); 1 skill removed (Layout); 1 skill updated (Color)",
     "Copywriter: 3 at once instead of 2; may not search the web any more; may write files now; a new job description",
     "Brand designer: new on the team",

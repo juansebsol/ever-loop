@@ -68,7 +68,7 @@ export const TEAMS = {
   software: {
     title: "Websites",
     about: "Plans, designs, builds and tests websites, apps and tools",
-    team: { work: "software", manager, agents: { researcher: one("researcher", { count: 2 }), designer: one("designer"), developer: one("developer", { count: 2 }), tester: one("tester") } },
+    team: { work: "software", manager, agents: { researcher: one("researcher"), designer: one("designer"), developer: one("developer"), tester: one("tester") } },
   },
   research: {
     title: "Research",

@@ -136,7 +136,7 @@ the live screen: "Settings", then "Floors". In [the office](#the-office): click 
 the building.
 
 - **A new floor** starts with a ready-made team or with a manager alone:
-  - **Websites:** two Researchers, a Designer, two Developers and a Tester.
+  - **Websites:** a Researcher, a Designer, a Developer and a Tester.
   - **Research:** two Researchers and two Developers. There is one of these in a building.
   - **Production:** a Studio Manager leads a Script Writer, a Generative Artist and a Video Editor.
   - **Custom:** only your manager. You add who you want.

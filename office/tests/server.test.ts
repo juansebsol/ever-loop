@@ -273,7 +273,7 @@ test("each floor shows its own session, team and money", async (t) => {
   assert.deepEqual([research.session?.id, websites.session?.id, websites.session?.running], ["sesn_1", "sesn_2", false]);
   const floors = new Map(websites.building!.floors.map((x) => [x.id, x]));
   assert.deepEqual([...floors.values()].map((x) => [x.id, x.monthUsd, x.atWork.map((s) => s.id)]), [["websites", 2, []], ["research", 3, ["sesn_1"]]]);
-  assert.deepEqual(floors.get("websites")!.agents.map((a) => `${a.count} ${a.name}`), ["1 Manager", "2 Researcher", "1 Designer", "2 Developer", "1 Tester"]);
+  assert.deepEqual(floors.get("websites")!.agents.map((a) => `${a.count} ${a.name}`), ["1 Manager", "1 Researcher", "1 Designer", "1 Developer", "1 Tester"]);
   assert.equal(websites.building!.monthUsd, 5);
   const rows = async (query: string) => (await ask(`/api/list?name=sessions${query}`)).body.map((x: { id: string }) => x.id);
   assert.deepEqual([await rows("&floor=websites"), (await rows("")).length], [["sesn_2"], 2]);
