@@ -84,6 +84,15 @@ export function isReady(p: Paths): boolean {
   }
 }
 
+/** Whether a channel was connected, also if Google has ended the sign-in since. */
+export function hasChannel(p: Paths): boolean {
+  try {
+    return readSettings(p).connected;
+  } catch {
+    return false; // the page about the channel says what is wrong
+  }
+}
+
 /** Whether the team of a floor hands in videos. A sign-in that has ended does not change the team. */
 export function handsIn(p: Paths, floor: string): boolean {
   try {

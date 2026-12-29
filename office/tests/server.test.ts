@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { PLACES } from "../../src/cli/live/menu.ts";
 import { loadProject } from "../../src/config/load.ts";
+import { CONNECTIONS } from "../../src/connections.ts";
+import { changeMedia, readMedia } from "../../src/media/connection.ts";
 import { provision } from "../../src/anthropic/provision.ts";
 import { createBuild } from "../../src/builds.ts";
 import { keepSetting } from "../../src/env.ts";
@@ -207,10 +209,12 @@ test("keys are entered in the office: tried first, kept on this computer, and ne
     }
   });
   const file = () => readFileSync(join(p.root, ".env"), "utf8");
+  // Only this one: whether there is a sign-in for Anthropic depends on the computer.
+  const broken = async () => (await ask("/api/list?name=broken")).body.filter((id: string) => id === "vercel");
   const one = async (of: string) => (await ask(`/api/list?name=account&of=${of}`)).body;
 
   const list = (await ask("/api/list?name=accounts")).body as AccountRow[];
-  assert.deepEqual(list.map((a) => a.title), ["Anthropic", "GitHub", "Vercel", "Google", "Google AI Studio", "ElevenLabs"]);
+  assert.deepEqual(list.map((a) => a.id).sort(), Object.keys(CONNECTIONS).sort(), "every account is on the page");
   assert.equal(list[2]!.how, null);
   assert.equal((await one("vercel")).state, "none");
 
@@ -218,6 +222,7 @@ test("keys are entered in the office: tried first, kept on this computer, and ne
   assert.equal((await one("vercel")).state, "none");
   assert.match((await act({ action: "account-key", of: "vercel", key: "good-key\nEVERLOOP_HOME=/" })).body.error, /That is not a key/);
   assert.match((await act({ action: "account-key", of: "vercel", key: "good-key" })).body.said, /saved on this computer/);
+  assert.deepEqual(await broken(), []);
   assert.match(file(), /^EVERLOOP_VERCEL_TOKEN=good-key$/m);
   const works = await one("vercel");
   assert.deepEqual([works.state, works.own], ["works", true]);
@@ -233,8 +238,13 @@ test("keys are entered in the office: tried first, kept on this computer, and ne
   // Signing in with the browser takes its place.
   assert.match((await act({ action: "account-sign-in" })).body.said, /signed in/);
   assert.doesNotMatch(file(), /ANTHROPIC/);
+
+  // A key that the service has taken back is noticed, and one that was never there is not.
+  keepSetting(p.root, "EVERLOOP_VERCEL_TOKEN", "taken-back");
+  assert.deepEqual(await broken(), ["vercel"]);
   await act({ action: "account-forget", of: "vercel" });
   assert.equal((await one("vercel")).state, "none");
+  assert.deepEqual(await broken(), []);
 });
 
 test("starting keeps to the limits", async (t) => {
@@ -692,6 +702,12 @@ test("Google is connected for clips in three steps, agents choose their models, 
   await act({ action: "media-connect", people: people.filter((x) => x.suits) });
   assert.deepEqual([(await media()).step, (await state()).media, (await media()).people.filter((x) => x.on).length], ["ready", true, 1]);
   assert.equal(((await ask("/api/list?name=accounts")).body as AccountRow[]).find((a) => a.id === "ai-studio")!.how, "Connected");
+  const broken = async () => (await ask("/api/list?name=broken")).body.filter((id: string) => id === "ai-studio");
+  const { google } = readMedia(p);
+  assert.deepEqual(await broken(), []);
+  changeMedia(p, { google: { ...google!, key: "taken-back" } });
+  assert.deepEqual(await broken(), ["ai-studio"]);
+  changeMedia(p, { google });
   assert.doesNotMatch(JSON.stringify([await media(), await state()]), /good-key|vlt_|vcrd_/, "the key never reaches the browser");
 
   assert.equal((await ask("/api/media/try")).status, 404);

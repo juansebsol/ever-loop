@@ -176,6 +176,9 @@ export function NarratorVoices({ info, refresh }: { info: MediaInfo; refresh(): 
             </>
           ) : (
             <form className="form" onSubmit={(e) => (e.preventDefault(), void (!key.trim() || doing || ask({ action: "narrator-connect", key: key.trim() })))}>
+              <Outside href={ELEVENLABS.keyPage} main={!key}>
+                Open {ELEVENLABS.title}
+              </Outside>
               <ol className="to-do">
                 <li>{ELEVENLABS.keySteps[0]}</li>
                 <li>
@@ -185,9 +188,6 @@ export function NarratorVoices({ info, refresh }: { info: MediaInfo; refresh(): 
                   <li key={text}>{text}</li>
                 ))}
               </ol>
-              <Outside href={ELEVENLABS.keyPage} main={!key}>
-                Open {ELEVENLABS.title}
-              </Outside>
               <div className="field">
                 <label htmlFor="narrator-key">Your key</label>
                 <input id="narrator-key" type="password" value={key} autoComplete="off" spellCheck={false} placeholder="Paste it here" onChange={(e) => setKey(e.target.value)} />

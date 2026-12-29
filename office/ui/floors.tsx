@@ -1,4 +1,4 @@
-import { BookMarked, Building2, CircleDollarSign, Clapperboard, DoorClosed, FlaskConical, History, KeyRound, PanelsTopLeft, Phone, Plus, SlidersHorizontal, Tags, Trash2, UserRoundPlus, type LucideIcon } from "lucide-react";
+import { BookMarked, Building2, CircleDollarSign, Clapperboard, DoorClosed, FlaskConical, History, PanelsTopLeft, Phone, Plus, SlidersHorizontal, Tags, Trash2, UserRoundPlus, type LucideIcon } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { EFFORT_NOTES, MODEL_NOTES, MODEL_PRICES, modelTitle } from "../../src/anthropic/pricing.ts";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
@@ -201,17 +201,26 @@ export function BuildingSide({ building: b, header, on }: { building: BuildingIn
 const aboutTeam = (t: { about: string; agents: string[] }) => `${t.about}${t.agents.length ? `. With ${t.agents.join(", ")}` : ""}`;
 
 export const FIRST_FLOOR = "Choose your first floor";
-const TEAM_ICONS: Record<TeamKind, LucideIcon> = { software: PanelsTopLeft, research: FlaskConical, production: Clapperboard, custom: UserRoundPlus };
+export const TEAM_ICONS: Record<TeamKind, LucideIcon> = { software: PanelsTopLeft, research: FlaskConical, production: Clapperboard, custom: UserRoundPlus };
 
-/** A new building has a manager and nothing else. One click furnishes it. */
-function FirstFloor() {
-  const { stage, state, act, visit, open, go } = useOffice();
-  const teams = useLoaded(() => readList("teams"), "teams");
-  const begin = async (kind: TeamKind, title: string) => {
+/** One click furnishes the first floor, and the owner is there. Resolves to false when it failed. */
+export function useFirstFloor() {
+  const { stage, act, visit } = useOffice();
+  return async (kind: TeamKind, title: string): Promise<boolean> => {
     const before = new Set(stage.storeys.map((f) => f.id));
-    if (!(await act({ action: "add-floor", name: kind === "custom" ? "First floor" : title, kind }))) return;
+    if (!(await act({ action: "add-floor", name: kind === "custom" ? "First floor" : title, kind }))) return false;
     visit((stage.storeys.find((f) => !before.has(f.id)) ?? stage.storeys[0]!).id);
-    if (kind !== "custom") return;
+    return true;
+  };
+}
+
+/** A new building has a manager and nothing else. The guide asks the same, and this is for those who closed it. */
+function FirstFloor() {
+  const { open, go } = useOffice();
+  const teams = useLoaded(() => readList("teams"), "teams");
+  const add = useFirstFloor();
+  const begin = async (kind: TeamKind, title: string) => {
+    if (!(await add(kind, title)) || kind !== "custom") return;
     // After each one, the owner is back at the team and can add the next.
     open({ at: "team" });
     go({ at: "hire" });
@@ -220,12 +229,7 @@ function FirstFloor() {
     <>
       <p>Your manager is here already. Who should work with them? You can change everything later.</p>
       <Loaded from={teams}>{(list) => <Menu entries={list.map((t) => ({ label: t.title, about: aboutTeam(t), icon: TEAM_ICONS[t.kind], onChoose: () => void begin(t.kind, t.title) }))} />}</Loaded>
-      <Menu
-        entries={[
-          !state.building?.works && { label: "Connect Anthropic", about: "It runs your team", icon: KeyRound, onChoose: () => go({ at: "account", of: "anthropic" }) },
-          { label: "Bring back a backup", about: "If you used EverLoop before", icon: History, onChoose: () => go({ at: "restore" }) },
-        ]}
-      />
+      <Menu entries={[{ label: "Bring back a backup", about: "If you used EverLoop before", icon: History, onChoose: () => go({ at: "restore" }) }]} />
     </>
   );
 }

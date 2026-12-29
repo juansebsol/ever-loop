@@ -3,6 +3,7 @@
 import { ArrowLeft, ArrowUp, Moon, Pause, Play, Scan, Sun, X } from "lucide-react";
 import { Component, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
+import { CONNECTIONS, type ConnectionId } from "../../src/connections.ts";
 import { Scene } from "../scene/Scene.tsx";
 import type { Thing } from "../scene/Room.tsx";
 import type { Action } from "../server/actions.ts";
@@ -11,17 +12,19 @@ import { boardOf, designOf, styleOf, type BoardId, type DesignId, type StyleId }
 import { DAY_OUTSIDE, hourIn, isDark, lightAt, MIDNIGHT, NOON } from "../world/light.ts";
 import { calledOn, fromTo } from "../world/look.ts";
 import { Stage, teamOf, type Replay, type Seen } from "../world/stage.ts";
-import { readState, readStory, send } from "./api.ts";
+import { readList, readState, readStory, send } from "./api.ts";
 import { clock, day, minutes, Portrait, usd, usdShort } from "./bits.tsx";
 import { jobOn } from "./builds.tsx";
 import { OfficeProvider, useOffice, type OfficeTools, type View } from "./context.ts";
 import { BuildingSide, Elevator, FIRST_FLOOR, reached, Sign, Storey, waitsOn } from "./floors.tsx";
 import { putAway } from "./film.ts";
 import { FloorMenu } from "./FloorMenu.tsx";
+import { Guide } from "./Guide.tsx";
 import { saidBefore } from "./looks.ts";
 import { AllApps, AppMenu, plansOf, useLauncher } from "./Launcher.tsx";
 import { Opening } from "./Opening.tsx";
 import { Panel, titleOf } from "./Panel.tsx";
+import { ACCOUNT_VIEWS } from "./settings.tsx";
 import { useLine } from "./line.ts";
 import { CallBar } from "./Phone.tsx";
 
@@ -161,10 +164,22 @@ export function Office() {
 
   const { state } = stage;
   const fresh = state?.building?.fresh ?? false;
-  // A new building begins with this choice.
+  /** The steps for somebody who is new here. */
+  const [guide, setGuide] = useState(false);
   useEffect(() => {
-    if (fresh) setViews([{ at: "add-floor" }]);
+    if (fresh) setGuide(true);
   }, [fresh]);
+  const [broken, setBroken] = useState<ConnectionId[]>([]);
+  const asked = useRef(0);
+  const recheck = useCallback(async () => {
+    const mine = ++asked.current;
+    const found = await readList("broken").catch(() => null);
+    if (found && mine === asked.current) setBroken(found);
+  }, []);
+  const known = state !== null && state !== undefined && !state.loading;
+  useEffect(() => {
+    if (known) void recheck();
+  }, [known]);
   const goTo = useCallback(
     (to: string | null) => {
       if (to !== stage.going) pick.current = null;
@@ -299,7 +314,7 @@ export function Office() {
     setViews([]);
     composer.current?.focus();
   };
-  const tools: OfficeTools = { stage, state, floor, visit, session, go: (v) => setViews((all) => [...all, v]), open, swap, back, deep: views.length > 1, close, act, busy, show, watch, compose, design, redesign, style, restyle, board, rehang };
+  const tools: OfficeTools = { stage, state, floor, visit, session, go: (v) => setViews((all) => [...all, v]), open, swap, back, deep: views.length > 1, close, act, busy, refresh: () => ask.current(), broken, recheck, show, watch, compose, design, redesign, style, restyle, board, rehang };
 
   const things: Record<Thing, string> = {
     door: running ? MENUS.session : begin.label,
@@ -394,7 +409,7 @@ export function Office() {
                     ))}
                   </ul>
                 )}
-                <Attention works={state.building?.works ?? true} onConnect={() => open({ at: "account", of: "anthropic" })} waiting={floor ? plansOf(floor) : []} scripts={floor?.toRead.length ?? 0} attention={here ? state.attention : null} dailyUsd={state.building && reached(state.building.todayUsd, state.building.dailyUsd) ? state.building.dailyUsd : null} videos={videos} replay={stage.replay} onVideos={() => open({ at: "posts", tab: "check" })} onScripts={() => open({ at: "scripts", tab: "read" })} onAnswer={(name) => open({ at: "build", name })} onLimit={() => open({ at: "limit", of: "day" })} />
+                <Attention works={state.building?.works ?? true} broken={broken} onConnect={() => (setViews([]), setGuide(true))} onRepair={(id) => open(ACCOUNT_VIEWS[id])} waiting={floor ? plansOf(floor) : []} scripts={floor?.toRead.length ?? 0} attention={here ? state.attention : null} dailyUsd={state.building && reached(state.building.todayUsd, state.building.dailyUsd) ? state.building.dailyUsd : null} videos={videos} replay={stage.replay} onVideos={() => open({ at: "posts", tab: "check" })} onScripts={() => open({ at: "scripts", tab: "read" })} onAnswer={(name) => open({ at: "build", name })} onLimit={() => open({ at: "limit", of: "day" })} />
                 <Team floor={floor} people={here ? stage.people : resting(floor)} chosen={chosen} onChoose={(name) => open({ at: "person", name })} />
                 <AppMenu of={apps} at={views[0]?.at} />
                 {floor && <Money building={state.building} floor={floor} session={session} watched={stage.replay?.session ?? null} onOpen={() => open({ at: "spending" })} />}
@@ -473,6 +488,16 @@ export function Office() {
               </div>
             </aside>
           )}
+
+          {guide && opening === null && (
+            <Guide
+              problem={notice?.wrong ? notice.text : null}
+              onLeave={(said) => {
+                setGuide(false);
+                if (said) setNotice({ text: said, wrong: false });
+              }}
+            />
+          )}
         </main>
       </OfficeProvider>
       {sheet}
@@ -501,8 +526,8 @@ function Status({ stage: { session: s, replay }, state: { timeZone } }: { stage:
   );
 }
 
-function Attention({ works, waiting, videos, scripts, attention, dailyUsd, replay, onConnect, onVideos, onScripts, onAnswer, onLimit }: { /** There is an Anthropic account. */ works: boolean; waiting: string[]; /** How many wait for an answer. */ videos: number; scripts: number; attention: string | null; /** Today's limit, if it is reached. */ dailyUsd: number | null; replay: Replay | null; onConnect(): void; onVideos(): void; onScripts(): void; onAnswer(name: string): void; onLimit(): void }) {
-  if (replay || (works && !waiting.length && !videos && !scripts && !attention && dailyUsd === null)) return null;
+function Attention({ works, broken, waiting, videos, scripts, attention, dailyUsd, replay, onConnect, onRepair, onVideos, onScripts, onAnswer, onLimit }: { /** There is an Anthropic account. */ works: boolean; /** Accounts that have stopped working. */ broken: ConnectionId[]; waiting: string[]; /** How many wait for an answer. */ videos: number; scripts: number; attention: string | null; /** Today's limit, if it is reached. */ dailyUsd: number | null; replay: Replay | null; onConnect(): void; onRepair(id: ConnectionId): void; onVideos(): void; onScripts(): void; onAnswer(name: string): void; onLimit(): void }) {
+  if (replay || (works && !broken.length && !waiting.length && !videos && !scripts && !attention && dailyUsd === null)) return null;
   return (
     <div className="attention">
       {!works && (
@@ -510,6 +535,11 @@ function Attention({ works, waiting, videos, scripts, attention, dailyUsd, repla
           Your team cannot work yet. Connect Anthropic first.
         </button>
       )}
+      {broken.map((id) => (
+        <button type="button" key={id} onClick={() => onRepair(id)}>
+          {CONNECTIONS[id].title} does not work any more. Connect it again.
+        </button>
+      ))}
       {dailyUsd !== null && (
         <button type="button" onClick={onLimit}>
           Your daily limit of {usdShort(dailyUsd)} is reached. Nothing new starts until midnight, unless you raise it.

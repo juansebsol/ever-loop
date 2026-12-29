@@ -1,14 +1,14 @@
 import { existsSync } from "node:fs";
 import { z } from "zod";
-import { ACCOUNT_TEXT, ACCOUNTS, checkAccount, howConnected, isOwnKey, resultsRepository } from "../../src/accounts.ts";
+import { ACCOUNT_TEXT, ACCOUNTS, checkAccount, howConnected, isOwnKey, resultsRepository, stepsFor } from "../../src/accounts.ts";
 import { changesSince } from "../../src/anthropic/changes.ts";
 import { planSchedule } from "../../src/anthropic/deployments.ts";
 import { codePlace, filesDir } from "../../src/builds.ts";
 import { resultsToken } from "../../src/cli/commands.ts";
-import { PLACES } from "../../src/cli/live/menu.ts";
 import { clean } from "../../src/cli/live/text.ts";
-import { isReady } from "../../src/colab/connection.ts";
-import { servicesOn, voicesOn } from "../../src/media/connection.ts";
+import { hasEnded, isReady } from "../../src/colab/connection.ts";
+import type { ConnectionId } from "../../src/connections.ts";
+import { isRefused, servicesOn, voicesOn } from "../../src/media/connection.ts";
 import { asksWhoSpeaks } from "../../src/media/people.ts";
 import { floorIdOf, listBuilds, listTopics, loadProject } from "../../src/config/load.ts";
 import { loadLedger } from "../../src/experiments/ledger.ts";
@@ -16,6 +16,7 @@ import { layoutFor, PLAN_PATH } from "../../src/memory/layout.ts";
 import { isActive } from "../../src/anthropic/sessions.ts";
 import { agentIds, displayName, roleOf, ROLES, runsPrograms } from "../../src/anthropic/resources.ts";
 import { canAdd, TEAMS } from "../../src/floors.ts";
+import { hasChannel, isReady as isOnAir } from "../../src/posts/channel.ts";
 import { listRules, ROLE_PLURAL } from "../../src/rules.ts";
 import { listSkills, SKILL_GROUPS, SUITS } from "../../src/skills.ts";
 import { readState } from "../../src/state.ts";
@@ -172,16 +173,33 @@ const LISTS = {
 
   /** Which ones there are. Asks nobody. */
   accounts: async (o: Office): Promise<AccountRow[]> => [
-    ...ACCOUNTS.map((id) => ({ id, title: ACCOUNT_TEXT[id].title, for: ACCOUNT_TEXT[id].for, how: howConnected(o.paths, id) })),
-    { id: "google", title: "Google", for: PLACES.gpu.label, how: isReady(o.paths) ? "Connected" : null },
-    { id: "ai-studio", title: "Google AI Studio", for: PLACES.media.label, how: servicesOn(o.paths).length ? "Connected" : null },
-    { id: "elevenlabs", title: "ElevenLabs", for: "Voices for calls and videos", how: o.voices.connected || voicesOn(o.paths).includes("elevenlabs") ? "Connected" : null },
+    ...ACCOUNTS.map((id) => ({ id, how: howConnected(o.paths, id) })),
+    ...(
+      [
+        ["ai-studio", servicesOn(o.paths).length > 0],
+        ["elevenlabs", o.voices.connected || voicesOn(o.paths).includes("elevenlabs")],
+        ["youtube", hasChannel(o.paths)],
+        ["colab", isReady(o.paths) || hasEnded(o.paths)],
+      ] as const
+    ).map(([id, on]) => ({ id, how: on ? "Connected" : null })),
   ],
+  /** Which of them surely do not work any more. Asking is free. Whatever does not answer is left out. */
+  broken: async (o: Office): Promise<ConnectionId[]> => {
+    const all: Array<[ConnectionId, boolean | Promise<boolean>]> = [
+      ...ACCOUNTS.map((id): [ConnectionId, Promise<boolean>] => [id, checkAccount(o.accounts, id).then((c) => c.state === "broken")]),
+      ["ai-studio", isRefused(o.colab)],
+      ["elevenlabs", o.voices.isRefused()],
+      ["youtube", hasChannel(o.paths) && !isOnAir(o.paths)],
+      ["colab", hasEnded(o.paths)],
+    ];
+    const found = await Promise.all(all.map(async ([id, is]) => ((await Promise.resolve(is).catch(() => false)) ? id : null)));
+    return found.filter((id) => id !== null);
+  },
   /** Whether one of them works. */
   account: async (o: Office, q: Query): Promise<AccountInfo> => {
     const id = z.enum(ACCOUNTS).parse(need(q, "name"));
     const { state, says } = await checkAccount(o.accounts, id);
-    return { id, state, says: o.say(says), own: isOwnKey(o.paths, id), signedIn: howConnected(o.paths, id) === "Signed in", page: ACCOUNT_TEXT[id].page, steps: ACCOUNT_TEXT[id].steps, before: (id === "github" && !resultsRepository(o.paths) && ACCOUNT_TEXT[id].before) || null };
+    return { id, state, says: o.say(says), own: isOwnKey(o.paths, id), signedIn: howConnected(o.paths, id) === "Signed in", page: ACCOUNT_TEXT[id].page, steps: stepsFor(o.paths, id), place: (id === "github" && resultsRepository(o.paths)?.url) || null, before: (id === "github" && !resultsRepository(o.paths) && ACCOUNT_TEXT[id].before) || null };
   },
 
   /** What is known here. The other one asks GitHub which backups there are. */

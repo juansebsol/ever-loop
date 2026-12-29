@@ -2,7 +2,6 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type Anthropic from "@anthropic-ai/sdk";
-import { ACCOUNTS, hasAccount } from "../../accounts.ts";
 import { createClient, describeApiError, sessionUrl } from "../../anthropic/client.ts";
 import { automaticState, planSchedule } from "../../anthropic/deployments.ts";
 import { staleResources } from "../../anthropic/provision.ts";
@@ -26,17 +25,14 @@ import { readState } from "../../state.ts";
 import { activeTopic, addDirection, EXPLORATION_TOPIC, FEEDBACK_PATH, IDEAS_PATH, markIdea, markText, orderIdeas, parseIdeas, parseMarks, readDirection, VERDICT_TEXT, type Idea, type IdeaMark } from "../../topics.ts";
 import { capture, err, out } from "../ui.ts";
 import { previewOptions, requireTopic, resultsToken, useClient, writeBrief } from "../commands.ts";
-import { accountsMenu, type AskingAccounts } from "./accounts.ts";
+import { accountsMenu, accountsState, type AskingAccounts } from "./accounts.ts";
 import { Activity, agentName, SESSION_EVENTS, THREAD_EVENTS } from "./activity.ts";
-import { isReady } from "../../colab/connection.ts";
 import { SessionReader, watchMachines, worthWatching } from "../../colab/machines.ts";
 import { floorsMenu, limitsMenu, type Asking } from "./floors.ts";
-import { servicesOn } from "../../media/connection.ts";
 import { asksWhoSpeaks } from "../../media/people.ts";
 import { mediaUse, readMediaUse, worthReading } from "../../media/use.ts";
 import { alsoAt, speaksText } from "../../media/voices.ts";
-import { gpuMenu } from "./gpu.ts";
-import { askMediaUsd, askSpeaks, mediaMenu } from "./media.ts";
+import { askMediaUsd, askSpeaks } from "./media.ts";
 import { inMenu, MENUS, PLACES, type Command } from "./menu.ts";
 import type { Key, Terminal } from "./terminal.ts";
 import { clean, firstLine, fold, markdown, wrap } from "./text.ts";
@@ -862,15 +858,12 @@ export class LiveScreen {
   #settingsMenu(): Entry[] {
     const { paths } = this.#o;
     const topic = this.#topic?.config.name;
-    const own = ACCOUNTS.filter((of) => hasAccount(paths, of)).length + Number(isReady(paths)) + servicesOn(paths).length;
     return [
       entry("floors", "Every floor has a team of its own: its agents, their models and skills, and its house rules.", () => floorsMenu(this.#asking())),
       { ...this.#submenu("spending", "What all floors together may spend, and what each session cost.", () => this.#spendingMenu()), hint: `${usdText(readLimits(paths).dailyUsd)} a day`, gap: true },
       ...(topic ? [{ ...this.#submenu("automatic", "Sessions that start without you.", () => this.#automaticMenu(), topic), hint: automaticState(paths, topic) }] : []),
       { ...entry("rules", "What each role must always do, such as which frameworks to use.", () => this.#rules()), gap: true },
-      { ...entry("media", "What the team makes clips, pictures and music with, and what it may cost.", () => mediaMenu(this.#askingAccounts())), hint: servicesOn(paths).length ? "Google" : "Off" },
-      { ...entry("gpu", "The graphics cards that your Google plan includes, for the team's experiments.", () => gpuMenu(this.#askingGoogle())), hint: isReady(paths) ? "Connected" : "Off" },
-      { ...entry("login", "Your keys and sign-ins, all in one place.", () => accountsMenu(this.#askingAccounts())), hint: `${own} of ${ACCOUNTS.length + 2}` },
+      { ...entry("login", "Your keys and sign-ins, all in one place.", () => accountsMenu(this.#askingAccounts())), hint: accountsState(paths) },
       { ...this.#submenu("tools", "Rarely needed.", () => this.#toolsMenu()), gap: true },
     ];
   }

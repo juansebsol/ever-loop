@@ -1,5 +1,5 @@
 import { AudioLines, CircleDollarSign, Clapperboard, FlaskConical, Image, KeyRound, Music, Unplug, Users } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { PLACES } from "../../src/cli/live/menu.ts";
 import { CLIPS_A_DAY, KEY_NAME, KIND_TEXT, KINDS, MONTHLY, offerOf, offersFor, PER_JOB, priceText, reach, SERVICE_TEXT, SERVICES, TRY_USD, type MediaChoice, type MediaKind, type OfferId } from "../../src/media/offers.ts";
 import { SPEECH, type Voice } from "../../src/media/voices.ts";
@@ -7,7 +7,7 @@ import type { Action } from "../server/actions.ts";
 import type { AgentInfo, FloorInfo, MediaInfo } from "../server/types.ts";
 import { readList, send } from "./api.ts";
 import { clock, day, Loaded, Menu, Portrait, usd, usdShort, useWatched } from "./bits.tsx";
-import { useOffice } from "./context.ts";
+import { useOffice, useRecheck } from "./context.ts";
 import { Amounts, Confirm, SendButton, useAmount } from "./forms.tsx";
 import { Name, Outside, Stages, Waiting } from "./google.tsx";
 import { LETTERS, NarratorVoices } from "./Narrator.tsx";
@@ -18,23 +18,6 @@ const GOOGLE = SERVICE_TEXT.google;
 const ICONS = { clips: Clapperboard, pictures: Image, music: Music } as const satisfies Record<MediaKind, unknown>;
 const useMedia = () => useWatched(() => readList("media"), "media", (info) => (info?.trying ? 3000 : 10_000));
 const DONE: Record<MediaInfo["step"], number> = { key: 0, limit: 1, people: 2, ready: 3 };
-
-/** The services there are. */
-export function Media() {
-  const { go } = useOffice();
-  const { value: info, loaded } = useMedia();
-  if (!info) return <Loaded from={loaded}>{() => null}</Loaded>;
-  const on = info.step === "ready";
-  return (
-    <>
-      <div className="google">
-        <FilmStrip done={on ? 3 : 0} />
-        <p>Services that make clips, pictures and music for your team. Connect one, then choose for each agent what it uses.</p>
-      </div>
-      <Menu entries={[{ label: GOOGLE.title, hint: on ? "Connected" : "Connect", lit: on ? "good" : undefined, about: on ? `${usd(info.use.used)} of ${usdShort(info.limit!)} this month` : "Clips, pictures and music", onChoose: () => go({ at: "media-service" }) }]} />
-    </>
-  );
-}
 
 /** With every step, one more picture of the film is there. */
 function FilmStrip({ done }: { done: number }) {
@@ -60,9 +43,13 @@ function FilmStrip({ done }: { done: number }) {
 export type MediaPart = "limit" | "people" | "voices" | "try" | "key" | "leave";
 export const MEDIA_PARTS: Record<MediaPart, string> = { limit: "At most in a month", people: "Who uses it", voices: "Voices for a narrator", try: "Try whether it works", key: "Use another key", leave: "Disconnect" };
 
-/** `part`: one thing to change. Without it, everything as a menu. */
-export function MediaService({ part }: { part?: MediaPart }) {
+/** `part`: one thing to change. Without it, everything as a menu. `onReady`: the last step of connecting is done. */
+export function MediaService({ part, onReady }: { part?: MediaPart; onReady?(): void }) {
   const { value: info, loaded, refresh } = useMedia();
+  useRecheck(info?.step);
+  useEffect(() => {
+    if (info?.step === "ready") onReady?.();
+  }, [info?.step]);
   if (!info) return <Loaded from={loaded}>{() => null}</Loaded>;
   if (info.step !== "ready") return <Connect info={info} refresh={refresh} />;
   return part ? <Change key={part} info={info} part={part} refresh={refresh} /> : <Connected info={info} refresh={refresh} />;
@@ -130,6 +117,9 @@ function KeyForm({ asked: { ask, doing, wrong }, onDone }: { asked: Asked; onDon
         if (key.trim() && !doing) void ask({ action: "media-key", key: key.trim() }).then((ok) => ok && onDone?.());
       }}
     >
+      <Outside href={GOOGLE.keyPage} main={!key}>
+        Open {GOOGLE.keyPageTitle}
+      </Outside>
       <ol className="to-do">
         <li>Sign in with the account that has your credits.</li>
         <li>Choose "Create API key".</li>
@@ -138,9 +128,6 @@ function KeyForm({ asked: { ask, doing, wrong }, onDone }: { asked: Asked; onDon
         </li>
         <li>Copy the key, and paste it here.</li>
       </ol>
-      <Outside href={GOOGLE.keyPage} main={!key}>
-        Open {GOOGLE.keyPageTitle}
-      </Outside>
       <div className="field">
         <label htmlFor="media-key">Your key</label>
         <input id="media-key" type="password" value={key} autoComplete="off" spellCheck={false} placeholder="Paste it here" onChange={(e) => setKey(e.target.value)} />
@@ -305,7 +292,7 @@ function Connected({ info, refresh }: { info: MediaInfo; refresh(): Promise<void
 }
 
 function Change({ info, part, refresh }: { info: MediaInfo; part: MediaPart; refresh(): Promise<void> }) {
-  const { act, back, busy } = useOffice();
+  const { act, back, busy, recheck } = useOffice();
   const asked = useAsk(refresh);
   const chosen = useAmount(info.limit!, 10_000);
   const [asking, setAsking] = useState(false);
@@ -315,7 +302,7 @@ function Change({ info, part, refresh }: { info: MediaInfo; part: MediaPart; ref
     case "key":
       return (
         <div className="google">
-          <KeyForm asked={asked} onDone={back} />
+          <KeyForm asked={asked} onDone={() => (void recheck(), back())} />
         </div>
       );
     case "people":

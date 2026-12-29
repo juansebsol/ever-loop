@@ -1042,7 +1042,9 @@ test("Google is connected step by step from the menu, and tried out", async (t) 
   const g = fakeGoogle();
   const { terminal, opened, p } = await screen(t, "idle", undefined, g.fetcher);
   await terminal.choose(MENUS.settings);
-  await terminal.choose("GPU time");
+  await terminal.choose("Accounts");
+  await terminal.sees(/Google Colab +Connect/);
+  await terminal.choose("Google Colab");
   await terminal.sees(/Step 1 of 4/);
   await terminal.choose("Open Google's page");
   assert.match(opened.at(-1)!, /^https:\/\/console\.cloud\.google\.com\/auth\/overview\/personal\?clientType=desktop&isAgent=true$/);
@@ -1096,7 +1098,8 @@ test("a job for a video asks who speaks, and the answer can be changed", async (
   const speaks = () => loadProject(p, "tour-video").config.build!.speaks;
 
   await terminal.choose("Settings");
-  await terminal.choose("AI media");
+  await terminal.choose("Accounts");
+  await terminal.choose("Google AI Studio");
   await terminal.sees(/Voices for a narrator +Google/);
   await terminal.choose("Voices for a narrator");
   await terminal.sees(/free plan does\s+not allow commercial videos/);

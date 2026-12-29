@@ -1,9 +1,10 @@
 import { runsPrograms } from "../../anthropic/resources.ts";
 import { describeApiError } from "../../anthropic/client.ts";
 import { readLimits } from "../../building.ts";
+import { CONNECTIONS } from "../../connections.ts";
 import { changeAgent, readFloor } from "../../floors.ts";
 import { connectMedia, connectVoices, disconnectMedia, disconnectVoices, limitMedia, listVoices, mediaStep, readMedia, servicesOn, useMediaKey, usualSpeaks, voicesOn, type MediaStep } from "../../media/connection.ts";
-import { CLIPS_A_DAY, KIND_TEXT, KINDS, MONTHLY, offerOf, offersFor, priceText, reach, SERVICE_TEXT, TRY_USD, type MediaChoice, type MediaKind } from "../../media/offers.ts";
+import { AI_MEDIA, CLIPS_A_DAY, KIND_TEXT, KINDS, MONTHLY, offerOf, offersFor, priceText, reach, SERVICE_TEXT, TRY_USD, type MediaChoice, type MediaKind } from "../../media/offers.ts";
 import { chooseMediaPeople, mediaPeople } from "../../media/people.ts";
 import { mediaUse, tryMedia } from "../../media/use.ts";
 import { ELEVENLABS, LETTERS_PER_START, sameVoice, SPEECH, type Speaks, type Voice } from "../../media/voices.ts";
@@ -27,13 +28,13 @@ const timeZone = (s: Asking) => readLimits(s.paths).timeZone;
 const step = (s: Asking): MediaStep => mediaStep(readMedia(s.paths));
 
 function detail(s: Asking): Detail {
-  const title = "Clips, pictures and music";
+  const title = GOOGLE;
   const at = step(s);
   if (at === "ready") {
     const { used, reserved, limit, byKind, letters } = mediaUse(s.paths, s.sessions(), timeZone(s));
     return {
       title,
-      facts: `Made with ${GOOGLE}`,
+      facts: `${CONNECTIONS["ai-studio"].for}.`,
       sections: [
         ["Used by the team", `${priceText(used)} of ${priceText(limit)} this month${reserved ? `. Sessions may still use ${priceText(reserved)}` : ""}`],
         ["For", [...KINDS.map((k) => `${KIND_TEXT[k].title.toLowerCase()} ${priceText(byKind[k].usd)}`), `voices ${priceText(byKind.voice.usd)}`].join(", ")],
@@ -196,10 +197,10 @@ export function personMedia(s: Asking, floorId: string, id: string): Entry[] {
   return [
     {
       id: "media",
-      label: PLACES.media.label,
+      label: AI_MEDIA,
       about: "What it makes clips, pictures and music with.",
       hint: agents[id].media ? GOOGLE : "Off",
-      run: () => s.enter(PLACES.media.label, () => KINDS.map((k) => ({ id: k, label: KIND_TEXT[k].title, hint: uses(k), run: () => choose(k) }))),
+      run: () => s.enter(AI_MEDIA, () => KINDS.map((k) => ({ id: k, label: KIND_TEXT[k].title, hint: uses(k), run: () => choose(k) }))),
     },
   ];
 }

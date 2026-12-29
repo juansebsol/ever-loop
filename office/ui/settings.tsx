@@ -1,21 +1,25 @@
-import { Activity, Archive, BookMarked, Bot, CalendarClock, Cpu, DollarSign, Download, ExternalLink, HeartPulse, KeyRound, ListChecks, MonitorPlay, Palette, RefreshCw, Sparkles, Wrench } from "lucide-react";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { Activity, Archive, AudioLines, BookMarked, Bot, CalendarClock, Cpu, DollarSign, Download, FolderGit2, Globe, HeartPulse, KeyRound, ListChecks, LogIn, MonitorPlay, Palette, RefreshCw, Sparkles, Unplug, Wrench, type LucideIcon } from "lucide-react";
+import { Fragment, useEffect, useId, useState, type ReactNode } from "react";
 import type { Account } from "../../src/accounts.ts";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
-import type { AccountInfo, BuildingInfo } from "../server/types.ts";
+import { ACCOUNT_GROUPS, CONNECTIONS, connectionsFor, type AccountGroup, type ConnectionId } from "../../src/connections.ts";
+import type { AccountInfo, BackupInfo, BuildingInfo } from "../server/types.ts";
 import { BOARDS, DESIGNS, STYLES } from "../world/designs.ts";
 import { APPEARANCE, BACKUP } from "../world/places.ts";
 import { readList, send } from "./api.ts";
 import { clock, day, Loaded, Menu, nameOf, usd, usdShort, useLoaded } from "./bits.tsx";
-import { useOffice, type LimitOf, type Look } from "./context.ts";
+import { useOffice, type LimitOf, type Look, type View } from "./context.ts";
 import { Meters } from "./floors.tsx";
 import { Amounts, Confirm, LEAST, SendButton, useAmount } from "./forms.tsx";
+import { Name, Outside, Stages } from "./google.tsx";
 import { SITE } from "./site.ts";
 
 /** What is set for the whole building. */
 
+const backupState = (b: BackupInfo | null) => b && (!b.repository ? "Off" : b.changed ? "Changed since" : "Up to date");
+
 export function Settings() {
-  const { state, go } = useOffice();
+  const { state, go, broken } = useOffice();
   const accounts = useLoaded(() => readList("accounts"), "accounts").value;
   const backup = useLoaded(() => readList("backup"), "backup").value;
   return (
@@ -29,11 +33,8 @@ export function Settings() {
       <Menu
         entries={[
           { label: PLACES.rules.label, icon: ListChecks, onChoose: () => go({ at: "rules" }) },
-          { label: PLACES.media.label, hint: state.media ? "Google" : "Off", icon: Sparkles, onChoose: () => go({ at: "media" }) },
-          { label: PLACES.gpu.label, hint: state.gpu ? "Connected" : "Off", icon: Cpu, onChoose: () => go({ at: "gpu" }) },
-          { label: "YouTube", hint: state.channel.connected ? "Connected" : "Off", icon: MonitorPlay, onChoose: () => go({ at: "channel" }) },
-          { label: PLACES.login.label, hint: accounts && `${accounts.filter((a) => a.how).length} of ${accounts.length}`, icon: KeyRound, onChoose: () => go({ at: "accounts" }) },
-          { label: BACKUP, hint: backup && (!backup.repository ? "Off" : backup.changed ? "Changed since" : "Up to date"), icon: Archive, onChoose: () => go({ at: "backup" }) },
+          { label: PLACES.login.label, hint: accounts && `${accounts.filter((a) => a.how).length} of ${accounts.length}`, lit: broken.length ? "bad" : undefined, icon: KeyRound, onChoose: () => go({ at: "accounts" }) },
+          { label: BACKUP, hint: backupState(backup), icon: Archive, onChoose: () => go({ at: "backup" }) },
         ]}
       />
       <Menu entries={[{ label: APPEARANCE, icon: Palette, onChoose: () => go({ at: "appearance", tab: "building" }) }]} />
@@ -216,63 +217,71 @@ export function Appearance({ tab }: { tab: Look }) {
 // ---------------------------------------------------------------------------
 // Accounts
 
-const TRIED = ["anthropic", "github", "vercel"] as const satisfies Account[];
+export const ACCOUNT_ICONS: Record<ConnectionId, LucideIcon> = { anthropic: Bot, github: FolderGit2, vercel: Globe, "ai-studio": Sparkles, elevenlabs: AudioLines, youtube: MonitorPlay, colab: Cpu };
+
+/** The page of each account. Everything about it is there, such as what it may cost and who uses it. */
+export const ACCOUNT_VIEWS: Record<ConnectionId, View> = {
+  anthropic: { at: "account", of: "anthropic" },
+  github: { at: "account", of: "github" },
+  vercel: { at: "account", of: "vercel" },
+  "ai-studio": { at: "media-service" },
+  elevenlabs: { at: "account", of: "elevenlabs" },
+  youtube: { at: "channel" },
+  colab: { at: "gpu" },
+};
 
 /** All keys and sign-ins in one place. Whether they still work is found out while the list is there already. */
 export function Accounts() {
-  const { go } = useOffice();
+  const { go, broken, recheck } = useOffice();
   const accounts = useLoaded(() => readList("accounts"), "accounts");
-  const [broken, setBroken] = useState<ReadonlySet<string>>(new Set());
-  useEffect(() => {
-    let here = true;
-    for (const id of TRIED) {
-      readList("account", { of: id }).then(
-        ({ state }) => here && state === "broken" && setBroken((before) => new Set([...before, id])),
-        () => {}, // its own page says why
-      );
-    }
-    return () => void (here = false);
-  }, []);
+  useEffect(() => void recheck(), []);
   return (
     <Loaded from={accounts}>
-      {(list) => (
-        <Menu
-          entries={list.map(({ id, title, for: what, how }) => ({
-            label: title,
-            about: what,
-            hint: broken.has(id) ? "Does not work" : (how ?? "Connect"),
-            lit: broken.has(id) ? "bad" : how ? "good" : undefined,
-            onChoose: () => go(id === "google" ? { at: "gpu" } : id === "ai-studio" ? { at: "media-service" } : { at: "account", of: id }),
-          }))}
-        />
-      )}
+      {(list) =>
+        (Object.keys(ACCOUNT_GROUPS) as AccountGroup[]).map((group) => (
+          <Fragment key={group}>
+            <h3>{ACCOUNT_GROUPS[group]}</h3>
+            <Menu
+              entries={connectionsFor(group).map((id) => {
+                const how = list.find((a) => a.id === id)?.how;
+                const wrong = broken.includes(id);
+                return { label: CONNECTIONS[id].title, about: CONNECTIONS[id].for, icon: ACCOUNT_ICONS[id], hint: wrong ? "Does not work" : (how ?? "Connect"), lit: wrong ? "bad" : how ? "good" : undefined, onChoose: () => go(ACCOUNT_VIEWS[id]) };
+              })}
+            />
+          </Fragment>
+        ))
+      }
     </Loaded>
   );
 }
 
-export function AccountPage({ of }: { of: Account }) {
+/** `onReady`: it is connected now. */
+export function AccountPage({ of, onReady }: { of: Account; onReady?(): void | Promise<void> }) {
   const account = useLoaded(() => readList("account", { of }), of);
   // Keyed, so that the form is empty again after a key was saved.
-  return <Loaded from={account}>{(a) => <OneAccount key={`${a.state} ${a.says}`} account={a} again={account.again} />}</Loaded>;
+  return <Loaded from={account}>{(a) => <OneAccount key={`${a.state} ${a.says}`} account={a} again={account.again} onReady={onReady} />}</Loaded>;
 }
 
-function OneAccount({ account: a, again }: { account: AccountInfo; again(): void }) {
-  const title = { anthropic: "Anthropic", github: "GitHub", vercel: "Vercel" }[a.id];
+function OneAccount({ account: a, again, onReady }: { account: AccountInfo; again(): void; onReady?(): void | Promise<void> }) {
+  const { recheck } = useOffice();
+  const { title } = CONNECTIONS[a.id];
   const missing = a.state === "none" || a.state === "broken";
+  // The sign-in needs a program on the computer, so a website only takes a key.
+  const signIn = a.id === "anthropic" && !SITE;
+  const [at, setAt] = useState<"key" | "leave" | null>(missing && (!signIn || a.own) ? "key" : null);
+  const [step, setStep] = useState<"place" | "key">("place");
   const [key, setKey] = useState("");
   const [doing, setDoing] = useState<"key" | "sign-in" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [leaving, setLeaving] = useState(false);
-  // The sign-in needs a program on the computer, so a website only takes a key.
-  const signIn = a.id === "anthropic" && !SITE;
-  const [withKey, setWithKey] = useState(missing && (!signIn || a.own));
 
-  const ask = async (what: "key" | "sign-in", action: Parameters<typeof send>[0]) => {
+  const ask = async (what: "key" | "sign-in", action: Parameters<typeof send>[0], done?: () => void | Promise<void>) => {
     setDoing(what);
     setProblem(null);
     try {
       await send(action);
-      again();
+      void recheck();
+      if (done) await done();
+      else again();
     } catch (e) {
       setProblem((e as Error).message);
     } finally {
@@ -280,78 +289,127 @@ function OneAccount({ account: a, again }: { account: AccountInfo; again(): void
     }
   };
 
-  if (leaving) {
-    return <Confirm question={`Remove the key for ${title} from this computer?`} yes="Yes, remove it" danger onNo={() => setLeaving(false)} onYes={() => (setLeaving(false), void ask("key", { action: "account-forget", of: a.id }))} />;
+  if (at === "leave") {
+    return (
+      <Confirm
+        question={`Disconnect ${title}? ${{ anthropic: "Your team cannot work then. ", github: "Your team cannot save what it makes then. ", vercel: "" }[a.id]}The key is removed from this computer.`}
+        yes="Yes, disconnect"
+        danger
+        onNo={() => setAt(null)}
+        onYes={() => (setAt(null), void ask("key", { action: "account-forget", of: a.id }))}
+      />
+    );
   }
+  const form = (
+    <form
+      className="form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (key.trim() && !doing) void ask("key", { action: "account-key", of: a.id, key: key.trim() }, onReady);
+      }}
+    >
+      <Outside href={a.page} main={!key && !signIn}>
+        {a.id === "github" ? "Make the key at GitHub" : `Open ${title}`}
+      </Outside>
+      <ol className="to-do">
+        {a.steps.map((text) => (
+          <li key={text}>{withNames(text)}</li>
+        ))}
+      </ol>
+      <div className="field">
+        <label htmlFor="account-key">Your key</label>
+        <input id="account-key" type="password" value={key} autoComplete="off" spellCheck={false} placeholder="Paste it here" onChange={(e) => setKey(e.target.value)} />
+      </div>
+      <button type="submit" className={key ? "primary wide" : "wide"} aria-disabled={!key.trim() || doing !== null}>
+        {doing === "key" ? "Trying it" : "Connect"}
+      </button>
+    </form>
+  );
   return (
-    <div className="form account">
+    <div className="google account">
       {a.state !== "none" && (
         <p className="state" data-state={a.state}>
           {a.says}
         </p>
       )}
-      {signIn && (
-        <>
-          <button type="button" className={missing ? "primary wide" : "wide"} disabled={doing !== null} onClick={() => void ask("sign-in", { action: "account-sign-in" })}>
+      {signIn && missing && (
+        <section>
+          <button type="button" className="primary wide" disabled={doing !== null} onClick={() => void ask("sign-in", { action: "account-sign-in" }, onReady)}>
             {doing === "sign-in" ? "Waiting for you in the browser" : a.signedIn ? "Sign in again" : "Sign in with your browser"}
           </button>
           {doing === "sign-in" && <p>Anthropic's page opens by itself. If it does not, look into the terminal where the office runs.</p>}
-        </>
-      )}
-      {!withKey && (
-        <button type="button" className="wide" disabled={doing !== null} onClick={() => setWithKey(true)}>
-          {signIn && !a.own ? "Use a key instead" : "Use another key"}
-        </button>
-      )}
-      {withKey && (
-        <form
-          className="form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (key.trim() && !doing) void ask("key", { action: "account-key", of: a.id, key: key.trim() });
-          }}
-        >
-          {a.before && (
-            <>
-              <p>First, a place for the results. {a.before.about}</p>
-              <a className="wide" href={a.before.page} target="_blank" rel="noreferrer noopener">
-                {a.before.label}
-                <ExternalLink size={16} strokeWidth={1.9} aria-hidden />
-              </a>
-            </>
+          {at !== "key" && (
+            <button type="button" className="link" disabled={doing !== null} onClick={() => setAt("key")}>
+              Use a key instead
+            </button>
           )}
-          <Steps steps={a.steps} />
-          <a className="wide" href={a.page} target="_blank" rel="noreferrer noopener">
-            Make a key at {title}
-            <ExternalLink size={16} strokeWidth={1.9} aria-hidden />
-          </a>
-          <div className="field">
-            <label htmlFor="account-key">Your key</label>
-            <input id="account-key" type="password" value={key} autoComplete="off" spellCheck={false} placeholder="Paste it here" onChange={(e) => setKey(e.target.value)} />
-          </div>
-          <button type="submit" className={signIn ? "wide" : "primary wide"} aria-disabled={!key.trim() || doing !== null}>
-            {doing === "key" ? "Trying it" : "Save the key"}
-          </button>
-        </form>
+        </section>
       )}
+      {at === "key" &&
+        (a.before ? (
+          <Stages
+            now={step}
+            steps={[
+              {
+                step: "place",
+                title: a.before.label,
+                done: (
+                  <a className="link" href={a.before.page} target="_blank" rel="noreferrer noopener">
+                    Open the page again
+                  </a>
+                ),
+                body: (
+                  <>
+                    <p>{a.before.about}</p>
+                    <Outside href={a.before.page} onOpen={() => setStep("key")}>
+                      Open {title}
+                    </Outside>
+                    <button type="button" className="link" onClick={() => setStep("key")}>
+                      I have it already
+                    </button>
+                  </>
+                ),
+              },
+              { step: "key", title: "Make a key for it", body: form },
+            ]}
+          />
+        ) : (
+          form
+        ))}
       {problem && (
         <p className="note" role="alert">
           {problem}
         </p>
       )}
-      {a.own && (
-        <button type="button" className="link" disabled={doing !== null} onClick={() => setLeaving(true)}>
-          Remove the key
-        </button>
+      {!missing && at === null && (
+        <>
+          {a.id === "github" && <Kept place={a.place} />}
+          <Menu
+            entries={[
+              signIn && { label: a.signedIn ? "Sign in again" : "Sign in with your browser", hint: doing === "sign-in" ? "Waiting for you" : null, icon: LogIn, onChoose: () => void (doing || ask("sign-in", { action: "account-sign-in" })) },
+              { label: signIn && !a.own ? "Use a key instead" : "Use another key", icon: KeyRound, onChoose: () => setAt("key") },
+              a.own && { label: "Disconnect", icon: Unplug, onChoose: () => setAt("leave") },
+            ]}
+          />
+        </>
       )}
     </div>
   );
 }
 
-const Steps = ({ steps }: { steps: ReactNode[] }) => (
-  <ol className="how">
-    {steps.map((step, i) => (
-      <li key={i}>{step}</li>
-    ))}
-  </ol>
-);
+/** What is on GitHub: what the team makes, and the backups. Those have a key of their own, which no team can reach. */
+function Kept({ place }: { place: string | null }) {
+  const { go } = useOffice();
+  const backup = useLoaded(() => readList("backup"), "backup").value;
+  return (
+    <Menu
+      entries={[
+        place !== null && { label: "Results of your team", hint: place.split("/").at(-1)!.replace(/\.git$/, ""), icon: FolderGit2, onChoose: () => void window.open(place, "_blank", "noopener") },
+        { label: "Backup of your building", hint: backupState(backup), icon: Archive, onChoose: () => go({ at: "backup" }) },
+      ]}
+    />
+  );
+}
+
+/** What has to be entered somewhere else stands in quotes, in one word. It can be copied with a click. */
+const withNames = (text: string): ReactNode[] => text.split(/"([a-z][\w.-]*)"/).map((part, i) => (i % 2 ? <Name key={i}>{part}</Name> : part));

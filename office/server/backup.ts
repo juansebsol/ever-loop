@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ACCOUNT_TEXT, hasAccount } from "../../src/accounts.ts";
+import { CONNECTIONS } from "../../src/connections.ts";
 import { backupState, BackupError, checkKeyFile, connectBackup, disconnectBackup, isUntouched, listBackups, makeBackup, makeKeyFile, restore, startFresh, teamReaches, type BackupOptions, type Looks } from "../../src/backup/backup.ts";
 import { BACKUP_KEY } from "../../src/backup/pages.ts";
 import { openKeyFile, readSecrets } from "../../src/backup/keys.ts";
@@ -14,7 +15,7 @@ import type { BackupInfo, BackupList } from "./types.ts";
 /** Backup, going back to one, and starting fresh, as the office offers them. */
 
 /** What is in each file with a sign-in, in the owner's words. */
-const FILE_TITLES: Record<string, string> = { "google.json": "Google (GPU time)", "youtube.json": "YouTube", "media.json": "Google AI Studio", "voices.json": "ElevenLabs" };
+const FILE_TITLES: Record<string, string> = { "google.json": CONNECTIONS.colab.title, "youtube.json": CONNECTIONS.youtube.title, "media.json": CONNECTIONS["ai-studio"].title, "voices.json": CONNECTIONS.elevenlabs.title };
 const KEY_TITLES: Record<string, string> = { EVERLOOP_ANTHROPIC_KEY: ACCOUNT_TEXT.anthropic.title, EVERLOOP_GITHUB_TOKEN: ACCOUNT_TEXT.github.title, EVERLOOP_VERCEL_TOKEN: ACCOUNT_TEXT.vercel.title, [BACKUP_KEY]: "the backups on GitHub" };
 
 const file = z.string().max(500_000);
@@ -60,7 +61,7 @@ export class Backups {
     if (s) return `The team is at work on ${this.#o.titleOf(s.topic!)}. Wait until it is done, or stop it first.`;
     const on = readAllStates(paths).find(({ state }) => state.deployment_id && state.schedule && !state.paused);
     if (on) return `Automatic sessions are on for ${this.#o.titleOf(on.topic)}. Pause them first.`;
-    if (runningNow(paths).length) return "A machine at Google is still running. Stop it first, under GPU time.";
+    if (runningNow(paths).length) return "A machine at Google is still running. Stop it first, on the page of Google Colab.";
     if (listPosts(paths).some((x) => x.state === "sending")) return "A video is on its way to YouTube. Wait until it is there.";
     return null;
   }

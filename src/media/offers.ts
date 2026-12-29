@@ -46,6 +46,9 @@ export const KIND_TEXT: Record<MediaKind, { title: string; one: string; without:
   music: { title: "Music", one: "a song", without: "Uses music that is free for commercial videos" },
 };
 
+/** What an agent makes clips, pictures and music with, on its own page. */
+export const AI_MEDIA = "AI media";
+
 export interface Offer {
   kind: MediaKind;
   service: Service;

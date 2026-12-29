@@ -84,7 +84,17 @@ export function isReady(p: Paths): boolean {
   try {
     return stepOf(readConnection(p)) === "ready";
   } catch {
-    return false; // the page about GPU time says what is wrong
+    return false; // its page says what is wrong
+  }
+}
+
+/** It was connected, and Google has ended the sign-in since. */
+export function hasEnded(p: Paths): boolean {
+  try {
+    const c = readConnection(p);
+    return Boolean(c.vault_id && c.limit && c.ended);
+  } catch {
+    return false; // its page says what is wrong
   }
 }
 
@@ -97,7 +107,7 @@ export function colabOn(p: Paths, floor: string): boolean {
     const c = readConnection(p);
     return Boolean(c.vault_id) && c.floors.includes(floor);
   } catch {
-    return false; // the page about GPU time says what is wrong
+    return false; // its page says what is wrong
   }
 }
 

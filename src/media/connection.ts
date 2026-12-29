@@ -5,7 +5,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { speaksSchema } from "../config/schema.ts";
 import { ElevenLabs } from "../elevenlabs.ts";
-import type { Net } from "../google.ts";
+import { GoogleError, type Net } from "../google.ts";
 import type { Paths } from "../paths.ts";
 import { checkKey } from "./google.ts";
 import { SERVICE_TEXT, SERVICES, type Service } from "./offers.ts";
@@ -100,7 +100,7 @@ export function servicesOn(p: Paths): Service[] {
     const c = readMedia(p);
     return SERVICES.filter((s) => mediaStep(c, s) === "ready");
   } catch {
-    return []; // the page about AI media says what is wrong
+    return []; // the page of the account says what is wrong
   }
 }
 
@@ -110,6 +110,16 @@ export async function useMediaKey(o: MediaOptions, key: string, service: Service
   const c = readMedia(o.paths);
   changeMedia(o.paths, { [service]: { ...c[service], key } });
   if (mediaStep(c, service) === "ready") await putIntoVault(o, service);
+}
+
+/** Whether the service has stopped accepting the key that is kept. False also when that cannot be found out now. */
+export async function isRefused(o: Pick<MediaOptions, "paths" | "fetcher">, service: Service = "google"): Promise<boolean> {
+  const key = readMedia(o.paths)[service]?.key;
+  if (!key) return false;
+  return checkKey(o, key).then(
+    () => false,
+    (e) => e instanceof GoogleError && e.problem === "signed-out",
+  );
 }
 
 export function limitMedia(p: Paths, usd: number, service: Service = "google"): void {

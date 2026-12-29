@@ -5,8 +5,9 @@ import {
 import { useEffect, useState } from "react";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
 import type { Change } from "../../src/anthropic/changes.ts";
+import { CONNECTIONS } from "../../src/connections.ts";
 import { makesMedia } from "../../src/desk/writer.ts";
-import { KIND_TEXT, SERVICE_TEXT } from "../../src/media/offers.ts";
+import { AI_MEDIA, KIND_TEXT } from "../../src/media/offers.ts";
 import type { FeedItem, Role } from "../server/types.ts";
 import { isIdle } from "../world/apps.ts";
 import { calledOn, fromTo } from "../world/look.ts";
@@ -26,7 +27,7 @@ import { Gpu } from "./Gpu.tsx";
 import { Ideas } from "./Ideas.tsx";
 import { Idle } from "./Launcher.tsx";
 import { useLine } from "./line.ts";
-import { AgentMedia, Media, MEDIA_PARTS, mediaHint, MediaService } from "./Media.tsx";
+import { AgentMedia, MEDIA_PARTS, mediaHint, MediaService } from "./Media.tsx";
 import { ChangeSpeaks } from "./Narrator.tsx";
 import { Phone, useRing } from "./Phone.tsx";
 import { Picture } from "./Picture.tsx";
@@ -67,7 +68,6 @@ const TITLES: Partial<Record<View["at"], string>> = {
   automatic: MENUS.automatic,
   "schedule-on": PLACES["schedule --apply"].label,
   rules: PLACES.rules.label,
-  media: PLACES.media.label,
   gpu: PLACES.gpu.label,
   accounts: PLACES.login.label,
   appearance: APPEARANCE,
@@ -93,7 +93,6 @@ const TITLES: Partial<Record<View["at"], string>> = {
 };
 
 const POST = { when: "When", see: "Who can see it", ai: "Made with AI", words: "Title and description", drop: "Do not post it", back: "Take it back" };
-const ACCOUNTS = { anthropic: "Anthropic", github: "GitHub", vercel: "Vercel", elevenlabs: "ElevenLabs" };
 
 export function titleOf(view: View, { state, floor }: OfficeTools): string {
   switch (view.at) {
@@ -112,7 +111,7 @@ export function titleOf(view: View, { state, floor }: OfficeTools): string {
     case "limit":
       return limitTitle(view.of);
     case "account":
-      return ACCOUNTS[view.of];
+      return CONNECTIONS[view.of].title;
     case "person":
     case "chat":
     case "call":
@@ -130,11 +129,11 @@ export function titleOf(view: View, { state, floor }: OfficeTools): string {
     case "post-leave":
       return POST[view.how];
     case "channel":
-      return view.part ? CHANNEL_PARTS[view.part] : "YouTube";
+      return view.part ? CHANNEL_PARTS[view.part] : CONNECTIONS.youtube.title;
     case "agent-media":
-      return view.kind ? KIND_TEXT[view.kind].title : PLACES.media.label;
+      return view.kind ? KIND_TEXT[view.kind].title : AI_MEDIA;
     case "media-service":
-      return view.part ? MEDIA_PARTS[view.part] : SERVICE_TEXT.google.title;
+      return view.part ? MEDIA_PARTS[view.part] : PLACES.media.label;
     case "start-on":
       return view.topic === state.topic?.name ? PLACES.run.label : view.topic === "exploration" ? PLACES.explore.label : nameOf(view.topic);
     case "rules-of":
@@ -350,8 +349,6 @@ export function Panel({ view }: { view: View }) {
       return <Accounts />;
     case "account":
       return view.of === "elevenlabs" ? <ElevenLabsAccount /> : <AccountPage of={view.of} />;
-    case "media":
-      return <Media />;
     case "media-service":
       return <MediaService part={view.part} />;
     case "gpu":
@@ -443,7 +440,7 @@ function PersonView({ name }: { name: string }) {
             { label: thinks(settings), icon: SquarePen, about: `${priceOf(settings.model)}, for a million tokens. Change the model, the job or what it may do.`, onChoose: () => go({ at: "agent", agent: settings.agent }) },
             settings.media !== null &&
               (state.media || makesMedia({ name: settings.name, can: settings.can, like: undefined })) && {
-                label: PLACES.media.label,
+                label: AI_MEDIA,
                 icon: Sparkles,
                 hint: mediaHint(settings, state.media),
                 about: state.media ? "Clips, pictures and music" : "Connect a service first, such as Google",

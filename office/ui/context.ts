@@ -1,5 +1,6 @@
-import { createContext, useContext } from "react";
+import { createContext, useContext, useEffect, useRef } from "react";
 import type { Account } from "../../src/accounts.ts";
+import type { ConnectionId } from "../../src/connections.ts";
 import type { TeamKind } from "../../src/floors.ts";
 import type { AgentTypeId } from "../../src/people.ts";
 import type { Action } from "../server/actions.ts";
@@ -44,7 +45,7 @@ export type View =
   | { at: "team" | "house-rules" | "floor-limit" | "close-floor" | "models" }
   /** `team`: the one that is chosen already. */
   | { at: "add-floor"; team?: TeamKind }
-  | { at: "settings" | "spending" | "automatic" | "rules" | "media" | "gpu" | "accounts" | "tools" | "instructions" }
+  | { at: "settings" | "spending" | "automatic" | "rules" | "gpu" | "accounts" | "tools" | "instructions" }
   | { at: "limit"; of: LimitOf }
   /** `as`: the type that is needed. */
   | { at: "hire"; as?: AgentTypeId }
@@ -97,6 +98,11 @@ export interface OfficeTools {
   /** Send an action and show what happened. `undo` takes it back, and is offered beside the message. Resolves to false when it failed. */
   act(action: Action, after?: "close" | "stay" | "back", undo?: Action): Promise<boolean>;
   busy: boolean;
+  /** Ask at once what is new, instead of in a few seconds. */
+  refresh(): Promise<void>;
+  /** Accounts that surely do not work any more, as far as that was found out. */
+  broken: ConnectionId[];
+  recheck(): Promise<void>;
   /** Which of several sessions at work on this floor to look at. */
   show(session: string): void;
   /** See a session again, on the floor where it was. */
@@ -121,4 +127,14 @@ export function useOffice(): OfficeTools {
   const tools = useContext(Context);
   if (!tools) throw new Error("used outside the office");
   return tools;
+}
+
+/** Finds out again which accounts work, once `state` of one has changed. Undefined: it is not known yet. */
+export function useRecheck(state: string | undefined): void {
+  const { recheck } = useOffice();
+  const last = useRef(state);
+  useEffect(() => {
+    if (last.current !== undefined && last.current !== state) void recheck();
+    last.current = state;
+  }, [state]);
 }

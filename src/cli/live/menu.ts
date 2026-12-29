@@ -5,6 +5,8 @@
  * `office/world/places.ts`.
  */
 
+import { CONNECTIONS } from "../../connections.ts";
+
 export const MENUS = {
   start: "Start something",
   read: "Read",
@@ -14,6 +16,7 @@ export const MENUS = {
   settings: "Settings",
   floors: "Floors",
   spending: "Spending",
+  accounts: "Accounts",
   automatic: "Automatic sessions",
   tools: "Tools",
 } as const;
@@ -21,6 +24,7 @@ export const MENUS = {
 const FLOORS = `${MENUS.settings} › ${MENUS.floors}`;
 const SPENDING = `${MENUS.settings} › ${MENUS.spending}`;
 const AUTOMATIC = `${MENUS.settings} › ${MENUS.automatic}`;
+const ACCOUNTS = `${MENUS.settings} › ${MENUS.accounts}`;
 const TOOLS = `${MENUS.settings} › ${MENUS.tools}`;
 
 export interface Place {
@@ -68,9 +72,9 @@ export const PLACES = {
   resume: { menu: AUTOMATIC, label: "Resume this topic" },
 
   rules: { menu: MENUS.settings, label: "Rules for the team" },
-  media: { menu: MENUS.settings, label: "AI media" },
-  gpu: { menu: MENUS.settings, label: "GPU time" },
-  login: { menu: MENUS.settings, label: "Accounts" },
+  login: { menu: MENUS.settings, label: MENUS.accounts },
+  media: { menu: ACCOUNTS, label: CONNECTIONS["ai-studio"].title },
+  gpu: { menu: ACCOUNTS, label: CONNECTIONS.colab.title },
 
   doctor: { menu: TOOLS, label: "Check that everything works" },
   provision: { menu: TOOLS, label: "Update the team" },

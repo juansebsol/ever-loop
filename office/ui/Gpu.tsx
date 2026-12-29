@@ -1,10 +1,11 @@
 import { Check } from "lucide-react";
-import { useId, useState, type CSSProperties } from "react";
+import { useEffect, useId, useState, type CSSProperties } from "react";
 import { CARDS, COLAB_API, hoursOn, hoursText, KEY_PAGE, KEY_STEPS, LEAST_UNITS, PLANS, plansFor, TIER_TEXT, unitsText, type PlanId } from "../../src/colab/plans.ts";
 import type { Action } from "../server/actions.ts";
 import type { GpuInfo } from "../server/types.ts";
 import { readList, send } from "./api.ts";
 import { Loaded, minutes, nameOf, useWatched } from "./bits.tsx";
+import { useRecheck } from "./context.ts";
 import { Choices, Confirm } from "./forms.tsx";
 import { GetKey, Outside, ReturnTo, Stages, Waiting } from "./google.tsx";
 import { SITE } from "./site.ts";
@@ -13,9 +14,13 @@ const COLAB = "https://colab.research.google.com";
 
 type Do = (action: Action) => Promise<boolean>;
 
-/** The owner's Google plan: connecting it in four steps, and then what is left of it. */
-export function Gpu() {
+/** The owner's Google plan: connecting it in four steps, and then what is left of it. `onReady`: the last step is done. */
+export function Gpu({ onReady }: { onReady?(): void }) {
   const { value: info, loaded, refresh } = useWatched(() => readList("gpu"), "gpu");
+  useRecheck(info ? `${info.step} ${info.ended}` : undefined);
+  useEffect(() => {
+    if (info?.step === "ready") onReady?.();
+  }, [info?.step]);
   const [problem, setProblem] = useState<string | null>(null);
 
   // Not through `act`: the rest of the office can be used meanwhile, such as to stop a team.

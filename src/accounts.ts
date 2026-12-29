@@ -4,6 +4,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { parse } from "yaml";
 import { z } from "zod";
 import { ANTHROPIC_KEY, credentialHint, describeApiError } from "./anthropic/client.ts";
+import { CONNECTIONS } from "./connections.ts";
 import { listProjects, loadProject } from "./config/load.ts";
 import { projectConfigSchema, type ProjectConfig } from "./config/schema.ts";
 import { isFromShell, keepSetting, loadEnvFile } from "./env.ts";
@@ -16,8 +17,8 @@ import { activeTopic } from "./topics.ts";
 
 /**
  * The owner's accounts whose keys can be entered in EverLoop: tried first, then
- * kept in the .env file. Google (GPU time) and ElevenLabs (voices) are
- * connected on pages of their own. No key ever goes to the browser or the team.
+ * kept in the .env file. The others in `connections.ts` are connected in ways
+ * of their own. No key ever goes to the browser or the team.
  */
 
 export const ACCOUNTS = ["anthropic", "github", "vercel"] as const;
@@ -27,23 +28,20 @@ const RESULTS_NAME = "ever-loop-results";
 
 export const ACCOUNT_TEXT: Record<Account, { title: string; for: string; page: string; steps: string[]; /** What there has to be before a key can be made. */ before?: { label: string; page: string; about: string } }> = {
   anthropic: {
-    title: "Anthropic",
-    for: "Does the work",
+    ...CONNECTIONS.anthropic,
     page: "https://platform.claude.com/keys/api-keys",
-    steps: ['Create a key named "ever-loop" for the one workspace where your team is.', "Paste it here. It stays on this computer."],
+    steps: ['Create a key named "ever-loop".', "Copy it, and paste it here. It stays on this computer."],
   },
   github: {
-    title: "GitHub",
-    for: "Keeps the results",
+    ...CONNECTIONS.github,
     page: "https://github.com/settings/personal-access-tokens/new?name=EverLoop+results&expires_in=90&contents=write",
-    before: { label: "Create the repository", page: `https://github.com/new?name=${RESULTS_NAME}&visibility=private`, about: 'It is private and called "ever-loop-results". Turn on "Add README" there.' },
-    steps: ['Under "Repository access", choose "Only select repositories" and pick only your results repository.', 'Leave the permission "Contents: Read and write" as it is, and generate the token.', "Paste it here. It stays on this computer."],
+    before: { label: "Create the repository", page: `https://github.com/new?name=${RESULTS_NAME}&visibility=private`, about: 'GitHub opens with the name filled in. Turn on "Add README", press "Create repository", and come back.' },
+    steps: ['Under "Repository access", choose "Only select repositories" and pick only "ever-loop-results".', 'Leave the permission "Contents: Read and write" as it is, and press "Generate token".', "Copy it, and paste it here. It stays on this computer."],
   },
   vercel: {
-    title: "Vercel",
-    for: "Website previews",
+    ...CONNECTIONS.vercel,
     page: VERCEL_KEY_PAGE,
-    steps: ['Create a token named "ever-loop". A free account is enough for your own projects; for paid client work, Vercel asks for its paid plan.', "Paste it here. It stays on this computer, and the team never gets it."],
+    steps: ['Create a token named "ever-loop". A free account is enough for your own projects; for paid client work, Vercel asks for its paid plan.', "Copy it, and paste it here. It stays on this computer, and the team never gets it."],
   },
 };
 
@@ -74,6 +72,14 @@ export function resultsRepository(paths: Paths): NonNullable<ProjectConfig["resu
   } catch {
     return null;
   }
+}
+
+export const repositoryName = (url: string): string => new URL(url).pathname.slice(1).replace(/\.git$/, "");
+
+/** How to make a key. The repository for the results may be called differently from what is usual. */
+export function stepsFor(paths: Paths, of: Account): string[] {
+  const { url } = resultsRepository(paths) ?? {};
+  return ACCOUNT_TEXT[of].steps.map((step) => (url ? step.replace(RESULTS_NAME, repositoryName(url).split("/").at(-1)!) : step));
 }
 
 /** The one of whoever the key belongs to. It is always called the same, so that nobody has to enter it. */
@@ -220,7 +226,7 @@ async function tryGithub(o: AccountOptions, token: string, { keep }: { keep?: bo
   if (!works) throw new Unreachable(plain(findings.at(-1)!.message));
   if (!known && keep) changeLab(o.paths.lab, ["results_repository"], repo);
   const notes = findings.filter((f) => f.ok === "warn").map((f) => ` But ${plain(f.message)}.`);
-  return `It reaches your repository ${new URL(repo.url).pathname.slice(1).replace(/\.git$/, "")}.${notes.join("")}`;
+  return `It reaches your repository ${repositoryName(repo.url)}.${notes.join("")}`;
 }
 
 async function tryVercel(o: AccountOptions, vercelToken: string): Promise<string> {

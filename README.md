@@ -90,12 +90,12 @@ npm start
 ```
 
 That opens the live screen, with a menu for everything. The [office](#watch-them-work) in your
-browser has the same. Nothing is installed outside the folder, and you can look around before you
+browser has the same, and takes you through the first steps. Nothing is installed outside the folder, and you can look around before you
 connect an account.
 
-1. **Choose your first floor:** Websites, Research, Production, or Custom with only your manager.
-2. **Connect Anthropic** under "Settings", "Accounts". Connect GitHub there too, and finished work
-   goes to [a repository of yours](docs/guide.md#results-repository).
+1. **Connect Anthropic** under "Settings", "Accounts". All other [accounts](docs/guide.md#your-accounts) are there too, such as
+   GitHub, which keeps finished work in [a repository of yours](docs/guide.md#results-repository).
+2. **Choose your first floor:** Websites, Research, Production, or Custom with only your manager.
 3. **Give the team something to do.** You choose what it may cost, and nothing is spent before your yes.
 
 If you used EverLoop before, [bring back your backup](docs/guide.md#backup) instead. An example of an

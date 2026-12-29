@@ -112,18 +112,23 @@ stay in `.everloop/` on this computer. With ElevenLabs, what is said in a call g
 
 ## Your accounts
 
-All keys are in one place: "Settings", "Accounts", in the office and in the live screen.
+When you open the office for the first time, it takes you through three steps: connect Anthropic, choose
+your first team, and connect what that team uses. You can leave it at any time and look around first.
+
+Everything that can be connected is in one place: "Settings", "Accounts", in the office and in the live
+screen. The page of each account also has what belongs to it, such as limits, what was used and who uses it.
 
 | Account | What for | How |
 |---|---|---|
-| Anthropic | does the work | sign in with your browser, or paste a key |
-| GitHub | keeps the results | a key for [one repository](#results-repository) |
-| Vercel | [website previews](#see-the-website) | a key |
-| Google | [GPU time](#gpu-time) and [your YouTube channel](#videos-for-youtube) | sign in at Google |
+| Anthropic | runs your team | sign in with your browser, or paste a key |
+| GitHub | keeps what your team makes | a key for [one repository](#results-repository) |
+| Vercel | [shows you websites](#see-the-website) before they are finished | a key |
 | Google AI Studio | [clips, pictures and music](#ai-media) | a key |
 | ElevenLabs | voices for calls, only in the office, and for [a narrator](#who-speaks-in-a-video) | a key |
+| YouTube | [posts your videos](#videos-for-youtube), after your yes, only in the office | sign in at Google |
+| Google Colab | [graphics cards for experiments](#gpu-time) | sign in at Google |
 
-Each page says where to make the key. EverLoop tries it first and keeps it only if it works. Keys
+If a key stops working, the office says so on the left. Each page says where to make a key. EverLoop tries it first and keeps it only if it works. Keys
 stay on this computer, in `.env` and `.everloop/`, which Git ignores, and no page shows them again.
 A key that you set in your terminal counts more than one entered here. The browser sign-in needs
 Anthropic's own program, [`ant`](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart).
@@ -308,7 +313,7 @@ to add one.
 
 Anthropic's cloud has no graphics cards. Google's AI plans and Colab plans include time on
 them, and a team can use yours for experiments. You connect it once, in the office or the live
-screen: "Settings", "GPU time". It goes through four steps:
+screen: "Settings", "Accounts", "Google Colab". It goes through four steps:
 
 1. **Get a key from Google.** It is free and takes about two minutes on
    [Google's page](https://console.cloud.google.com/auth/overview/personal). Use the Google
@@ -358,7 +363,7 @@ npm run everloop -- gpu stop                             # stops all machines of
 ## AI media
 
 With an account at Google AI Studio, your team can make clips, pictures and music, paid from your
-credits there. In the office and in the live screen: "Settings", "AI media". It takes three steps:
+credits there. In the office and in the live screen: "Settings", "Accounts", "Google AI Studio". It takes three steps:
 
 1. **Get a key.** Open Google AI Studio with the account that has your credits, choose "Create API key",
    and paste the key. EverLoop tries it, which is free.
@@ -414,8 +419,8 @@ remembers your last choice for the next job.
 
 | Voices | What you need | What it costs |
 |---|---|---|
-| 30 from Google | nothing more than AI media | about 3 cents a minute, from the amount of the job |
-| Yours from ElevenLabs | a key, under "AI media", "Voices for a narrator" | credits of your plan |
+| 30 from Google | nothing more than Google AI Studio | about 3 cents a minute, from the amount of the job |
+| Yours from ElevenLabs | a key, under "Google AI Studio", "Voices for a narrator" | credits of your plan |
 
 If you use ElevenLabs for calls already, one click takes the same key. It then goes into the vault of your
 Anthropic account too. Each time the team starts, a narrator may read up to 10,000 letters there, about ten
@@ -459,7 +464,7 @@ A team can hand in videos for your YouTube channel. You watch each one in the of
 Nothing goes out before your yes, and no agent ever gets your sign-in.
 
 Connect the channel once, in the office: "Posts" on the floor that makes your videos, or "Settings",
-"YouTube" on any floor. It goes through four steps like
+"Accounts", "YouTube" on any floor. It goes through four steps like
 [GPU time](#gpu-time): get a key from Google, sign in, turn on "YouTube Data API v3" for the key,
 and say how many videos may go out in a day and which floors hand them in. Make a key of its own for
 it: Google wants one for agents (GPU time) and another for the app itself.

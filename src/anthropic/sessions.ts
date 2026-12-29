@@ -235,7 +235,7 @@ async function checkMedia(o: { client: Anthropic | null; paths: Paths; sessions:
   try {
     await checkKey(o, readMedia(o.paths).google!.key); // free, and better now than when the team needs it
   } catch (e) {
-    if (e instanceof GoogleError && e.problem !== "unreachable") throw new StartError(`${e.message}. Look at the page about AI media (run: everloop media), or start without money for it`);
+    if (e instanceof GoogleError && e.problem !== "unreachable") throw new StartError(`${e.message}. Look at its page (run: everloop media), or start without money for it`);
   }
 }
 

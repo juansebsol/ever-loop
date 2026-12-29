@@ -1,6 +1,7 @@
 /** What the server tells the browser. The browser only imports the types of this file. */
 
 import type { Account, AccountCheck } from "../../src/accounts.ts";
+import type { ConnectionId } from "../../src/connections.ts";
 import type { ListedBackup } from "../../src/backup/backup.ts";
 import type { Step } from "../../src/colab/connection.ts";
 import type { PlanId, Tier } from "../../src/colab/plans.ts";
@@ -344,10 +345,7 @@ export interface PreviewInfo {
 
 /** One of the owner's accounts, in a list. No key ever leaves the server. */
 export interface AccountRow {
-  id: Account | "google" | "ai-studio" | "elevenlabs";
-  title: string;
-  /** What the team needs it for. */
-  for: string;
+  id: ConnectionId;
   /** Null: not connected. */
   how: string | null;
 }
@@ -361,6 +359,8 @@ export interface AccountInfo extends AccountCheck {
   /** Where to make a key, and how. */
   page: string;
   steps: string[];
+  /** Where the team keeps what it makes, only for GitHub. */
+  place: string | null;
   /** What there has to be before a key can be made. Null: it is there. */
   before: { label: string; page: string; about: string } | null;
 }

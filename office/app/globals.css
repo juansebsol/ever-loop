@@ -273,6 +273,246 @@ h2,
   text-align: center;
 }
 
+/* ---- The first steps ---- */
+
+/* The office can be seen behind them. */
+.guide {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  padding: 20px;
+  border: 0;
+  outline: 0;
+  background: color-mix(in srgb, var(--space) 42%, transparent);
+  color: inherit;
+  backdrop-filter: blur(9px) saturate(1.15);
+}
+
+.guide:not([open]) {
+  display: none;
+}
+
+.guide::backdrop {
+  background: none;
+}
+
+.guide-page {
+  display: grid;
+  align-content: start;
+  gap: 18px;
+  width: min(560px, 100%);
+  max-height: 100%;
+  padding: 36px 40px 34px;
+  overflow: auto;
+  border-radius: 28px;
+  background: var(--solid);
+  box-shadow: inset 0 0 0 0.5px var(--line), inset 0 1px 0 var(--rim), 0 30px 90px -18px rgb(6 10 20 / 0.55);
+}
+
+.guide-page > header {
+  display: grid;
+  gap: 8px;
+}
+
+.guide-page h2 {
+  outline: 0;
+  font-size: 27px;
+  font-weight: 640;
+  line-height: 1.18;
+  letter-spacing: -0.018em;
+  text-wrap: balance;
+}
+
+.guide-page > header p {
+  color: var(--soft);
+  font-size: 15.5px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.guide-page .body {
+  padding: 0;
+  overflow: visible;
+}
+
+.guide-page .wide.wide {
+  width: 100%;
+  min-height: 46px;
+  border-radius: 13px;
+  font-weight: 560;
+  text-align: center;
+}
+
+/* Here it should be short. */
+.guide-page :is(.film-strip, .on-air, .graphics-card) {
+  display: none;
+}
+
+.guide-page .to-do {
+  font-size: 15px;
+}
+
+.dashes {
+  display: flex;
+  gap: 6px;
+}
+
+.dashes i {
+  width: 34px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--fill-more);
+}
+
+.dashes i[data-on="true"] {
+  background: var(--ink);
+}
+
+.guide-page .back {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  justify-self: start;
+  margin: -8px 0 -4px -8px;
+  padding: 5px 10px 6px 8px;
+  border-radius: 10px;
+  color: var(--soft);
+  font-size: 14.5px;
+}
+
+.guide-page .back:hover {
+  background: var(--fill-more);
+  color: var(--ink);
+}
+
+.guide-page .ways {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 22px;
+}
+
+.guide-page .ways .link {
+  color: var(--soft);
+  font-size: 14.5px;
+}
+
+.guide-page .ways .link:hover {
+  color: var(--ink);
+}
+
+/* The teams to choose from. */
+.cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.cards button {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  min-height: 132px;
+  padding: 17px 18px 18px;
+  border-radius: 18px;
+  background: var(--fill);
+  line-height: 1.4;
+}
+
+.cards button:hover {
+  background: var(--fill-more);
+}
+
+.cards svg {
+  margin-bottom: 8px;
+  color: var(--soft);
+}
+
+.cards b {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.cards small {
+  color: var(--soft);
+  font-size: 13.5px;
+  text-wrap: pretty;
+}
+
+/* What the team works better with. */
+.lots li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 0;
+}
+
+.lots li + li {
+  border-top: 1px solid var(--line);
+}
+
+.lots li > svg {
+  flex: none;
+  box-sizing: content-box;
+  padding: 10.5px;
+  border-radius: 12px;
+  background: var(--fill-more);
+}
+
+.lots span {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.38;
+}
+
+.lots :is(b, small) {
+  display: block;
+}
+
+.lots b {
+  font-size: 15px;
+  font-weight: 580;
+}
+
+.lots small {
+  color: var(--soft);
+  font-size: 13.5px;
+  text-wrap: pretty;
+}
+
+.lots :is(button, em) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  min-height: 34px;
+  padding: 6px 14px 7px;
+  border-radius: 11px;
+  background: var(--fill-more);
+  font-size: 14px;
+  font-style: normal;
+  font-weight: 560;
+}
+
+.lots button:hover {
+  background: color-mix(in srgb, var(--ink) 17%, transparent);
+}
+
+.lots em {
+  padding-inline: 8px;
+  background: none;
+  color: var(--soft);
+}
+
+.lots em svg {
+  color: #3f9b63;
+}
+
 /* A sheet of glass. */
 .side,
 .console,
@@ -3953,18 +4193,6 @@ img[data-known="false"] {
 
 .credits b {
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.how {
-  display: grid;
-  gap: 7px;
-  padding-left: 20px;
-  list-style: decimal;
-}
-
-.how b {
-  font-weight: 560;
 }
 
 .account,
@@ -3976,10 +4204,6 @@ img[data-known="false"] {
   justify-self: start;
   padding: 4px 0;
   background: none;
-}
-
-.voices .form {
-  gap: 12px;
 }
 
 .sounds {
@@ -4418,6 +4642,14 @@ img[data-known="false"] {
 
 .google button.link {
   justify-self: start;
+}
+
+.google .menu + .menu {
+  margin-top: -14px;
+}
+
+.google h3 + .menu {
+  margin-top: -6px;
 }
 
 .google .facts,
@@ -5881,6 +6113,26 @@ div.models .price-head {
   }
 }
 
+@media (max-width: 600px) {
+  .guide {
+    padding: 10px;
+  }
+
+  .guide-page {
+    padding: 26px 22px 24px;
+    border-radius: 24px;
+  }
+
+  .guide-page h2 {
+    font-size: 24px;
+  }
+
+  .cards button {
+    min-height: 0;
+    padding: 14px;
+  }
+}
+
 @media (max-width: 820px) {
   /* No blur here: it would hold the menu, which belongs at the bottom, in this sheet. */
   .side {
@@ -6114,6 +6366,30 @@ div.models .price-head {
 
   .bar i {
     transition: width 0.8s;
+  }
+
+  .guide {
+    animation: guide-in 0.4s ease-out;
+  }
+
+  .guide .guide-page {
+    animation: guide-up 0.45s cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+
+  .dashes i {
+    transition: background 0.4s;
+  }
+
+  @keyframes guide-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes guide-up {
+    from {
+      transform: translateY(14px);
+    }
   }
 
   .graphics-card .card {

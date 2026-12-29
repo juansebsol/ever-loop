@@ -59,7 +59,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   spend of all floors, `moneyLeft`), `topics.ts` (active topic, direction, ideas), `builds.ts` (new builds, their
   files, `approvalOf`), `rules.ts` (the owner's rules), `skills.ts` (skills of single agents), `github.ts` (repo check),
   `previews.ts` (a build's website on Vercel), `accounts.ts` (the owner's accounts: try, keep and remove a key,
-  sign in), `env.ts` (reading and changing `.env`).
+  sign in), `connections.ts` (all seven accounts with their names, groups and order, also for the browser), `env.ts` (reading and changing `.env`).
   Modules: `config` (schema, YAML loading, cron math), `budget` (policy,
   preflight, spend ledger), `anthropic` (client, provision, sessions,
   deployments, prompt rendering, `roster.ts` (the team as the manager reads it), `seats.ts` (which copy of an agent is which employee), `changes.ts` (what changed since a session began), upload of
@@ -115,7 +115,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   `Person.tsx` people, `limbs.ts` how arms and legs reach a place, `portrait.ts` their pictures in the list, `Light.tsx` and
   `picture.ts` light and the finished picture, `fuse.ts` makes one mesh of all parts that
   never move. `server/screens.ts` keeps what was on the team's computers. `ui/` has the panels
-  (`floors.tsx`: building, floors, agents, models, limits; `settings.tsx`: settings, spending, appearance, accounts, tools; `Gpu.tsx`: GPU time; `Media.tsx`: AI media, `Narrator.tsx`: who speaks in a video; `Phone.tsx`, `Voices.tsx`) and the opening (`Opening.tsx`; its times are in `world/opening.ts`), `app/globals.css` all colors and sizes. `src/` knows nothing about it.
+  (`floors.tsx`: building, floors, agents, models, limits; `settings.tsx`: settings, spending, appearance, accounts, tools; `Guide.tsx`: the first steps; `Gpu.tsx`: Google Colab; `Media.tsx`: Google AI Studio, `Narrator.tsx`: who speaks in a video; `Phone.tsx`, `Voices.tsx`) and the opening (`Opening.tsx`; its times are in `world/opening.ts`), `app/globals.css` all colors and sizes. `src/` knows nothing about it.
 - `office/web/` the office as a website (`docs/website.md`): `build.ts` exports the page (`next.config.ts`, `NEXT_PUBLIC_EVERLOOP_WEB`) and bundles
   `src/` and `server/` into `office/out`; `worker.ts` is the office in a shared worker, `boot.ts` runs in the page before everything else and takes over
   `fetch` for `/api/` and `/files/`, `sw.ts` does it for pictures, videos and links, `way.ts` is how an answer gets from one to the other, `folder.ts` stands in for Finder and the text
@@ -130,7 +130,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   "All apps", dragging and the page of an app nobody works with. `server/inbox.ts` looks for what teams handed in (videos, scripts,
   ideas), `server/desk.ts` makes the lists of `ui/Scripts.tsx`, `ui/Ideas.tsx` and `ui/Calendar.tsx`.
 - Backup, in the office only: `server/backup.ts` answers, `ui/Backup.tsx` has the pages, `ui/looks.ts` what is kept in the browser,
-  `FirstFloor` in `ui/floors.tsx` is what a new building begins with. `tests/fake-github.ts` stands in for GitHub.
+  `Guide.tsx` is what a new building begins with, `FirstFloor` in `ui/floors.tsx` the same choice for those who closed it. `tests/fake-github.ts` stands in for GitHub.
 - Posts, in the office only: `server/posts.ts` uploads and answers, `ui/Posts.tsx` has the videos,
   `ui/Channel.tsx` connecting and settings, `ui/google.tsx` the steps shared with GPU time, `ui/film.ts` the one
   `<video>` that the panel shows and `scene/boards.tsx` puts on the wall screen, `world/when.ts` how times are said.
@@ -357,7 +357,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 - Menus (December 2026: the owner found "Team and settings" too big, with "so much text to read" and entries that are
   useless to them, and approved a clickable draft of these): one line for each entry with what it is set to on the
   right, no sentences; what something is for stands on its own page. "Team" is about one floor and shows the agents
-  at once. "Settings" is about the building: Spending, Automatic sessions, Rules, AI media, GPU time, YouTube (office only), Accounts, Appearance
+  at once. "Settings" is about the building: Spending, Automatic sessions, Rules, Accounts, Backup, Appearance
   (building, team and wall board as three tabs), Tools. The live screen has the same names and order, but
   its "Floors", with their teams, are the first line of Settings, and there is no Appearance. Commands the owner called useless
   (`init`, `providers`, `schema`, and the dry runs) are only typed. Do not bring them back into a menu.
@@ -366,6 +366,13 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   the server never sends a key to the browser. A variable of the shell wins and cannot be changed in the app. With a
   key of another workspace the team and its notes would seem to be gone, so such a key is refused. After another
   key or sign-in for Anthropic a new client is needed (`Office.client`, `useClient()`). The browser sign-in runs `ant auth login`.
+- The first steps, and one place for all accounts (December 2026, the owner: "accounts should all be in a place", "a lot of them spread around",
+  new users do not know what they have to connect; they chose the short guide out of five clickable drafts): connect Anthropic, choose a team,
+  connect what that team uses. `Guide.tsx` is a window over the office, shown by itself only while the building is new, and it uses the same forms as the
+  pages of the accounts. AI media, GPU time and YouTube are no lines of Settings any more. An account has one name and one page, and
+  what belongs to it (limits, use, who uses it) is there: Google AI Studio is what was "AI media", Google Colab what was "GPU time". "AI media" is still
+  the name of an agent's own choice of models. A new service goes into `CONNECTIONS`, not into Settings.
+  The office finds out once, when it opens, which accounts surely do not work any more (`broken` in `reads.ts`, free) and says so on the left.
 - The office (December 2026, asked for by the owner as a test: "a Sims kind of UI" beside
   the CLI): messages between agents are acted out as walks and
   speech bubbles with their headline. Only messages of the last 90 seconds are acted out
@@ -559,7 +566,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   "are already included and going to waste"). It must work for anybody with any plan, from the
   app, so nothing is about the owner's plan (Google AI Pro): the app reads the tier from Google and asks
   for the exact plan, because Google does not name it. One place in the office and one in the live
-  screen, "GPU time" for the whole building, in four steps that go on by themselves. Everybody makes
+  screen, "Google Colab" under "Accounts", for the whole building, in four steps that go on by themselves. Everybody makes
   a key of their own at Google; one of EverLoop's own would need Google's review. It is allowed although it is
   no `gpu_monthly_usd`, because Google stops when the units are used up. The owner's monthly limit is softer:
   `watchMachines()` checks it before a session and once a minute while something is open (every 15

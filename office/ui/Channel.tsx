@@ -4,7 +4,7 @@ import type { Action } from "../server/actions.ts";
 import type { ChannelInfo } from "../server/types.ts";
 import { readList, send } from "./api.ts";
 import { Loaded, Menu, useWatched } from "./bits.tsx";
-import { useOffice } from "./context.ts";
+import { useOffice, useRecheck } from "./context.ts";
 import { Choices, Confirm, SendButton } from "./forms.tsx";
 import { GetKey, Name, Outside, ReturnTo, Stages, Waiting } from "./google.tsx";
 import { SITE } from "./site.ts";
@@ -20,7 +20,11 @@ type Do = (action: Action) => Promise<boolean>;
 /** Whether the channel belongs to the owner's Google account itself, or to a brand account that they manage. */
 type Whose = "own" | "brand";
 
-const useChannel = () => useWatched(() => readList("channel"), "channel");
+function useChannel() {
+  const channel = useWatched(() => readList("channel"), "channel");
+  useRecheck(channel.value?.step);
+  return channel;
+}
 
 /** The four steps. `onReady`: the last one is done. */
 export function ConnectChannel({ onReady }: { onReady(): void }) {

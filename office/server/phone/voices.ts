@@ -111,6 +111,17 @@ export class Voices {
     if (Date.now() >= this.#restsUntil) this.#problem = null;
   }
 
+  /** Whether ElevenLabs has stopped accepting the key. False also when that cannot be found out now. */
+  async isRefused(): Promise<boolean> {
+    return this.#lookUp().then(
+      () => false,
+      (e: Error) => {
+        this.#problem = e.message;
+        return e instanceof VoiceError && e.trouble === "key";
+      },
+    );
+  }
+
   async info(floor: FloorInfo): Promise<VoicesInfo> {
     await this.#lookUp().catch((e: Error) => (this.#problem = e.message));
     const saved = this.#read();

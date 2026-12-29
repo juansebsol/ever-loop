@@ -1,6 +1,8 @@
-import { ACCOUNT_TEXT, ACCOUNTS, checkAccount, forgetKey, howConnected, isOwnKey, resultsRepository, signIn, useKey, type Account, type AccountCheck, type AccountOptions } from "../../accounts.ts";
+import { ACCOUNT_TEXT, ACCOUNTS, checkAccount, forgetKey, howConnected, isOwnKey, resultsRepository, signIn, stepsFor, useKey, type Account, type AccountCheck, type AccountOptions } from "../../accounts.ts";
 import { describeApiError } from "../../anthropic/client.ts";
+import { CONNECTIONS } from "../../connections.ts";
 import { isReady } from "../../colab/connection.ts";
+import type { Paths } from "../../paths.ts";
 import type { Entry } from "./app.ts";
 import { servicesOn } from "../../media/connection.ts";
 import { gpuMenu, type AskingGoogle } from "./gpu.ts";
@@ -16,12 +18,25 @@ export interface AskingAccounts extends AskingGoogle {
   renew(): void;
 }
 
+/** Those that can be connected here. Calls and YouTube are only in the office. */
+const HERE = [...ACCOUNTS, "ai-studio", "colab"] as const;
+
+const how = (paths: Paths, id: (typeof HERE)[number]): string | null => (id === "colab" ? (isReady(paths) ? "Connected" : null) : id === "ai-studio" ? (servicesOn(paths).length ? "Connected" : null) : howConnected(paths, id));
+
+/** In a word, for the menu it is in. */
+export const accountsState = (paths: Paths): string => `${HERE.filter((id) => how(paths, id)).length} of ${HERE.length}`;
+
 export function accountsMenu(s: AskingAccounts): void {
-  s.enter(PLACES.login.label, () => [
-    ...ACCOUNTS.map((of): Entry => ({ id: of, label: ACCOUNT_TEXT[of].title, hint: howConnected(s.paths, of) ?? "Connect", about: `${ACCOUNT_TEXT[of].for}.`, run: () => accountMenu(s, of) })),
-    { id: "google", label: "Google", hint: isReady(s.paths) ? "Connected" : "Connect", about: `${PLACES.gpu.label}.`, run: () => gpuMenu(s) },
-    { id: "ai-studio", label: "Google AI Studio", hint: servicesOn(s.paths).length ? "Connected" : "Connect", about: `${PLACES.media.label}.`, run: () => mediaMenu(s) },
-  ]);
+  s.enter(PLACES.login.label, () =>
+    HERE.map((id, i): Entry => ({
+      id,
+      label: CONNECTIONS[id].title,
+      hint: how(s.paths, id) ?? "Connect",
+      about: `${CONNECTIONS[id].for}.`,
+      gap: i > 0 && CONNECTIONS[id].group !== CONNECTIONS[HERE[i - 1]!].group,
+      run: () => (id === "colab" ? gpuMenu(s) : id === "ai-studio" ? mediaMenu(s) : accountMenu(s, id)),
+    })),
+  );
 }
 
 async function accountMenu(s: AskingAccounts, of: Account): Promise<void> {
@@ -49,7 +64,7 @@ async function accountMenu(s: AskingAccounts, of: Account): Promise<void> {
           } }]
         : []),
     ],
-    { detail: () => ({ title: text.title, facts: `${text.for}.`, sections: [["Now", check.says], ["For a key", text.steps.join(" ")]] }) },
+    { detail: () => ({ title: text.title, facts: `${text.for}.`, sections: [["Now", check.says], ["For a key", stepsFor(s.paths, of).join(" ")]] }) },
   );
 }
 
