@@ -18,7 +18,7 @@ import { changeLimits, closeFloorSafely, phoneMoney } from "../../src/building.t
 import { ABILITIES, EFFORT_LEVELS, mediaSchema, MODEL_IDS, skillId, speaksSchema } from "../../src/config/schema.ts";
 import { addIdea, dropIdea, ideaMade } from "../../src/desk/ideas.ts";
 import { approvedText, listScripts, markScripts, readScript } from "../../src/desk/scripts.ts";
-import { addAgent, addFloor, changeAgent, changeFloor, hireType, openFloor, readFloor, removeAgent, TEAMS, type TeamKind } from "../../src/floors.ts";
+import { addAgent, addFloor, bringBack, changeAgent, changeFloor, hireType, openFloor, readFloor, removeAgent, TEAMS, type TeamKind } from "../../src/floors.ts";
 import { AGENT_TYPES } from "../../src/people.ts";
 import { connectMedia, disconnectMedia, disconnectVoices, limitMedia, useMediaKey } from "../../src/media/connection.ts";
 import { chooseMediaPeople } from "../../src/media/people.ts";
@@ -71,6 +71,8 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("change-floor"), floor: name, name: text(40).optional(), houseRules: text(8000).optional(), sessionUsd: limit }),
   z.object({ action: z.literal("close-floor"), floor: name }),
   z.object({ action: z.literal("open-floor"), floor: name }),
+  /** Right after closing or removing it. */
+  z.object({ action: z.literal("undo-close"), floor: name }),
   z.object({ action: z.literal("hire"), floor: name, ...describes, ...thinks }),
   z.object({ action: z.literal("hire-type"), floor: name, type: z.enum(AGENT_TYPES.map((t) => t.id)), model: thinks.model.optional(), effort: thinks.effort.optional() }),
   z.object({ action: z.literal("change-agent"), floor: name, agent, ...describes, name: describes.name.optional(), model: thinks.model.optional(), effort: thinks.effort.optional(), media: mediaSchema.optional() }),
@@ -224,7 +226,16 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
 
     case "close-floor": {
       const f = readFloor(paths, a.floor);
-      return closeFloorSafely(paths, a.floor, o.sessions) === "removed" ? `${f.name} is removed.` : `${f.name} is closed. Everything it made is kept, and you can open it again.`;
+      const how = closeFloorSafely(paths, a.floor, o.sessions);
+      o.lastClosed = f;
+      return how === "removed" ? `${f.name} is removed.` : `${f.name} is closed. Everything it made is kept.`;
+    }
+
+    case "undo-close": {
+      if (o.lastClosed?.id !== a.floor) throw new Error("that floor can't be brought back any more");
+      const f = bringBack(paths, o.lastClosed);
+      o.lastClosed = null;
+      return `${f.name} is back.`;
     }
 
     case "open-floor":

@@ -94,8 +94,8 @@ export interface OfficeTools {
   /** There is something to go back to. */
   deep: boolean;
   close(): void;
-  /** Send an action and show what happened. Resolves to false when it failed. */
-  act(action: Action, after?: "close" | "stay" | "back"): Promise<boolean>;
+  /** Send an action and show what happened. `undo` takes it back, and is offered beside the message. Resolves to false when it failed. */
+  act(action: Action, after?: "close" | "stay" | "back", undo?: Action): Promise<boolean>;
   busy: boolean;
   /** Which of several sessions at work on this floor to look at. */
   show(session: string): void;

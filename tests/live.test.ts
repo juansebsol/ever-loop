@@ -707,8 +707,8 @@ test("floors: add one, hire somebody with a model and its price, and see who is 
   await terminal.choose("Yes, let it go");
   await terminal.sees(/Trend scout left/);
   terminal.press("escape");
-  await terminal.choose("Close this floor");
-  await terminal.choose("Yes, close it");
+  await terminal.choose("Remove this floor");
+  await terminal.choose("Yes, remove it");
   await terminal.sees(/Social media is removed/);
   assert.ok(terminal.isOpen);
   assert.ok(!f.ops().some((op) => /create|update|send/.test(op)), "nothing of this reaches the account");

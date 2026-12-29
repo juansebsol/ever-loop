@@ -359,6 +359,24 @@ test("a floor with work on it is closed, not removed, and never while somebody i
   assert.equal((await act({ action: "open-floor", floor: "websites" })).status, 200);
 });
 
+test("closing or removing a floor can be undone right after", async (t) => {
+  const { act, state, p } = await office(t);
+  const names = async () => (await state()).building!.floors.map((x) => `${x.name}${x.closed ? " (closed)" : ""}`);
+  await act({ action: "add-floor", name: "By mistake", kind: "software" });
+  await act({ action: "new-build", floor: "websites", name: "bakery", goal: "A small website for a bakery.", askFirst: false });
+  const before = await names();
+  for (const [floor, how] of [["by-mistake", /removed/], ["websites", /closed/]] as const) {
+    const file = readFileSync(join(p.floors, `${floor}.yaml`), "utf8");
+    assert.match((await act({ action: "close-floor", floor })).body.said, how);
+    assert.notDeepEqual(await names(), before);
+    assert.match((await act({ action: "undo-close", floor: "research" })).body.error, /can't be brought back/);
+    assert.match((await act({ action: "undo-close", floor })).body.said, /is back/);
+    assert.deepEqual(await names(), before, "at the same place in the building");
+    assert.equal(readFileSync(join(p.floors, `${floor}.yaml`), "utf8"), file);
+    assert.match((await act({ action: "undo-close", floor })).body.error, /can't be brought back/, "only once");
+  }
+});
+
 test("going over today's limit needs its own yes", async (t) => {
   const { act, session, state, f } = await office(t);
   session("running").usage.list_cost!.amount = "550";

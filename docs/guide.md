@@ -162,7 +162,10 @@ the building.
   ("Settings", then "Spending"), and you choose
   an amount each time you start something. When the daily limit is reached, nothing new
   starts until midnight, unless you allow it for that one session.
-- **Closing a floor** keeps what it made, and you can open it again.
+- **Getting rid of a floor:** point at its name, beside the building or in the list at the top
+  right, and three dots show up. There you can also rename it. A floor that had work is closed:
+  what it made is kept, and you can open it again. One that never had any is removed with its
+  team. "Undo" beside the message takes it back. On a phone, the same is on the page "Team".
 
 ```bash
 npm run everloop -- floors                                       # who is at work, what each floor spent

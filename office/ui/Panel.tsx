@@ -16,7 +16,7 @@ import { clock, day, Loaded, Menu, minutes, nameOf, Portrait, Prose, Sections, u
 import { useOffice, type OfficeTools, type Seed, type View } from "./context.ts";
 import { Answer, BuildView, Builds, jobOn, NewBuild, StartOn } from "./builds.tsx";
 import { Backup, Connect, KeyFile, Restore, StartFresh } from "./Backup.tsx";
-import { AddFloor, AgentSettings, FIRST_FLOOR, CloseFloor, FloorLimit, FloorTeam, HireAgent, HouseRules, Models, priceOf, ROLE_JOBS, thinks } from "./floors.tsx";
+import { AddFloor, AgentSettings, FIRST_FLOOR, CloseFloor, closeTitle, FloorLimit, FloorTeam, HireAgent, HouseRules, Models, priceOf, ROLE_JOBS, thinks } from "./floors.tsx";
 import { Calendar } from "./Calendar.tsx";
 import { Channel, CHANNEL_PARTS } from "./Channel.tsx";
 import { Computer } from "./Computer.tsx";
@@ -60,7 +60,6 @@ const TITLES: Partial<Record<View["at"], string>> = {
   hire: "Add an agent",
   "house-rules": "House rules",
   "floor-limit": "Most for one session",
-  "close-floor": "Close this floor",
   "add-floor": PLACES.floor.label,
   models: PLACES.models.label,
   settings: MENUS.settings,
@@ -104,6 +103,8 @@ export function titleOf(view: View, { state, floor }: OfficeTools): string {
       return jobOn(floor).start;
     case "add-floor":
       return state.building?.fresh ? FIRST_FLOOR : TITLES["add-floor"]!;
+    case "close-floor":
+      return floor ? closeTitle(floor) : "";
     case "agent":
       return calledOn(floor)(floor?.agents.find((a) => a.agent === view.agent)?.name ?? "");
     case "page":

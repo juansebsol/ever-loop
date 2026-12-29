@@ -172,7 +172,7 @@ export interface FloorInfo {
   speaks: boolean;
   /** The jobs of the scripts that the owner has not read yet, once for each script. */
   toRead: string[];
-  /** Whether anything was ever given to it. An empty floor is removed when it is closed. */
+  /** Whether it ever had work. A floor without any is removed when it is closed. */
   used: boolean;
 }
 

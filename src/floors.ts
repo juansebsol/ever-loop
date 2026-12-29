@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, type Dirent, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse, stringify } from "yaml";
 import { z } from "zod";
@@ -6,7 +6,7 @@ import { AGENT_COLORS, agentsSchema, houseRules, managerSchema, RESERVED_IDS, WO
 import { makesMedia, runsChannel } from "./desk/writer.ts";
 import { servicesOn } from "./media/connection.ts";
 import { USUAL } from "./media/offers.ts";
-import type { Paths } from "./paths.ts";
+import { projectStateDir, type Paths } from "./paths.ts";
 import { changeChannel, readSettings } from "./posts/channel.ts";
 import { AGENT_TYPES, agentType, STUDIO_MANAGER, typesFor, type AgentTypeId } from "./people.ts";
 import { requireSkill } from "./skills.ts";
@@ -215,7 +215,7 @@ export function addFloor(p: Paths, name: string, kind: TeamKind): Floor {
   for (const a of Object.values(team.agents)) getMedia(p, a);
   const home = Object.keys(HOMES).find((id) => HOMES[id]!.kind === kind && !existsSync(fileOf(p, id)));
   const id = home ?? idFor(name, [...all.map((f) => f.id), ...Object.keys(HOMES), ...COMMAND_WORDS], "floor");
-  if (kind === "research") bringTopic(p, "exploration");
+  if (kind === "research") bringTopic(p, WITH_RESEARCH);
   const f = write(p, { id, name: name.trim(), order: Math.max(0, ...all.map((x) => x.order)) + 1, budget: {}, ...team });
   if (runsChannel(f.manager)) handIn(p, id);
   return f;
@@ -236,10 +236,28 @@ function handIn(p: Paths, floor: string): void {
   }
 }
 
+/** Finding new topics is a topic itself, and every research floor starts with it. */
+const WITH_RESEARCH = "exploration";
+
 /** A topic that comes with EverLoop. One that is there already stays as it is. */
 function bringTopic(p: Paths, name: string): void {
   const [from, to] = [join(p.defaults, "topics", name), join(p.topics, name)];
   if (existsSync(from) && !existsSync(to)) cpSync(from, to, { recursive: true });
+}
+
+/** Whether a topic came with EverLoop, and neither the owner nor a team did anything with it. */
+export function asItCame(p: Paths, name: string): boolean {
+  const from = join(p.defaults, "topics", name);
+  return existsSync(from) && !existsSync(projectStateDir(p, name)) && sameFiles(from, join(p.topics, name));
+}
+
+function sameFiles(a: string, b: string): boolean {
+  const [x, y] = [a, b].map((dir) => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).sort((m, n) => m.name.localeCompare(n.name)) : [])) as [Dirent[], Dirent[]];
+  return x.length === y.length && x.every((f, i) => {
+    const [m, n] = [join(a, f.name), join(b, f.name)];
+    if (f.name !== y[i]!.name || f.isDirectory() !== y[i]!.isDirectory()) return false;
+    return f.isDirectory() ? sameFiles(m, n) : readFileSync(m).equals(readFileSync(n));
+  });
 }
 
 export interface FloorChanges {
@@ -268,10 +286,20 @@ export function closeFloor(p: Paths, id: string, used: boolean, now = new Date()
   if (listFloors(p).length === 1) throw new FloorError("this is the only floor, and a building needs one. Add another one first");
   if (!used) {
     rmSync(fileOf(p, id));
+    if (f.work === "research" && asItCame(p, WITH_RESEARCH)) rmSync(join(p.topics, WITH_RESEARCH), { recursive: true });
     return "removed";
   }
   write(p, { ...f, closed: now.toISOString().slice(0, 10) });
   return "closed";
+}
+
+/** Put a floor back as it was right before it was closed or removed. */
+export function bringBack(p: Paths, before: Floor): Floor {
+  const now = allFloors(p).find((f) => f.id === before.id);
+  if (now && !now.closed) throw new FloorError(`${now.name} is open already`);
+  nameTaken(p, before.name, before.id);
+  if (before.work === "research") bringTopic(p, WITH_RESEARCH);
+  return write(p, before);
 }
 
 /** It becomes the top floor. */

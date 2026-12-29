@@ -227,6 +227,8 @@ export class Office {
   readonly backups: Backups;
   readonly #o: OfficeOptions;
   sessions: SessionSpend[] = [];
+  /** The floor that was closed or removed last, as it was before, so that the owner can take it back. */
+  lastClosed: Floor | null = null;
   /** The active research topic. */
   topic: LoadedProject | null = null;
   /** What was read of sessions, the one asked for last at the end. */
@@ -642,7 +644,7 @@ export class Office {
     return this.#building;
   }
 
-  #floorInfo({ floor, projects, atWork, spend }: FloorStatus): FloorInfo {
+  #floorInfo({ floor, projects, used, atWork, spend }: FloorStatus): FloorInfo {
     const agents: AgentInfo[] = [
       { agent: MANAGER, role: MANAGER, color: null, ...floor.manager, name: "Manager", job: null, can: [], count: 1, skills: floor.manager.skills ?? [], media: null },
       ...Object.entries(floor.agents).map(([id, a]) => ({ ...kindOf(floor, id), name: a.name, job: a.job ?? null, can: a.can ?? [], count: a.count, model: a.model, effort: a.effort, skills: a.skills ?? [], media: floor.work !== "research" && runsPrograms(a) ? (a.media ?? {}) : null })),
@@ -667,7 +669,7 @@ export class Office {
       videos: hands || (!research && makesVideos(floor)),
       speaks: asksWhoSpeaks(this.paths, floor),
       toRead: writes ? toRead(this.paths, floor.id) : [],
-      used: projects.length > 0,
+      used,
     };
   }
 

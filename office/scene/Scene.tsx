@@ -55,6 +55,8 @@ export interface SceneProps {
   onAddFloor(): void;
   /** What is written beside a floor when the whole building is shown. */
   storey(floor: FloorInfo): ReactNode;
+  /** What else can be done with a floor, at the end of its name. */
+  more(floor: FloorInfo): ReactNode;
   onThing(thing: Thing): void;
   /** The computer of this person was clicked. */
   onComputer(name: string): void;
@@ -154,15 +156,16 @@ export function Scene(props: SceneProps) {
       <div className="labels">
         {outside &&
           storeys.map((f, i) => (
-            <div key={f.id} ref={label(`storey ${i}`)} className="storey">
-              <button type="button" data-on={storey === f.id} onClick={() => props.onFloor(f.id)} onPointerEnter={() => setStorey(f.id)} onPointerLeave={() => setStorey(null)}>
+            <div key={f.id} ref={label(`storey ${i}`)} className="storey" onPointerEnter={() => setStorey(f.id)} onPointerLeave={() => setStorey(null)}>
+              <button type="button" className="way" data-on={storey === f.id} onClick={() => props.onFloor(f.id)}>
                 {props.storey(f)}
               </button>
+              {props.more(f)}
             </div>
           ))}
         {outside && (
           <div ref={label(`storey ${storeys.length}`)} className="storey" data-free>
-            <button type="button" data-on={storey === ADD} onClick={props.onAddFloor} onPointerEnter={() => setStorey(ADD)} onPointerLeave={() => setStorey(null)}>
+            <button type="button" className="way" data-on={storey === ADD} onClick={props.onAddFloor} onPointerEnter={() => setStorey(ADD)} onPointerLeave={() => setStorey(null)}>
               <b>Add a floor</b>
             </button>
           </div>

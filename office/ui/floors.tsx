@@ -1,4 +1,4 @@
-import { BookMarked, Building2, CircleDollarSign, Clapperboard, DoorClosed, FlaskConical, History, KeyRound, PanelsTopLeft, Phone, Plus, SlidersHorizontal, Tags, UserRoundPlus, type LucideIcon } from "lucide-react";
+import { BookMarked, Building2, CircleDollarSign, Clapperboard, DoorClosed, FlaskConical, History, KeyRound, PanelsTopLeft, Phone, Plus, SlidersHorizontal, Tags, Trash2, UserRoundPlus, type LucideIcon } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { EFFORT_NOTES, MODEL_NOTES, MODEL_PRICES, modelTitle } from "../../src/anthropic/pricing.ts";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
@@ -11,6 +11,7 @@ import { readList } from "./api.ts";
 import { Item, Loaded, Menu, Portrait, usd, usdShort, useLoaded } from "./bits.tsx";
 import { useOffice } from "./context.ts";
 import { useLine } from "./line.ts";
+import { FloorMenu } from "./FloorMenu.tsx";
 import { SkillsField } from "./skills.tsx";
 import { Choices, Confirm, dollars, Field, LEAST, SendButton, TextField } from "./forms.tsx";
 
@@ -68,18 +69,21 @@ export function Elevator({ floors, at, onFloor }: { floors: FloorInfo[]; at: str
   const { state } = useOffice();
   return (
     <div className="elevator" role="navigation" aria-label="Floors">
-      <button type="button" onClick={() => onFloor(null)}>
+      <button type="button" className="way" onClick={() => onFloor(null)}>
         <Building2 size={16} strokeWidth={1.8} aria-hidden />
         The building
       </button>
       {floors
         .map((f, i) => (
-          <button type="button" key={f.id} aria-pressed={f.id === at} data-lit={f.atWork.length > 0} onClick={() => onFloor(f.id)}>
-            <i>{i + 1}</i>
-            <span>{f.name}</span>
-            {f.atWork.length > 0 && <small>Clocked in</small>}
-            {waitsOn(f, state) && !f.atWork.length && <small>Waits for you</small>}
-          </button>
+          <div key={f.id}>
+            <button type="button" className="way" aria-pressed={f.id === at} data-lit={f.atWork.length > 0} onClick={() => onFloor(f.id)}>
+              <i>{i + 1}</i>
+              <span>{f.name}</span>
+              {f.atWork.length > 0 && <small>Clocked in</small>}
+              {waitsOn(f, state) && !f.atWork.length && <small>Waits for you</small>}
+            </button>
+            <FloorMenu floor={f} />
+          </div>
         ))
         .toReversed()}
     </div>
@@ -413,7 +417,7 @@ export function FloorTeam({ floor }: { floor: FloorInfo }) {
           { label: "Voices for calls", hint: voices && (voices.engine ? SOUND[voices.engine] : "Off"), icon: Phone, onChoose: () => go({ at: "voices" }) },
         ]}
       />
-      <Menu entries={[floor.work !== "research" && { label: "Close this floor", icon: DoorClosed, onChoose: () => go({ at: "close-floor" }) }]} />
+      <Menu entries={[!state.building?.fresh && { label: closeTitle(floor), icon: floor.used ? DoorClosed : Trash2, onChoose: () => go({ at: "close-floor" }) }]} />
     </>
   );
 }
@@ -648,25 +652,51 @@ export function HouseRules({ floor }: { floor: FloorInfo }) {
   );
 }
 
-export function CloseFloor({ floor }: { floor: FloorInfo }) {
-  const { act, back, open, visit } = useOffice();
+/** One that never had work is gone afterwards. */
+export const closeTitle = (floor: FloorInfo) => `${floor.used ? "Close" : "Remove"} this floor`;
+
+/** `onDone`: also when the owner changed their mind. Without it, this is a page of the panel. */
+export function CloseFloor({ floor, onDone }: { floor: FloorInfo; onDone?(): void }) {
+  const { stage, floor: here, act, back, open, visit } = useOffice();
+  const instead = (label: string, then: () => void) => (
+    <button type="button" className="wide" onClick={() => (onDone?.(), then())}>
+      {label}
+    </button>
+  );
   if (floor.atWork.length) {
+    const there = floor.id === here?.id;
     return (
-      <>
-        <p>The team is at work. Wrap up or stop {floor.atWork.length > 1 ? "its sessions" : "its session"} first, then the floor can be closed.</p>
-        <button type="button" className="wide" onClick={() => open({ at: "session" })}>
-          {MENUS.session}
-        </button>
-      </>
+      <div className="confirm">
+        <p>The team is at work</p>
+        <small>
+          Wrap up or stop {floor.atWork.length > 1 ? "its sessions" : "its session"} first, then the floor can be closed.
+        </small>
+        {instead(there ? MENUS.session : `Go to ${floor.name}`, () => (there ? open({ at: "session" }) : visit(floor.id)))}
+      </div>
     );
   }
+  if (stage.storeys.length === 1) {
+    return (
+      <div className="confirm">
+        <p>This is your only floor</p>
+        <small>A building needs one. Add another floor first, then this one can go.</small>
+        {instead(PLACES.floor.label, () => open({ at: "add-floor" }))}
+      </div>
+    );
+  }
+  const people = floor.agents.reduce((n, a) => n + a.count, 0);
   return (
     <Confirm
-      question={floor.used ? `Close ${floor.name}? It starts nothing any more. Everything it made is kept, and you can open it again at any time.` : `Remove ${floor.name}? It never had any work, so nothing is lost.`}
+      question={`${floor.used ? "Close" : "Remove"} ${floor.name}?`}
+      about={floor.used ? "Its team stops working here. Everything it made is kept, and you can open it again." : `${people > 1 ? `Its ${people} people leave` : "Its manager leaves"} with it. Nobody has worked here yet, so nothing is lost.`}
       yes={floor.used ? "Yes, close it" : "Yes, remove it"}
+      no="No"
       danger={!floor.used}
-      onNo={back}
-      onYes={() => void act({ action: "close-floor", floor: floor.id }).then((ok) => ok && visit(null))}
+      onNo={onDone ?? back}
+      onYes={() => {
+        onDone?.();
+        void act({ action: "close-floor", floor: floor.id }, onDone ? "stay" : "close", { action: "undo-close", floor: floor.id }).then((ok) => ok && floor.id === here?.id && visit(null));
+      }}
     />
   );
 }

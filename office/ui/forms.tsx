@@ -49,13 +49,14 @@ export function Choices<T extends string>({ label, value, options, onChange }: {
 }
 
 /** A yes or no question. It starts on No, so that Enter alone changes nothing. */
-export function Confirm({ question, yes, no = "No, go back", danger, onYes, onNo }: { question: string; yes: string; no?: string; danger?: boolean; onYes(): void; onNo(): void }) {
+export function Confirm({ question, about, yes, no = "No, go back", danger, onYes, onNo }: { question: string; /** What it means. */ about?: string; yes: string; no?: string; danger?: boolean; onYes(): void; onNo(): void }) {
   const { busy } = useOffice();
   const first = useRef<HTMLButtonElement>(null);
   useEffect(() => first.current?.focus(), []);
   return (
     <div className="confirm" role="alertdialog" aria-label={question}>
       <p>{question}</p>
+      {about && <small>{about}</small>}
       <div className="buttons">
         <button type="button" ref={first} disabled={busy} onClick={onNo}>
           {no}

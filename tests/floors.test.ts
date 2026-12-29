@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MODEL_NOTES, MODEL_PRICES, EFFORT_NOTES, findModel } from "../src/anthropic/pricing.ts";
 import { planSchedule } from "../src/anthropic/deployments.ts";
@@ -12,10 +12,11 @@ import { buildingStatus, changeLimits, closeFloorSafely, moneyLeft, readLimits }
 import { createBuild } from "../src/builds.ts";
 import { listTopics, loadProject } from "../src/config/load.ts";
 import { EFFORT_LEVELS, MODEL_IDS } from "../src/config/schema.ts";
-import { addAgent, addFloor, allFloors, changeAgent, changeFloor, FIRST_FLOOR, FloorError, hireType, isNew, managerName, openFloor, readFloor, removeAgent, TEAMS, type TeamKind } from "../src/floors.ts";
+import { addAgent, addFloor, allFloors, bringBack, changeAgent, changeFloor, FIRST_FLOOR, FloorError, hireType, isNew, managerName, openFloor, readFloor, removeAgent, TEAMS, type TeamKind } from "../src/floors.ts";
 import { paths, type Paths } from "../src/paths.ts";
 import { AGENT_TYPES, typesFor } from "../src/people.ts";
 import { settle } from "../src/setup.ts";
+import { readState, writeState } from "../src/state.ts";
 import { createTopic } from "../src/topics.ts";
 import { fakeClient, fakeSession } from "./fake-client.ts";
 import { copyWorkspace, newWorkspace } from "./helpers.ts";
@@ -196,6 +197,42 @@ test("closing a floor keeps its work, and is refused while anybody is there", as
   closeFloorSafely(p, "research", []);
   closeFloorSafely(p, floor.id, idle);
   assert.throws(() => closeFloorSafely(p, "websites", []), /only floor/);
+});
+
+test("a research floor where nobody did anything can be removed, with the topic it came with, and brought back", () => {
+  const p = workspace();
+  rmSync(p.topics, { recursive: true });
+  rmSync(join(p.floors, "research.yaml"));
+  const used = () => buildingStatus(p, []).floors.find((f) => f.floor.id === "research")?.used;
+  const explore = join(p.topics, "exploration");
+  const floor = addFloor(p, "Lab", "research");
+  assert.equal(floor.id, "research");
+  assert.equal(used(), false, "finding topics comes with every research floor");
+  assert.equal(closeFloorSafely(p, "research", []), "removed");
+  assert.equal(existsSync(explore), false);
+
+  assert.deepEqual(bringBack(p, floor), floor);
+  assert.ok(existsSync(join(explore, "everloop.yaml")));
+  assert.throws(() => bringBack(p, floor), /open already/);
+
+  // Whatever the owner or a team did there stays.
+  writeFileSync(join(explore, "direction.md"), "Look at audio.");
+  assert.equal(used(), true);
+  assert.equal(closeFloorSafely(p, "research", []), "closed");
+  assert.equal(readFileSync(join(explore, "direction.md"), "utf8"), "Look at audio.");
+  assert.deepEqual(bringBack(p, floor), floor, "a closed one is open again, where it was");
+  rmSync(join(explore, "direction.md"));
+  assert.equal(used(), false);
+  writeState(p, "exploration", { ...readState(p, "exploration"), memory_store_id: "memstore_1" });
+  assert.equal(used(), true, "its team was set up at Anthropic");
+});
+
+test("a floor is not brought back beside another one with its name", () => {
+  const p = workspace();
+  const floor = addFloor(p, "Shop", "custom");
+  closeFloorSafely(p, floor.id, []);
+  changeFloor(p, "websites", { name: "Shop" });
+  assert.throws(() => bringBack(p, floor), /already a floor called Shop/);
 });
 
 test("a closed floor starts nothing on its own", async () => {

@@ -597,7 +597,7 @@ button.tag {
   overflow-y: auto;
 }
 
-.elevator button {
+.elevator .way {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -609,28 +609,28 @@ button.tag {
   line-height: 1.3;
 }
 
-.elevator button:hover {
+.elevator .way:hover {
   background: var(--fill);
   color: var(--ink);
 }
 
-.elevator button[aria-pressed="true"] {
+.elevator .way[aria-pressed="true"] {
   background: var(--fill-more);
   color: var(--ink);
 }
 
-.elevator svg {
+.elevator .way svg {
   flex: none;
   width: 24px;
 }
 
-.elevator span {
+.elevator .way span {
   min-width: 0;
   overflow-wrap: anywhere;
   text-align: left;
 }
 
-.elevator small {
+.elevator .way small {
   margin-left: auto;
   padding-left: 6px;
   color: var(--lamp);
@@ -656,11 +656,144 @@ button.tag {
 }
 
 .elevator [data-lit="true"] i,
-:is(.storey button, .floors li):has([data-on="true"]) > i,
+:is(.storey .way, .floors li):has([data-on="true"]) > i,
 .floors button:has(.sign[data-on="true"]) > i {
   background: var(--lamp);
   box-shadow: 0 0 12px color-mix(in srgb, var(--lamp) 60%, transparent);
   color: var(--solid);
+}
+
+/* What else can be done with a floor. The dots only show while it is pointed at.
+   Without a mouse there are none: the same is on the page "Team". */
+.dots {
+  display: none;
+}
+
+@media (any-hover: hover) {
+  .elevator > div {
+    position: relative;
+  }
+
+  .elevator > div > .way {
+    width: 100%;
+    padding-right: 42px;
+  }
+
+  .dots {
+    position: absolute;
+    top: 50%;
+    right: 6px;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 9px;
+    color: var(--soft);
+    opacity: 0;
+    pointer-events: auto;
+    transform: translateY(-50%);
+  }
+
+  .storey .dots {
+    right: 9px;
+  }
+
+  :is(.elevator > div, .storey):hover > .dots,
+  .dots:is(:focus-visible, [aria-expanded="true"]) {
+    opacity: 1;
+  }
+
+  .dots:is(:hover, [aria-expanded="true"]) {
+    background: var(--fill-more);
+    color: var(--ink);
+  }
+
+  /* The name beside the building makes room for them. */
+  .storey:has(.dots):is(:hover, :has(.dots:is(:focus-visible, [aria-expanded="true"]))) > .way {
+    padding-right: 48px;
+  }
+}
+
+.floor-card {
+  inset: auto;
+  pointer-events: auto;
+  width: max-content;
+  max-width: 318px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 17px;
+  background: var(--solid);
+  box-shadow: inset 0 0 0 0.5px var(--line), inset 0 1px 0 var(--rim), var(--shadow);
+  backdrop-filter: blur(28px) saturate(1.7);
+  color: var(--ink);
+}
+
+.floor-card ul {
+  min-width: 214px;
+  padding: 6px;
+}
+
+.floor-card li button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 12px 10px;
+  border-radius: 11px;
+  font-size: 14.5px;
+  font-weight: 520;
+}
+
+.floor-card li button:hover {
+  background: var(--fill-more);
+}
+
+.floor-card li button:focus-visible {
+  outline-offset: -2px;
+}
+
+.floor-card li svg {
+  color: var(--soft);
+}
+
+.floor-card li:last-child {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.floor-card [data-bad="true"],
+.floor-card [data-bad="true"] svg {
+  color: var(--bad);
+}
+
+.floor-card form {
+  display: flex;
+  gap: 8px;
+  padding: 10px;
+}
+
+.floor-card form input {
+  margin: 0;
+  width: 200px;
+}
+
+.floor-card form button {
+  padding: 7px 15px 8px;
+  border-radius: 11px;
+  font-weight: 560;
+}
+
+.floor-card .confirm {
+  gap: 20px;
+  width: 318px;
+  padding: 17px 18px 18px;
+}
+
+.floor-card .confirm > p {
+  font-size: 17px;
+  font-weight: 600;
 }
 
 /* ---- The whole building ---- */
@@ -673,7 +806,7 @@ button.tag {
   will-change: transform;
 }
 
-.storey button {
+.storey .way {
   display: flex;
   align-items: center;
   gap: 11px;
@@ -687,7 +820,7 @@ button.tag {
   pointer-events: auto;
 }
 
-.storey button::before {
+.storey .way::before {
   content: "";
   position: absolute;
   top: 50%;
@@ -697,18 +830,18 @@ button.tag {
   background: var(--soft);
 }
 
-.storey button[data-on="true"] {
+.storey .way[data-on="true"] {
   box-shadow: 0 0 0 2px var(--ink), 0 2px 14px rgb(0 0 0 / 0.16);
 }
 
-.storey b {
+.storey .way b {
   display: block;
   margin-bottom: 3px;
   font-size: 14.5px;
 }
 
 .floors em,
-.storey em {
+.storey .way em {
   display: block;
   margin-top: 4px;
   color: var(--lamp);
@@ -717,7 +850,7 @@ button.tag {
   font-weight: 560;
 }
 
-.storey[data-free] button {
+.storey[data-free] .way {
   padding: 8px 15px 9px;
   background: color-mix(in srgb, var(--solid) 55%, transparent);
   box-shadow: none;
@@ -725,12 +858,12 @@ button.tag {
   outline-offset: -1.5px;
 }
 
-.storey[data-free] button[data-on="true"] {
+.storey[data-free] .way[data-on="true"] {
   background: var(--solid);
   outline: 2px solid var(--ink);
 }
 
-.storey[data-free] b {
+.storey[data-free] .way b {
   margin: 0;
 }
 
@@ -3559,6 +3692,14 @@ img[data-known="false"] {
   font-size: 15px;
 }
 
+.confirm > small {
+  margin-top: -16px;
+  color: var(--soft);
+  font-size: 14.5px;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
 /* A call takes the whole screen, in the color of the one who is called. */
 .phone[data-dark="true"] {
   --ink: #fff;
@@ -5003,7 +5144,7 @@ em[data-kind="done"] {
 /* ---- Buttons and forms ---- */
 
 .starts > button,
-.body :is(.buttons, .form, .wrong, .rules li, .confirm) > button,
+:is(.body, .floor-card) :is(.buttons, .form, .wrong, .rules li, .confirm) > button,
 .body > button {
   min-height: 40px;
   padding: 8px 17px 9px;
@@ -5015,7 +5156,7 @@ em[data-kind="done"] {
 }
 
 .starts > button:hover,
-.body :is(.buttons, .form, .wrong, .rules li, .confirm) > button:hover,
+:is(.body, .floor-card) :is(.buttons, .form, .wrong, .rules li, .confirm) > button:hover,
 .body > button:hover {
   background: color-mix(in srgb, var(--ink) 17%, transparent);
 }
@@ -5800,7 +5941,7 @@ div.models .price-head {
     overflow: auto hidden;
   }
 
-  .elevator button {
+  .elevator .way {
     flex: none;
     white-space: nowrap;
   }
@@ -5829,23 +5970,23 @@ div.models .price-head {
     display: none;
   }
 
-  .storey button {
+  .storey .way {
     gap: 7px;
     margin-left: 10px;
     padding: 5px 10px 6px 6px;
     border-radius: 13px;
   }
 
-  .storey button::before {
+  .storey .way::before {
     width: 9px;
   }
 
-  .storey b {
+  .storey .way b {
     margin: 0;
     font-size: 13px;
   }
 
-  .storey .sign {
+  .storey .way .sign {
     padding: 0;
     background: none;
     font-size: 12px;

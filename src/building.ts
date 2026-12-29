@@ -4,7 +4,7 @@ import { scheduleReservation } from "./anthropic/sessions.ts";
 import { floorSpend, isActive, otherSpend, runningReserve, sessionsOn, summarizeSpend, type FloorSpend, type SessionSpend } from "./budget/ledger.ts";
 import { phoneExtra, phoneTotals, readPhoneSpend } from "./budget/phone.ts";
 import { projectsOn, type LoadedProject } from "./config/load.ts";
-import { allFloors, closeFloor, FloorError, readFloor, type Floor } from "./floors.ts";
+import { allFloors, asItCame, closeFloor, FloorError, readFloor, type Floor } from "./floors.ts";
 import type { Paths } from "./paths.ts";
 import { readAllStates } from "./state.ts";
 
@@ -53,6 +53,8 @@ export interface FloorStatus {
   floor: Floor;
   /** Its topics and builds. */
   projects: string[];
+  /** Whether it ever had work. Only a floor without any can be removed. */
+  used: boolean;
   /** Clocked in: the sessions that can spend money right now. */
   atWork: SessionSpend[];
   spend: FloorSpend;
@@ -81,6 +83,7 @@ export function buildingStatus(p: Paths, sessions: SessionSpend[], now = new Dat
     floors: allFloors(p).map((floor) => ({
       floor,
       projects: projectsOn(p, floor.id),
+      used: wasUsed(p, floor.id, sessions),
       atWork: sessionsOn(p, sessions, floor.id).filter(isActive),
       spend: floorSpend(p, sessions, floor.id, limits.timeZone, now),
     })),
@@ -135,6 +138,9 @@ export function phoneMoney(p: Paths, sessions: SessionSpend[], now = new Date())
   return { leftUsd, ...phoneTotals(readPhoneSpend(p), b.limits.timeZone, now), mayAddUsd: Math.max(0, b.leftMonthUsd - leftUsd) };
 }
 
+/** Whether a floor ever had work. What it came with does not count until somebody does something with it. */
+const wasUsed = (p: Paths, id: string, sessions: SessionSpend[]): boolean => projectsOn(p, id).some((name) => !asItCame(p, name)) || sessionsOn(p, sessions, id).length > 0;
+
 /** Close a floor, unless something on it can still spend money. */
 export function closeFloorSafely(p: Paths, id: string, sessions: SessionSpend[]): "closed" | "removed" {
   const floor = readFloor(p, id);
@@ -142,5 +148,5 @@ export function closeFloorSafely(p: Paths, id: string, sessions: SessionSpend[])
   if (sessionsOn(p, sessions, id).some(isActive)) throw new FloorError(`the team on ${floor.name} is at work. Wrap it up or stop it first`);
   const scheduled = readAllStates(p).find((s) => projects.includes(s.topic) && s.state.deployment_id && s.state.schedule && !s.state.paused);
   if (scheduled) throw new FloorError(`${scheduled.topic} starts sessions on its own. Pause that first (run: everloop pause ${scheduled.topic})`);
-  return closeFloor(p, id, projects.length > 0);
+  return closeFloor(p, id, wasUsed(p, id, sessions));
 }

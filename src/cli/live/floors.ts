@@ -113,8 +113,8 @@ function floorMenu(s: Asking, id: string): void {
           const name = await s.ask("What should it be called?", { value: floor.name });
           if (name) s.done(`It is called ${changeFloor(s.paths, id, { name }).name} now.`);
         } },
-        { id: "close floor", label: "Close this floor", about: f.projects.length ? "Starts nothing any more. Its work and notes are kept, and you can open it again." : "It never had any work, so it is removed.", run: async () => {
-          if (!(await s.confirm(`Close ${floor.name}?`, "Yes, close it"))) return;
+        { id: "close floor", label: f.used ? "Close this floor" : "Remove this floor", about: f.used ? "Starts nothing any more. Its work and notes are kept, and you can open it again." : "It never had any work, so it is removed.", run: async () => {
+          if (!(await s.confirm(`${f.used ? "Close" : "Remove"} ${floor.name}?`, f.used ? "Yes, close it" : "Yes, remove it"))) return;
           const how = closeFloorSafely(s.paths, id, s.sessions());
           s.back();
           s.done(how === "removed" ? `${floor.name} is removed.` : `${floor.name} is closed. You can open it again at any time.`);

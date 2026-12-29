@@ -17,6 +17,7 @@ import { jobOn } from "./builds.tsx";
 import { OfficeProvider, useOffice, type OfficeTools, type View } from "./context.ts";
 import { BuildingSide, Elevator, FIRST_FLOOR, reached, Sign, Storey, waitsOn } from "./floors.tsx";
 import { putAway } from "./film.ts";
+import { FloorMenu } from "./FloorMenu.tsx";
 import { saidBefore } from "./looks.ts";
 import { AllApps, AppMenu, plansOf, useLauncher } from "./Launcher.tsx";
 import { Opening } from "./Opening.tsx";
@@ -92,7 +93,7 @@ export function Office() {
   const [, changed] = useState(0);
   const redraw = useCallback(() => changed((n) => n + 1), []);
   const [views, setViews] = useState<View[]>([]);
-  const [notice, setNotice] = useState<{ text: string; wrong: boolean } | null>(null);
+  const [notice, setNotice] = useState<{ text: string; wrong: boolean; undo?: Action } | null>(null);
   const [offline, setOffline] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [moved, setMoved] = useState(false);
@@ -154,7 +155,7 @@ export function Office() {
   }, []);
   useEffect(() => {
     if (!notice || notice.wrong) return;
-    const t = setTimeout(() => setNotice(null), 9_000);
+    const t = setTimeout(() => setNotice(null), notice.undo ? 14_000 : 9_000);
     return () => clearTimeout(t);
   }, [notice]);
 
@@ -183,7 +184,7 @@ export function Office() {
   const swap = useCallback((view: View) => setViews((v) => [...v.slice(0, -1), view]), []);
   const close = useCallback(() => setViews([]), []);
 
-  const act = async (action: Action, after: "close" | "stay" | "back" = "close"): Promise<boolean> => {
+  const act = async (action: Action, after: "close" | "stay" | "back" = "close", undo?: Action): Promise<boolean> => {
     if (busy) return false;
     setBusy(true);
     setNotice(null);
@@ -193,7 +194,7 @@ export function Office() {
       if (action.action === "start" || action.action === "answer") pick.current = null;
       if (action.action === "continue") pick.current = action.session;
       await ask.current();
-      setNotice({ text: said, wrong: false });
+      setNotice({ text: said, wrong: false, undo });
       if (after === "close") setViews([]);
       if (after === "back") back();
       return true;
@@ -231,7 +232,8 @@ export function Office() {
     if (views.length && apps.shown) apps.show(false);
   }, [views]);
   useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === "Escape" && !apps.escape() && back();
+    // A card that lies on top of everything closes by itself, and only that.
+    const key = (e: KeyboardEvent) => e.key === "Escape" && !document.querySelector(":popover-open") && !apps.escape() && back();
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
   });
@@ -357,6 +359,7 @@ export function Office() {
               onFloor={visit}
               onAddFloor={() => open({ at: "add-floor" })}
               storey={(f) => <Storey floor={f} level={floors.indexOf(f) + 1} waits={waitsOn(f, state)} />}
+              more={(f) => <FloorMenu floor={f} />}
               onThing={onThing}
               onComputer={(name) => open({ at: "screen", name })}
               onMessage={(id) => open({ at: "message", id })}
@@ -436,6 +439,11 @@ export function Office() {
           {(notice || offline || state.problem) && (
             <div className="notice" data-wrong={notice?.wrong ?? true} role="status">
               <p>{notice?.text ?? offline ?? state.problem}</p>
+              {notice?.undo && (
+                <button type="button" className="link" disabled={busy} onClick={() => void act(notice.undo!, "stay")}>
+                  Undo
+                </button>
+              )}
               {notice && (
                 <button type="button" className="plain" aria-label="Close this message" onClick={() => setNotice(null)}>
                   <X size={18} aria-hidden />

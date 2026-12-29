@@ -269,7 +269,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   agents, in one building). A floor groups topics and builds, and has the team: ready-made
   roles (`like`) or agents the owner described (`job`, `can`: web, files, programs), each
   with its own model and thinking level, prices beside the choice. Anthropic knows nothing
-  about floors. Closing one keeps everything (one never used is removed). Research and
+  about floors. Closing one keeps everything (one never used is removed, also Research with its untouched topic `exploration`, see `asItCame()`). Research and
   exploration share the one `research` floor; every other floor gets work through the
   build machinery (`floor:` in the build's settings).
 - A new building (December 2026, the owner: "you start the app with just a manager and you can either choose one of the presets
@@ -428,6 +428,10 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   sidebar, one bar at the bottom to write to the team, one panel on the right. The menu of the
   floors is at the top right (the owner's choice) and hidden while the panel is open:
   when it moved aside, the owner found that it looks weird.
+- Three dots on each floor (December 2026: the owner had added a floor by mistake and found no way to get rid of it; chosen out of five
+  drafts): Open, Rename, Team, House rules, Remove or Close (`ui/FloorMenu.tsx`), beside the building and in the menu of the floors. They only show while the
+  floor is pointed at (the owner's wish), so without a mouse there are none, and the same is at the end of "Team". It asks
+  first, and "Undo" beside the message puts the floor back at its place (`undo-close`, only the last one, only while the server runs).
 - Lists whose entries need reading show the one under the cursor in full above the
   list (`detail` of a menu level, `renderDetail`), so that nothing has to be opened
   first. The owner asked for this for the ideas.
@@ -630,8 +634,8 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 228 TypeScript and 45
-Python tests, `npm --prefix office run check` 116 more.
+repository) and the live screen. `npm run check` runs 230 TypeScript and 45
+Python tests, `npm --prefix office run check` 117 more.
 
 The website (December 2026, branch `remote-build`) was compared with the version for a computer, both with the same pretend services: 118 answers of the
 server, every request that was sent, 28 pages and their pictures, in Chrome; the main steps also in Safari's engine. What differed were
