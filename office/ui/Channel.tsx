@@ -1,4 +1,4 @@
-import { Baby, Building2, Clock, Hand, ListOrdered, Unplug } from "lucide-react";
+import { Baby, Building2, Clock, Hand, KeyRound, ListOrdered, MousePointerClick, Unplug, type LucideIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import type { Action } from "../server/actions.ts";
 import type { ChannelInfo } from "../server/types.ts";
@@ -10,7 +10,11 @@ import { GetKey, Name, Outside, ReturnTo, Stages, Waiting } from "./google.tsx";
 import { SITE } from "./site.ts";
 import { ChannelName, Chips, timeText } from "./Posts.tsx";
 
-/** The owner's YouTube channel: connecting it in four steps, and then what may go out on it. */
+/**
+ * The owner's YouTube channel: connecting it, and then what may go out on it.
+ * On a website with a key for everybody that takes one click. Everywhere, it
+ * also works manually, in four steps and with a key of the owner's own.
+ */
 
 const YOUTUBE_API = "YouTube Data API v3";
 const SIGN_IN = "/api/google?for=youtube";
@@ -26,11 +30,13 @@ function useChannel() {
   return channel;
 }
 
-/** The four steps. `onReady`: the last one is done. */
+/** `onReady`: the last step is done. */
 export function ConnectChannel({ onReady }: { onReady(): void }) {
   const { value: info, loaded, refresh } = useChannel();
   const [problem, setProblem] = useState<string | null>(null);
   const [whose, setWhose] = useState<Whose>("own");
+  /** The owner would rather make a key than use the one of this website. */
+  const [wanted, setWanted] = useState(false);
   useEffect(() => {
     if (info?.connected) onReady();
   }, [info?.connected]);
@@ -48,47 +54,117 @@ export function ConnectChannel({ onReady }: { onReady(): void }) {
   };
   if (!info) return <Loaded from={loaded}>{() => null}</Loaded>;
   if (info.connected) return <p className="loading">Loading</p>;
-  const wrong = problem ?? info.problem ?? loaded.error;
+  // Whoever has signed in with one click meanwhile goes on with that.
+  const manual = info.way === "manual" || (wanted && info.step === "sign-in");
+  const wrong = problem ?? (wanted && info.way === "one-click" ? null : info.problem) ?? loaded.error;
+  const step = manual && !info.project ? "key" : info.step === "ready" ? "limit" : info.step;
+  const change = (to: boolean) => {
+    setProblem(null);
+    setWanted(to);
+  };
   const another = (
     <button type="button" className="link" onClick={() => void ask({ action: "channel-disconnect" })}>
       Use another one
     </button>
   );
+  const limit = { step: "limit", title: "Say how much may go out", body: <FirstLimit info={info} ask={ask} /> } as const;
   return (
     <div className="google">
-      <OnAir step={info.step} />
+      <OnAir done={!manual && step === "sign-in" ? 0 : DONE[step]} />
       {wrong && (
         <p className="note" role="alert">
           {wrong}
         </p>
       )}
-      <p>Connect your YouTube channel, and the team hands in its videos here. You watch each one and decide. Nothing goes out before your yes.</p>
-      <Stages
-        now={info.step === "ready" ? "limit" : info.step}
-        steps={[
-          { step: "key", title: "Get a key from Google", done: <>The key of {info.project}. {another}</>, body: <Key whose={whose} onWhose={setWhose} ask={ask} /> },
-          { step: "sign-in", title: "Sign in at Google", done: "Signed in", body: <SignIn info={info} onBlocked={() => (setWhose("brand"), void ask({ action: "channel-disconnect" }))} /> },
-          { step: "youtube", title: "Turn on YouTube", done: "It is on", body: <TurnOn info={info} /> },
-          { step: "limit", title: "Say how much may go out", body: <FirstLimit info={info} ask={ask} /> },
-        ]}
-      />
+      <p>Connect your YouTube channel, and the team hands in its videos here. You watch each one, and nothing goes out before your yes.</p>
+      {manual ? (
+        <>
+          {info.oneClick && (
+            <OtherWay icon={MousePointerClick} onChoose={() => (change(false), info.project && void ask({ action: "channel-disconnect" }))}>
+              Connect with one click instead
+            </OtherWay>
+          )}
+          <Stages
+            key="manual"
+            now={step}
+            steps={[
+              { step: "key", title: "Get a key from Google", done: <>The key of {info.project}. {another}</>, body: <Key whose={whose} onWhose={setWhose} ask={ask} /> },
+              { step: "sign-in", title: "Sign in at Google", done: "Signed in", body: <SignIn info={info} onBlocked={() => (setWhose("brand"), setWanted(true), void ask({ action: "channel-disconnect" }))} /> },
+              { step: "youtube", title: "Turn on YouTube", done: "It is on", body: <TurnOn info={info} /> },
+              limit,
+            ]}
+          />
+        </>
+      ) : (
+        <Stages
+          key="one-click"
+          now={step}
+          steps={[
+            { step: "sign-in", title: "Choose your channel", done: "Signed in at Google", body: <OneClick info={info} onManual={() => change(true)} /> },
+            ...(step === "youtube" ? [{ step, title: "Create a channel", body: <TurnOn info={info} /> }] : []),
+            limit,
+          ]}
+        />
+      )}
       <Policies />
     </div>
+  );
+}
+
+/** Small on purpose: most people never need it. */
+const OtherWay = ({ icon: Icon, onChoose, children }: { icon: LucideIcon; onChoose(): void; children: ReactNode }) => (
+  <button type="button" className="other-way" onClick={onChoose}>
+    <Icon size={15} strokeWidth={1.9} aria-hidden />
+    {children}
+  </button>
+);
+
+/** Without `onManual`, the channel was connected before, and only the sign-in is missing. */
+function OneClick({ info, onManual }: { info: ChannelInfo; onManual?(): void }) {
+  return (
+    <>
+      <p>
+        Google opens in a new tab. Choose <b>the channel</b> there, your own or a brand channel, and allow EverLoop to manage it.
+      </p>
+      <Outside href={SIGN_IN} main={!info.signingIn}>
+        {info.signingIn ? "Open Google's page again" : onManual ? "Connect YouTube" : "Sign in at Google"}
+      </Outside>
+      {info.signingIn && (
+        <>
+          <Waiting>Waiting for you on Google's page. This goes on by itself.</Waiting>
+          <dl className="snags">
+            <dt>It says that the app is not verified?</dt>
+            <dd>Then Google is still checking EverLoop. Choose "Advanced" there, and go on to EverLoop.</dd>
+            {onManual && (
+              <>
+                <dt>Google does not let you go on?</dt>
+                <dd>Then connect manually instead, with a key of your own.</dd>
+              </>
+            )}
+          </dl>
+        </>
+      )}
+      <p className="facts">The sign-in stays in this browser. The agents never get it, and your password stays with Google.</p>
+      {onManual && (
+        <OtherWay icon={KeyRound} onChoose={onManual}>
+          Connect manually, with your own key
+        </OtherWay>
+      )}
+    </>
   );
 }
 
 /** YouTube wants these links wherever its services are used. */
 const Policies = () => (
   <p className="facts policies">
-    By connecting a channel, you agree to <At href="https://www.youtube.com/t/terms">YouTube's terms</At>. What happens with your data is in the privacy policies of <At href={PRIVACY}>EverLoop</At> and <At href="https://policies.google.com/privacy">Google</At>.
+    By connecting a channel, you agree to <At href="https://www.youtube.com/t/terms">YouTube's terms</At>. What happens with your data is in the privacy policies of <At href={SITE ? "/privacy" : PRIVACY}>EverLoop</At> and <At href="https://policies.google.com/privacy">Google</At>.
   </p>
 );
 
 const DONE: Record<ChannelInfo["step"], number> = { key: 0, "sign-in": 1, youtube: 2, limit: 3, ready: 4 };
 
 /** The screen on the wall. With every step it plays a bit further, and before the last one it is lit. */
-function OnAir({ step }: { step: ChannelInfo["step"] }) {
-  const done = DONE[step];
+function OnAir({ done }: { done: number }) {
   return (
     <svg className="on-air" viewBox="0 0 382 150" role="img" aria-label="A screen on the wall" data-lit={done > 2}>
       <rect className="case" x="66" y="8" width="250" height="118" rx="7" />
@@ -335,9 +411,9 @@ export function Channel({ part }: { part?: ChannelPart }) {
       {info.step !== "ready" && (
         <div className="google">
           <h3>Google has ended the sign-in</h3>
-          <p>That happens after half a year without use, after 7 days if your app at Google is not published, or when you remove EverLoop from your Google account. What is planned on YouTube still goes out.</p>
+          <p>That happens after half a year without use, {info.way === "manual" && "after 7 days if your app at Google is not published, "}or when you remove EverLoop from your Google account. What is planned on YouTube still goes out.</p>
           {info.problem && <p className="note">{info.problem}</p>}
-          <SignIn info={info} />
+          {info.way === "manual" ? <SignIn info={info} /> : <OneClick info={info} />}
         </div>
       )}
       <Menu

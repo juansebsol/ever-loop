@@ -25,7 +25,7 @@ import { chooseMediaPeople } from "../../src/media/people.ts";
 import { speaksText } from "../../src/media/voices.ts";
 import { addRule, ensureRules, listRules, removeRule } from "../../src/rules.ts";
 import { ROLES } from "../../src/anthropic/resources.ts";
-import { changeChannel, connect, saveKey as saveChannelKey } from "../../src/posts/channel.ts";
+import { changeChannel, connect } from "../../src/posts/channel.ts";
 import { askedForChanges, changePost, dropPost, readPost, takeBack } from "../../src/posts/posts.ts";
 import { readState } from "../../src/state.ts";
 import { activeTopic, addDirection, EXPLORATION_TOPIC, extendDirection, IDEAS_PATH, markIdea, parseIdeas } from "../../src/topics.ts";
@@ -418,7 +418,7 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       return "Disconnected. Google and Anthropic have forgotten the sign-in.";
 
     case "channel-key":
-      saveChannelKey(paths, a.file);
+      o.posts.takeKey(a.file);
       return "The key is saved on this computer.";
 
     case "channel-connect":

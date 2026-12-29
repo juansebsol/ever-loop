@@ -1,13 +1,15 @@
 # Privacy
 
-Last changed: December 28, 2026
+Last changed: December 29, 2026
 
 EverLoop is a program that you run on your own computer, with your own accounts and keys. The people
 who make EverLoop have no server that it talks to. They get no data from you, and there are no
-statistics, no ads and no cookies.
+statistics, no ads and no cookies. As a website it works a little differently, which is explained
+[below](#if-you-use-everloop-as-a-website).
 
 This also holds if you see an app called `ever-loop-app` or `personal-mode-app` when you sign in at
-Google: that is your own copy of EverLoop, with a key that you made yourself.
+Google: that is your own copy of EverLoop, with a key that you made yourself. If the app is called `EverLoop`, you
+are connecting your YouTube channel with one click [on the website](#one-click-for-youtube).
 
 ## What stays on your computer
 
@@ -23,11 +25,23 @@ EverLoop can also run as a website. Then the program runs in your browser, and "
 means the storage of your browser for that website: keys, settings, chats and videos are there, and not with the people
 who made it. Clear that storage, and they are gone.
 
-One thing is different. Anthropic does not let websites start sessions directly, so requests about your team,
-its sessions, notes, files and sign-ins go through the website's own address, together with your Anthropic key. That relay passes them
-on and stores nothing. The company that hosts the website, Vercel, sees them pass, and keeps its usual records of requests, such as
-the time, the address that was asked and your IP address. Everything else goes from your browser directly to the services below.
-If you do not want that, run EverLoop on your own computer.
+Two things go through the website's own address: your requests to Anthropic, and the one-click sign-in for YouTube. Everything
+else goes from your browser directly to the services below. The company that hosts the website, Vercel, sees those two pass, and
+keeps its usual records of requests, such as the time, the address that was asked and your IP address. If you do not want that,
+run EverLoop on your own computer.
+
+### Your requests to Anthropic
+
+Anthropic does not let websites start sessions directly, so requests about your team, its sessions, notes, files and sign-ins
+take that way, together with your Anthropic key. The relay passes them on and stores nothing.
+
+### One click for YouTube
+
+On the website, you can connect your YouTube channel with one click. Then you do not make a key at Google, but use the one of
+the website. A part of that key is secret and must not be in your browser. So when you sign in, and about once an hour while
+EverLoop uses YouTube, your browser asks Google for access through the website's own address. A small program there adds the secret part,
+passes the question and Google's answer on, and stores neither of them. Your sign-in stays in your browser, and in your key file
+if you make one. Your videos, and everything else that EverLoop reads or changes on YouTube, go directly between your browser and Google.
 
 ## Who gets what
 
@@ -70,6 +84,9 @@ If you connect a channel, EverLoop uses YouTube API Services. You then also agre
   the channel is in your key file, if you use them. The numbers are not saved. They are gone when you close the office.
 - **Who else gets it:** nobody. The AI agents never get your sign-in or anything that EverLoop reads from
   YouTube. They only make the videos and hand them in.
+- **Google's rules for it:** EverLoop's use and transfer of information received from Google APIs follows the
+  [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the
+  Limited Use requirements. Nothing from YouTube is sold, used for ads, or used to train AI models.
 - **How to end it:** choose "Disconnect" in the office, under "Posts" and your channel. That deletes the
   sign-in and what came from YouTube on your computer at once, and tells Google to end the access, unless GPU time uses
   the same key. You can always end it yourself in

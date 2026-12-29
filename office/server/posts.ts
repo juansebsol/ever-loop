@@ -4,10 +4,10 @@ import { describeApiError } from "../../src/anthropic/client.ts";
 import { clean } from "../../src/cli/live/text.ts";
 import { floorIdOf } from "../../src/config/load.ts";
 import { allFloors } from "../../src/floors.ts";
-import { GoogleError, type SigningIn } from "../../src/google.ts";
+import { GoogleError, readSharedKey, type SigningIn } from "../../src/google.ts";
 import type { Taker } from "../../src/handin.ts";
 import { isBuild, type Paths } from "../../src/paths.ts";
-import { access, disconnect, findChannel, handsIn, isReady, readSettings, startSignIn, stepOf } from "../../src/posts/channel.ts";
+import { access, disconnect, findChannel, handsIn, isReady, ownKey, readSettings, saveKey, startSignIn, stepOf } from "../../src/posts/channel.ts";
 import { takeVideos, type Collected } from "../../src/posts/handin.ts";
 import { addPost, approvePost, forgetSent, isLive, listPosts, sendPost, timeFor, timesFor, type Post, type PostContext } from "../../src/posts/posts.ts";
 import { readVideos, textProblem, youtubePage, type VideoFacts } from "../../src/posts/youtube.ts";
@@ -39,6 +39,8 @@ export class Posts {
   #signingIn: SigningIn | null = null;
   #problem: string | null = null;
   #askedAt = 0;
+  /** Whether this website has a key for everybody. */
+  #oneClick: Promise<boolean> | null = null;
   #sending: Promise<void> | null = null;
   #unusable: string[] = [];
   /** What YouTube said about the videos. Only in memory, because it may not be kept for long. */
@@ -75,11 +77,17 @@ export class Posts {
         c = readSettings(paths); // the sign-in may have ended
       }
     }
+    const step = stepOf(c);
+    const own = ownKey(c);
+    // Asked until the website answers, which does not change while somebody has it open.
+    const oneClick = step !== "ready" && (await (this.#oneClick ??= readSharedKey(this.context).then(Boolean, () => ((this.#oneClick = null), false))));
     return {
-      step: stepOf(c),
+      step: step === "key" && oneClick ? "sign-in" : step,
+      way: own || (!c.key && !oneClick) ? "manual" : "one-click",
+      oneClick,
       connected: c.connected,
-      project: c.key?.project ?? null,
-      page: c.key ? youtubePage(c.key.project) : null,
+      project: own?.project ?? null,
+      page: own && youtubePage(own.project),
       signingIn: this.#signingIn !== null,
       problem: this.#problem,
       title: c.channel?.title ?? null,
@@ -112,6 +120,12 @@ export class Posts {
     this.#signingIn = null;
     this.#problem = null;
     way?.cancel();
+  }
+
+  /** The owner connects manually, with a key of their own. */
+  takeKey(file: string): void {
+    this.#cancelSignIn();
+    saveKey(this.#o.paths, file);
   }
 
   /** Nobody waits for the sign-in any more. */

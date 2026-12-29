@@ -120,7 +120,8 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   `src/` and `server/` into `office/out`; `worker.ts` is the office in a shared worker, `boot.ts` runs in the page before everything else and takes over
   `fetch` for `/api/` and `/files/`, `sw.ts` does it for pictures, videos and links, `way.ts` is how an answer gets from one to the other, `folder.ts` stands in for Finder and the text
   editor, `voices.ts` and `models.ts` are the free voices, `node/` is what stands in for Node (`fs.ts` is the disk, kept in IndexedDB). `serve.ts` tries it on this computer with
-  the rules of `vercel.json`. `src/site.ts` and `office/ui/site.ts` say whether it is a website.
+  the rules of `vercel.json`. `src/site.ts` and `office/ui/site.ts` say whether it is a website. `papers.ts` makes the pages `/about` and `/privacy` (from `PRIVACY.md`).
+- `api/youtube.ts` the one program that runs at Vercel (`docs/youtube-sign-in.md`), at `/sign-in/youtube`. Every file in `api/` becomes a public address there, so put nothing else into it.
 - The phone, in the office only: `prompts/phone.md` is what the one who answers is told, `server/phone/`
   has the notes they read (`notes.ts`), the answers and their cost (`phone.ts`), the chats and the voices
   (`free.ts`, `voices.ts` chooses). In the browser, `ui/call.ts` is one call, `ui/line.ts`
@@ -548,13 +549,20 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 - EverLoop as a website (December 2026, asked for by the owner: "exactly the same. The only difference is I can run it in Vercel", no demo, nothing
   left for later). So there is no second version of anything: the same page, `src/` and `server/` run in the visitor's browser, on stand-ins for Node, and
   a change to the app is one for both. Keep it so: ask `siteOf()` or `SITE` only where a browser cannot do it. That is the case for the sign-in
-  with `ant`, the key from Google ("Web application" with `<site>/google`), whether a preview is open, and three lines of `doctor`. No database, no accounts, no keys at Vercel.
+  with `ant`, the key from Google ("Web application" with `<site>/google`), whether a preview is open, and three lines of `doctor`. No database, no accounts, and no keys at Vercel except the one for YouTube, below.
   Anthropic answers browsers only for `/v1/messages` and `/v1/models` (checked in December 2026), so agents, environments, sessions, memory stores,
   deployments, vaults, files and skills go through the relay in `vercel.json`, which passes on the key and drops cookies, origin and referrer. The owner knows that Vercel's
   rules do not allow proxies, and wants to ask them before many people use it.
   A new import from `node:` needs its stand-in in `office/web/node/`; `npm --prefix office run web` fails without it. `tests/web.test.ts` compares the stand-ins with the real ones.
   `sherpa-onnx` for browsers uses one processor only (1.9 seconds for a short sentence), so `models.ts` does the same with ONNX Runtime: about 1.3 seconds, natively 0.6. Its threads need the two
   `cross-origin` headers. A private window of Safari keeps no Blob, so files are plain bytes there.
+- One click for YouTube (December 2026, asked for by the owner, who found the manual way "crazy long", above all for brand channels): whoever runs the website makes one key at
+  Google for all visitors, as two settings at Vercel (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`). The owner wants no server to run, and rejected a posting service in between (Zernio).
+  Google wants the secret kept out of browsers, so `api/youtube.ts` adds it; it stores nothing, and answers only at the production domain, where Google brings people back. The
+  sign-in stays in the visitor's browser, marked `shared` in `youtube.json`. The manual way stays, as a quiet line below the button (the owner: "very classy"), and is the only one on a
+  computer or without the settings. Only YouTube has it: agents use the sign-in for Colab, so that key stays everybody's own. The app at Google is called `EverLoop`, its client `ever-loop-website`.
+  Until Google has checked the app it lets in 100 people in total, ever. Google wants a domain of one's own for it, not `vercel.app`. The text for the check says exactly
+  what `src/posts/youtube.ts` asks YouTube for: change it, `/about` and `PRIVACY.md` together with that file, and ask for no further permission without a new check.
 - Budget ceilings and the one-schedule rule apply across all floors.
 - Polling instead of webhooks (no public endpoint).
 - Tool permission default `always_allow` (unattended runs must not stall;
@@ -644,13 +652,16 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 230 TypeScript and 45
-Python tests, `npm --prefix office run check` 118 more.
+repository) and the live screen. `npm run check` runs 235 TypeScript and 45
+Python tests, `npm --prefix office run check` 120 more.
 
 The website (December 2026, branch `remote-build`) was compared with the version for a computer, both with the same pretend services: 118 answers of the
 server, every request that was sent, 28 pages and their pictures, in Chrome; the main steps also in Safari's engine. What differed were
 random ids, times and what is listed above. Live since 2026-12-28 at https://ever-loop.vercel.app (Vercel project `ever-loop`,
 production branch `remote-build`, so each push goes online); start, saving, reloads and the relay were checked there. Not tried: real keys, Firefox, Windows. `main-lts` is a copy of `main` from before, which the owner wants to keep.
+
+The one-click sign-in for YouTube (December 2026) is tested with a pretend Google only, also by clicking through it, and `vercel build` makes the program for it. The owner has not made the key,
+and has no domain for it yet. Not known: whether Google approves it.
 
 Backup, the key file, going back, starting fresh and the new building (December 2026) are tested with a pretend GitHub and a
 pretend account, also by clicking through them in Chrome: every file came back the same. Nothing was sent to the real GitHub yet; not

@@ -241,7 +241,7 @@ src/
   rules.ts                       the owner's rules for each role
   skills.ts                      know-how for single agents: reading and checking
   github.ts                      read-only check of the results repository
-  google.ts                      a sign-in at Google with a key of the owner's own
+  google.ts                      a sign-in at Google with a key of the owner's own, or with the website's
   posts/                         videos for the owner's YouTube channel: handing in, planning, uploading
   media/                         clips, pictures, music and voices: offers and prices, the keys, what was used
   elevenlabs.ts                  every call to ElevenLabs, for a narrator and for calls in the office
@@ -311,5 +311,6 @@ docs/                            guide, methodology, infrastructure, budget, lif
 | GPU time from the owner's Google plan through Google's MCP server | It is paid for already and cannot cost more. Anthropic calls Google directly, so it works with the Mac off. |
 | Clips are made by a program of ours in the sandbox, not by a tool of the agents | It counts before it asks, so a job stops at its amount. It works while your computer is off. |
 | Videos are handed in as files, and only the owner's computer talks to YouTube | No agent has a tool or a sign-in that could post. YouTube itself keeps the time, so nothing has to stay on after the upload. |
+| On the website, one key at Google for everybody, whose secret half is only in `api/youtube.ts` at Vercel | Making a key takes ten minutes or more. Google wants the secret kept out of browsers, and a small program that runs only when somebody asks needs no server and no database. The sign-in itself stays in the browser. |
 | Usage of the plan is counted from the steps of sessions | Google gives no balance. The steps say when a machine was started and stopped, and stay readable. |
 | `always_allow` tool permissions by default | Unattended runs must not stall on approvals; the sandbox has no secrets. `auto` or `always_ask` per tool can be configured. |

@@ -419,9 +419,13 @@ export interface GpuInfo {
 export interface ChannelInfo {
   /** What the owner has to do next. */
   step: ChannelStep;
+  /** "one-click": with the key that this website has for everybody. "manual": with one the owner makes at Google. */
+  way: "one-click" | "manual";
+  /** Whether there is such a key. Never on a computer. */
+  oneClick: boolean;
   /** All steps were done once. With another step than "ready", Google has ended the sign-in. */
   connected: boolean;
-  /** The project at Google that the key belongs to. */
+  /** The project at Google that the owner's own key belongs to. */
   project: string | null;
   /** Where to turn on YouTube for that key. */
   page: string | null;

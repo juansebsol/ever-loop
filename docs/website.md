@@ -26,6 +26,9 @@ do there stays in that browser.
 
 [`vercel.json`](../vercel.json) says how it is built and what goes where.
 
+4. If you want people to connect YouTube with one click, make one key at Google for everybody. It takes two settings at
+   Vercel and a domain of your own: [One click for YouTube](youtube-sign-in.md). Without it, everybody makes a key of their own.
+
 Choose the address before you use it for real. A browser keeps everything for one address, so a
 new address starts empty. A backup brings everything over.
 
@@ -35,15 +38,16 @@ new address starts empty. A backup brings everything over.
   There is no database and no account. Another browser or computer starts empty; use
   [Backup](guide.md#backup) to move.
 - **The team** works at Anthropic, as always. It goes on when the browser is closed.
-- **One small part runs at Vercel:** a relay to Anthropic. Anthropic does not let websites start
-  sessions directly, so these requests go through the website's own address. The relay passes them on
-  and keeps nothing. Everything else, such as GitHub, Google, ElevenLabs and calls, goes there directly.
+- **Two small parts run at Vercel,** and keep nothing. One is a relay to Anthropic, which does not let websites start
+  sessions directly, so these requests go through the website's own address. The other one is for the one-click
+  sign-in for YouTube: it adds the secret half of the website's key, which must not be in a browser. Everything else, such as GitHub, Google, ElevenLabs and calls, goes there directly.
 
 ## What is different
 
 | On your computer | On the website |
 |---|---|
 | Sign in to Anthropic with your browser, or use a key | A key |
+| YouTube needs a key that you make at Google | One click, if the website has a key for everybody. The manual way is there too |
 | The key from Google is for a "Desktop app" | It is for a "Web application", with one address that the page shows you |
 | Files open in Finder and in your text editor | They open in a new tab, where you can also change them |
 | The office works while its program runs | It works while one tab is open. An upload or a download stops with the last one |
@@ -63,6 +67,9 @@ The live screen in the terminal and the experiments on your own computer are not
   plan is not for commercial use. The relay only passes on what this website needs, but the decision is theirs.
 
 ## How it is built
+
+`api/` has the program for the one-click sign-in, which Vercel runs. [`papers.ts`](../office/web/papers.ts) makes the pages `/about` and
+`/privacy`, the second one from [`PRIVACY.md`](../PRIVACY.md). Google wants to read both.
 
 `office/web/` has all of it. [`build.ts`](../office/web/build.ts) exports the page, and bundles `src/` and
 `office/server/` for the browser. What they expect from Node is in `office/web/node/`: a disk that is kept in the

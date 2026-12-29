@@ -10,7 +10,8 @@ import { returnTo, siteOf } from "./site.ts";
 /**
  * Signing in at Google with a key the owner made there. GPU time (`colab/`)
  * and the channel (`posts/`) each ask for their own permission, and each
- * keep their own sign-in.
+ * keep their own sign-in. On the website, the channel can also be connected
+ * with one key for all visitors.
  *
  * https://developers.google.com/identity/protocols/oauth2/native-app
  */
@@ -50,6 +51,14 @@ export const keySchema = z.object({
 });
 export type Key = z.infer<typeof keySchema>;
 
+/** The key that whoever runs the website made for all its visitors. Its secret half stays there (`api/youtube.ts`). */
+export const sharedKeySchema = z.object({ id: z.string(), shared: z.literal(true) });
+export type SharedKey = z.infer<typeof sharedKeySchema>;
+/** Where the website adds it. Not below `/api/`, which is the office in the browser. */
+const SHARED = "/sign-in/youtube";
+const CLIENT_ID = /^[\w.-]+\.apps\.googleusercontent\.com$/;
+const isShared = (key: Key | SharedKey): key is SharedKey => "shared" in key;
+
 /** Read the file Google offers for download. Addresses in it are not used. */
 export function parseKey(text: string): Key {
   const site = siteOf();
@@ -64,7 +73,7 @@ export function parseKey(text: string): Key {
   if (!site && file?.web) throw new GoogleError('That key is for a website. Make another one, and choose "Desktop app" as the application type');
   if (file?.type === "service_account") throw new GoogleError(`That is the key of a service account. Make one for a "${site ? "Web application" : "Desktop app"}" on the page above`);
   const { client_id: id, client_secret: secret, project_id: project } = (site ? file?.web : file?.installed) ?? {};
-  if (typeof id !== "string" || !/^[\w.-]+\.apps\.googleusercontent\.com$/.test(id) || typeof secret !== "string" || !secret || typeof project !== "string" || !/^[a-z0-9:.-]+$/.test(project)) {
+  if (typeof id !== "string" || !CLIENT_ID.test(id) || typeof secret !== "string" || !secret || typeof project !== "string" || !/^[a-z0-9:.-]+$/.test(project)) {
     throw new GoogleError("That file has no complete key in it. Download it again from Google");
   }
   return { id, secret, project, ...(site && { site }) };
@@ -94,12 +103,27 @@ export interface Tokens {
   refresh?: string;
 }
 
-async function token(net: Net, { scope, missing }: Permission, form: Record<string, string>): Promise<Tokens> {
-  const res = await reach(net, TOKEN_ENDPOINT, { method: "POST", body: new URLSearchParams(form) });
+/** The key for all visitors, or null if there is none here. */
+export async function readSharedKey(net: Net): Promise<SharedKey | null> {
+  const site = siteOf();
+  if (!site) return null;
+  const said = await json(await reach(net, site + SHARED, {}, 5_000));
+  return typeof said?.id === "string" && CLIENT_ID.test(said.id) ? { id: said.id, shared: true } : null;
+}
+
+const ELSEWHERE = "This channel was connected on the website. Disconnect it, and connect it here with a key of your own";
+
+async function token(net: Net, { scope, missing }: Permission, key: Key | SharedKey, form: Record<string, string>): Promise<Tokens> {
+  if (isShared(key) && !siteOf()) throw new GoogleError(ELSEWHERE, "signed-out");
+  const [to, all] = isShared(key) ? [siteOf() + SHARED, form] : [TOKEN_ENDPOINT, { ...form, client_id: key.id, client_secret: key.secret }];
+  const res = await reach(net, to, { method: "POST", body: new URLSearchParams(all) });
   if (res.status >= 500) throw new GoogleError("Google does not answer right now. Try again in a moment", "unreachable");
   const said = await json(res);
   if (!res.ok || typeof said?.access_token !== "string") {
-    if (said?.error === "invalid_grant") throw new GoogleError("Google has ended this sign-in. Sign in again", "signed-out");
+    // The second one: this website has another key by now than the one that somebody signed in with.
+    if (said?.error === "invalid_grant" || said?.error === "unauthorized_client") throw new GoogleError("Google has ended this sign-in. Sign in again", "signed-out");
+    // The visitor can do nothing about that, and their sign-in is still good.
+    if (isShared(key)) throw new GoogleError(`The one-click sign-in of this website does not work right now (${String(said?.error ?? res.status).slice(0, 80)}). Try again later, or connect manually`);
     if (said?.error === "invalid_client" || said?.error === "deleted_client") throw new GoogleError("Google does not know the key any more. Start again with a new one", "signed-out");
     throw new GoogleError(`Google refused the sign-in (${String(said?.error_description ?? said?.error ?? res.status)})`);
   }
@@ -118,10 +142,10 @@ export const keepPass = (t: Tokens & { refresh: string }) => void passes.set(t.r
 export const forgetPass = (refresh: string) => void passes.delete(refresh);
 
 /** A pass for a lasting sign-in, good for a few more minutes at least. */
-export async function passFor(net: Net, permission: Permission, key: Key, refresh: string): Promise<Tokens> {
+export async function passFor(net: Net, permission: Permission, key: Key | SharedKey, refresh: string): Promise<Tokens> {
   const known = passes.get(refresh);
   if (known && Date.parse(known.expiresAt) - Date.now() > 5 * 60_000) return known;
-  const fresh = await token(net, permission, { grant_type: "refresh_token", refresh_token: refresh, client_id: key.id, client_secret: key.secret });
+  const fresh = await token(net, permission, key, { grant_type: "refresh_token", refresh_token: refresh });
   passes.set(refresh, fresh);
   return fresh;
 }
@@ -130,7 +154,7 @@ export async function passFor(net: Net, permission: Permission, key: Key, refres
 export const CONNECTIONS = { colab: "google.json", youtube: "youtube.json" } as const;
 
 /** Whether the other connection is signed in with the same key. Google ends all sign-ins of a key at once. */
-export function keyInUse(p: Paths, key: Key, by: keyof typeof CONNECTIONS): boolean {
+export function keyInUse(p: Paths, key: Key | SharedKey, by: keyof typeof CONNECTIONS): boolean {
   const file = join(p.state, CONNECTIONS[by]);
   if (!existsSync(file)) return false;
   try {
@@ -163,9 +187,11 @@ const page = (title: string, text: string) => `<!doctype html><html lang="en"><m
  * Wait for the owner to sign in on Google's page. Google sends the browser back to an address
  * on this computer, which is there only for that. The password never comes near EverLoop.
  */
-export async function signIn(net: Net, permission: Permission, key: Key): Promise<SigningIn> {
+export async function signIn(net: Net, permission: Permission, key: Key | SharedKey): Promise<SigningIn> {
   const site = siteOf();
-  if (site !== key.site) throw new GoogleError(site ? "This key was made for EverLoop somewhere else, and Google brings nobody back here with it. Disconnect, and get a key for this website" : "This key was made for EverLoop as a website. Disconnect, and get one for this computer");
+  if (isShared(key)) {
+    if (!site) throw new GoogleError(ELSEWHERE);
+  } else if (site !== key.site) throw new GoogleError(site ? "This key was made for EverLoop somewhere else, and Google brings nobody back here with it. Disconnect, and get a key for this website" : "This key was made for EverLoop as a website. Disconnect, and get one for this computer");
   const state = randomBytes(24).toString("base64url");
   const verifier = randomBytes(48).toString("base64url");
   const server = createServer();
@@ -192,7 +218,7 @@ export async function signIn(net: Net, permission: Permission, key: Key): Promis
         show(200, "Not connected", "Nothing was shared. You can close this tab and try again in EverLoop.");
         return finish(() => reject(new GoogleError(q.get("error") === "access_denied" ? "You did not allow it, so nothing is connected" : `Google refused the sign-in (${String(q.get("error")).slice(0, 80)})`)));
       }
-      token(net, permission, { grant_type: "authorization_code", code, redirect_uri: address, client_id: key.id, client_secret: key.secret, code_verifier: verifier })
+      token(net, permission, key, { grant_type: "authorization_code", code, redirect_uri: address, code_verifier: verifier })
         .then((t) => {
           const { refresh } = t;
           if (!refresh) throw new GoogleError("Google gave no lasting sign-in. Try again");

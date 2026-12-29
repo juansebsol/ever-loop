@@ -4694,7 +4694,7 @@ img[data-known="false"] {
   gap: 22px;
 }
 
-.google :is(section, .stages > li > div) > button:not(.link),
+.google :is(section, .stages > li > div) > button:not(.link, .other-way),
 .google a.wide,
 .account a.wide {
   display: flex;
@@ -4710,7 +4710,7 @@ img[data-known="false"] {
   text-decoration: none;
 }
 
-.google :is(section, .stages > li > div) > button:not(.link):hover,
+.google :is(section, .stages > li > div) > button:not(.link, .other-way):hover,
 .google a.wide:hover,
 .account a.wide:hover {
   background: color-mix(in srgb, var(--ink) 17%, transparent);
@@ -4718,6 +4718,28 @@ img[data-known="false"] {
 
 .google button.link {
   justify-self: start;
+}
+
+/* The way that most people do not need. It stands back behind the main one. */
+.google .other-way {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-self: start;
+  min-height: 32px;
+  margin-left: -10px;
+  padding: 4px 11px 5px 10px;
+  border-radius: 10px;
+  background: none;
+  color: var(--soft);
+  font-size: 13.5px;
+  font-weight: 520;
+  transition: color 0.15s;
+}
+
+.google .other-way:hover {
+  background: var(--fill);
+  color: var(--ink);
 }
 
 .google .menu + .menu {

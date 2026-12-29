@@ -3,6 +3,7 @@ import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } 
 import { basename, dirname, join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { build, type Plugin } from "esbuild";
+import { aboutPage, privacyPage } from "./papers.ts";
 
 /**
  * Build the office as a website, in `office/out`: the same page, and beside it
@@ -65,6 +66,13 @@ await build({
 });
 // The engine of the free voices. It is loaded only when somebody uses them.
 for (const [from, to] of [["mjs", "js"], ["wasm", "wasm"]]) cpSync(join(OFFICE, `node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.${from}`), join(OUT, `ort.${to}`));
+
+// What Google wants to read before it lets the website sign people in.
+writeFileSync(join(OUT, "about.html"), aboutPage());
+writeFileSync(join(OUT, "privacy.html"), privacyPage(readFileSync(join(ROOT, "PRIVACY.md"), "utf8")));
+cpSync(join(WEB, "about.jpg"), join(OUT, "about.jpg"));
+cpSync(join(ROOT, "docs/images/everloop-logo.svg"), join(OUT, "everloop-logo.svg"));
+cpSync(join(OFFICE, "node_modules/@fontsource-variable/mona-sans/files/mona-sans-latin-wdth-normal.woff2"), join(OUT, "mona-sans.woff2"));
 
 // What the office reads from the repository, in one file.
 const SKIP = /^(\.venv|__pycache__|\.pytest_cache|\.DS_Store|node_modules|.*\.pyc)$/;

@@ -853,3 +853,44 @@ test("accounts can be connected before there is a team, and those who come for v
   await act({ action: "add-floor", name: "Clips", kind: "production" });
   assert.deepEqual(handIn(), []);
 });
+
+test("on a website with a key for everybody a channel takes one click, and the manual way stays", async (t) => {
+  const g = fakeGoogle();
+  const ID = "123-abc.apps.googleusercontent.com";
+  let offered: "yes" | "no" | "broken";
+  const fetcher = (async (url: string, init?: RequestInit) => {
+    if (url !== "https://everloop.example/sign-in/youtube") return g.fetcher(url, init);
+    if (offered === "broken") throw new TypeError("fetch failed");
+    return Response.json({ id: offered === "yes" ? ID : null });
+  }) as typeof fetch;
+  const look = async (o: Awaited<ReturnType<typeof office>>) => {
+    const { step, way, oneClick, project } = (await o.ask("/api/list?name=channel")).body as ChannelInfo;
+    return { step, way, oneClick, project };
+  };
+  const manual = { step: "key", way: "manual", oneClick: false, project: null };
+  const one = { step: "sign-in", way: "one-click", oneClick: true, project: null };
+
+  offered = "yes";
+  assert.deepEqual(await look(await office(t, { fetcher })), manual, "never on a computer");
+  offered = "broken";
+  process.env.EVERLOOP_SITE = "https://everloop.example";
+  t.after(() => delete process.env.EVERLOOP_SITE);
+  const a = await office(t, { fetcher });
+  assert.deepEqual(await look(a), manual);
+  offered = "yes";
+  assert.deepEqual(await look(a), one, "it asks again after a failure");
+  const way = await a.ask("/api/google?for=youtube", { headers: { "Sec-Fetch-Site": "same-origin" } });
+  assert.equal(new URL(way.headers.location as string).searchParams.get("client_id"), ID);
+
+  // Somebody would rather use a key of their own. That ends the sign-in they had begun, and they can change their mind.
+  const own = JSON.stringify({ web: { ...JSON.parse(KEY_FILE).installed, client_id: "9-own.apps.googleusercontent.com", redirect_uris: ["https://everloop.example/google"] } });
+  assert.equal(((await a.ask("/api/list?name=channel")).body as ChannelInfo).signingIn, true);
+  assert.equal((await a.act({ action: "channel-key", file: own })).status, 200);
+  assert.equal(((await a.ask("/api/list?name=channel")).body as ChannelInfo).signingIn, false);
+  assert.deepEqual(await look(a), { step: "sign-in", way: "manual", oneClick: true, project: JSON.parse(KEY_FILE).installed.project_id });
+  await a.act({ action: "channel-disconnect" });
+  assert.deepEqual(await look(a), one);
+
+  offered = "no";
+  assert.deepEqual(await look(await office(t, { fetcher })), manual, "a website without the two settings");
+});

@@ -15,6 +15,7 @@ import { answerOf } from "../web/node/http.ts";
 import * as webPath from "../web/node/path.ts";
 import { crc32, gzip, tar, zip } from "../web/pack.ts";
 import { partsOf, plainText } from "../web/models.ts";
+import { aboutPage, privacyPage } from "../web/papers.ts";
 
 /** EverLoop as a website (`office/web`): what stands in for Node has to do what Node does. */
 
@@ -214,4 +215,21 @@ test("the website passes on only what Anthropic does not answer to a browser, an
   for (const path of ["messages", "models", "organizations", "agentsx", "../v1/agents"]) assert.ok(!passes(`/anthropic/v1/${path}`), path);
   assert.deepEqual(relay!.transforms!.map((t) => `${t.type} ${t.op} ${t.target.key}`).sort(), ["request.headers delete cookie", "request.headers delete origin", "request.headers delete referer"]);
   assert.equal(relay!.headers!["cache-control"], "no-store");
+});
+
+test("the one-click sign-in and the pages for Google are at their addresses", async () => {
+  const root = join(import.meta.dirname, "../..");
+  const { routes } = JSON.parse(realFs.readFileSync(join(root, "vercel.json"), "utf8")) as { routes: Array<{ src?: string; handle?: string; dest?: string; continue?: boolean }> };
+  /** The first route that answers, as at Vercel. */
+  const at = (path: string) => {
+    const r = routes.find((x) => x.handle || (!x.continue && new RegExp(`^${x.src}$`).test(path)))!;
+    return r.handle ?? path.replace(new RegExp(`^${r.src}$`), r.dest!);
+  };
+  assert.deepEqual(["/sign-in/youtube", "/about", "/privacy", "/", "/sign-in/other", "/aboutx"].map(at), ["/api/youtube", "/about.html", "/privacy.html", "filesystem", "filesystem", "filesystem"]);
+  assert.deepEqual(realFs.readdirSync(join(root, "api")), ["youtube.ts"], "everything in this folder becomes a program at Vercel");
+
+  const privacy = privacyPage(realFs.readFileSync(join(root, "PRIVACY.md"), "utf8"));
+  for (const [, id] of privacy.matchAll(/href="#([^"]+)"/g)) assert.ok(privacy.includes(`id="${id}"`), id);
+  assert.match(privacy, /<table>.*Limited Use requirements/s);
+  assert.match(aboutPage(), /href="\/privacy"/);
 });

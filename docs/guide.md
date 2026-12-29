@@ -466,7 +466,11 @@ A team can hand in videos for your YouTube channel. You watch each one in the of
 Nothing goes out before your yes, and no agent ever gets your sign-in.
 
 Connect the channel once, in the office: "Posts" on the floor that makes your videos, or "Settings",
-"Accounts", "YouTube" on any floor. It goes through four steps like
+"Accounts", "YouTube" on any floor. On a website that has a key for everybody, that is one click: choose your
+channel at Google, also a brand channel, and say how many videos may go out in a day. "Connect manually"
+is below the button. That is also the way on your own computer.
+
+Manually, it goes through four steps like
 [GPU time](#gpu-time): get a key from Google, sign in, turn on "YouTube Data API v3" for the key,
 and say how many videos may go out in a day and which floors hand them in. Make a key of its own for
 it: Google wants one for agents (GPU time) and another for the app itself.
