@@ -2,7 +2,7 @@ import { Activity, Archive, AudioLines, BookMarked, Bot, CalendarClock, Cpu, Dol
 import { Fragment, useEffect, useId, useState, type ReactNode } from "react";
 import type { Account } from "../../src/accounts.ts";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
-import { ACCOUNT_GROUPS, CONNECTIONS, connectionsFor, type AccountGroup, type ConnectionId } from "../../src/connections.ts";
+import { ACCOUNT_GROUPS, CONNECTION_IDS, CONNECTIONS, connectionsFor, type AccountGroup, type ConnectionId } from "../../src/connections.ts";
 import type { AccountInfo, BackupInfo, BuildingInfo } from "../server/types.ts";
 import { BOARDS, DESIGNS, STYLES } from "../world/designs.ts";
 import { APPEARANCE, BACKUP } from "../world/places.ts";
@@ -20,7 +20,6 @@ const backupState = (b: BackupInfo | null) => b && (!b.repository ? "Off" : b.ch
 
 export function Settings() {
   const { state, go, broken } = useOffice();
-  const accounts = useLoaded(() => readList("accounts"), "accounts").value;
   const backup = useLoaded(() => readList("backup"), "backup").value;
   return (
     <>
@@ -33,7 +32,7 @@ export function Settings() {
       <Menu
         entries={[
           { label: PLACES.rules.label, icon: ListChecks, onChoose: () => go({ at: "rules" }) },
-          { label: PLACES.login.label, hint: accounts && `${accounts.filter((a) => a.how).length} of ${accounts.length}`, lit: broken.length ? "bad" : undefined, icon: KeyRound, onChoose: () => go({ at: "accounts" }) },
+          { label: PLACES.login.label, hint: `${state.accounts.length} of ${CONNECTION_IDS.length}`, lit: broken.length ? "bad" : undefined, icon: KeyRound, onChoose: () => go({ at: "accounts" }) },
           { label: BACKUP, hint: backupState(backup), icon: Archive, onChoose: () => go({ at: "backup" }) },
         ]}
       />

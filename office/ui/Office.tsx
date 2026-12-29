@@ -19,7 +19,7 @@ import { OfficeProvider, useOffice, type OfficeTools, type View } from "./contex
 import { BuildingSide, Elevator, FIRST_FLOOR, reached, Sign, Storey, waitsOn } from "./floors.tsx";
 import { putAway } from "./film.ts";
 import { FloorMenu } from "./FloorMenu.tsx";
-import { Guide } from "./Guide.tsx";
+import { Guide, Reminder } from "./Guide.tsx";
 import { saidBefore } from "./looks.ts";
 import { AllApps, AppMenu, plansOf, useLauncher } from "./Launcher.tsx";
 import { Opening } from "./Opening.tsx";
@@ -166,8 +166,11 @@ export function Office() {
   const fresh = state?.building?.fresh ?? false;
   /** The steps for somebody who is new here. */
   const [guide, setGuide] = useState(false);
+  const [reminder, setReminder] = useKept("office reminder", (kept) => (kept === "hidden" ? "hidden" : "shown"));
   useEffect(() => {
-    if (fresh) setGuide(true);
+    if (!fresh) return;
+    setGuide(true);
+    setReminder("shown");
   }, [fresh]);
   const [broken, setBroken] = useState<ConnectionId[]>([]);
   const asked = useRef(0);
@@ -342,6 +345,13 @@ export function Office() {
       {dark ? <Sun size={18} strokeWidth={1.7} aria-hidden /> : <Moon size={18} strokeWidth={1.7} aria-hidden />}
     </button>
   );
+  const accountsLeft = !stage.replay && (
+    <Reminder
+      hidden={reminder === "hidden"}
+      onOpen={() => (setNotice(null), setViews([]), setGuide(true))}
+      onHide={() => (setReminder("hidden"), setNotice({ text: `Your accounts are always in "${MENUS.settings}", under "${PLACES.login.label}".`, wrong: false }))}
+    />
+  );
   const elevator = !outside && floor && <Elevator floors={floors} at={floor.id} onFloor={visit} />;
   const onLine = call && call.state !== "over" && call.floor === stage.going && !stage.replay ? call : null;
   const chosen = view?.at === "person" || view?.at === "screen" || view?.at === "chat" ? view.name : view?.at === "call" ? (onLine?.who ?? null) : null;
@@ -386,7 +396,7 @@ export function Office() {
           </NoPicture>
           <aside className="side" ref={measureTop} aria-label={outside ? "The building" : "The team and its work"}>
             {outside && state.building ? (
-              <BuildingSide building={state.building} on={views[0]?.at} header={lamp} />
+              <BuildingSide building={state.building} on={views[0]?.at} header={lamp} reminder={accountsLeft} />
             ) : (
               <>
                 <header>
@@ -409,7 +419,8 @@ export function Office() {
                     ))}
                   </ul>
                 )}
-                <Attention works={state.building?.works ?? true} broken={broken} onConnect={() => (setViews([]), setGuide(true))} onRepair={(id) => open(ACCOUNT_VIEWS[id])} waiting={floor ? plansOf(floor) : []} scripts={floor?.toRead.length ?? 0} attention={here ? state.attention : null} dailyUsd={state.building && reached(state.building.todayUsd, state.building.dailyUsd) ? state.building.dailyUsd : null} videos={videos} replay={stage.replay} onVideos={() => open({ at: "posts", tab: "check" })} onScripts={() => open({ at: "scripts", tab: "read" })} onAnswer={(name) => open({ at: "build", name })} onLimit={() => open({ at: "limit", of: "day" })} />
+                {accountsLeft}
+                <Attention broken={broken} onRepair={(id) => open(ACCOUNT_VIEWS[id])} waiting={floor ? plansOf(floor) : []} scripts={floor?.toRead.length ?? 0} attention={here ? state.attention : null} dailyUsd={state.building && reached(state.building.todayUsd, state.building.dailyUsd) ? state.building.dailyUsd : null} videos={videos} replay={stage.replay} onVideos={() => open({ at: "posts", tab: "check" })} onScripts={() => open({ at: "scripts", tab: "read" })} onAnswer={(name) => open({ at: "build", name })} onLimit={() => open({ at: "limit", of: "day" })} />
                 <Team floor={floor} people={here ? stage.people : resting(floor)} chosen={chosen} onChoose={(name) => open({ at: "person", name })} />
                 <AppMenu of={apps} at={views[0]?.at} />
                 {floor && <Money building={state.building} floor={floor} session={session} watched={stage.replay?.session ?? null} onOpen={() => open({ at: "spending" })} />}
@@ -526,15 +537,10 @@ function Status({ stage: { session: s, replay }, state: { timeZone } }: { stage:
   );
 }
 
-function Attention({ works, broken, waiting, videos, scripts, attention, dailyUsd, replay, onConnect, onRepair, onVideos, onScripts, onAnswer, onLimit }: { /** There is an Anthropic account. */ works: boolean; /** Accounts that have stopped working. */ broken: ConnectionId[]; waiting: string[]; /** How many wait for an answer. */ videos: number; scripts: number; attention: string | null; /** Today's limit, if it is reached. */ dailyUsd: number | null; replay: Replay | null; onConnect(): void; onRepair(id: ConnectionId): void; onVideos(): void; onScripts(): void; onAnswer(name: string): void; onLimit(): void }) {
-  if (replay || (works && !broken.length && !waiting.length && !videos && !scripts && !attention && dailyUsd === null)) return null;
+function Attention({ broken, waiting, videos, scripts, attention, dailyUsd, replay, onRepair, onVideos, onScripts, onAnswer, onLimit }: { /** Accounts that have stopped working. */ broken: ConnectionId[]; waiting: string[]; /** How many wait for an answer. */ videos: number; scripts: number; attention: string | null; /** Today's limit, if it is reached. */ dailyUsd: number | null; replay: Replay | null; onRepair(id: ConnectionId): void; onVideos(): void; onScripts(): void; onAnswer(name: string): void; onLimit(): void }) {
+  if (replay || (!broken.length && !waiting.length && !videos && !scripts && !attention && dailyUsd === null)) return null;
   return (
     <div className="attention">
-      {!works && (
-        <button type="button" onClick={onConnect}>
-          Your team cannot work yet. Connect Anthropic first.
-        </button>
-      )}
       {broken.map((id) => (
         <button type="button" key={id} onClick={() => onRepair(id)}>
           {CONNECTIONS[id].title} does not work any more. Connect it again.

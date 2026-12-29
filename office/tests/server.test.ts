@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -14,6 +14,7 @@ import { keepSetting } from "../../src/env.ts";
 import { RemoteMemoryBackend } from "../../src/memory/backend.ts";
 import { paths } from "../../src/paths.ts";
 import { addFloor, changeAgent, readFloor } from "../../src/floors.ts";
+import { readSettings } from "../../src/posts/channel.ts";
 import { addRule, listRules } from "../../src/rules.ts";
 import { readState, writeState } from "../../src/state.ts";
 import { setActiveTopic } from "../../src/topics.ts";
@@ -819,4 +820,36 @@ test("a new building has a manager, and the first floor takes its place", async 
   await act({ action: "hire-type", floor: own.floors[0]!.id, type: "studio-manager" });
   const [floor] = (await state()).building!.floors;
   assert.deepEqual([floor!.agents.map((a) => a.name), floor!.videos], [["Manager", "Studio Manager"], true]);
+});
+
+test("accounts can be connected before there is a team, and those who come for videos use them", async (t) => {
+  const root = paths(newWorkspace());
+  const { settle } = await import("../../src/setup.ts");
+  settle(root);
+  const { state, act, ask } = await office(t, { paths: root });
+  const list = async () => ((await ask("/api/list?name=accounts")).body as AccountRow[]).flatMap((a) => (a.how ? [a.id] : []));
+  const people = async () => ((await ask("/api/list?name=media")).body as MediaInfo).people.filter((x) => x.on).map((x) => `${x.floor} ${x.agent}`);
+  assert.ok(!(await state()).accounts.includes("ai-studio"));
+
+  await act({ action: "media-key", key: "good-key" });
+  await act({ action: "media-limit", usd: 25 });
+  assert.equal((await act({ action: "media-connect", people: [] })).status, 200, "nobody is there who could be chosen");
+  const channel = (more: object) => writeFileSync(join(root.state, "youtube.json"), JSON.stringify({ connected: true, ...more }));
+  const handIn = () => readSettings(root).floors;
+  channel({});
+  const { accounts, building } = await state();
+  assert.deepEqual([building!.fresh, accounts.filter((id) => id === "ai-studio" || id === "youtube")], [true, ["ai-studio", "youtube"]]);
+  assert.deepEqual(accounts, await list(), "the note on the left and the page say the same");
+
+  await act({ action: "add-floor", name: "Websites", kind: "software" });
+  assert.deepEqual([await people(), handIn()], [[], []], "not for those who have other work");
+  await act({ action: "add-floor", name: "Studio", kind: "production" });
+  assert.deepEqual([await people(), handIn()], [["studio generative-artist"], ["studio"]]);
+  await act({ action: "add-floor", name: "Films", kind: "production" });
+  assert.deepEqual([await people(), handIn()], [["studio generative-artist", "films generative-artist"], ["studio", "films"]]);
+
+  // Where videos go out without a yes, nobody new is let in by itself.
+  channel({ unasked: true });
+  await act({ action: "add-floor", name: "Clips", kind: "production" });
+  assert.deepEqual(handIn(), []);
 });

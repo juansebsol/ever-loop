@@ -348,6 +348,10 @@ h2,
   text-align: center;
 }
 
+.guide-page > .wide:not(.primary) {
+  background: var(--fill-more);
+}
+
 /* Here it should be short. */
 .guide-page :is(.film-strip, .on-air, .graphics-card) {
   display: none;
@@ -357,20 +361,20 @@ h2,
   font-size: 15px;
 }
 
-.dashes {
+.far {
   display: flex;
-  gap: 6px;
+  align-items: center;
+  gap: 14px;
+  font-size: 14px;
 }
 
-.dashes i {
-  width: 34px;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--fill-more);
+.far .bar {
+  flex: 1;
+  margin: 0;
 }
 
-.dashes i[data-on="true"] {
-  background: var(--ink);
+.far b {
+  font-weight: 560;
 }
 
 .guide-page .back {
@@ -444,12 +448,16 @@ h2,
   text-wrap: pretty;
 }
 
-/* What the team works better with. */
+/* The accounts to connect. */
+.lots {
+  margin-block: -4px;
+}
+
 .lots li {
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 12px 0;
+  padding: 8px 0;
 }
 
 .lots li + li {
@@ -501,6 +509,15 @@ h2,
 
 .lots button:hover {
   background: color-mix(in srgb, var(--ink) 17%, transparent);
+}
+
+.lots button.primary {
+  background: var(--ink);
+  color: var(--space);
+}
+
+.lots button.primary:hover {
+  background: color-mix(in srgb, var(--ink) 84%, var(--space));
 }
 
 .lots em {
@@ -1307,6 +1324,65 @@ button.link:hover {
 
 .attention button:hover {
   background: color-mix(in srgb, var(--lamp) 27%, transparent);
+}
+
+/* Accounts that are not connected yet. Orange while nobody can work. */
+.reminder {
+  position: relative;
+  margin: 14px 0 0;
+  border-radius: 14px;
+  background: var(--fill-more);
+}
+
+.reminder[data-needed="true"] {
+  background: color-mix(in srgb, var(--lamp) 17%, transparent);
+}
+
+.reminder > button:first-child {
+  display: block;
+  width: 100%;
+  padding: 11px 14px 13px;
+  border-radius: inherit;
+  line-height: 1.4;
+}
+
+.reminder > button:first-child:hover {
+  background: var(--fill);
+}
+
+.reminder[data-needed="true"] > button:first-child:hover {
+  background: color-mix(in srgb, var(--lamp) 12%, transparent);
+}
+
+.reminder :is(b, small) {
+  display: block;
+}
+
+.reminder b {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.reminder:not([data-needed="true"]) b {
+  padding-right: 20px;
+}
+
+.reminder small {
+  color: var(--soft);
+  font-size: 13px;
+}
+
+.reminder .bar {
+  margin: 9px 0 0;
+}
+
+.reminder .plain {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
 }
 
 .team {
@@ -6374,10 +6450,6 @@ div.models .price-head {
 
   .guide .guide-page {
     animation: guide-up 0.45s cubic-bezier(0.2, 0.8, 0.3, 1);
-  }
-
-  .dashes i {
-    transition: background 0.4s;
   }
 
   @keyframes guide-in {

@@ -367,9 +367,12 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   key of another workspace the team and its notes would seem to be gone, so such a key is refused. After another
   key or sign-in for Anthropic a new client is needed (`Office.client`, `useClient()`). The browser sign-in runs `ant auth login`.
 - The first steps, and one place for all accounts (December 2026, the owner: "accounts should all be in a place", "a lot of them spread around",
-  new users do not know what they have to connect; they chose the short guide out of five clickable drafts): connect Anthropic, choose a team,
-  connect what that team uses. `Guide.tsx` is a window over the office, shown by itself only while the building is new, and it uses the same forms as the
-  pages of the accounts. AI media, GPU time and YouTube are no lines of Settings any more. An account has one name and one page, and
+  new users do not know what they have to connect; they chose the short guide out of five clickable drafts): `Guide.tsx` is a window over the
+  office, shown by itself only while the building is new, and it uses the same forms as the pages of the accounts. First all seven accounts in one list, whatever
+  the team will be, then the team. It asked for the team first and showed only what that team uses, until the owner said "that doesnt matter, we need
+  them to put all keys". Only Anthropic is required, because nothing works without it. Whoever leaves the list finds the way back in a note at the
+  top left (`Reminder`, also asked for by the owner), on every floor and in the building: orange while nobody can work, then grey with a count, and it
+  can be hidden (kept in the browser, forgotten when a building begins again). `state.accounts` is what is connected, the same as on the page of the accounts. AI media, GPU time and YouTube are no lines of Settings any more. An account has one name and one page, and
   what belongs to it (limits, use, who uses it) is there: Google AI Studio is what was "AI media", Google Colab what was "GPU time". "AI media" is still
   the name of an agent's own choice of models. A new service goes into `CONNECTIONS`, not into Settings.
   The office finds out once, when it opens, which accounts surely do not work any more (`broken` in `reads.ts`, free) and says so on the left.
@@ -642,7 +645,7 @@ Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
 repository) and the live screen. `npm run check` runs 230 TypeScript and 45
-Python tests, `npm --prefix office run check` 117 more.
+Python tests, `npm --prefix office run check` 118 more.
 
 The website (December 2026, branch `remote-build`) was compared with the version for a computer, both with the same pretend services: 118 answers of the
 server, every request that was sent, 28 pages and their pictures, in Chrome; the main steps also in Safari's engine. What differed were

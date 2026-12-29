@@ -90,7 +90,7 @@ npm start
 ```
 
 That opens the live screen, with a menu for everything. The [office](#watch-them-work) in your
-browser has the same, and takes you through the first steps. Nothing is installed outside the folder, and you can look around before you
+browser has the same, and helps you connect your accounts and choose a team. Nothing is installed outside the folder, and you can look around before you
 connect an account.
 
 1. **Connect Anthropic** under "Settings", "Accounts". All other [accounts](docs/guide.md#your-accounts) are there too, such as

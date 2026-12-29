@@ -112,8 +112,10 @@ stay in `.everloop/` on this computer. With ElevenLabs, what is said in a call g
 
 ## Your accounts
 
-When you open the office for the first time, it takes you through three steps: connect Anthropic, choose
-your first team, and connect what that team uses. You can leave it at any time and look around first.
+When you open the office for the first time, it shows you all accounts in one list, and then asks who should
+work for you. Only Anthropic is needed to start. You can leave the list at any time and look around first: a
+note at the top left brings you back to it, until every account is connected. Once Anthropic is connected, you
+can hide the note.
 
 Everything that can be connected is in one place: "Settings", "Accounts", in the office and in the live
 screen. The page of each account also has what belongs to it, such as limits, what was used and who uses it.

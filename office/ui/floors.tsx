@@ -137,7 +137,7 @@ function Aside({ building: b }: { building: BuildingInfo }) {
   ) : null;
 }
 
-export function BuildingSide({ building: b, header, on }: { building: BuildingInfo; header: ReactNode; on: string | undefined }) {
+export function BuildingSide({ building: b, header, reminder, on }: { building: BuildingInfo; header: ReactNode; reminder: ReactNode; on: string | undefined }) {
   const { state, visit, open: show, act, busy } = useOffice();
   const open = b.floors.filter((f) => !f.closed);
   const closed = b.floors.filter((f) => f.closed);
@@ -152,6 +152,7 @@ export function BuildingSide({ building: b, header, on }: { building: BuildingIn
         </div>
         {header}
       </header>
+      {reminder}
       <div className="scrolls">
         <button type="button" className="meters" aria-label={`${MENUS.spending}: today ${usd(b.todayUsd)} of ${usd(b.dailyUsd)}, this month ${usd(b.monthUsd)} of ${usd(b.monthlyUsd)}`} onClick={() => show({ at: "spending" })}>
           <Meters building={b} />

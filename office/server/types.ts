@@ -233,6 +233,8 @@ export interface OfficeState {
   gpu: boolean;
   /** Whether a service for clips, pictures and music is connected. */
   media: boolean;
+  /** The accounts that are connected, whether or not they still work. */
+  accounts: ConnectionId[];
   /** The channel for videos: whether it is connected, and how many videos wait for the owner. */
   channel: { connected: boolean; waiting: number };
   /** Null when the settings of the building cannot be read; `problem` says why. */

@@ -168,7 +168,7 @@ function FirstLimit({ asked: { ask, doing } }: { asked: Asked }) {
 type People = Extract<Action, { action: "media-people" }>["people"];
 
 function PeopleForm({ info, button, busy, onSave }: { info: MediaInfo; button: string; busy: boolean; onSave(people: People): void }) {
-  const { go } = useOffice();
+  const { go, state } = useOffice();
   const [chosen, setChosen] = useState(() => new Set(info.people.filter((x) => (info.people.some((y) => y.on) ? x.on : x.suits)).map((x) => `${x.floor} ${x.agent}`)));
   const idOf = (x: People[number]) => `${x.floor} ${x.agent}`;
   const all = new Set(info.people.map((x) => x.floor)).size > 1;
@@ -184,6 +184,8 @@ function PeopleForm({ info, button, busy, onSave }: { info: MediaInfo; button: s
             </label>
           ))}
         </fieldset>
+      ) : state.building?.fresh ? (
+        <p>You have no team yet. When you add a Generative Artist, they use it from the start.</p>
       ) : (
         <>
           <p>Nobody can use it yet. It takes an agent that runs programs, such as the Generative Artist of a Production team.</p>

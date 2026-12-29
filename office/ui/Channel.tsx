@@ -275,7 +275,7 @@ function FirstLimit({ info, ask }: { info: ChannelInfo; ask: Do }) {
         </p>
       </div>
       <Most value={most} onChange={setMost} />
-      <Floors info={info} value={floors} onChange={setFloors} />
+      {state.building?.fresh ? <p>You have no team yet. When you add one for videos, it hands them in here.</p> : <Floors info={info} value={floors} onChange={setFloors} />}
       <button type="submit" className="primary wide" disabled={saving}>
         {saving ? "One moment" : "Connect"}
       </button>

@@ -6,9 +6,9 @@ import { planSchedule } from "../../src/anthropic/deployments.ts";
 import { codePlace, filesDir } from "../../src/builds.ts";
 import { resultsToken } from "../../src/cli/commands.ts";
 import { clean } from "../../src/cli/live/text.ts";
-import { hasEnded, isReady } from "../../src/colab/connection.ts";
+import { hasEnded } from "../../src/colab/connection.ts";
 import type { ConnectionId } from "../../src/connections.ts";
-import { isRefused, servicesOn, voicesOn } from "../../src/media/connection.ts";
+import { isRefused } from "../../src/media/connection.ts";
 import { asksWhoSpeaks } from "../../src/media/people.ts";
 import { floorIdOf, listBuilds, listTopics, loadProject } from "../../src/config/load.ts";
 import { loadLedger } from "../../src/experiments/ledger.ts";
@@ -172,17 +172,7 @@ const LISTS = {
   },
 
   /** Which ones there are. Asks nobody. */
-  accounts: async (o: Office): Promise<AccountRow[]> => [
-    ...ACCOUNTS.map((id) => ({ id, how: howConnected(o.paths, id) })),
-    ...(
-      [
-        ["ai-studio", servicesOn(o.paths).length > 0],
-        ["elevenlabs", o.voices.connected || voicesOn(o.paths).includes("elevenlabs")],
-        ["youtube", hasChannel(o.paths)],
-        ["colab", isReady(o.paths) || hasEnded(o.paths)],
-      ] as const
-    ).map(([id, on]) => ({ id, how: on ? "Connected" : null })),
-  ],
+  accounts: async (o: Office): Promise<AccountRow[]> => o.accountRows(),
   /** Which of them surely do not work any more. Asking is free. Whatever does not answer is left out. */
   broken: async (o: Office): Promise<ConnectionId[]> => {
     const all: Array<[ConnectionId, boolean | Promise<boolean>]> = [

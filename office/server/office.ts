@@ -10,7 +10,7 @@ import { canContinue, downloadOutputs, isActive } from "../../src/anthropic/sess
 import { listLabSessions, sessionsOn, type SessionSpend } from "../../src/budget/ledger.ts";
 import { buildingStatus, moneyLeft, type BuildingStatus, type FloorStatus } from "../../src/building.ts";
 import { approvalOf } from "../../src/builds.ts";
-import { disconnect, isReady, readConnection, readPlan, startSignIn, stepOf, type ColabOptions } from "../../src/colab/connection.ts";
+import { disconnect, hasEnded, isReady, readConnection, readPlan, startSignIn, stepOf, type ColabOptions } from "../../src/colab/connection.ts";
 import { colabPage } from "../../src/colab/google.ts";
 import { GoogleError, type SigningIn } from "../../src/google.ts";
 import { allowance, cardsOf, runningNow, SessionReader, tryOut, watchMachines, worthWatching } from "../../src/colab/machines.ts";
@@ -36,8 +36,8 @@ import { RemoteMemoryBackend } from "../../src/memory/backend.ts";
 import { PLAN_PATH } from "../../src/memory/layout.ts";
 import { isBuild, projectStateDir, type Paths } from "../../src/paths.ts";
 import { makePreview, openToAnyone, readPreview } from "../../src/previews.ts";
-import { handsIn, readSettings } from "../../src/posts/channel.ts";
-import { forgetKey, hasAccount, signIn, useKey, type Account, type AccountOptions, type SignInOptions } from "../../src/accounts.ts";
+import { handsIn, hasChannel, readSettings } from "../../src/posts/channel.ts";
+import { ACCOUNTS, forgetKey, hasAccount, howConnected, signIn, useKey, type Account, type AccountOptions, type SignInOptions } from "../../src/accounts.ts";
 import { readState } from "../../src/state.ts";
 import { activeTopic, EXPLORATION_TOPIC } from "../../src/topics.ts";
 import { Phone } from "./phone/phone.ts";
@@ -47,7 +47,7 @@ import { toRead } from "./desk.ts";
 import { Inbox } from "./inbox.ts";
 import { Posts } from "./posts.ts";
 import { Screens } from "./screens.ts";
-import type { AgentInfo, BuildingInfo, FeedItem, FloorInfo, GpuInfo, Kind, MediaInfo, NarratorInfo, Money, OfficeState, Person, PreviewInfo, Ready, SessionInfo, SessionRow, Story } from "./types.ts";
+import type { AccountRow, AgentInfo, BuildingInfo, FeedItem, FloorInfo, GpuInfo, Kind, MediaInfo, NarratorInfo, Money, OfficeState, Person, PreviewInfo, Ready, SessionInfo, SessionRow, Story } from "./types.ts";
 
 /**
  * What the teams are doing, for the browser. It reads the same things at the
@@ -303,6 +303,7 @@ export class Office {
       timeZone: this.timeZone,
       gpu: isReady(this.paths),
       media: servicesOn(this.paths).length > 0,
+      accounts: this.accountRows().flatMap((a) => (a.how ? [a.id] : [])),
       channel: this.#channel,
       building: building && this.#status().info,
       floor: floor?.floor.id ?? "",
@@ -370,6 +371,18 @@ export class Office {
 
   get works(): boolean {
     return this.#o.works ?? hasAccount(this.paths, "anthropic");
+  }
+
+  /** Every account there is, and how it is connected. Asks nobody. */
+  accountRows(): AccountRow[] {
+    const { paths } = this;
+    const others = [
+      ["ai-studio", servicesOn(paths).length > 0],
+      ["elevenlabs", this.voices.connected || voicesOn(paths).includes("elevenlabs")],
+      ["youtube", hasChannel(paths)],
+      ["colab", isReady(paths) || hasEnded(paths)],
+    ] as const;
+    return [...ACCOUNTS.map((id) => ({ id, how: howConnected(paths, id) })), ...others.map(([id, on]) => ({ id, how: on ? "Connected" : null }))];
   }
 
   /** Look for what the teams handed in. */
