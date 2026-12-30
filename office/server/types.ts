@@ -101,6 +101,7 @@ export interface Money {
   leftTodayUsd: number;
   /** Of the building, or of the floor if that has less. */
   leftMonthUsd: number;
+  monthlyUsd: number;
   /** The most one session on this floor may be allowed. */
   sessionUsd: number;
 }
@@ -382,6 +383,8 @@ export interface MediaInfo {
   trying: boolean;
   /** When it was made. */
   tried: string | null;
+  /** Why the last try did not work. */
+  problem: string | null;
 }
 
 /** The GPU time of the owner's Google plan. */

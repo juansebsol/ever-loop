@@ -866,7 +866,7 @@ test("the cap of a running session: wrapping up lowers it, raising respects the 
   // $3 spent, $7 still allowed: $1 more could take today to $11.
   s.usage = { list_cost: { amount: "300" } };
   const raise = (extra = {}) => raiseCap({ ...base, project, addUsd: 1, ...extra });
-  await assert.rejects(raise(), /daily ceiling/);
+  await assert.rejects(raise(), /today's limit is/);
   assert.equal((await raise({ ignoreDaily: true })).capUsd, 11);
   await assert.rejects(raise({ ignoreDaily: true, addUsd: 11 }), /between \$0\.50/);
 

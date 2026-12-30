@@ -135,11 +135,11 @@ export class Turns {
         const said = (e.content ?? []).map((b) => (b.type === "text" ? b.text : "")).join("\n");
         // After "deadline exceeded", the machine is still on its way.
         if (e.is_error && !(asked.name === "create_runtime" && said.includes("DEADLINE_EXCEEDED"))) continue;
-        const input = asked.input as { runtimeId?: string; name?: string; runtime?: { runtimeSpec?: { key?: { accelerator?: string } } } };
+        const input = asked.input as { runtimeId?: string; name?: string; runtime?: { runtimeSpec?: { accelerator?: string } } };
         const id = (asked.name === "create_runtime" ? input.runtimeId : input.name?.replace(/^runtimes\//, "")) ?? /runtimes\/([a-z][a-z0-9-]*)/.exec(said)?.[1];
         if (!id) continue;
         if (asked.name === "delete_runtime") this.#turns.push({ at: e.processed_at, id, card: null });
-        else this.#turns.push({ at: asked.processed_at, id, card: input.runtime?.runtimeSpec?.key?.accelerator ?? "?" });
+        else this.#turns.push({ at: asked.processed_at, id, card: input.runtime?.runtimeSpec?.accelerator ?? "?" });
       }
     }
   }

@@ -269,7 +269,7 @@ export function describeStep(tool: string, input: unknown): string {
     case "web_fetch":
       return `opens ${str("url").replace(/^https?:\/\//, "")}`;
     case "create_runtime": {
-      const card = (i.runtime as { runtimeSpec?: { key?: { accelerator?: unknown } } } | undefined)?.runtimeSpec?.key?.accelerator;
+      const card = (i.runtime as { runtimeSpec?: { accelerator?: unknown } } | undefined)?.runtimeSpec?.accelerator;
       return `starts a GPU machine${typeof card === "string" ? ` (${card})` : ""}`;
     }
     case "get_runtime":

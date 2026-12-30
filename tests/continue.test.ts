@@ -27,7 +27,7 @@ test("continuing a stopped session raises its cap by the amount given and tells 
   f.sessions.push(stopped({ id: "sesn_old" }));
   const go = (extra = {}) => continueSession({ client: f.client, paths: p, project: video(p), addUsd: 2, wrapUp: true, ...extra });
 
-  await assert.rejects(go(), /exceed daily ceiling \$10 \(to go ahead anyway, add --ignore-daily\)/);
+  await assert.rejects(go(), /today's limit is \$10, .*\(to go ahead anyway, add --ignore-daily\)/);
   assert.ok(!f.ops().some((op) => op.startsWith("sessions.update")), "a refusal changes nothing");
 
   const r = await go({ ignoreDaily: true, note: "keep it short" });
@@ -69,7 +69,7 @@ test("a session is not continued when that would be unsafe or impossible", async
   other.metadata.everloop_topic = "exploration";
   other.status = "idle";
   other.usage = { list_cost: { amount: "23900" } };
-  await assert.rejects(go(), (e: Error) => e instanceof PreflightError && /monthly ceiling/.test(e.message), "the monthly ceiling still applies");
+  await assert.rejects(go(), (e: Error) => e instanceof PreflightError && /this month's limit is/.test(e.message), "the monthly ceiling still applies");
   other.usage = { list_cost: { amount: "0" } };
   writeState(p, "video-upscaling", { ...readState(p, "video-upscaling"), paused: true });
   await assert.rejects(go(), /paused/);

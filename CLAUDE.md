@@ -177,6 +177,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 - Tests: `npm run check` (tsc, node:test, pytest). The TS suite also runs
   the Python harness and validates its records against the zod schema.
   `tests/fake-client.ts` stands in for the API; it does not validate requests. `tests/fake-google.ts`
+  refuses what the real one refuses: a wrong form of a machine, and headers that Google does not accept from a web page (`HEADERS`). It
   stands in for Google; everything that asks Google takes a `fetcher` for it.
 
 ## Managed Agents facts this code relies on
@@ -232,13 +233,16 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 - Gemini API (`generativelanguage.googleapis.com/v1beta`, header `x-goog-api-key`), read on aistudio.google.com/docs on 2026-12-28: everything is
   made with `POST /interactions`; a clip comes back as a file that has to become `ACTIVE`. There is no way to ask for the balance. The owner's
   "Monthly spend cap" (aistudio.google.com/spend) is the only hard limit, up to 10 minutes late. That the key works as a header for
-  `:download` is not documented; the first clip of a team will tell.
+  `:download` is not documented; the first clip of a team will tell. From a web page it accepts only the headers `content-type` and
+  `x-goog-api-key`: with `Api-Revision` the browser sends nothing at all, which broke the first real try on 2026-12-29. That header is not needed any more.
 - MCP: an agent lists `mcp_servers` and an `mcp_toolset` with the allowed tools; the environment needs
   `allow_mcp_servers`. The sign-in is a credential of type `mcp_oauth` in a vault (`client.beta.vaults`), given to a
   session as `vault_ids`; Anthropic renews it, and agents never see it. Steps are `agent.mcp_tool_use`
   and `agent.mcp_tool_result`.
 - Google Colab API, `colaboratory.googleapis.com/v1beta` with its MCP server at `/mcp`: `subscription`
-  names only free, Pro or Pro+; there is no balance and no price. A "Personal mode" key from Google works
+  names only free, Pro or Pro+; there is no balance and no price. (Google's own tool `colab usage` asks an internal address for the
+  balance; the owner chose on 2026-12-29 to leave that.) A machine is described as `runtimeSpec: {variant, accelerator, shape}`; only the list
+  `runtimespecs` has a `key` around it. The MCP server refuses with a status such as 400 and gives the reason in `result.content`, not in `error`. A "Personal mode" key from Google works
   only for the account that made it, and only once Colab is turned on for its project. That files of
   a machine are at `*.colab.dev` is from Google's own code, not seen live.
 - YouTube Data API v3, read in December 2026: uploads go in parts to an address that YouTube gives out (308 until the last
@@ -674,9 +678,9 @@ Backup, the key file, going back, starting fresh and the new building (December 
 pretend account, also by clicking through them in Chrome: every file came back the same. Nothing was sent to the real GitHub yet; not
 known for sure is whether its contents endpoint takes the first file of an empty repository (its documentation does not say).
 
-AI media (December 2026) is tested with a pretend Google and a pretend account only: no real key was entered, and nothing was made or paid. The
-first real try is "Try whether it works": a picture for $0.03, because the owner found a clip for $0.21 too expensive for a test.
-It does not show whether clips can be fetched.
+AI media (December 2026) is tested with a pretend Google and a pretend account only, except for the key, which the owner entered on the website on 2026-12-29. Their
+first real try, the same day, did nothing and said nothing (see `Api-Revision` above); it was fixed and has to be tried again. "Try whether it works" is
+a picture for $0.03, because the owner found a clip for $0.21 too expensive for a test. It does not show whether clips can be fetched.
 
 Narrators (December 2026) are tested with a pretend Google, ElevenLabs and account only: no real voice was made or heard. Not known: how
 long a text Google's speech takes at once (the program stops at 4,000 letters), and how many credits a letter costs at ElevenLabs.
@@ -701,7 +705,8 @@ the owner's own and no job has been through a real session yet.
 Accounts (December 2026) work with real keys on the website (2026-12-29). The browser sign-in with the real `ant` was not tried.
 
 GPU time (December 2026) is tested with a pretend Google and a pretend account only, except for
-signing in, which the owner did on 2026-12-29. No agent has used a real machine. The first real try is "Try whether it works".
+signing in, which the owner did on 2026-12-29. No agent has used a real machine. The first real try, the same day, ended with
+"error 400", because the machine was described in the wrong form; it was fixed and has to be tried again.
 
 The video-upscaling team was provisioned on 2026-12-21 and read back to verify
 it (provision, status, memory and agents work live). The owner started the

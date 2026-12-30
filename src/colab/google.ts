@@ -20,11 +20,14 @@ export const COLAB_PERMISSION: Permission = {
 /** Where the owner turns Colab on for their key. */
 export const colabPage = (project: string) => servicePage("colaboratory.googleapis.com", project);
 
+/** What a tool says in words. When it refuses something, the reason is only there. */
+const wordsOf = (said: any): string => ((said?.result?.content as any[] | undefined) ?? []).map((c) => (c?.type === "text" ? c.text : "")).join(" ").trim();
+
 function problemIn(status: number, said: any): GoogleError {
   const reasons: unknown[] = Array.isArray(said?.error?.details) ? said.error.details.map((d: any) => d?.reason) : [];
   if (reasons.includes("SERVICE_DISABLED")) return new GoogleError("Colab is not turned on for your key yet", "off");
   if (status === 401) return new GoogleError("Google has ended this sign-in. Sign in again", "signed-out");
-  return new GoogleError(`Google says: ${String(said?.error?.message ?? `error ${status}`).slice(0, 300)}`);
+  return new GoogleError(`Google says: ${String(said?.error?.message ?? (wordsOf(said) || `error ${status}`)).slice(0, 300)}`);
 }
 
 async function colab(net: Net, access: string, path: string, method = "GET"): Promise<any> {
@@ -56,7 +59,7 @@ export interface Machine {
 export async function listMachines(net: Net, access: string): Promise<Machine[]> {
   const said = await colab(net, access, "runtimes");
   return ((said?.runtimes ?? []) as any[])
-    .map((r) => ({ id: String(r?.name ?? "").replace(/^runtimes\//, ""), card: String(r?.runtimeSpec?.key?.accelerator ?? "") }))
+    .map((r) => ({ id: String(r?.name ?? "").replace(/^runtimes\//, ""), card: String(r?.runtimeSpec?.accelerator ?? "") }))
     .filter((m) => m.id.startsWith(MACHINE_PREFIX) && /^[a-z0-9-]+$/.test(m.id));
 }
 
@@ -83,7 +86,7 @@ async function tool(net: Net, access: string, name: string, args: Record<string,
   const said = parts.map((p) => { try { return JSON.parse(p) as any; } catch { return null; } }).findLast((m) => m?.result || m?.error);
   if (!res.ok) throw problemIn(res.status, said);
   const result = said?.result;
-  const words = (result?.content as any[] | undefined)?.map((c) => (c?.type === "text" ? c.text : "")).join(" ").trim();
+  const words = wordsOf(said);
   if (said?.error || !result || result.isError) throw new GoogleError(`Google says: ${String(said?.error?.message ?? (words || "no answer")).slice(0, 300)}`);
   return result.structuredContent ?? JSON.parse(words || "{}");
 }
@@ -102,7 +105,7 @@ export async function tryMachine(net: Net, access: string, card: string, onStart
   const from = Date.now();
   onStart(id);
   try {
-    await tool(net, access, "create_runtime", { runtimeId: id, requestId: randomUUID(), runtime: { runtimeSpec: { key: { variant: "VARIANT_GPU", accelerator: card, shape: "SHAPE_STANDARD" } } } });
+    await tool(net, access, "create_runtime", { runtimeId: id, requestId: randomUUID(), runtime: { runtimeSpec: { variant: "VARIANT_GPU", accelerator: card, shape: "SHAPE_STANDARD" } } });
     const said = await tool(net, access, "execute_code", {
       session: `runtimes/${id}/sessions/main`,
       executionId: randomUUID(),

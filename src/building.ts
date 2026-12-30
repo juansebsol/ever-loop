@@ -102,6 +102,7 @@ export interface MoneyLeft {
   month: number;
   spent: number;
   daily: number;
+  monthly: number;
   /** What other sessions at work may still spend. */
   running: number;
 }
@@ -115,7 +116,7 @@ export function moneyLeft(p: Paths, project: LoadedProject, sessions: SessionSpe
   const reserved = scheduleReservation(p, now);
   const running = runningReserve(others);
   const month = c.budget.monthly_usd - spend.monthUsd - reserved.monthUsd - running;
-  return { today: c.budget.daily_usd - spend.todayUsd - reserved.todayUsd - running, month, spent: spend.todayUsd, daily: c.budget.daily_usd, running };
+  return { today: c.budget.daily_usd - spend.todayUsd - reserved.todayUsd - running, month, spent: spend.todayUsd, daily: c.budget.daily_usd, monthly: c.budget.monthly_usd, running };
 }
 
 export interface PhoneMoney {

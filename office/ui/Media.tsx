@@ -264,6 +264,10 @@ function Connected({ info, refresh }: { info: MediaInfo; refresh(): Promise<void
         </section>
         {info.trying ? (
           <Waiting>{GOOGLE.title} is making the picture. That takes up to a minute.</Waiting>
+        ) : info.problem ? (
+          <p className="note" role="alert">
+            That did not work. {info.problem.replace(/[.!?]?$/, ".")}
+          </p>
         ) : (
           info.tried && (
             <figure className="tried">
@@ -280,7 +284,7 @@ function Connected({ info, refresh }: { info: MediaInfo; refresh(): Promise<void
           { label: MEDIA_PARTS.limit, hint: usdShort(limit), icon: CircleDollarSign, onChoose: to("limit") },
           { label: MEDIA_PARTS.people, hint: on.length === 1 ? on[0]!.name : on.length ? `${on.length} agents` : "Nobody", icon: Users, onChoose: to("people") },
           { label: MEDIA_PARTS.voices, hint: info.voices.map((v) => SPEECH[v].title).join(" and "), icon: AudioLines, onChoose: to("voices") },
-          !info.trying && { label: info.tried ? "Try it again" : MEDIA_PARTS.try, hint: priceText(TRY_USD), icon: FlaskConical, onChoose: to("try") },
+          !info.trying && { label: info.tried || info.problem ? "Try it again" : MEDIA_PARTS.try, hint: priceText(TRY_USD), icon: FlaskConical, onChoose: to("try") },
         ]}
       />
       <Menu
@@ -322,7 +326,7 @@ function Change({ info, part, refresh }: { info: MediaInfo; part: MediaPart; ref
             onNo={back}
             onYes={() => {
               // It takes a while, and the page before this one shows how it goes.
-              void send({ action: "media-try" }).then(refresh, () => {});
+              void send({ action: "media-try" }).then(refresh, refresh);
               setTimeout(() => void refresh().then(back, back), 300);
             }}
           />

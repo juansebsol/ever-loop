@@ -165,7 +165,7 @@ def picture_part(path):
 
 
 def google_request(what, offer, a):
-    """The body of the request, and headers it needs besides the key."""
+    """The body of the request."""
     pictures = [p for p in ([getattr(a, "first", None), getattr(a, "last", None)] + list(getattr(a, "like", None) or [])) if p]
     if sum(os.path.getsize(p) for p in pictures) > MOST_BYTES:
         raise Refused("The pictures are too large together. Make them smaller, 1920 pixels are plenty.")
@@ -179,14 +179,13 @@ def google_request(what, offer, a):
         }
         if parts:
             body["generation_config"] = {"video_config": {"task": "image_to_video" if a.first else "reference_to_video"}}
-        return body, {}
-    dated = {"Api-Revision": "2026-05-20"}
+        return body
     if what == "picture":
-        return {"model": offer["model"], "input": [*parts, text], "response_format": {"type": "image", "mime_type": "image/jpeg", "aspect_ratio": a.shape, "image_size": offer["size"]}}, dated
+        return {"model": offer["model"], "input": [*parts, text], "response_format": {"type": "image", "mime_type": "image/jpeg", "aspect_ratio": a.shape, "image_size": offer["size"]}}
     body = {"model": offer["model"], "input": a.text}
     if a.out.lower().endswith(".wav"):
         body["response_format"] = {"type": "audio", "mime_type": "audio/wav"}
-    return body, dated
+    return body
 
 
 def google_made(said, wanted):
@@ -197,8 +196,8 @@ def google_made(said, wanted):
 def google_make(what, offer, a, base, wait):
     """Returns what was made, as bytes."""
     headers = {"x-goog-api-key": key_for("google", "Google")}
-    body, more = google_request(what, offer, a)
-    said = ask_google(f"{base}/interactions", {**headers, "Content-Type": "application/json", **more}, body, 900, wait)
+    body = google_request(what, offer, a)
+    said = ask_google(f"{base}/interactions", {**headers, "Content-Type": "application/json"}, body, 900, wait)
     wanted = {"clip": "video", "picture": "image", "song": "audio"}[what]
     parts, made = google_made(said, wanted)
     if made and made.get("data"):

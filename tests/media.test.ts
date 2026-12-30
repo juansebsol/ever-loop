@@ -433,7 +433,9 @@ async function sandbox(t: TestContext, usd: number, voice?: Voice) {
   const server = createServer(async (req, res) => {
     let body = "";
     for await (const part of req) body += part;
-    const said = await (req.url!.startsWith("/v1/") ? xi : g).fetcher(`https://${req.url!.startsWith("/v1/") ? "api.elevenlabs.io" : "generativelanguage.googleapis.com"}${req.url}`, { method: req.method, headers: req.headers as Record<string, string>, body: body || undefined });
+    // Without what Python adds by itself.
+    const mine = Object.fromEntries(Object.entries(req.headers as Record<string, string>).filter(([k]) => !["host", "connection", "user-agent", "accept-encoding", "content-length"].includes(k)));
+    const said = await (req.url!.startsWith("/v1/") ? xi : g).fetcher(`https://${req.url!.startsWith("/v1/") ? "api.elevenlabs.io" : "generativelanguage.googleapis.com"}${req.url}`, { method: req.method, headers: mine, body: body || undefined });
     res.writeHead(said.status, { "content-type": "application/json" }).end(Buffer.from(await said.arrayBuffer()));
   });
   await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));

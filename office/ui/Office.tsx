@@ -420,7 +420,7 @@ export function Office() {
                   </ul>
                 )}
                 {accountsLeft}
-                <Attention broken={broken} onRepair={(id) => open(ACCOUNT_VIEWS[id])} waiting={floor ? plansOf(floor) : []} scripts={floor?.toRead.length ?? 0} attention={here ? state.attention : null} dailyUsd={state.building && reached(state.building.todayUsd, state.building.dailyUsd) ? state.building.dailyUsd : null} videos={videos} replay={stage.replay} onVideos={() => open({ at: "posts", tab: "check" })} onScripts={() => open({ at: "scripts", tab: "read" })} onAnswer={(name) => open({ at: "build", name })} onLimit={() => open({ at: "limit", of: "day" })} />
+                <Attention broken={broken} onRepair={(id) => open(ACCOUNT_VIEWS[id])} waiting={floor ? plansOf(floor) : []} scripts={floor?.toRead.length ?? 0} attention={here ? state.attention : null} limit={limitReached(state.building)} videos={videos} replay={stage.replay} onVideos={() => open({ at: "posts", tab: "check" })} onScripts={() => open({ at: "scripts", tab: "read" })} onAnswer={(name) => open({ at: "build", name })} onLimit={(of) => open({ at: "limit", of })} />
                 <Team floor={floor} people={here ? stage.people : resting(floor)} chosen={chosen} onChoose={(name) => open({ at: "person", name })} />
                 <AppMenu of={apps} at={views[0]?.at} />
                 {floor && <Money building={state.building} floor={floor} session={session} watched={stage.replay?.session ?? null} onOpen={() => open({ at: "spending" })} />}
@@ -537,8 +537,15 @@ function Status({ stage: { session: s, replay }, state: { timeZone } }: { stage:
   );
 }
 
-function Attention({ broken, waiting, videos, scripts, attention, dailyUsd, replay, onRepair, onVideos, onScripts, onAnswer, onLimit }: { /** Accounts that have stopped working. */ broken: ConnectionId[]; waiting: string[]; /** How many wait for an answer. */ videos: number; scripts: number; attention: string | null; /** Today's limit, if it is reached. */ dailyUsd: number | null; replay: Replay | null; onRepair(id: ConnectionId): void; onVideos(): void; onScripts(): void; onAnswer(name: string): void; onLimit(): void }) {
-  if (replay || (!broken.length && !waiting.length && !videos && !scripts && !attention && dailyUsd === null)) return null;
+/** The month comes first: raising the limit for a day does not help while it is used up. */
+function limitReached(b: BuildingInfo | null) {
+  if (!b) return null;
+  if (reached(b.monthUsd, b.monthlyUsd)) return { of: "month", usd: b.monthlyUsd } as const;
+  return reached(b.todayUsd, b.dailyUsd) ? ({ of: "day", usd: b.dailyUsd } as const) : null;
+}
+
+function Attention({ broken, waiting, videos, scripts, attention, limit, replay, onRepair, onVideos, onScripts, onAnswer, onLimit }: { /** Accounts that have stopped working. */ broken: ConnectionId[]; waiting: string[]; /** How many wait for an answer. */ videos: number; scripts: number; attention: string | null; /** The limit that is reached. */ limit: ReturnType<typeof limitReached>; replay: Replay | null; onRepair(id: ConnectionId): void; onVideos(): void; onScripts(): void; onAnswer(name: string): void; onLimit(of: "day" | "month"): void }) {
+  if (replay || (!broken.length && !waiting.length && !videos && !scripts && !attention && !limit)) return null;
   return (
     <div className="attention">
       {broken.map((id) => (
@@ -546,9 +553,9 @@ function Attention({ broken, waiting, videos, scripts, attention, dailyUsd, repl
           {CONNECTIONS[id].title} does not work any more. Connect it again.
         </button>
       ))}
-      {dailyUsd !== null && (
-        <button type="button" onClick={onLimit}>
-          Your daily limit of {usdShort(dailyUsd)} is reached. Nothing new starts until midnight, unless you raise it.
+      {limit && (
+        <button type="button" onClick={() => onLimit(limit.of)}>
+          Your {limit.of === "day" ? "daily" : "monthly"} limit of {usdShort(limit.usd)} is reached. Nothing new starts until {limit.of === "day" ? "midnight" : "next month"}, unless you raise it.
         </button>
       )}
       {waiting.map((name) => (

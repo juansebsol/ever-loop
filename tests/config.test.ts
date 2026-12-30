@@ -98,9 +98,10 @@ test("preflight assumes the new session spends its whole cap", () => {
   assert.equal(preflight(c, { todayUsd: 5, monthUsd: 100, gpuMonthUsd: 0 }).allowed, true);
   const r = preflight(c, { todayUsd: 5.01, monthUsd: 100, gpuMonthUsd: 0 });
   assert.equal(r.allowed, false);
-  assert.match(r.reasons[0]!, /daily ceiling/);
+  assert.match(r.reasons[0]!, /today's limit is/);
   assert.equal(preflight(c, { todayUsd: 5.01, monthUsd: 100, gpuMonthUsd: 0 }, { capUsd: 4 }).allowed, true, "a smaller cap can still fit");
-  assert.equal(preflight(c, { todayUsd: 0, monthUsd: 446, gpuMonthUsd: 0 }).allowed, false);
+  assert.equal(preflight(c, { todayUsd: 0, monthUsd: 446, gpuMonthUsd: 0 }).reasons[0], "this month's limit is $450, and $446.00 is spent. Only $4.00 is left, but this session may cost up to $5 (to raise the limit, run: everloop limits)");
+  assert.match(preflight(c, { todayUsd: 0, monthUsd: 478.19, gpuMonthUsd: 0 }).reasons[0]!, /\$478\.19 is spent\. Nothing is left/);
   assert.equal(preflight(c, { todayUsd: 0, monthUsd: 0, gpuMonthUsd: 0 }, { paused: true }).allowed, false);
 });
 

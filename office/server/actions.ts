@@ -372,6 +372,7 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
 
     case "media-key":
       await useMediaKey(o.colab, a.key);
+      o.makingProblem = null;
       return "Google accepts the key.";
 
     case "media-limit":
@@ -392,6 +393,7 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
 
     case "media-disconnect":
       await disconnectMedia(o.colab);
+      o.makingProblem = null;
       return "Disconnected. The key is forgotten here and at Anthropic. You can delete it at Google too.";
 
     case "gpu-key":

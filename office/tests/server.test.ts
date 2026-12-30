@@ -715,7 +715,12 @@ test("Google is connected for clips in three steps, agents choose their models, 
   assert.match((await act({ action: "media-try" })).body.said, /It works/);
   assert.equal((await ask("/api/media/try")).body, MADE.image);
   const tried = await media();
-  assert.deepEqual([Boolean(tried.tried), tried.trying, tried.use.byKind.pictures.many], [true, false, 1]);
+  assert.deepEqual([Boolean(tried.tried), tried.trying, tried.use.byKind.pictures.many, tried.problem], [true, false, 1, null]);
+  g.studio.refuse = [402];
+  assert.equal((await act({ action: "media-try" })).status, 400);
+  assert.match((await media()).problem!, /credits at Google are used up/, "the page says why, also after it was left");
+  await act({ action: "media-key", key: "good-key" });
+  assert.equal((await media()).problem, null);
 
   const artist = async () => (await state()).building!.floors.find((x) => x.id === "studio")!.agents.find((a) => a.agent === "generative-artist")!;
   await act({ action: "change-agent", floor: "studio", agent: "generative-artist", media: { ...(await artist()).media, clips: "omni-1080p" } });

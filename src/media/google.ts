@@ -43,7 +43,7 @@ export async function tryPicture(net: Net, key: string, onMade: () => void): Pro
     `${API}/interactions`,
     {
       method: "POST",
-      headers: { ...auth(key), "Content-Type": "application/json", "Api-Revision": "2026-05-20" },
+      headers: { ...auth(key), "Content-Type": "application/json" },
       body: JSON.stringify({ model, input: [{ type: "text", text: TRY.prompt }], response_format: { type: "image", mime_type: "image/jpeg", aspect_ratio: "16:9", image_size: size } }),
     },
     5 * 60_000,

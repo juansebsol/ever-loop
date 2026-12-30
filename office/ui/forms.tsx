@@ -158,7 +158,9 @@ export function Spend({ label, money, suggested, already = 0, about, question, y
   const mediaUsd = media ? (media.left < 1 ? 0 : forMedia.amount) : undefined;
   const [asking, setAsking] = useState(false);
   const over = amount !== null && amount + already > money.leftTodayUsd + 1e-9;
-  const wrong = missing ?? (amount === null ? `Enter an amount between $0.50 and ${usdShort(max)}` : media ? mediaMissing(media, mediaUsd!) : null);
+  /** Unlike today's limit, this one cannot be passed for one session. */
+  const overMonth = amount !== null && amount + already > money.leftMonthUsd + 1e-9;
+  const wrong = overMonth ? "Your monthly limit does not allow it" : missing ?? (amount === null ? `Enter an amount between $0.50 and ${usdShort(max)}` : media ? mediaMissing(media, mediaUsd!) : null);
 
   if (asking && amount !== null) {
     const extra = [over && `Today could then reach ${usd(money.todayUsd + money.runningUsd + amount + already)}, over your limit of ${usdShort(money.dailyUsd)}.`, warning].filter(Boolean).join(" ");
@@ -185,14 +187,24 @@ export function Spend({ label, money, suggested, already = 0, about, question, y
         of={of}
       >
         {amount !== null && about && <p>{about(amount)}</p>}
-        {over && (
+        {overMonth ? (
           <p className="note">
-            That goes over your daily limit of {usdShort(money.dailyUsd)}. You can allow it once in the next step, or{" "}
-            <button type="button" className="link" onClick={() => go({ at: "limit", of: "day" })}>
-              change the daily limit
+            {money.leftMonthUsd < LEAST ? `Your limit of ${usdShort(money.monthlyUsd)} for a month is used up. To start this now, ` : `Only ${usd(money.leftMonthUsd)} is left of your limit of ${usdShort(money.monthlyUsd)} for a month. Choose less, or `}
+            <button type="button" className="link" onClick={() => go({ at: "limit", of: "month" })}>
+              raise the monthly limit
             </button>
             .
           </p>
+        ) : (
+          over && (
+            <p className="note">
+              That goes over your daily limit of {usdShort(money.dailyUsd)}. You can allow it once in the next step, or{" "}
+              <button type="button" className="link" onClick={() => go({ at: "limit", of: "day" })}>
+                change the daily limit
+              </button>
+              .
+            </p>
+          )
         )}
       </Amounts>
       {media && <MediaAmounts money={media} of={forMedia} />}

@@ -25,7 +25,8 @@ say how much one of its sessions may have (`session_usd` in `building/floors/<fl
 `session_usd` is the most you can choose; the amount itself you choose each time you
 start something. When the daily limit is reached, the office and the live screen say so,
 and nothing new starts until midnight (in the time zone of `building/lab.yaml`), unless you allow
-it for that one session. Lowering a limit does not change sessions that are at work: they
+it for that one session. The monthly limit has no such exception: raise it, or wait for the
+next month. Lowering a limit does not change sessions that are at work: they
 keep the cap they started with, until you stop them.
 
 ## Enforcement layers

@@ -33,7 +33,8 @@ export class StartError extends Error {}
 export class PreflightError extends StartError {
   readonly result: PreflightResult;
   constructor(result: PreflightResult) {
-    super(`session not started:\n  - ${result.reasons.join("\n  - ")}`);
+    const [first, ...more] = result.reasons;
+    super(`session not started: ${more.length ? `\n  - ${result.reasons.join("\n  - ")}` : first}`);
     this.result = result;
   }
 }

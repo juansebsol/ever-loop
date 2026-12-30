@@ -249,6 +249,8 @@ export class Office {
   /** When it was counted last what the teams made, and whether the owner tries it. */
   #countedAt = 0;
   #making = false;
+  /** Why the last try did not work. Another key makes a new start. */
+  makingProblem: string | null = null;
   #colabAt = 0;
   #building: { at: number; status: BuildingStatus; info: BuildingInfo } | null = null;
   #problem: string | null = null;
@@ -605,15 +607,20 @@ export class Office {
       voices: voicesOn(paths),
       trying: this.#making,
       tried: existsSync(file) ? statSync(file).mtime.toISOString() : null,
+      problem: this.makingProblem,
     };
   }
 
   async tryMedia(): Promise<string> {
     if (this.#making) throw new Error("a picture is being made already");
     this.#making = true;
+    this.makingProblem = null;
     try {
       await tryMedia({ ...this.colab, sessions: this.sessions, timeZone: this.timeZone });
       return "It works.";
+    } catch (e) {
+      this.makingProblem = describeApiError(e);
+      throw e;
     } finally {
       this.#making = false;
     }
@@ -736,7 +743,7 @@ export class Office {
   #money({ floor }: FloorStatus, project: LoadedProject | null, except: string | undefined): Money {
     if (project) return this.moneyFor(project, except);
     const { status } = this.#status();
-    return { todayUsd: status.todayUsd, dailyUsd: status.limits.dailyUsd, runningUsd: status.runningUsd, leftTodayUsd: status.leftTodayUsd, leftMonthUsd: status.leftMonthUsd, sessionUsd: floor.budget.session_usd ?? status.limits.sessionUsd };
+    return { todayUsd: status.todayUsd, dailyUsd: status.limits.dailyUsd, runningUsd: status.runningUsd, leftTodayUsd: status.leftTodayUsd, leftMonthUsd: status.leftMonthUsd, monthlyUsd: status.limits.monthlyUsd, sessionUsd: floor.budget.session_usd ?? status.limits.sessionUsd };
   }
 
   #attention({ floor }: FloorStatus, project: LoadedProject | null, running: boolean): string | null {
@@ -905,7 +912,7 @@ export class Office {
   /** `except`: the session whose own cap is about to change. */
   moneyFor(project: LoadedProject, except?: string): Money {
     const m = moneyLeft(this.paths, project, this.sessions, except);
-    return { todayUsd: m.spent, dailyUsd: m.daily, runningUsd: m.running, leftTodayUsd: Math.max(0, m.today), leftMonthUsd: Math.max(0, m.month), sessionUsd: project.config.budget.session_usd };
+    return { todayUsd: m.spent, dailyUsd: m.daily, runningUsd: m.running, leftTodayUsd: Math.max(0, m.today), leftMonthUsd: Math.max(0, m.month), monthlyUsd: m.monthly, sessionUsd: project.config.budget.session_usd };
   }
 
   /** The session that works on a topic or build now. */

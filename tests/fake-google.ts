@@ -49,6 +49,18 @@ export function wav(seconds: number): Buffer {
   return Buffer.concat([head, Buffer.alloc(size)]);
 }
 
+/**
+ * The headers that Google accepts from a web page, asked on 2026-12-29. A browser does not even
+ * send a request with another one, and EverLoop runs in a browser too.
+ */
+const HEADERS: Record<string, string[]> = {
+  "generativelanguage.googleapis.com": ["content-type", "x-goog-api-key"],
+  "colaboratory.googleapis.com": ["accept", "authorization", "content-type"],
+  "oauth2.googleapis.com": ["content-type"],
+  "youtube.googleapis.com": ["authorization", "content-type"],
+  "www.googleapis.com": ["authorization", "content-type", "content-range", "x-upload-content-length", "x-upload-content-type"],
+};
+
 /** What the account allows: Colab and YouTube. */
 const SCOPE = "https://www.googleapis.com/auth/colaboratory https://www.googleapis.com/auth/youtube";
 export const KEY_FILE = JSON.stringify({ installed: { client_id: "123-abc.apps.googleusercontent.com", project_id: "personal-mode-app-1", client_secret: "secret-of-the-key", auth_uri: "https://evil.example/auth", token_uri: "https://evil.example/token" } });
@@ -62,14 +74,20 @@ export function fakeGoogle(): FakeGoogle {
     studio: { key: "good-key", asked: [], refuse: [], slow: 0 },
   };
   const say = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
-  const spec = (accelerator: string, eligible: boolean) => ({ key: { variant: accelerator === "NONE" ? "VARIANT_CPU" : "VARIANT_GPU", accelerator, shape: "SHAPE_STANDARD" }, eligible });
+  const key = (accelerator: string) => ({ variant: accelerator === "NONE" ? "VARIANT_CPU" : "VARIANT_GPU", accelerator, shape: "SHAPE_STANDARD" });
   const refuse = (status: number, reason: string, message: string) => say({ error: { code: status, message, details: [{ "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason }] } }, status);
 
   const tool = (name: string, a: any): Response => {
     const result = (structuredContent: unknown) => say({ jsonrpc: "2.0", id: 1, result: { structuredContent, content: [{ type: "text", text: JSON.stringify(structuredContent) }] } });
+    // A refusal has a status of its own, and the reason is where an answer would be.
+    const no = (text: string) => say({ jsonrpc: "2.0", id: 1, result: { isError: true, content: [{ type: "text", text }] } }, 400);
     if (name === "create_runtime") {
-      if (!g.account.hasRoom) return say({ jsonrpc: "2.0", id: 1, result: { isError: true, content: [{ type: "text", text: "FAILED_PRECONDITION: no capacity for T4" }] } });
-      g.machines.set(a.runtimeId, a.runtime.runtimeSpec.key.accelerator);
+      const spec = a.runtime?.runtimeSpec ?? {};
+      const unknown = Object.keys(spec).find((k) => !(k in key("T4")));
+      if (unknown) return no(`Invalid JSON payload received. Unknown name "${unknown}" at 'runtime.runtime_spec': Cannot find field.`);
+      if (!spec.variant || !spec.accelerator || !spec.shape) return no("runtime.runtime_spec is not complete");
+      if (!g.account.hasRoom) return no("FAILED_PRECONDITION: no capacity for T4");
+      g.machines.set(a.runtimeId, spec.accelerator);
       return result({ name: `runtimes/${a.runtimeId}` });
     }
     // The real one may answer with events, so this one does.
@@ -145,6 +163,8 @@ export function fakeGoogle(): FakeGoogle {
     const method = init.method ?? "GET";
     const path = `${url.pathname.replace("/v1beta/", "")}`;
     g.calls.push(`${method} ${url.hostname}${url.pathname}`);
+    const strange = [...new Headers(init.headers).keys()].find((h) => HEADERS[url.hostname] && !HEADERS[url.hostname]!.includes(h));
+    if (strange) throw new TypeError(`a browser may not send ${strange} to ${url.hostname}`);
     if (url.hostname === "oauth2.googleapis.com") {
       if (path === "/revoke") return ((g.account.signedIn = false), say({}));
       const form = new URLSearchParams(String(init.body));
@@ -167,8 +187,8 @@ export function fakeGoogle(): FakeGoogle {
       return tool(params.name, params.arguments);
     }
     if (path === "subscription") return say({ name: "subscription", tier: g.account.tier });
-    if (path === "runtimespecs") return say({ runtimeSpecs: [spec("NONE", true), ...["T4", "L4", "G4", "H100"].map((c) => spec(c, g.account.cards.includes(c)))] });
-    if (path === "runtimes") return say({ runtimes: [...g.machines].map(([id, card]) => ({ name: `runtimes/${id}`, runtimeSpec: spec(card, true) })) });
+    if (path === "runtimespecs") return say({ runtimeSpecs: ["NONE", "T4", "L4", "G4", "H100"].map((c) => ({ key: key(c), eligible: c === "NONE" || g.account.cards.includes(c) })) });
+    if (path === "runtimes") return say({ runtimes: [...g.machines].map(([id, card]) => ({ name: `runtimes/${id}`, runtimeSpec: key(card) })) });
     if (method === "DELETE") return (g.machines.delete(path.replace("runtimes/", "")), say({}));
     return refuse(404, "NOT_FOUND", "nothing there");
   }) as typeof fetch;

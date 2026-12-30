@@ -47,7 +47,7 @@ const session = (patch: Partial<SessionSpend> & { id: string }): SessionSpend =>
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 const asks = (id: string, name: string, at: string, input: unknown) => ({ type: "agent.mcp_tool_use", id, name, mcp_server_name: "colab", processed_at: at, input });
 const answers = (id: string, at: string, more: object = {}) => ({ type: "agent.mcp_tool_result", id: `${id}-r`, mcp_tool_use_id: id, processed_at: at, content: [{ type: "text", text: "{}" }], is_error: false, ...more });
-const starts = (id: string, machine: string, at: string, card = "T4") => [asks(id, "create_runtime", at, { runtimeId: machine, runtime: { runtimeSpec: { key: { accelerator: card } } } }), answers(id, at)];
+const starts = (id: string, machine: string, at: string, card = "T4") => [asks(id, "create_runtime", at, { runtimeId: machine, runtime: { runtimeSpec: { accelerator: card } } }), answers(id, at)];
 const ends = (id: string, machine: string, at: string) => [asks(id, "delete_runtime", at, { name: `runtimes/${machine}` }), answers(id, at)];
 
 test("only a key for a desktop app is taken, and no address in the file is used", () => {
@@ -159,7 +159,7 @@ test("the time a machine existed is counted, whoever stopped it", () => {
   t.add([...starts("a", "everloop-a", "2026-12-24T10:00:00Z"), ...starts("a2", "everloop-a", "2026-12-24T10:01:00Z")] as never);
   t.add(ends("b", "everloop-a", "2026-12-24T11:00:00Z") as never);
   t.add([asks("c", "create_runtime", "2026-12-24T12:00:00Z", { runtimeId: "everloop-c" }), answers("c", "2026-12-24T12:00:09Z", { is_error: true, content: [{ type: "text", text: "FAILED_PRECONDITION" }] })] as never);
-  t.add([asks("d", "create_runtime", "2026-12-24T13:00:00Z", { runtimeId: "everloop-d", runtime: { runtimeSpec: { key: { accelerator: "L4" } } } }), answers("d", "2026-12-24T13:05:00Z", { is_error: true, content: [{ type: "text", text: "DEADLINE_EXCEEDED" }] })] as never);
+  t.add([asks("d", "create_runtime", "2026-12-24T13:00:00Z", { runtimeId: "everloop-d", runtime: { runtimeSpec: { accelerator: "L4" } } }), answers("d", "2026-12-24T13:05:00Z", { is_error: true, content: [{ type: "text", text: "DEADLINE_EXCEEDED" }] })] as never);
   assert.deepEqual(t.uses(), [
     { id: "everloop-a", card: "T4", from: "2026-12-24T10:00:00Z", until: "2026-12-24T11:00:00Z" },
     { id: "everloop-d", card: "L4", from: "2026-12-24T13:00:00Z", until: null },

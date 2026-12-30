@@ -159,13 +159,17 @@ export function preflight(
   const remainingTodayUsd = round2(b.daily_usd - spend.todayUsd - running - rToday);
   const remainingMonthUsd = round2(b.monthly_usd - spend.monthUsd - running - rMonth);
   const plus = (usd: number, what: string) => (usd > 0 ? ` + $${usd.toFixed(2)} ${what}` : "");
-  const setAside = (atWork: number, scheduled = 0) => plus(atWork, "that sessions at work may still spend") + plus(scheduled, "reserved for scheduled runs still to come");
+  /** Why a session does not fit any more, for the owner. */
+  const full = (when: string, limit: number, spent: number, scheduled: number, left: number) => {
+    const gone = `$${spent.toFixed(2)} is spent${plus(running, "that sessions at work may still spend")}${plus(scheduled, "reserved for scheduled runs still to come")}`;
+    return `${when}'s limit is $${limit}, and ${gone}. ${left >= 0.01 ? `Only $${left.toFixed(2)} is left, but this session may cost up to $${cap}` : "Nothing is left"}`;
+  };
   if (opts.paused) reasons.push("topic is paused (everloop resume to continue)");
   if (!opts.ignoreDaily && spend.todayUsd + running + rToday + cap > b.daily_usd + 1e-9) {
-    reasons.push(`today's spend $${spend.todayUsd.toFixed(2)}${setAside(running, rToday)} + session cap $${cap} would exceed daily ceiling $${b.daily_usd} (to go ahead anyway, add --ignore-daily)`);
+    reasons.push(`${full("today", b.daily_usd, spend.todayUsd, rToday, remainingTodayUsd)} (to go ahead anyway, add --ignore-daily)`);
   }
   if (spend.monthUsd + running + rMonth + cap > b.monthly_usd + 1e-9) {
-    reasons.push(`this month's spend $${spend.monthUsd.toFixed(2)}${setAside(running, rMonth)} + session cap $${cap} would exceed monthly ceiling $${b.monthly_usd}`);
+    reasons.push(`${full("this month", b.monthly_usd, spend.monthUsd, rMonth, remainingMonthUsd)} (to raise the limit, run: everloop limits)`);
   }
   return { allowed: reasons.length === 0, reasons, remainingTodayUsd, remainingMonthUsd };
 }

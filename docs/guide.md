@@ -168,7 +168,8 @@ the building.
 - **Limits:** you set how much all floors together may spend in a day and in a month
   ("Settings", then "Spending"), and you choose
   an amount each time you start something. When the daily limit is reached, nothing new
-  starts until midnight, unless you allow it for that one session.
+  starts until midnight, unless you allow it for that one session. When the monthly one is
+  reached, nothing starts until next month, unless you raise it.
 - **Getting rid of a floor:** point at its name, beside the building or in the list at the top
   right, and three dots show up. There you can also rename it. A floor that had work is closed:
   what it made is kept, and you can open it again. One that never had any is removed with its
