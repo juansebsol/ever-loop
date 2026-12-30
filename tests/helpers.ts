@@ -6,6 +6,7 @@ import { mergeAll } from "../src/config/load.ts";
 import { projectConfigSchema, type ProjectConfig } from "../src/config/schema.ts";
 import { addFloor, readFloor, starterFloor } from "../src/floors.ts";
 import { paths } from "../src/paths.ts";
+import { TASTE } from "../src/people.ts";
 
 export const ROOT = join(import.meta.dirname, "..");
 
@@ -27,6 +28,8 @@ export const EXAMPLE = join(ROOT, "examples/topics/video-upscaling");
 export function newWorkspace(): string {
   const root = tempDir();
   for (const item of ["prompts", "package.json", "research/exploration", "tools", "defaults"]) cpSync(join(ROOT, item), join(root, item), { recursive: true });
+  // A designer starts with it. The real one is large, and its text does not matter here.
+  writeSkill(root, TASTE, "Design websites");
   return root;
 }
 

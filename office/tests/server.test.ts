@@ -345,15 +345,17 @@ test("skills are turned on for an agent, and that sends nothing to Anthropic", a
   const { act, ask, state, f, p } = await office(t);
   f.calls.length = 0;
   const agent = async (id: string) => (await state()).building!.floors.find((x) => x.id === "websites")!.agents.find((a) => a.agent === id)!;
-  assert.deepEqual((await ask("/api/list?name=skills")).body.skills, []);
+  // A designer starts with one, and it can be turned off like any other.
+  const { TASTE } = await import("../../src/people.ts");
+  assert.deepEqual((await ask("/api/list?name=skills")).body.skills.map((s: { id: string }) => s.id), [TASTE]);
   writeSkill(p.root, "house-style", "Whenever you write a text that customers will read");
   writeSkill(p.root, "charts", "Whenever numbers become a picture", { "draw.py": "print(1)" });
   const { skills, groups, suits, readers } = (await ask("/api/list?name=skills")).body;
-  assert.deepEqual(skills.map((s: { id: string; programs: boolean }) => [s.id, s.programs]), [["charts", true], ["house-style", false]]);
+  assert.deepEqual(skills.map((s: { id: string; programs: boolean }) => [s.id, s.programs]), [["charts", true], [TASTE, false], ["house-style", false]]);
   assert.ok(Object.values(suits).every((id) => id === null || groups.some((g: { id: string }) => g.id === id)));
   assert.deepEqual(readers, ["researcher"]);
 
-  assert.deepEqual((await agent("designer")).skills, []);
+  assert.deepEqual((await agent("designer")).skills, [TASTE]);
   assert.equal((await act({ action: "change-agent", floor: "websites", agent: "designer", skills: ["house-style", "charts"] })).status, 200);
   assert.equal((await act({ action: "change-agent", floor: "websites", agent: "manager", skills: ["house-style"] })).status, 200);
   assert.deepEqual([(await agent("designer")).skills, (await agent("manager")).skills], [["charts", "house-style"], ["house-style"]]);
@@ -722,7 +724,7 @@ test("a finished job shows what it made on one page, new until it was opened", a
   file("sesn_site", "p2", "screen-home-phone.png");
   file("sesn_site", "z1", "code.zip");
   await look();
-  assert.deepEqual((await state("?floor=websites")).result, { session: "sesn_site", topic: "bakery-site", title: "Bakery site", kind: "website", many: false, early: false, seen: false, home: "work" });
+  assert.deepEqual((await state("?floor=websites")).result, { session: "sesn_site", topic: "bakery-site", title: "Bakery site", kind: "website", many: false, early: false, pick: false, seen: false, home: "work" });
   assert.deepEqual((await websites()).results, [{ topic: "bakery-site", home: "work" }]);
 
   const site = await info("sesn_site");
@@ -748,7 +750,7 @@ test("a finished job shows what it made on one page, new until it was opened", a
   assert.equal((await act({ action: "result-seen", session: "sesn_design" })).status, 200);
   assert.deepEqual([(await state("?floor=websites")).result?.session, (await websites()).results.length], ["sesn_site", 1]);
   await act({ action: "result-seen", session: "sesn_site" });
-  assert.deepEqual([(await state("?floor=websites")).result, (await websites()).results], [{ session: "sesn_design", topic: "bakery-design", title: "Bakery design", kind: "design", many: true, early: false, seen: true, home: "work" }, []]);
+  assert.deepEqual([(await state("?floor=websites")).result, (await websites()).results], [{ session: "sesn_design", topic: "bakery-design", title: "Bakery design", kind: "design", many: true, early: false, pick: false, seen: true, home: "work" }, []]);
   const builds = (await ask("/api/list?name=builds&floor=websites")).body as Array<{ name: string; result: { seen: boolean } | null }>;
   assert.deepEqual(builds.map((b) => [b.name, b.result?.seen]), [["bakery-design", true], ["bakery-site", true]]);
 
@@ -765,6 +767,43 @@ test("a finished job shows what it made on one page, new until it was opened", a
   const sent = f.calls.find((c) => c.op === "sessions.create")!.params.initial_events[0].content[0].text as string;
   assert.match(sent, /I choose the design "Poster" \(`poster-computer\.png`\)[\s\S]*With a map/);
   assert.match(readFileSync(join(p.builds, "bakery-design", "direction.md"), "utf8"), /Poster/);
+});
+
+test("three first screens wait until one is picked, and that is the yes to the plan", async (t) => {
+  const { p, f, o, ask, act, state } = await office(t);
+  await act({ action: "new-build", floor: "websites", name: "bakery-site", title: "Bakery site", goal: "A small website for a bakery in Porto.", askFirst: true });
+  const project = loadProject(p, "bakery-site");
+  await provision({ client: f.client, paths: p, project });
+  const memory = new RemoteMemoryBackend(f.client, readState(p, "bakery-site").memory_store_id!);
+  const s = fakeSession({ id: "sesn_plan", agent: { id: "agent_manager" }, metadata: { managed_by: "everloop", everloop_topic: "bakery-site" }, status: "idle", created_at: new Date(Date.now() - 60_000).toISOString(), budget: { max_list_cost: { amount: "1500" } }, usage: { list_cost: { amount: "100" }, active_seconds: 60 } });
+  f.sessions.push(s);
+  const names = ["Oven", "Map", "Counter"];
+  const file = (filename: string, content = filename) => f.files.push({ id: `file_${filename}`, scope: "sesn_plan", filename, content, size_bytes: content.length, created_at: now(), downloadable: true });
+  for (const n of names) for (const size of ["computer", "phone"]) file(`${n.toLowerCase()}-${size}.png`);
+  file("result.json", JSON.stringify({ kind: "design", note: "I would take Oven.", choices: names.map((n) => ({ name: n, files: [`${n.toLowerCase()}-computer.png`, `${n.toLowerCase()}-phone.png`] })) }));
+  const look = async () => (await o.reload(), await o.results.idle);
+  const floor = async () => (await state("?floor=websites")).building!.floors.find((x) => x.id === "websites")!;
+  const info = async () => (await ask("/api/list?name=result&session=sesn_plan")).body as ResultInfo;
+
+  // Stopped before it wrote a plan: one can be picked all the same.
+  await look();
+  assert.deepEqual([(await info()).planning, (await info()).pick, (await info()).checklist], [true, true, null]);
+
+  await memory.write("/plan.md", "# Plan\n\n## Done means\n\n- [ ] The form works\n");
+  await look();
+  assert.deepEqual((await floor()).toPick.map((r) => [r.session, r.topic, r.pick]), [["sesn_plan", "bakery-site", true]]);
+  const r = await info();
+  assert.deepEqual([r.kind, r.pick, r.designs.map((d) => d.name)], ["design", true, names]);
+
+  const yes = { action: "answer", build: "bakery-site", kind: "approve", usd: 5, withoutPublishing: true, overDaily: true } as const;
+  assert.match((await act({ ...yes, design: "Marble" })).body.error, /not there any more/);
+  assert.equal(f.calls.filter((c) => c.op.startsWith("events.send") || c.op === "sessions.create").length, 0);
+  const said = await act({ ...yes, design: "Map", note: "With the prices" });
+  assert.equal(said.status, 200, said.body.error);
+  assert.match(f.calls.find((c) => c.op === "sessions.create")!.params.initial_events[0].content[0].text, /I choose the first screen "Map" \(`map-computer\.png`, `map-phone\.png`\)[\s\S]*With the prices/);
+  assert.match((await memory.read("/approval.md"))!, /I choose the first screen "Map"[\s\S]*The form works/);
+  await look();
+  assert.deepEqual((await floor()).toPick, [], "it is picked");
 });
 
 test("a job that was stopped shows how far it came, and one that left nothing shows what was there before", async (t) => {

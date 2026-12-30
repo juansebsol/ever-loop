@@ -224,21 +224,31 @@ choose "Give the team a job"; in the live screen "Start something", then "Build 
 
 1. **You describe it**: type or paste what you need, and choose what it may cost at most.
    That is all it takes. "Options" has the rest: the name, which comes from your words,
-   files such as a logo or photos, where the results go, and whether you see the plan
-   first. "Save it for later" keeps the job without starting it.
-2. **The manager takes over.** It writes a plan with a checklist of what "done"
-   means, and gives each piece of work to the right role.
-3. **The team works**: researchers find out what is needed, a designer decides how
-   it looks, developers build it part by part, and a tester who did not build it
-   tries out every part, in a real browser for websites. Only then does it count
-   as done and is published.
-4. **You get** the code with instructions to start it, pictures and a brief, which
+   files such as a logo or photos, where the results go, and whether you decide in
+   between. "Save it for later" keeps the job without starting it.
+2. **The team designs three first screens**, if it has a designer: three very different
+   ideas, as real pages with real pictures. The manager writes a plan with a checklist of
+   what "done" means. Then the team stops.
+3. **You pick one.** "Pick a design" at the bottom of the office shows them, also live in
+   your browser. "Build" asks what the rest may cost. If none of them is right, say what
+   you miss, and the team makes others.
+4. **The team builds it**: the whole product grows out of the screen you picked. Developers
+   build it part by part, the designer compares every screen with the one you picked, and a
+   tester who did not build it tries out every part, in a real browser for websites. Only
+   then does it count as done and is published.
+5. **You get** the code with instructions to start it, pictures and a brief, which
    also lists what the manager decided for you. Say what should change, and the
    team goes on.
 
-It needs nothing from you in between. If you would rather see the plan first,
-choose "Show me the plan first" (`--ask-first`): the team then stops after
-planning, and builds only after your yes, for the amount you choose then.
+The first screens have a small amount of their own, $15 unless you change it. If you do not
+want to be asked at all, choose "From start to finish" under "Options": the manager then picks
+the best of the three. A team without a designer shows you its plan instead, if you choose
+"Show me the plan first". As commands: `--ask-first` with `build new`, and `--design "<name>"` with `build approve`.
+
+Photos come from Wikimedia Commons and Openverse, only those that a business may use and change.
+The team puts the photographer and the license of each into `CREDITS.md`. It can also cut a single
+thing, such as a car or a vase, out of its background. Your own photos are always better, so add
+them if you have some.
 
 ### See the result
 
@@ -249,7 +259,8 @@ manager says about it, and the next step:
 | You asked for | The page shows | Next step |
 |---|---|---|
 | A website | its pictures, for a computer and a phone | Open the website |
-| Only a design | the designs, side by side | Pick one and have it built, for an amount you choose |
+| A website, and the first screens are ready | the three of them, one in large | Pick one, and choose the amount for the rest |
+| Only a design | the designs | Pick one and have it built, for an amount you choose |
 | Scripts | each script | Approve it, then have the video made |
 | A video | the video, also on the wall | Choose when to post it, or save it |
 | A report or a text | its beginning, and all of it beside the page | Ask for changes, save it as a file |
@@ -327,6 +338,8 @@ npm run everloop -- skills                                       # all skills, a
 npm run everloop -- floor change websites designer --skills design-taste-frontend,apple-design     # all it should have, or none
 ```
 
+- A new Designer starts with one, Taste, which also has a program that finds what is broken on a
+  page. The team runs it on every finished screen. You can turn it off like any other.
 - **Turn on only what fits.** Two skills that both lead a design, such as Taste and UI/UX Pro
   Max, can contradict each other, so choose one of them.
 - The manager sees who has which skill, and gives out the work accordingly.

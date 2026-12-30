@@ -6,6 +6,9 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import type { SessionSpend } from "./budget/ledger.ts";
 import type { Work } from "./config/schema.ts";
+import type { Picked } from "./anthropic/site.ts";
+import { approvalOf } from "./builds.ts";
+import type { LoadedProject } from "./config/load.ts";
 import { Activity, SESSION_EVENTS } from "./cli/live/activity.ts";
 import { clean } from "./cli/live/text.ts";
 import { lineOf, newestOutputs, OUTPUTS_BETA, textOf, type Output } from "./handin.ts";
@@ -154,6 +157,24 @@ export async function readMade(client: Anthropic, session: string, work: Work): 
   }
   return { made: whatIsIt(outputs, said, work), outputs };
 }
+
+/**
+ * The designs that came with a plan, if there are several and the owner has to
+ * pick one. A session that was stopped at once left nothing, so a few before
+ * it are looked at, too.
+ */
+export async function designsToPick(client: Anthropic, sessions: SessionSpend[], project: LoadedProject): Promise<Picked[]> {
+  if (approvalOf(project) !== "needed") return [];
+  const { name, work } = project.config;
+  for (const s of sessions.filter((x) => x.topic === name).slice(0, 4)) {
+    const { made } = await readMade(client, s.id, work);
+    if (made.kind) return made.designs.length > 1 ? made.designs.map((d) => ({ name: d.name, pictures: picturesOf(d) })) : [];
+  }
+  return [];
+}
+
+/** The names of the files that show a design. */
+export const picturesOf = (d: Made["designs"][number]): string[] => d.looks.flatMap((l) => [l.wide, l.tall].flatMap((f) => f?.name ?? []));
 
 export interface Ending {
   /** What stopped the team before it was done. Null: it finished on its own. */

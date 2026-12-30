@@ -21,7 +21,8 @@ import { findModel, MODEL_NOTES, MODEL_PRICES, modelTitle } from "../anthropic/p
 import { buildingStatus, changeKindSafely, changeLimits, closeFloorSafely, readLimits, type FloorStatus } from "../building.ts";
 import { ABILITIES, EFFORT_LEVELS, type Ability, type AgentSettings } from "../config/schema.ts";
 import { addAgent, addFloor, changeAgent, changeFloor, hireType, openFloor, readFloor, removeAgent, TEAMS, whoHas, WORK_TEXT, type AgentChanges, type Floor } from "../floors.ts";
-import { AGENT_TYPES, kindOf, type TeamKind } from "../people.ts";
+import { AGENT_TYPES, kindOf, planUsd, showsScreens, type TeamKind } from "../people.ts";
+import { designsToPick } from "../results.ts";
 import { settle } from "../setup.ts";
 import { listSkills, readSkill, SKILL_GROUPS } from "../skills.ts";
 import { connectMedia, connectVoices, disconnectMedia, disconnectVoices, limitMedia, listVoices, mediaStep, readMedia, useMediaKey, voicesOn } from "../media/connection.ts";
@@ -450,7 +451,7 @@ const BUILD_USAGE = `usage:
   everloop build plan <name>                          read the plan
   everloop build change <name> "what should change" --cap 5
   everloop build continue <name> --cap 10 [--note "TEXT"]
-  everloop build approve <name> --cap 15 [--note "TEXT"]   only with --ask-first
+  everloop build approve <name> --cap 15 [--design "NAME"] [--note "TEXT"]   only with --ask-first
   everloop build voice <name> [NAME|clips]            who speaks in its videos: a narrator, or only the clips
 
 --media-cap 10 lets a team that makes AI clips, pictures or music spend up to $10 at Google besides
@@ -475,9 +476,10 @@ export async function cmdBuild(ctx: Ctx): Promise<void> {
   if (usd === undefined) throw new UserError(`say what it may spend at most, such as: everloop build ${sub} ${name}${sub === "change" ? ' "..."' : ""} --cap ${sub === "change" ? 5 : 15}`);
   if (!readState(ctx.paths, name).memory_store_id) throw new UserError(`the team has not worked on ${name} yet (start it with: everloop run ${name})`);
   const token = sessionToken(ctx, project, false);
+  const picked = sub === "approve" ? await pickedDesign(ctx, project) : undefined;
   let r;
   try {
-    r = await answerBuild({ client: client(), paths: ctx.paths, project, kind: ANSWERS[sub as keyof typeof ANSWERS], note: rest[0] ?? textFlag(ctx, "note"), usd, mediaUsd: usdFlag(ctx, "media-cap"), resultsToken: token, ignoreDaily: Boolean(ctx.flags["ignore-daily"]) });
+    r = await answerBuild({ client: client(), paths: ctx.paths, project, kind: ANSWERS[sub as keyof typeof ANSWERS], note: rest[0] ?? textFlag(ctx, "note"), picked, usd, mediaUsd: usdFlag(ctx, "media-cap"), resultsToken: token, ignoreDaily: Boolean(ctx.flags["ignore-daily"]) });
   } catch (e) {
     if (e instanceof StartError) throw new UserError(e.message);
     throw e;
@@ -487,6 +489,17 @@ export async function cmdBuild(ctx: Ctx): Promise<void> {
   if (ctx.flags["no-watch"]) return;
   out();
   await followSession(ctx, project, r.sessionId, r.earlierEvents);
+}
+
+/** Which of the designs that came with a plan is meant. With several, it has to be said. */
+async function pickedDesign(ctx: Ctx, project: LoadedProject) {
+  const said = textFlag(ctx, "design");
+  const designs = await designsToPick(client(), await listLabSessions(client(), ctx.paths), project);
+  const names = designs.map((d) => `"${d.name}"`).join(", ");
+  const found = designs.find((d) => d.name.toLowerCase() === said?.trim().toLowerCase());
+  if (said && !found) throw new UserError(designs.length ? `there is no design "${said}" (designs: ${names})` : "this plan came without designs to choose from");
+  if (!found && designs.length) throw new UserError(`the team made ${designs.length} designs. Say which one with --design: ${names}`);
+  return found;
 }
 
 export function previewOptions(paths: Paths, project: LoadedProject): PreviewOptions {
@@ -551,7 +564,9 @@ async function newBuild(ctx: Ctx, given?: string): Promise<void> {
   out(`${mark.ok()} created ${dir}`);
   for (const f of findings) out(`  ${f.severity === "error" ? mark.fail() : mark.warn()} ${f.message}`);
   out("Next:");
-  out(`  everloop run ${name} --cap ${ctx.flags["ask-first"] ? `5${c.dim("   the team plans, then waits for your yes (billed)")}` : `20${c.dim("  the team works from start to finish (billed)")}`}`);
+  const { floor } = requireTopic(name, ctx.paths);
+  const screens = showsScreens(floor.work, Object.values(floor.agents).map((a) => a.like));
+  out(`  everloop run ${name} --cap ${ctx.flags["ask-first"] ? `${planUsd(screens)}${c.dim(`  the team ${screens ? "makes three first screens" : "plans"}, then waits for your yes (billed)`)}` : `20${c.dim("  the team works from start to finish (billed)")}`}`);
 }
 
 /** Who is meant by a name, such as "Kore", or "clips" for no narrator. */

@@ -25,6 +25,7 @@ import { approvalOf, approvePlan, readApproval } from "../builds.ts";
 import { directedSince, otherTopics, readDirection } from "../topics.ts";
 import { attachmentOf, uploadTool } from "./attachment.ts";
 import { makesFilms } from "./film.ts";
+import { hasDesigner, pickedText, type Picked } from "./site.ts";
 import { renderBuildAnswer, renderKickoff, renderWrapUp } from "./prompt.ts";
 import { readyTeam, staleResources, type Step } from "./provision.ts";
 import { buildSessionParams, mediaOffers, narratorOf, redact, trustedGpu } from "./resources.ts";
@@ -172,10 +173,13 @@ export async function startSession(opts: StartOptions): Promise<StartResult> {
   const noGpu = gpu ? gpu.problem : c.compute.colab ? gpuProblem(paths, timeZone) : null;
   const known = wantsMedia ? readMedia(paths) : null;
   const media = !known ? undefined : client && pf.allowed && !opts.dryRun ? await mediaForSession({ client, paths, fetcher: opts.fetcher }) : { vaultId: known.vault_id!, toolId: known.tool?.file_id ?? "<program for AI clips, after the start>" };
-  const checkId = !makesFilms(c) ? undefined : client && pf.allowed && !opts.dryRun ? await uploadTool(client, paths, "check_video.py") : (readToolUploads(paths)["check_video.py"]?.file_id ?? "<program that measures videos, after the start>");
+  const tool = async (name: "check_video.py" | "pictures.py", what: string) => (client && pf.allowed && !opts.dryRun ? await uploadTool(client, paths, name) : (readToolUploads(paths)[name]?.file_id ?? `<${what}, after the start>`));
+  const checkId = makesFilms(c) ? await tool("check_video.py", "program that measures videos") : undefined;
+  const picturesId = hasDesigner(c) ? await tool("pictures.py", "program that finds free photos") : undefined;
   const request = buildSessionParams(c, {
     media,
     checkId,
+    picturesId,
     gpuVaultId: gpu ? (gpu.vaultId ?? undefined) : c.compute.colab && !noGpu ? readConnection(paths).vault_id : undefined,
     agentId: team.agent_id ?? "<agent id, after provision>",
     agentVersion: team.agent_version,
@@ -359,9 +363,12 @@ export type BuildAnswer = "approve" | "change" | "more" | "build";
  * while it can be continued, because that team still knows everything it did.
  * Otherwise a new session starts from memory and the repository.
  */
-export async function answerBuild(opts: { client: Anthropic; paths: Paths; project: LoadedProject; kind: BuildAnswer; note?: string; usd: number; mediaUsd?: number; resultsToken?: string; ignoreDaily?: boolean; fetcher?: typeof fetch }): Promise<{ sessionId: string; continued: boolean; earlierEvents?: Set<string> }> {
+export async function answerBuild(opts: { client: Anthropic; paths: Paths; project: LoadedProject; kind: BuildAnswer; note?: string; /** With a yes to the plan: the design that came with it and was chosen. */ picked?: Picked; usd: number; mediaUsd?: number; resultsToken?: string; ignoreDaily?: boolean; fetcher?: typeof fetch }): Promise<{ sessionId: string; continued: boolean; earlierEvents?: Set<string> }> {
   const { client, paths, project, kind, note, usd, mediaUsd, ignoreDaily, fetcher } = opts;
-  const { name } = project.config;
+  const { name, work } = project.config;
+  const picked = kind === "approve" ? opts.picked : undefined;
+  /** With the choice in it, for whoever does not know it from this message. */
+  const whole = [picked && pickedText(picked, work), note].filter(Boolean).join("\n\n") || undefined;
   const store = readState(paths, name).memory_store_id;
   if (kind === "approve" && approvalOf(project) === "left") throw new StartError("you left this plan to the team, so there is nothing to approve");
   if (kind === "approve" && !store) throw new StartError("there is no plan to approve yet");
@@ -370,7 +377,7 @@ export async function answerBuild(opts: { client: Anthropic; paths: Paths; proje
   if (last && isActive(last)) throw new StartError("the team is still working on it. Wait until it stops, or send it a message");
   // Before the yes is written down, and once more when the team goes on.
   if (mediaUsd) await checkMedia({ client, paths, sessions, timeZone: project.config.schedule.timezone, usd: mediaUsd, able: mediaOffers(project.config).length > 0, except: last?.id, fetcher });
-  if (kind === "approve") await approvePlan(project.dir, new RemoteMemoryBackend(client, store!), note);
+  const planned = kind !== "approve" || (await approvePlan(project.dir, new RemoteMemoryBackend(client, store!), whole, { picked: picked !== undefined }));
   // A session keeps the files and instructions it was created with, so newer ones need a new session.
   const team = readTeam(paths, project);
   // The keys for clips, pictures, music and voices are among these things.
@@ -380,11 +387,11 @@ export async function answerBuild(opts: { client: Anthropic; paths: Paths; proje
   const uploaded = attachmentOf(paths, project) ? readState(paths, name).harness?.uploaded_at : undefined;
   const current = last && !noKey && !(uploaded && uploaded > last.createdAt) && sameTeam;
   if (last && current && canContinue(last)) {
-    const message = renderBuildAnswer(kind, { usd, approval: approvalOf(project), note, work: project.config.work });
+    const message = renderBuildAnswer(kind, { usd, approval: approvalOf(project), note, work, picked, planned });
     const r = await continueSession({ client, paths, project, sessionId: last.id, addUsd: usd, mediaUsd, message, ignoreDaily, fetcher });
     return { sessionId: r.sessionId, continued: true, earlierEvents: r.earlierEvents };
   }
-  const said = note && kind === "change" ? `I want changes: ${note}` : note;
+  const said = note && kind === "change" ? `I want changes: ${note}` : whole;
   const r = await startSession({ client, paths, project, note: said, capUsd: usd, mediaUsd, resultsToken: opts.resultsToken, ignoreDaily, fetcher });
   return { sessionId: r.sessionId!, continued: false };
 }

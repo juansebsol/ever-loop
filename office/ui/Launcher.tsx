@@ -60,8 +60,8 @@ const iconOf = (app: AppId, floor: FloorInfo) => (app === "work" ? (jobOn(floor)
 const nameOf = (app: AppId, floor: FloorInfo) => (app === "work" ? jobOn(floor).many : NAMES[app]);
 const appOf = (at: View["at"] | undefined): AppId | null => (at && ((Object.keys(VIEWS) as AppId[]).find((a) => VIEWS[a].at === at) ?? ALSO[at])) || null;
 
-/** Jobs whose plan waits for an answer. One that came with a script is answered there. */
-export const plansOf = (floor: FloorInfo): string[] => floor.waiting.filter((job) => !floor.toRead.includes(job));
+/** Jobs whose plan waits for an answer. One that came with a script or with designs is answered there. */
+export const plansOf = (floor: FloorInfo): string[] => floor.waiting.filter((job) => !floor.toRead.includes(job) && !floor.toPick.some((r) => r.topic === job));
 
 interface Held {
   app: AppId;
@@ -187,7 +187,7 @@ export function useLauncher(floor: FloorInfo | null, videos: number, onShow: () 
     drop,
     reset: () => keep(null),
     news: new Set(floor?.results.map((r) => r.home)),
-    waiting: floor ? { work: plansOf(floor).length, scripts: floor.toRead.length, posts: videos } : {},
+    waiting: floor ? { work: plansOf(floor).length + floor.toPick.length, scripts: floor.toRead.length, posts: videos } : {},
     choosing,
     choose,
     fresh,

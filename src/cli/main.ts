@@ -93,7 +93,7 @@ function help(): void {
 export function parseArgv(argv: string[]): { args: string[]; flags: cmd.Flags } {
   const args: string[] = [];
   const flags: cmd.Flags = {};
-  const valueFlags = new Set(["note", "title", "out", "frames", "goal", "question", "from", "about", "cap", "add", "must", "style", "files", "repo", "remove", "floor", "team", "name", "job", "can", "model", "effort", "count", "monthly", "session", "daily", "skills", "units", "limit", "media", "media-cap", "voice", "keep"]);
+  const valueFlags = new Set(["note", "title", "out", "frames", "goal", "question", "from", "about", "cap", "add", "must", "style", "files", "repo", "remove", "floor", "team", "name", "job", "can", "model", "effort", "count", "monthly", "session", "daily", "skills", "units", "limit", "media", "media-cap", "voice", "keep", "design"]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === "--") {

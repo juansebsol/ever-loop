@@ -11,7 +11,7 @@ import { answerBuild, startSession, StartError } from "../src/anthropic/sessions
 import { approvePlan, createBuild, doneMeans, filesProblem, approvalOf, pathFromInput, readApproval, type Approval, type NewBuild } from "../src/builds.ts";
 import { listBuilds, listTopics, loadProject } from "../src/config/load.ts";
 import { projectConfigSchema } from "../src/config/schema.ts";
-import { APPROVAL_PATH, LEFT_TO_TEAM, NOT_APPROVED, PLAN_PATH, renderObjective } from "../src/memory/layout.ts";
+import { APPROVAL_PATH, LEFT_TO_TEAM, notApproved, PLAN_PATH, renderObjective } from "../src/memory/layout.ts";
 import { paths, type Paths } from "../src/paths.ts";
 import { buildProjectReport } from "../src/reports/render.ts";
 import { RemoteMemoryBackend } from "../src/memory/backend.ts";
@@ -156,7 +156,7 @@ test("the instructions of a build are complete, and say where the work goes", ()
 
 test("the memory of a build has a plan and an approval instead of experiments", async () => {
   const { p, f, project } = await planned({ plan: false });
-  assert.equal(f.memories.get(APPROVAL_PATH)!.content, NOT_APPROVED);
+  assert.equal(f.memories.get(APPROVAL_PATH)!.content, notApproved(false));
   assert.match(f.memories.get("/objective.md")!.content, /form to order cakes[\s\S]*No cookies[\s\S]*example\.com/);
   assert.ok(![...f.memories.keys()].some((k) => /experiment|literature/.test(k)));
   await startSession({ client: f.client, paths: p, project, capUsd: 3 });

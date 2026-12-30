@@ -535,8 +535,8 @@ test("a build is described in one go and made without asking, once the amount is
   await terminal.sees(/Where should the code go/);
   terminal.press("return");
   await terminal.sees(/How should the team work/);
-  assert.match(terminal.selected, /^From start to finish/);
-  terminal.press("return");
+  assert.match(terminal.selected, /^Show me three first screens/, "a team with a designer shows what it could look like first");
+  await terminal.choose("From start to finish");
   await terminal.sees(/site-for-a-small-bakery is saved\. Start the team now/);
   const project = loadProject(p, "site-for-a-small-bakery");
   assert.equal(project.config.title, "Site for a small bakery");
@@ -611,6 +611,30 @@ test("a plan is read in full, and building starts only after a yes and an amount
   assert.equal(approvalOf(loadProject(p, "bakery-site")), "given");
   assert.match(JSON.stringify(f.calls.find((c) => c.op === "events.send sesn_build")!.params), /I approve the plan[\s\S]*Pão Quente/);
   assert.ok(!f.ops().includes("sessions.create"));
+});
+
+test("a plan that comes with first screens is approved by picking one", async (t) => {
+  const { f, terminal } = await screen(t, "idle", async (p, f) => {
+    await plannedBuild(p, f);
+    const file = (filename: string, content = filename) => f.files.push({ id: `file_${filename}`, scope: "sesn_build", filename, content, size_bytes: content.length, created_at: ago(5), downloadable: true });
+    for (const name of ["oven.png", "map.png"]) file(name);
+    file("result.json", JSON.stringify({ kind: "design", choices: [{ name: "Oven", files: ["oven.png"] }, { name: "Map", files: ["map.png"] }] }));
+  });
+  await terminal.choose("Builds");
+  await terminal.choose("bakery-site");
+  await terminal.choose("Approve the plan, and build it");
+  await terminal.sees(/Which one should the team build\?[\s\S]*Oven +oven\.png[\s\S]*Map +map\.png/);
+  await terminal.choose("Map");
+  await terminal.sees(/Anything to add/);
+  terminal.press("return");
+  await terminal.sees(/How much may building it cost/);
+  terminal.press("return");
+  await terminal.sees(/let the team build bakery-site[\s\S]*for up to/);
+  assert.ok(!f.ops().some((op) => op.startsWith("events.send")));
+  terminal.press("down");
+  terminal.press("return");
+  await terminal.sees(/The team is building/);
+  assert.match(JSON.stringify(f.calls.find((c) => c.op === "events.send sesn_build")!.params), /I choose the first screen \\"Map\\" \(`map\.png`\)/);
 });
 
 test("changes to a plan go back to the team, which plans again", async (t) => {

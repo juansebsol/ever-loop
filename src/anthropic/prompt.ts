@@ -9,6 +9,7 @@ import { SPEAKS_HEADING } from "../memory/layout.ts";
 import { CLIP_SECONDS, CLIPS_A_DAY, KIND_TEXT, KINDS, offerOf, priceText, SERVICE_TEXT, type MediaChoice, type MediaKind } from "../media/offers.ts";
 import { colabTools, displayName, FILES_PATH, jobWord, MANAGER, MEDIA_MOUNT, mediaOf, mediaOffers, member, roleOf, skillsOf, teamIds, toolsOf, type Role } from "./resources.ts";
 import { filmSection } from "./film.ts";
+import { pickedText, siteSection, type Picked } from "./site.ts";
 import { rosterNotes, teamTable, writersTable, type SkillTexts } from "./roster.ts";
 
 /**
@@ -278,7 +279,7 @@ export function renderInstructions(promptsDir: string, c: ProjectConfig, id: str
     Object.assign(vars, { protocol: part(`protocol-${c.work === "anything" ? "job" : c.mode}`), cost_rules: part("shared-cost"), money_rules: part("shared-money"), safety_rules: part("shared-safety"), ...(c.mode === "build" ? { result_rules: part("shared-result") } : {}) });
   }
   // The owner's text is added afterwards, so that nothing in it is taken for a placeholder.
-  return [renderTemplate(read(template), vars).trim(), ...mediaSection(c, id), ...speaksSection(c, id), ...gpuSection(c, id), ...filmSection(c, id), ...videoSection(c, id), ...scriptSection(c, id), ...floorSections(c, id), ...skillSection(c, id, ctx.skills ?? {}), ...ownerRules(c, role, ctx.rules ?? {})].join("\n\n") + "\n";
+  return [renderTemplate(read(template), vars).trim(), ...mediaSection(c, id), ...speaksSection(c, id), ...gpuSection(c, id), ...filmSection(c, id), ...videoSection(c, id), ...scriptSection(c, id), ...floorSections(c, id), ...skillSection(c, id, ctx.skills ?? {}), ...siteSection(c, id), ...ownerRules(c, role, ctx.rules ?? {})].join("\n\n") + "\n";
 }
 
 export const MEDIA_HEADING = "AI clips, pictures and music";
@@ -579,20 +580,20 @@ function assignment(c: ProjectConfig, approval: Approval): string {
   const job = c.work === "anything";
   return {
     left: `You are in charge of ${what}, from start to finish. The owner is away and does not want to be asked. If there is no plan yet, write it first. Then ${job ? "give out the work, have it checked" : "give out the work, have it built and tested"}, publish it and report. \`state/current.md\` says how far it is.`,
-    needed: `Plan ${what}. This session ends with a plan for the owner to approve. ${job ? "Make nothing yet except short samples" : "Build nothing except style sketches"}.`,
+    needed: `Plan ${what}. This session ends with a plan for the owner to approve. ${job ? "Make nothing yet except short samples" : "Build nothing except the first screens to choose from"}.`,
     given: `Work on ${what}. The owner approved the plan, so go on with ${job ? "the work" : "building it"}. \`approval.md\` holds the checklist it is measured against, and \`state/current.md\` says how far it is.`,
   }[approval];
 }
 
 /** What the owner tells a session that had stopped, when it goes on with a build. */
-export function renderBuildAnswer(kind: "approve" | "change" | "more" | "build", opts: { usd: number; approval: Approval; note?: string; work?: ProjectConfig["work"] }): string {
+export function renderBuildAnswer(kind: "approve" | "change" | "more" | "build", opts: { usd: number; approval: Approval; note?: string; work?: ProjectConfig["work"]; picked?: Picked; /** False: the team stopped before it wrote its plan. */ planned?: boolean }): string {
   const job = opts.work === "anything";
   const note = opts.note?.trim();
   const planning = opts.approval === "needed";
   const said =
     kind === "build" ? note
     : kind === "approve"
-      ? `I approve the plan. ${job ? "Go ahead with it" : "Build it"}. The checklist in \`plan.md\` counts exactly as it is now.${note ? ` I also want to say: ${note}` : " Go with your own suggestions for the open questions."}`
+      ? `${opts.planned === false ? "" : "I approve the plan. "}${opts.picked ? `${pickedText(opts.picked, opts.work ?? "software")} ` : ""}${job ? "Go ahead with it" : "Build it"}. ${opts.planned === false ? "There is no plan yet: write `plan.md` with its checklist first, and do not wait for another yes." : "The checklist in `plan.md` counts exactly as it is now."}${note ? ` I also want to say: ${note}` : " Go with your own suggestions for the open questions."}`
       : kind === "change"
         ? `${planning ? `I want changes to the plan. Change it, then stop again so that I can approve it. ${job ? "Do nothing else" : "Build nothing"} yet` : `I want changes. Have them made, ${job ? "checked" : "tested"} and published`}: ${note}`
         : `${planning ? "Finish the plan, then stop so that I can approve it" : "Go on where you stopped, until everything on the checklist is done"}.${note ? ` ${note}` : ""}`;

@@ -195,5 +195,7 @@ test("the website is found, also in a folder of its own", async () => {
   assert.deepEqual(await look({ "package.json": '{"workspaces":["apps/*"]}', "apps/web/package.json": '{"dependencies":{"next":"16"},"devDependencies":{"vite":"7"}}' }), { root: "apps/web", framework: "nextjs" });
   assert.deepEqual(await look({ "public/index.html": "", "package.json": "not json" }), { root: "", framework: null });
   assert.deepEqual(await look({ "site/index.html": "", "docs/old/index.html": "" }), { root: "site", framework: null });
+  assert.deepEqual(await look({ "first-screens/index.html": "", "first-screens/oven/index.html": "", "first-screens/map/index.html": "" }), { root: "first-screens", framework: null }, "before anything is built, the designs to choose from");
+  assert.deepEqual(await look({ "first-screens/index.html": "", "package.json": '{"dependencies":{"next":"16"}}' }), { root: "", framework: "nextjs" }, "and then the website itself");
   assert.equal(await look({ "main.py": "" }), null);
 });

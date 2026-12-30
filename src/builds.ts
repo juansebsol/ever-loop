@@ -14,7 +14,7 @@ import type { Finding } from "./budget/policy.ts";
 import type { MemoryBackend } from "./memory/backend.ts";
 import { changeMedia } from "./media/connection.ts";
 import type { Speaks } from "./media/voices.ts";
-import { APPROVAL_PATH, LEFT_TO_TEAM, NOT_APPROVED, PLAN_PATH } from "./memory/layout.ts";
+import { APPROVAL_PATH, LEFT_TO_TEAM, notApproved, PLAN_PATH } from "./memory/layout.ts";
 import { freeName, slugOf, titleFrom } from "./names.ts";
 import { CONFIG_FILE, type Paths } from "./paths.ts";
 import { readAllStates } from "./state.ts";
@@ -44,7 +44,7 @@ export function approvalOf({ dir, config }: LoadedProject): Approval {
 /** The same in words, for the team's memory. */
 export function readApproval(project: LoadedProject): string {
   const approval = approvalOf(project);
-  return approval === "given" ? readFileSync(join(project.dir, APPROVAL_FILE), "utf8") : approval === "needed" ? NOT_APPROVED : LEFT_TO_TEAM;
+  return approval === "given" ? readFileSync(join(project.dir, APPROVAL_FILE), "utf8") : approval === "needed" ? notApproved(project.config.work === "anything") : LEFT_TO_TEAM;
 }
 
 /** The checklist of a plan: its part "Done means". */
@@ -53,19 +53,22 @@ export function doneMeans(plan: string): string | null {
 }
 
 /** Record that the owner approved the plan in memory. The checklist is copied, so that it cannot change unnoticed later. */
-export async function approvePlan(buildDir: string, memory: MemoryBackend, note?: string, now = new Date()): Promise<void> {
+/** `picked`: one of its designs was chosen. That is a yes too when the team stopped before it wrote a plan. Returns whether there is one. */
+export async function approvePlan(buildDir: string, memory: MemoryBackend, note?: string, opts: { picked?: boolean; now?: Date } = {}): Promise<boolean> {
+  const { now = new Date() } = opts;
   const plan = await memory.read(PLAN_PATH);
-  if (plan === null) throw new TopicError("there is no plan to approve yet");
+  if (plan === null && !opts.picked) throw new TopicError("there is no plan to approve yet");
   const text = `# The owner's answer to the plan
 
 **Approved** on ${now.toISOString().slice(0, 16).replace("T", " ")} UTC.
 ${note?.trim() ? `\nThe owner added: ${note.trim()}\n` : ""}
 ## Done means, as approved
 
-${doneMeans(plan) ?? "The plan had no checklist. Write one from the plan before building, and say so in the brief."}
+${(plan && doneMeans(plan)) ?? `${plan === null ? "There was no plan yet. Write one with a checklist" : "The plan had no checklist. Write one from the plan"} before building, and say so in the brief.`}
 `;
   await memory.write(APPROVAL_PATH, text);
   writeFileSync(join(buildDir, APPROVAL_FILE), text);
+  return plan !== null;
 }
 
 // ---------------------------------------------------------------------------

@@ -83,7 +83,7 @@ export type View =
   | { at: "build" | "build-speaks" | "preview"; name: string }
   /** What a session made. `home`: the app where it is found again. */
   | { at: "result"; session: string; title: string; home: ResultHint["home"] }
-  | { at: "answer"; name: string; kind: "approve" | "change" | "more" | "build"; approved: boolean; /** The one to build. */ design?: Design; /** The video or script that should change. */ post?: string; script?: string; /** The scripts that should be made. */ scripts?: string[] }
+  | { at: "answer"; name: string; kind: "approve" | "change" | "more" | "build"; approved: boolean; /** The one to build. */ design?: Design; /** The team should make other designs than these. */ others?: boolean; /** The video or script that should change. */ post?: string; script?: string; /** The scripts that should be made. */ scripts?: string[] }
   | { at: "rules-of"; role: string }
   | { at: "page"; title: string; query: Record<string, string> };
 

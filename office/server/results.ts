@@ -11,7 +11,7 @@ import { PLAN_PATH } from "../../src/memory/layout.ts";
 import { isBuild, type Paths } from "../../src/paths.ts";
 import { readSettings } from "../../src/posts/channel.ts";
 import { listPosts } from "../../src/posts/posts.ts";
-import { checklistOf, isSeen, keepOutput, markSeen, PICTURES, readEnding, readMade, readText, VIDEOS, type Ending, type Look, type Made } from "../../src/results.ts";
+import { checklistOf, isSeen, keepOutput, markSeen, PICTURES, picturesOf, readEnding, readMade, readText, VIDEOS, type Ending, type Look, type Made } from "../../src/results.ts";
 import { readState } from "../../src/state.ts";
 import type { ResultFile, ResultHint, ResultInfo } from "./types.ts";
 
@@ -82,7 +82,7 @@ export class Results {
     const since = Date.now() - CONTINUE_WITHIN_DAYS * 86_400_000;
     for (const topic of new Set(this.#o.sessions.map((s) => s.topic))) {
       const s = topic && this.#last(topic);
-      if (!s || Date.parse(s.createdAt) < since) continue;
+      if (!s || (Date.parse(s.createdAt) < since && !this.#o.planWaits(topic))) continue;
       const before = this.#known.get(s.id);
       try {
         if ((await this.#read(s)) !== before) this.#o.recount();
@@ -92,11 +92,10 @@ export class Results {
     }
   }
 
-  /** The last session of a job, once it has stopped with something to show. A plan that waits for a yes is asked about elsewhere, unless scripts came with it. */
+  /** The last session of a job, once it has stopped. */
   #last(topic: string): SessionSpend | null {
     const s = this.#o.sessions.find((x) => x.topic === topic);
-    if (!s || isActive(s)) return null;
-    return this.#o.planWaits(topic) && !this.#scriptsOf(s).length ? null : s;
+    return s && !isActive(s) ? s : null;
   }
 
   #read(s: SessionSpend): Promise<Known> {
@@ -153,9 +152,12 @@ export class Results {
     const k = this.#known.get(s.id);
     const old = Date.parse(s.createdAt) < Date.now() - CONTINUE_WITHIN_DAYS * 86_400_000;
     if (!k && !old) return null;
-    const kind = this.#kindOf(s, k?.made.kind ?? null);
+    const kind = this.#kindOf(s, k?.made ?? null);
+    const planning = this.#o.planWaits(topic);
+    // A plan that came alone is asked about elsewhere.
+    if (planning && !kind) return null;
     const many = (kind === "scripts" ? this.#scriptsOf(s).length : kind === "video" ? k!.made.videos.length : kind === "design" ? k!.made.designs.length : 0) > 1;
-    return { session: s.id, topic, title: this.#o.titleOf(topic), kind, many, early: Boolean(k?.ending.early), seen: old || isSeen(this.#o.paths, s), home: this.#homeOf(s, kind) };
+    return { session: s.id, topic, title: this.#o.titleOf(topic), kind, many, early: Boolean(k?.ending.early), pick: planning && kind === "design", seen: old || isSeen(this.#o.paths, s), home: this.#homeOf(s, kind) };
   }
 
   /** The one the button of a floor is about: what was not looked at yet, or else what was made last. */
@@ -166,10 +168,12 @@ export class Results {
     return hints.find((h) => h && !h.seen) ?? hints[0] ?? null;
   }
 
-  #kindOf(s: SessionSpend, kind: Made["kind"]): Made["kind"] {
-    // The video or the text of the script can be missing among the files, once it was handed in.
-    if (this.#o.planWaits(s.topic!)) return "scripts";
-    return kind;
+  /** With a plan that waits for a yes, only scripts to read and designs to choose from count. */
+  #kindOf(s: SessionSpend, made: Pick<Made, "kind" | "designs"> | null): Made["kind"] {
+    if (!this.#o.planWaits(s.topic!)) return made?.kind ?? null;
+    // The text of a script can be missing among the files, once it was handed in.
+    if (this.#scriptsOf(s).length) return "scripts";
+    return made && made.designs.length > 1 ? "design" : null;
   }
 
   /** Where it is found again later. */
@@ -192,8 +196,9 @@ export class Results {
     const topic = s.topic!;
     const k = await this.#read(s);
     const project = this.#project(topic);
-    const kind = this.#kindOf(s, k.made.kind);
+    const kind = this.#kindOf(s, k.made);
     const build = isBuild(paths, topic);
+    const planning = build && this.#o.planWaits(topic);
     const plan = build && readState(paths, topic).memory_store_id ? await this.#o.memory(topic).read(PLAN_PATH).catch(() => null) : null;
     const file = (f: Output): ResultFile => ({ id: f.id, name: f.name, size: f.size });
     const look = (l: Look): Look<ResultFile> => ({ name: l.name, wide: l.wide && file(l.wide), tall: l.tall && file(l.tall) });
@@ -221,7 +226,8 @@ export class Results {
       posts: kind === "video" ? this.#postsOf(s) : [],
       checklist: checklistOf(plan && doneMeans(clean(plan))),
       asked: build ? (project?.config.objective.trim() ?? null) : null,
-      planning: build && this.#o.planWaits(topic),
+      planning,
+      pick: planning && kind === "design",
       published: Boolean(project?.config.results_repository),
       canContinue: this.#o.mayContinue(s),
     };
@@ -251,7 +257,7 @@ export class Results {
     const s = this.#o.sessions.find((x) => x.topic === topic);
     const found = s && (await this.#read(s)).made.designs.find((d) => d.name === name);
     if (!found) throw new Error("that design is not there any more. Open the result again");
-    return found.looks.flatMap((l) => [l.wide, l.tall].flatMap((f) => f?.name ?? []));
+    return picturesOf(found);
   }
 
   seen(session: string): void {

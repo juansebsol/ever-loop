@@ -31,9 +31,9 @@ export const APPROVAL_PATH = "/approval.md";
 
 export const PLAN_PATH = "/plan.md";
 
-export const NOT_APPROVED = `# The owner's answer to the plan
+export const notApproved = (job: boolean) => `# The owner's answer to the plan
 
-**Not approved yet.** Plan, then stop. Build nothing except style sketches.
+**Not approved yet.** Plan, then stop. ${job ? "Build nothing except style sketches" : "Build nothing except the first screens the owner chooses from"}.
 `;
 
 export const LEFT_TO_TEAM = `# The owner's answer to the plan
@@ -441,7 +441,7 @@ export async function syncLayout(
   const results: Record<string, WriteResult> = {};
   results["/README.md"] = await backend.write("/README.md", renderReadme(c));
   results[OBJECTIVE_PATH] = await backend.write(OBJECTIVE_PATH, renderObjective(c, extra.files));
-  if (c.mode === "build") results[APPROVAL_PATH] = await backend.write(APPROVAL_PATH, extra.approval ?? NOT_APPROVED);
+  if (c.mode === "build") results[APPROVAL_PATH] = await backend.write(APPROVAL_PATH, extra.approval ?? notApproved(c.work === "anything"));
   else {
     results["/experiments/experiment.schema.json"] = await backend.write(
       "/experiments/experiment.schema.json",

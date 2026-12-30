@@ -30,6 +30,8 @@ export const FILES_PATH = `/mnt/session/uploads${attachmentMount({ mode: "build"
 export const MEDIA_MOUNT = "/media.py";
 /** `tools/check_video.py`, which measures a finished video. */
 export const CHECK_MOUNT = "/check_video.py";
+/** `tools/pictures.py`, which finds free photos and cuts things out of them. */
+export const PICTURES_MOUNT = "/pictures.py";
 export const RESULTS_MOUNT = "/workspace/results";
 
 export const METADATA_KEYS = { topic: "everloop_topic", floor: "everloop_floor", role: "everloop_role", managedBy: "managed_by" } as const;
@@ -278,7 +280,7 @@ const BUILD_DESCRIPTIONS: Record<Role, (c: ProjectConfig) => string> = {
     "Finds out what a decision needs: comparable products, documentation, tools, facts. Cannot run code. " +
     "Give it one self-contained question, what to read or avoid, a limit on the number of sources, and the file to write.",
   designer: () =>
-    "Decides how the product looks, reads and feels: sketches, the design developers follow, and a look at finished screens. " +
+    "Decides how the product looks, reads and feels: first screens to choose from, the design developers follow, and a look at finished screens. " +
     "Give it who the product is for, the owner's wishes and files, the briefs to read, and what to deliver.",
   developer: () =>
     "Builds one part of the product completely, tries it out and reports what works. " +
@@ -368,6 +370,8 @@ export interface SessionInputs {
   media?: SessionMedia;
   /** The program that measures a finished video, for teams that make some. */
   checkId?: string;
+  /** The program that finds free photos, for teams with a designer. */
+  picturesId?: string;
   /** Overrides budget.session_usd for one session. */
   capUsd?: number;
   kickoff: string;
@@ -375,7 +379,7 @@ export interface SessionInputs {
   trigger: "manual" | "scheduled";
 }
 
-export function buildResources(c: ProjectConfig, s: Pick<SessionInputs, "memoryStoreId" | "attachmentId" | "resultsToken" | "media" | "checkId">): NonNullable<SessionCreate["resources"]> {
+export function buildResources(c: ProjectConfig, s: Pick<SessionInputs, "memoryStoreId" | "attachmentId" | "resultsToken" | "media" | "checkId" | "picturesId">): NonNullable<SessionCreate["resources"]> {
   const resources: NonNullable<SessionCreate["resources"]> = [
     {
       type: "memory_store",
@@ -391,6 +395,7 @@ export function buildResources(c: ProjectConfig, s: Pick<SessionInputs, "memoryS
   }
   if (s.media) resources.push({ type: "file", file_id: s.media.toolId, mount_path: MEDIA_MOUNT });
   if (s.checkId) resources.push({ type: "file", file_id: s.checkId, mount_path: CHECK_MOUNT });
+  if (s.picturesId) resources.push({ type: "file", file_id: s.picturesId, mount_path: PICTURES_MOUNT });
   if (c.results_repository && s.resultsToken) {
     resources.push({
       type: "github_repository",
@@ -418,7 +423,7 @@ export function buildSessionParams(c: ProjectConfig, s: SessionInputs): SessionC
   };
 }
 
-export function buildDeploymentParams(c: ProjectConfig, s: Omit<SessionInputs, "title" | "trigger" | "capUsd" | "gpuVaultId" | "media" | "checkId">): DeploymentCreate {
+export function buildDeploymentParams(c: ProjectConfig, s: Omit<SessionInputs, "title" | "trigger" | "capUsd" | "gpuVaultId" | "media" | "checkId" | "picturesId">): DeploymentCreate {
   return {
     name: `${resourceName(c)}-schedule`,
     description: `Scheduled research sessions for ${c.name}. Each run is capped at $${c.budget.session_usd}.`,

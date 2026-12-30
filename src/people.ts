@@ -18,17 +18,22 @@ export interface AgentType {
   like?: ReadyMade;
   job?: string;
   can?: Ability[];
+  /** Skills that are on from the start. */
+  skills?: string[];
   color?: AgentSettings["color"];
   model: AgentSettings["model"];
   effort: AgentSettings["effort"];
 }
+
+/** The skill that leads the design of a website, if a designer has it. */
+export const TASTE = "design-taste-frontend";
 
 const OPUS = "claude-opus-5-6";
 const SONNET = "claude-sonnet-5-6";
 
 export const AGENT_TYPES: AgentType[] = [
   { id: "researcher", name: "Researcher", about: "Reads and finds out what a decision needs", like: "researcher", model: SONNET, effort: "medium" },
-  { id: "designer", name: "Designer", about: "Decides how things look, read and feel", like: "designer", model: OPUS, effort: "high" },
+  { id: "designer", name: "Designer", about: "Decides how things look, read and feel", like: "designer", skills: [TASTE], model: OPUS, effort: "high" },
   { id: "developer", name: "Developer", about: "Writes and runs the code", like: "developer", model: OPUS, effort: "high" },
   { id: "tester", name: "Tester", about: "Tries out what was made, and finds what is wrong", like: "tester", model: SONNET, effort: "high" },
   {
@@ -92,6 +97,12 @@ export const canBecome = (f: Team): TeamKind[] => {
   const now = kindOf(f);
   return now === "research" ? [] : (["software", "production", "custom"] as const).filter((k) => k !== now && !(k === "custom" && makesVideos(f)));
 };
+
+/** Whether a team shows three first screens before it builds. The owner picks one. */
+export const showsScreens = (work: Work, roles: Iterable<string | null | undefined>): boolean => work === "software" && [...roles].includes("designer");
+
+/** What a first session that ends with a plan is suggested to cost at most. Finished screens cost more than a text. */
+export const planUsd = (screens: boolean): number => (screens ? 15 : 5);
 
 const isA = (a: Somebody, t: AgentType): boolean => (t.like ? a.like === t.like : !a.like && a.name === t.name);
 

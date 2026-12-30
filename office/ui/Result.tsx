@@ -114,10 +114,10 @@ const Act = ({ children, about }: { children: ReactNode; about?: ReactNode }) =>
   </div>
 );
 
-function Main({ icon: Icon, label, onChoose }: { icon: LucideIcon; label: string; onChoose(): void }) {
+function Main({ icon: Icon, label, plain, onChoose }: { icon: LucideIcon; label: string; /** Something else is the next step. */ plain?: boolean; onChoose(): void }) {
   const { busy } = useOffice();
   return (
-    <button type="button" className="primary wide" disabled={busy} onClick={onChoose}>
+    <button type="button" className={plain ? "wide" : "primary wide"} disabled={busy} onClick={onChoose}>
       <Icon size={18} strokeWidth={1.8} aria-hidden />
       {label}
     </button>
@@ -229,9 +229,23 @@ function Designs({ of: r, floor, says, more }: { of: ResultInfo; floor: FloorInf
   const design = r.designs[picked] ?? r.designs[0]!;
   const several = r.designs.length > 1;
   const software = floor?.work === "software";
+  const next: Pick<Extract<View, { at: "answer" }>, "kind" | "approved"> = r.pick ? { kind: "approve", approved: false } : { kind: "build", approved: true };
   return (
     <>
-      {several ? (
+      {r.designs.length > 2 ? (
+        <>
+          <Screens look={design.looks[0]!} all={r.designs.flatMap((d) => d.looks)} session={r.session} />
+          <div className="tiles" role="radiogroup" aria-label="Which design?">
+            {r.designs.map((d, i) => (
+              <label key={i} data-on={d === design}>
+                <input type="radio" name="design" checked={d === design} onChange={() => pick(i)} />
+                <Shot session={r.session} file={(d.looks[0]!.wide ?? d.looks[0]!.tall)!} alt="" />
+                <b>{d.name}</b>
+              </label>
+            ))}
+          </div>
+        </>
+      ) : several ? (
         <div className="pair" role="radiogroup" aria-label="Which design?">
           {r.designs.map((d, i) => (
             <div key={i} data-on={d === design}>
@@ -247,10 +261,11 @@ function Designs({ of: r, floor, says, more }: { of: ResultInfo; floor: FloorInf
         <Screens look={design.looks[0]!} all={design.looks} session={r.session} />
       )}
       {says}
-      {more ??
+      {r.planning && software && r.published && <OpenWebsite of={r} label={`Try ${several ? (r.designs.length === 2 ? "both" : "all of them") : "it"} in your browser`} plain />}
+      {(r.pick ? null : more) ??
         (r.running ? null : (
           <Act about="Nothing was built yet, only designed. You choose the amount on the next page.">
-            <Main icon={Palette} label={`${software ? "Build" : "Go on with"} ${several ? design.name : "this design"}`} onChoose={() => go({ at: "answer", name: r.topic, kind: "build", approved: true, design: { name: design.name, session: r.session, look: design.looks[0]! } })} />
+            <Main icon={Palette} label={`${software ? "Build" : "Go on with"} ${several ? design.name : "this design"}`} onChoose={() => go({ at: "answer", name: r.topic, ...next, design: { name: design.name, session: r.session, look: design.looks[0]! } })} />
           </Act>
         ))}
     </>
@@ -260,9 +275,11 @@ function Designs({ of: r, floor, says, more }: { of: ResultInfo; floor: FloorInf
 // ---------------------------------------------------------------------------
 // A website
 
-function OpenWebsite({ of: r }: { of: ResultInfo }) {
+/** `plain`: something else on the page is the next step. */
+function OpenWebsite({ of: r, label = "Open the website", plain = false }: { of: ResultInfo; label?: string; plain?: boolean }) {
   const { go } = useOffice();
   const { preview, works, problem, make } = usePreview(r.topic);
+  const look = plain ? "wide" : "primary wide";
   if (!r.published) return <AllFiles of={r} />;
   return (
     <Loaded from={preview}>
@@ -270,28 +287,28 @@ function OpenWebsite({ of: r }: { of: ResultInfo }) {
         <>
           {!p.key ? (
             <Act about="To open it like any other website, it needs a key of yours for Vercel. You do this once.">
-              <Main icon={ExternalLink} label="Connect Vercel to open it" onChoose={() => go({ at: "account", of: "vercel" })} />
+              <Main icon={ExternalLink} label={plain ? "Connect Vercel to try them" : "Connect Vercel to open it"} plain={plain} onChoose={() => go({ at: "account", of: "vercel" })} />
             </Act>
           ) : works ? (
             <Act about="That takes a minute or two. Then you can open it here.">
-              <button type="button" className="primary wide" disabled>
+              <button type="button" className={look} disabled>
                 Vercel is building it
               </button>
             </Act>
           ) : p.url && !p.outdated ? (
             <Act about={p.open === false ? "Only you can open it, signed in to the Vercel account of your key." : "A real page that you can click through, also on your phone."}>
-              <a className="primary wide" href={p.url} target="_blank" rel="noreferrer noopener">
+              <a className={look} href={p.url} target="_blank" rel="noreferrer noopener">
                 <ExternalLink size={18} strokeWidth={1.8} aria-hidden />
-                Open the website
+                {label}
               </a>
             </Act>
           ) : p.state === "failed" ? (
             <Act about={`Vercel could not build it: ${p.problem}`}>
-              <Main icon={ExternalLink} label="Try again" onChoose={make} />
+              <Main icon={ExternalLink} label="Try again" plain={plain} onChoose={make} />
             </Act>
           ) : (
             <Act about={p.url ? "The team changed something since you opened it last, so Vercel builds it again first." : "The first time, Vercel builds it, which takes a minute or two. Anyone who has the link can open it."}>
-              <Main icon={ExternalLink} label={p.url ? "Open the newest version" : "Open the website"} onChoose={make} />
+              <Main icon={ExternalLink} label={p.url && !plain ? "Open the newest version" : label} plain={plain} onChoose={make} />
             </Act>
           )}
           {problem && (
@@ -487,7 +504,9 @@ function Rest({ of: r, floor }: { of: ResultInfo; floor: FloorInfo | null }) {
       <Menu
         entries={[
           r.kind === "website" && r.early !== null && r.published && { label: "Open the website so far", icon: ExternalLink, onChoose: () => go({ at: "preview", name: r.topic }) },
-          answers && { label: "Ask for changes", icon: MessageCircle, onChoose: () => go({ at: "answer", name: r.topic, kind: "change", approved: !r.planning, post: r.posts.length === 1 ? post : undefined }) },
+          answers && { label: r.pick ? "None of these" : "Ask for changes", icon: MessageCircle, onChoose: () => go({ at: "answer", name: r.topic, kind: "change", approved: !r.planning, others: r.pick, post: r.posts.length === 1 ? post : undefined }) },
+          r.pick && r.early !== null && { label: "Let the team go on", icon: CirclePlay, onChoose: () => go({ at: "answer", name: r.topic, kind: "more", approved: false }) },
+          r.pick && r.checklist && { label: "Read the plan", icon: ScrollText, onChoose: () => go({ at: "build", name: r.topic }) },
           answers && !r.early && !!r.checklist?.open.length && r.kind !== "design" && { label: "Let the team go on", icon: CirclePlay, onChoose: () => go({ at: "answer", name: r.topic, kind: "more", approved: true }) },
           video && { label: "Save the video", icon: Download, onChoose: () => save(video) },
           text && { label: "Save it as a file", icon: Download, onChoose: () => save(text) },
@@ -501,7 +520,7 @@ function Rest({ of: r, floor }: { of: ResultInfo; floor: FloorInfo | null }) {
           { label: "All files", icon: FolderOpen, onChoose: () => void act({ action: "open-results", topic: r.topic }, "stay") },
           { label: PLACES.brief.label, icon: FileText, onChoose: () => go({ at: "page", title: "Brief", query: { name: "brief", session: r.session } }) },
           { label: "The team's notes", icon: NotebookText, onChoose: () => go({ at: "notes", topic: r.topic }) },
-          build && { label: "The plan and your files", icon: ClipboardList, onChoose: () => go({ at: "build", name: r.topic }) },
+          build && !(r.pick && r.checklist) && { label: "The plan and your files", icon: ClipboardList, onChoose: () => go({ at: "build", name: r.topic }) },
           r.asked !== null && { label: "What you asked for", icon: MessageSquareText, onChoose: () => setAsked(!asked) },
         ]}
       />

@@ -68,7 +68,7 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("stop"), session: z.string() }),
   z.object({ action: z.literal("start"), topic: name, note, mediaUsd, ...spend }),
   z.object({ action: z.literal("continue"), session: z.string(), wrapUp: z.boolean(), note, usd: spend.usd, overDaily: spend.overDaily }),
-  z.object({ action: z.literal("answer"), build: name, kind: z.enum(["approve", "change", "more", "build"]), note, /** The one that should be built. */ design: text(60).optional(), /** The video or script that should change. */ post: z.string().optional(), script: z.string().optional(), /** The scripts that should be made. */ scripts: z.array(z.string()).max(50).optional(), mediaUsd, ...spend }),
+  z.object({ action: z.literal("answer"), build: name, kind: z.enum(["approve", "change", "more", "build"]), note, /** The one that should be built, or that goes with a yes to the plan. */ design: text(60).optional(), /** The video or script that should change. */ post: z.string().optional(), script: z.string().optional(), /** The scripts that should be made. */ scripts: z.array(z.string()).max(50).optional(), mediaUsd, ...spend }),
   z.object({ action: z.literal("add-floor"), name: text(40).min(2, "give it a name first"), kind: z.enum(Object.keys(TEAMS) as [TeamKind, ...TeamKind[]]) }),
   z.object({ action: z.literal("change-floor"), floor: name, name: text(40).optional(), houseRules: text(8000).optional(), sessionUsd: limit }),
   /** `keep`: who stays although the new team has no place for them. `asIs`: everybody stays, and only the work changes. */
@@ -197,13 +197,13 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       const project = await getReady(o, a.build, a.withoutPublishing);
       if (a.kind === "change" && !a.note) throw new Error("say what should change");
       if (a.kind === "build" && !a.design) throw new Error("choose a design first");
-      const pictures = a.kind === "build" ? await o.results.design(a.build, a.design!) : [];
+      const pictures = a.design ? await o.results.design(a.build, a.design) : [];
       const video = a.post ? readPost(paths, a.post) : null;
       const script = a.script ? readScript(paths, a.script) : null;
       const approved = scriptsFor(o, a.build, a.scripts ?? []);
       const about = video?.from ? aboutThe("video", video.title, video.from.name) : script ? aboutThe("script", script.title, script.from.name) : approved.length ? `${approvedText(approved, o.timeZone)}\n\n` : a.kind === "build" ? `${theDesign(a.design!, pictures)}\n\n` : "";
       const note = `${about}${a.note ?? ""}`.trim();
-      await answerBuild({ client, paths, project, fetcher: o.colab.fetcher, kind: a.kind, note: note || undefined, usd: a.usd, mediaUsd: a.mediaUsd, resultsToken: resultsToken(project), ignoreDaily: a.overDaily });
+      await answerBuild({ client, paths, project, fetcher: o.colab.fetcher, kind: a.kind, picked: a.design ? { name: a.design, pictures } : undefined, note: note || undefined, usd: a.usd, mediaUsd: a.mediaUsd, resultsToken: resultsToken(project), ignoreDaily: a.overDaily });
       // The message is only in this session. A later one has to know it, too.
       if (a.kind === "build") await steer(o, a.build, `I chose the design "${a.design}" (${named(pictures)}) and want it built. That takes the place of what I said about making only the design.`, extendDirection);
       if (video) askedForChanges(paths, video.id);

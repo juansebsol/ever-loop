@@ -7,7 +7,7 @@ import { CONNECTIONS, type ConnectionId } from "../../src/connections.ts";
 import { Scene } from "../scene/Scene.tsx";
 import type { Thing } from "../scene/Room.tsx";
 import type { Action } from "../server/actions.ts";
-import type { BuildingInfo, FeedItem, FloorInfo, OfficeState, SessionInfo } from "../server/types.ts";
+import type { BuildingInfo, FeedItem, FloorInfo, OfficeState, ResultHint, SessionInfo } from "../server/types.ts";
 import { boardOf, designOf, styleOf, type BoardId, type DesignId, type StyleId } from "../world/designs.ts";
 import { DAY_OUTSIDE, hourIn, isDark, lightAt, MIDNIGHT, NOON } from "../world/light.ts";
 import { fromTo } from "../world/look.ts";
@@ -435,7 +435,7 @@ export function Office() {
                   </ul>
                 )}
                 {accountsLeft}
-                <Attention broken={broken} onRepair={(id) => open(ACCOUNT_VIEWS[id])} waiting={floor ? plansOf(floor) : []} scripts={floor?.toRead.length ?? 0} attention={here ? state.attention : null} limit={limitReached(state.building)} videos={videos} replay={stage.replay} onVideos={() => open({ at: "posts", tab: "check" })} onScripts={() => open({ at: "scripts", tab: "read" })} onAnswer={(name) => open({ at: "build", name })} onLimit={(of) => open({ at: "limit", of })} />
+                <Attention broken={broken} onRepair={(id) => open(ACCOUNT_VIEWS[id])} waiting={floor ? plansOf(floor) : []} picks={floor?.toPick ?? []} onPick={(r) => open(resultView(r))} scripts={floor?.toRead.length ?? 0} attention={here ? state.attention : null} limit={limitReached(state.building)} videos={videos} replay={stage.replay} onVideos={() => open({ at: "posts", tab: "check" })} onScripts={() => open({ at: "scripts", tab: "read" })} onAnswer={(name) => open({ at: "build", name })} onLimit={(of) => open({ at: "limit", of })} />
                 <Team floor={floor} people={here ? stage.people : resting(floor)} chosen={chosen} onChoose={(name) => open({ at: "person", name })} />
                 <AppMenu of={apps} view={views[0]} />
                 {floor && <Money building={state.building} floor={floor} session={session} watched={stage.replay?.session ?? null} onOpen={() => open({ at: "spending" })} />}
@@ -565,8 +565,8 @@ function limitReached(b: BuildingInfo | null) {
   return reached(b.todayUsd, b.dailyUsd) ? ({ of: "day", usd: b.dailyUsd } as const) : null;
 }
 
-function Attention({ broken, waiting, videos, scripts, attention, limit, replay, onRepair, onVideos, onScripts, onAnswer, onLimit }: { /** Accounts that have stopped working. */ broken: ConnectionId[]; waiting: string[]; /** How many wait for an answer. */ videos: number; scripts: number; attention: string | null; /** The limit that is reached. */ limit: ReturnType<typeof limitReached>; replay: Replay | null; onRepair(id: ConnectionId): void; onVideos(): void; onScripts(): void; onAnswer(name: string): void; onLimit(of: "day" | "month"): void }) {
-  if (replay || (!broken.length && !waiting.length && !videos && !scripts && !attention && !limit)) return null;
+function Attention({ broken, waiting, picks, videos, scripts, attention, limit, replay, onRepair, onPick, onVideos, onScripts, onAnswer, onLimit }: { /** Accounts that have stopped working. */ broken: ConnectionId[]; waiting: string[]; /** Jobs that wait until one of their designs is picked. */ picks: ResultHint[]; onPick(r: ResultHint): void; /** How many wait for an answer. */ videos: number; scripts: number; attention: string | null; /** The limit that is reached. */ limit: ReturnType<typeof limitReached>; replay: Replay | null; onRepair(id: ConnectionId): void; onVideos(): void; onScripts(): void; onAnswer(name: string): void; onLimit(of: "day" | "month"): void }) {
+  if (replay || (!broken.length && !waiting.length && !picks.length && !videos && !scripts && !attention && !limit)) return null;
   return (
     <div className="attention">
       {broken.map((id) => (
@@ -582,6 +582,11 @@ function Attention({ broken, waiting, videos, scripts, attention, limit, replay,
       {waiting.map((name) => (
         <button type="button" key={name} onClick={() => onAnswer(name)}>
           The plan for {name} is waiting for your answer
+        </button>
+      ))}
+      {picks.map((r) => (
+        <button type="button" key={r.topic} onClick={() => onPick(r)}>
+          Pick a design for {r.title}
         </button>
       ))}
       {scripts > 0 && (

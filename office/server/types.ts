@@ -171,6 +171,8 @@ export interface FloorInfo {
   videos: boolean;
   /** A new job here is asked who speaks in the video. */
   speaks: boolean;
+  /** Jobs that wait until the owner picks one of the designs that came with the plan. */
+  toPick: ResultHint[];
   /** The jobs of the scripts that the owner has not read yet, once for each script. */
   toRead: string[];
   /** What its jobs made and the owner did not look at yet, and the app where it is. */
@@ -240,6 +242,8 @@ export interface ResultHint {
   many: boolean;
   /** The team was stopped before it was done. */
   early: boolean;
+  /** The team waits until the owner picks one of them. */
+  pick: boolean;
   seen: boolean;
   /** The app where it is found again. */
   home: "work" | "scripts" | "posts" | "read";
@@ -276,8 +280,10 @@ export interface ResultInfo extends Pick<ResultHint, "session" | "topic" | "titl
   checklist: { done: number; of: number; open: string[] } | null;
   /** In the owner's words. Null for research. */
   asked: string | null;
-  /** Nothing is made yet: the scripts belong to a plan that waits for a yes. */
+  /** Nothing is made yet: the scripts or designs belong to a plan that waits for a yes. */
   planning: boolean;
+  /** The owner picks one of the designs now, which is the yes to the plan. */
+  pick: boolean;
   /** Its code is in a repository, so Vercel can build it. */
   published: boolean;
   /** The session can go on. */

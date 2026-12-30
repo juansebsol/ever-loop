@@ -4,7 +4,7 @@ Know-how that an agent looks up when a task needs it. You turn them on for each 
 
 Their instructions were read before they came here, and their programs checked for what they download, send and delete. Tests and tools of their makers are left out. These have changes, because the team works alone in the cloud, has no logins, never publishes and never invents facts:
 
-- Taste (`design-taste-frontend`): changed `SKILL.md`, `references/copy.md`, `scripts/lib/cdp.mjs`
+- Taste (`design-taste-frontend`, the package of release 2.6.0): changed `SKILL.md`, `scripts/lib/browser.mjs`, `scripts/lib/style-catalogue.mjs`; each `SKILL.md` below `subskills/` is called `GUIDE.md`, because the platform wants one for a skill
 - UI/UX Pro Max (`ui-ux-pro-max`): changed `SKILL.md`; without `data/google-font-licenses.json`, `data/phosphor-icons-upstream.json`, `scripts/validate_data.py`
 - Frontend Design (`frontend-design`): changed `SKILL.md`
 - React Best Practices (`vercel-react-best-practices`): changed `SKILL.md`; without `README.md`, `REFERENCE.md`, `metadata.json`

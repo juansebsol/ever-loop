@@ -35,6 +35,7 @@ const CATALOG = `house-style:
 
 test("a skill says what it gives and whose work it is, and the catalog puts them in order", () => {
   const { p } = workspace();
+  rmSync(p.skills, { recursive: true });
   assert.deepEqual(listSkills(p), [], "there may be no folder at all");
   writeSkill(p.root, "house-style", `${ABOUT}: "warm"\nand short`);
   writeSkill(p.root, "another-one", "Something else");

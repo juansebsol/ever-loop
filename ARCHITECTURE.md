@@ -177,7 +177,8 @@ On a floor for `anything`, the same machinery does jobs that are not software, w
 instructions of its own (`manager-job.md`, `protocol-job.md`): texts, plans, reports.
 
 A build goes from your description to the result without asking; the session cap
-is what limits it. With `ask_first`, the team stops after the plan. That stop is
+is what limits it. With `ask_first`, the team stops after the plan, which on a floor for
+software with a designer comes with three first screens to choose from. That stop is
 a money gate, not only an instruction: the planning session has its own small
 cap, and only your approval raises it or starts another session. That the team
 does not build before the yes, within the planning cap, is an instruction.
@@ -261,6 +262,7 @@ src/
   reports/                       topic report and session brief
 tools/media.py                   the program with which agents make clips, pictures, music and voices
 tools/check_video.py             the program with which a team for videos measures a finished one
+tools/pictures.py                the program with which a team with a designer finds free photos and cuts things out
 office/                          the building in 3D in a browser
 office/web/                      the same as a website, with everything in the visitor's browser
 prompts/                         instructions per role, session protocols, kickoff messages

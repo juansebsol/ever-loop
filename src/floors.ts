@@ -54,8 +54,8 @@ type Team = Pick<FloorSettings, "work" | "manager" | "agents">;
 
 /** One of the types, as they start on a floor. */
 function one(id: AgentTypeId, more: Partial<AgentSettings> = {}): AgentSettings {
-  const { name, like, job, can, model, effort, color } = agentType(id);
-  return { name, ...(like ? { like } : { job, can }), count: 1, model, effort, ...(color ? { color } : {}), ...more };
+  const { name, like, job, can, skills, model, effort, color } = agentType(id);
+  return { name, ...(like ? { like } : { job, can }), ...(skills ? { skills: [...skills] } : {}), count: 1, model, effort, ...(color ? { color } : {}), ...more };
 }
 
 const manager = { model: "claude-opus-5-6", effort: "high" } as const;

@@ -26,4 +26,4 @@ When the session ends, EverLoop opens one page for the owner with what the team 
 - What there is to read has to be there as a `.md` or `.txt` file, because the page shows only those. A PDF or a table can lie beside it.
 - Only for `design`, instead of `files`: `"choices": [{"name": "Tiles", "files": ["tiles-computer.png", "tiles-phone.png"]}]`, one entry for each design the owner can choose from. Give each a name of one or two words that says what is special about it.
 
-Write it as soon as there is something worth looking at, and again when something better is there: the session can be cut off, and then this is what the owner sees. While a plan waits for the owner's yes, write none.
+Write it as soon as there is something worth looking at, and again when something better is there: the session can be cut off, and then this is what the owner sees. While a plan waits for the owner's yes, write none, unless there are designs to choose from.

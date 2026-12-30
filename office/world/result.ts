@@ -17,7 +17,7 @@ const SEE: Record<NonNullable<ResultHint["kind"]>, [one: string, several: string
 };
 
 /** The button that leads to it. */
-export const seeText = ({ kind, many, early }: Pick<ResultHint, "kind" | "many" | "early">): string => (early ? "See what is done" : kind ? SEE[kind][many ? 1 : 0] : "Read the brief");
+export const seeText = ({ kind, many, early, pick }: Pick<ResultHint, "kind" | "many" | "early" | "pick">): string => (early ? "See what is done" : pick ? "Pick a design" : kind ? SEE[kind][many ? 1 : 0] : "Read the brief");
 
 const usd = (n: number) => `$${n.toFixed(2)}`;
 const short = (n: number) => (Number.isInteger(n) ? `$${n}` : usd(n));

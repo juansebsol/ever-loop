@@ -5696,6 +5696,60 @@ em[data-kind="done"] {
   overflow-wrap: anywhere;
 }
 
+/* Three designs or more: the chosen one is shown large above them. */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.tiles label {
+  position: relative;
+  padding: 6px 6px 0;
+  border-radius: 13px;
+  background: var(--fill);
+  cursor: pointer;
+}
+
+.tiles label:hover {
+  background: var(--fill-more);
+}
+
+.tiles label[data-on="true"] {
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+
+.tiles input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+}
+
+.tiles label:has(:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.tiles img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 8 / 5.6;
+  object-fit: cover;
+  object-position: top;
+  border-radius: 8px;
+}
+
+.tiles b {
+  display: block;
+  padding: 7px 3px 10px;
+  font-size: 14px;
+  font-weight: 580;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
 .from-one {
   display: flex;
   align-items: flex-start;

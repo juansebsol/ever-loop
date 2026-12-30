@@ -4,9 +4,9 @@
 design-taste-frontend:
   title: Taste
   group: design
-  what: "Leads the whole design of a page: strong layouts, real pictures, and checks against the generic AI look."
+  what: "Leads the whole design of a website: an idea of its own, real pictures, and a check in a real browser at five sizes."
   by: Leonxlnx
-  url: https://github.com/Leonxlnx/taste-skill/tree/12af471f627f866411b4bd785b19646d3672784c/skills/taste-skill
+  url: https://github.com/Leonxlnx/taste-skill/tree/7de35f0ae302b709f3d3e402d637288bd0298632/skills/taste-skill
   license: MIT
 
 ui-ux-pro-max:

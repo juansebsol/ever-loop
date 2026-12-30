@@ -3,6 +3,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
 import type { Speaks } from "../../src/media/voices.ts";
 import { freeName, slugOf, titleFrom } from "../../src/names.ts";
+import { planUsd, showsScreens } from "../../src/people.ts";
 import type { Action } from "../server/actions.ts";
 import type { FloorInfo, Kind, NewWork, Ready } from "../server/types.ts";
 import { addBuildFile, readList } from "./api.ts";
@@ -17,6 +18,9 @@ import { seeText } from "../world/result.ts";
 
 /** A floor for websites and apps builds things. Every other one does jobs. */
 export const jobOn = (floor: FloorInfo | null) => (floor?.work === "anything" ? { one: "job", many: "Jobs", start: "Give the team a job" } : { one: "build", many: MENUS.builds as string, start: PLACES["build new"].label as string });
+
+/** What a team shows before it makes the rest, if the owner wants to decide in between. */
+const firstOf = (floor: FloorInfo | null): "script" | "screens" | "plan" => (floor?.writes ? "script" : floor && showsScreens(floor.work, floor.agents.map((a) => a.role)) ? "screens" : "plan");
 
 export function Builds({ floor }: { floor: FloorInfo }) {
   const { go } = useOffice();
@@ -58,14 +62,14 @@ function JobForm({ floor, from, work }: { floor: FloorInfo; from?: Seed; work: N
   const [title, setTitle] = useState(from?.title ?? "");
   const [place, setPlace] = useState<"shared" | "own">(from?.place ?? "shared");
   const [repository, setRepository] = useState(from?.repository ?? "");
-  const [way, setWay] = useState<"whole" | "plan">(from?.way ?? (floor.writes && !from?.whole ? "plan" : "whole"));
+  const [way, setWay] = useState<"whole" | "plan">(from?.way ?? (firstOf(floor) !== "plan" && !from?.whole ? "plan" : "whole"));
   const [speaks, setSpeaks] = useState<Speaks | null>(null);
   const [files, setFiles] = useState<File[]>(from?.files ?? []);
   const [opened, open] = useState(from?.place === "own");
   const asks = floor.speaks && !from?.whole;
   const plans = way === "plan";
   const called = title.trim() || titleFrom(goal);
-  const first = floor.writes ? "script" : "plan";
+  const first = firstOf(floor);
   const missing = goal.trim().length < 20 ? `Describe the ${word} first` : place === "own" && !repository.trim() ? "Enter the address of the repository first" : null;
   const keep = () => swap({ at: "new-build", from: { ...from, goal, title, way, place, repository, files } });
 
@@ -92,17 +96,17 @@ function JobForm({ floor, from, work }: { floor: FloorInfo; from?: Seed; work: N
       }
     });
 
-  const summary = [plans ? `${first === "script" ? "Script" : "Plan"} first` : "Start to finish", place === "own" ? "own repository" : state.publishes ? "results repository" : "session files", files.length > 0 && `${files.length} file${files.length === 1 ? "" : "s"}`].filter(Boolean).join(", ");
+  const summary = [plans ? { script: "Script first", screens: "Three first screens", plan: "Plan first" }[first] : "Start to finish", place === "own" ? "own repository" : state.publishes ? "results repository" : "session files", files.length > 0 && `${files.length} file${files.length === 1 ? "" : "s"}`].filter(Boolean).join(", ");
   return (
     <Spend
       money={work.money}
-      label={plans ? `How much may the ${first} cost at most? You decide about the rest when you have it.` : "How much may it cost at most?"}
-      suggested={plans ? 5 : undefined}
+      label={!plans ? "How much may it cost at most?" : first === "screens" ? "How much may the first screens cost at most? You decide about the rest when you have picked one." : `How much may the ${first} cost at most? You decide about the rest when you have it.`}
+      suggested={plans ? planUsd(first === "screens") : undefined}
       media={plans || !work.media ? null : { ...work.media, narrator: asks && speaks && speaks !== "clips" ? speaks : null, suggested: 10 }}
       question={(n, more) => `Start "${called}" for up to ${usdShort(n)}${more}?`}
-      note={plans ? `The team makes nothing before you say yes to the ${first}.` : undefined}
+      note={!plans ? undefined : first === "screens" ? "The team designs three first screens and writes a plan. It builds nothing before you pick one." : `The team makes nothing before you say yes to the ${first}.`}
       yes="Yes, start"
-      button={plans ? `Start with the ${first}` : `Start the ${word}`}
+      button={plans ? `Start with ${first === "screens" ? "three first screens" : `the ${first}`}` : `Start the ${word}`}
       missing={missing}
       warning={place === "shared" ? without(work) : null}
       onLeave={keep}
@@ -123,9 +127,11 @@ function JobForm({ floor, from, work }: { floor: FloorInfo; from?: Seed; work: N
                 onChange={setWay}
                 options={[
                   { value: "whole", label: "From start to finish", about: "The manager decides and delivers. Nobody asks you anything" },
-                  floor.writes
-                    ? { value: "plan", label: "Show me the script first", about: "The team writes and plans, then stops until you say yes" }
-                    : { value: "plan", label: "Show me the plan first", about: "The team plans, then stops until you say yes" },
+                  {
+                    script: { value: "plan" as const, label: "Show me the script first", about: "The team writes and plans, then stops until you say yes" },
+                    screens: { value: "plan" as const, label: "Show me three first screens", about: "The team designs three, then stops until you pick one" },
+                    plan: { value: "plan" as const, label: "Show me the plan first", about: "The team plans, then stops until you say yes" },
+                  }[first],
                 ]}
               />
               <Choices
@@ -207,7 +213,8 @@ export function BuildView({ name }: { name: string }) {
               <Menu
                 entries={[
                   !b.lastSession && { label: "Start the team", main: true, about: approved ? "You choose the amount. The manager does the rest." : "You choose the amount. Nothing is made before your yes.", onChoose: () => go({ at: "start-on", topic: name }) },
-                  b.lastSession !== null && b.plan !== null && !approved && { label: word === "job" ? "Approve the plan, and do it" : "Approve the plan, and build it", main: true, about: "You choose the amount.", onChoose: answer("approve") },
+                  b.lastSession !== null && b.plan !== null && !approved && b.result?.pick && { label: seeText({ ...b.result, early: false }), main: true, about: "The team made several. You choose one, and the amount.", onChoose: () => go(resultView(b.result!)) },
+                  b.lastSession !== null && b.plan !== null && !approved && !b.result?.pick && { label: word === "job" ? "Approve the plan, and do it" : "Approve the plan, and build it", main: true, about: "You choose the amount.", onChoose: answer("approve") },
                   b.lastSession !== null && (b.plan !== null || approved) && { label: approved ? "Ask for changes" : "Ask for changes to the plan", about: approved ? "The team changes what it made." : "The team changes it, and asks you again.", onChoose: answer("change") },
                   b.lastSession !== null && (approved || b.plan === null) && { label: approved ? "Go on" : "Go on planning", about: approved ? "With what is still open on the checklist." : "The session stopped before the plan was written.", onChoose: answer("more") },
                 ]}
@@ -215,7 +222,7 @@ export function BuildView({ name }: { name: string }) {
             )}
             <Menu
               entries={[
-                b.result !== null && { label: seeText(b.result), icon: RESULT_ICONS[b.result.kind ?? "report"], onChoose: () => go(resultView(b.result!)) },
+                b.result !== null && !(b.result.pick && b.plan !== null) && { label: seeText(b.result), icon: RESULT_ICONS[b.result.kind ?? "report"], onChoose: () => go(resultView(b.result!)) },
                 b.lastSession !== null && word === "build" && { label: PLACES.preview.label, icon: MonitorPlay, onChoose: () => go({ at: "preview", name }) },
                 b.lastSession !== null && { label: "Open its pictures and files", icon: FolderOpen, onChoose: () => void act({ action: "open-results", topic: name }, "stay") },
                 b.lastSession !== null && { label: PLACES.brief.label, icon: FileText, onChoose: () => go({ at: "page", title: "Brief", query: { name: "brief", session: b.lastSession! } }) },
@@ -253,7 +260,8 @@ function WhenReady({ topic, children }: { topic: string; children(ready: Ready):
 const without = (r: Pick<Ready, "publishing">) => (r.publishing ? `${r.publishing} It starts without publishing.` : null);
 
 export function StartOn({ topic }: { topic: string }) {
-  const { state, act, back } = useOffice();
+  const { state, act, back, floor } = useOffice();
+  const screens = firstOf(floor) === "screens";
   const [note, setNote] = useState("");
   const exploring = topic === "exploration";
   const research = topic === state.topic?.name;
@@ -271,7 +279,7 @@ export function StartOn({ topic }: { topic: string }) {
           <Loaded from={build}>
             {(b) =>
               b?.planning ? (
-                <Spend money={ready.money} label="How much may planning cost at most? You decide about the rest when you have the plan." suggested={5} question={(n) => `Let the team plan "${nameOf(topic)}" for up to ${usd(n)}? It makes nothing before you say yes to the plan.`} yes="Yes, start" button="Start planning" warning={without(ready)} onSpend={start(ready.publishing !== null)} />
+                <Spend money={ready.money} label={screens ? "How much may the first screens cost at most? You decide about the rest when you have picked one." : "How much may planning cost at most? You decide about the rest when you have the plan."} suggested={planUsd(screens)} question={(n) => (screens ? `Let the team design three first screens for "${nameOf(topic)}", for up to ${usd(n)}? It builds nothing before you pick one.` : `Let the team plan "${nameOf(topic)}" for up to ${usd(n)}? It makes nothing before you say yes to the plan.`)} yes="Yes, start" button={screens ? "Start with three first screens" : "Start planning"} warning={without(ready)} onSpend={start(ready.publishing !== null)} />
               ) : (
                 <Spend money={ready.money} label="How much may the whole job cost at most?" media={ready.media && { ...ready.media, suggested: 10 }} question={(n, more) => `Let the team make "${nameOf(topic)}" from start to finish, for up to ${usd(n)}${more}?`} yes="Yes, start" button="Start the team" warning={without(ready)} onSpend={start(ready.publishing !== null)} />
               )
@@ -284,12 +292,14 @@ export function StartOn({ topic }: { topic: string }) {
 }
 
 /** `post` or `script`: it is about this one. `scripts`: the videos to make. `design`: the one to build. */
-export function Answer({ name, kind, approved, design, post, script, scripts }: Omit<Extract<View, { at: "answer" }>, "at">) {
+export function Answer({ name, kind, approved, design, others, post, script, scripts }: Omit<Extract<View, { at: "answer" }>, "at">) {
   const { act, back } = useOffice();
   const [note, setNote] = useState("");
   const videos = scripts?.length === 1 ? "this video" : `these ${scripts?.length} videos`;
   const make = scripts && { label: "Anything to add?", hint: "The team gets what you approved, word for word. Leave it empty if that is all.", question: (n: number, more: string) => `Let the team make ${videos} for up to ${usd(n)}${more}?`, yes: "Yes, go ahead", button: scripts.length === 1 ? "Make the video" : "Make the videos", suggested: undefined };
-  const ask = make ?? {
+  const pick = kind === "approve" && design ? { label: "Anything to add, or answers to its questions?", hint: "Leave it empty to go with the plan and what it suggests.", question: (n: number, more: string) => `Let the team build "${nameOf(name)}" from the design "${design.name}" for up to ${usd(n)}${more}?`, yes: "Yes, build it", button: "Build it", suggested: undefined } : null;
+  const more = others ? { label: "What should be different?", hint: "Say what you miss, and what you like about one of them. The team makes new ones and asks you again.", question: (n: number, more: string) => `Let the team make other designs for up to ${usd(n)}${more}?`, yes: "Yes, go on", button: "Ask for other designs", suggested: 10 } : null;
+  const ask = make ?? pick ?? more ?? {
     approve: { label: "Anything to add, or answers to its questions?", hint: "Leave it empty to go with the plan and what it suggests.", question: (n: number, more: string) => `Approve the plan and let the team make "${nameOf(name)}" for up to ${usd(n)}${more}?`, yes: "Yes, go ahead", button: "Approve the plan", suggested: undefined },
     change: { label: post || script ? "What should be different?" : approved ? "What should change?" : "What should change in the plan?", hint: "Name everything at once. The team reads this as it is.", question: (n: number, more: string) => `Let the team ${script ? "change the script" : approved ? "make these changes" : "change the plan"} for up to ${usd(n)}${more}?`, yes: "Yes, go on", button: "Ask for the changes", suggested: approved && !script ? 5 : 2 },
     more: { label: "Anything it should do first?", hint: "Leave it empty to let it go on where it stopped.", question: (n: number, more: string) => `Let the team ${approved ? "go on" : "go on planning"} for up to ${usd(n)}${more}?`, yes: "Yes, go on", button: approved ? "Go on" : "Go on planning", suggested: approved ? 10 : 2 },

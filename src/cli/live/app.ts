@@ -30,6 +30,9 @@ import { Activity, agentName, SESSION_EVENTS, THREAD_EVENTS } from "./activity.t
 import { SessionReader, watchMachines, worthWatching } from "../../colab/machines.ts";
 import { floorsMenu, limitsMenu, type Asking } from "./floors.ts";
 import { asksWhoSpeaks } from "../../media/people.ts";
+import { planUsd, showsScreens } from "../../people.ts";
+import { designsToPick } from "../../results.ts";
+import type { Picked } from "../../anthropic/site.ts";
 import { mediaUse, readMediaUse, worthReading } from "../../media/use.ts";
 import { alsoAt, speaksText } from "../../media/voices.ts";
 import { askMediaUsd, askSpeaks } from "./media.ts";
@@ -1327,20 +1330,27 @@ export class LiveScreen {
     if (files === null) return;
     const repository = await this.#askRepository();
     if (repository === null) return;
-    const way = await this.#choose("How should the team work?", [
-      { label: "From start to finish", hint: "The manager decides and delivers. Nobody asks you anything" },
-      { label: "Show me the plan first", hint: "The team plans, then stops until you say yes" },
-    ]);
+    const whole = { label: "From start to finish", hint: "The manager decides and delivers. Nobody asks you anything" };
+    const screens = this.#showsScreens(floor);
+    const ways = screens
+      ? [{ label: "Show me three first screens", hint: "The team designs three, then stops until you pick one" }, whole]
+      : [whole, { label: "Show me the plan first", hint: "The team plans, then stops until you say yes" }];
+    const way = await this.#choose("How should the team work?", ways);
     if (way === null) return;
     const speaks = asksWhoSpeaks(paths, floor) ? await askSpeaks(this.#askingAccounts(), undefined) : undefined;
     if (speaks === null) return;
     const { name, title } = nameFor(paths, goal);
-    const r = createBuild(paths, { name, title, goal, floor: floor.id, files: files ? pathFromInput(files) : undefined, repository: repository || undefined, askFirst: way === 1, speaks });
+    const r = createBuild(paths, { name, title, goal, floor: floor.id, files: files ? pathFromInput(files) : undefined, repository: repository || undefined, askFirst: ways[way] !== whole, speaks });
     this.#levels.length = 1;
     this.#builds();
     const saved = `${name} is saved${r.files ? ` with ${r.files} attached file${r.files === 1 ? "" : "s"}` : ""}`;
     if (await this.#confirm(`${saved}. Start the team now? You choose the amount next.`, "Yes, start", { harmless: true })) return this.#startBuild(name);
     this.#notice = { kind: "ok", text: `${name} is saved. You can start the team at any time.` };
+  }
+
+  /** Whether the team makes three first screens, of which the owner picks one. */
+  #showsScreens(floor: Floor): boolean {
+    return showsScreens(floor.work, Object.values(floor.agents).map((a) => a.like));
   }
 
   /** Which team gets the job. Not asked while there is only one that takes jobs. */
@@ -1379,12 +1389,13 @@ export class LiveScreen {
     const token = await this.#publishing(project);
     if (token === null) return;
     const planning = approvalOf(project) === "needed";
-    const cap = await this.#askCap(project, planning ? "How much may planning cost at most? You decide about building when you have the plan." : "How much may the whole job cost at most?", planning ? 5 : undefined);
+    const screens = this.#showsScreens(project.floor);
+    const cap = await this.#askCap(project, !planning ? "How much may the whole job cost at most?" : screens ? "How much may the first screens cost at most? You decide about building when you have picked one." : "How much may planning cost at most? You decide about building when you have the plan.", planning ? planUsd(screens) : undefined);
     if (cap === null) return;
     const mediaUsd = planning ? undefined : await this.#askMedia(project, 10);
     if (mediaUsd === null) return;
     const question = planning
-      ? `Let the team plan ${name} for up to $${cap.toFixed(2)}? It builds nothing before you say yes to the plan.`
+      ? `Let the team ${screens ? `design three first screens for ${name}` : `plan ${name}`} for up to $${cap.toFixed(2)}? It builds nothing before you ${screens ? "pick one" : "say yes to the plan"}.`
       : `Let the team make ${name} from start to finish, for up to $${cap.toFixed(2)}${alsoAt(mediaUsd, narratorOf(project.config))}?`;
     const go = await this.#confirmSpend(project, question, "Yes, start", cap);
     if (!go) return;
@@ -1409,7 +1420,7 @@ export class LiveScreen {
       const approved = approvalOf(project) !== "needed";
       if (!last) return [{ id: "start", label: "Start the team", about: approved ? "You choose the amount. The manager does the rest." : "You choose the amount. Nothing is built before your yes.", run: () => this.#startBuild(name) }];
       return [
-        ...(plan && !approved ? [{ id: "approve", label: "Approve the plan, and build it", about: "You choose the amount.", run: () => this.#answer(project, "approve") }] : []),
+        ...(plan && !approved ? [{ id: "approve", label: "Approve the plan, and build it", about: this.#showsScreens(project.floor) ? "You pick one of its first screens, and choose the amount." : "You choose the amount.", run: () => this.#answer(project, "approve") }] : []),
         ...(plan || approved ? [{ id: "change", label: approved ? "Ask for changes" : "Ask for changes to the plan", about: approved ? "The team changes what is built." : "The team changes it, and asks you again.", run: () => this.#answer(project, "change") }] : []),
         ...(approved || !plan ? [{ id: "more", label: approved ? "Go on" : "Go on planning", about: approved ? "With what is still open on the checklist." : "The session stopped before the plan was written.", run: () => this.#answer(project, "more") }] : []),
       ];
@@ -1451,11 +1462,13 @@ export class LiveScreen {
     await this.#wake(name);
     const token = await this.#publishing(project);
     if (token === null) return;
+    const picked = kind === "approve" ? await this.#pickDesign(project) : undefined;
+    if (picked === null) return;
     const note =
       kind === "change"
         ? await this.#ask(approved ? "What should change?" : "What should change in the plan?", { hint: "Name everything at once. The team reads this as it is.", long: true })
         : await this.#ask(kind === "approve" ? "Anything to add, or answers to its questions?" : "Anything it should do first?", {
-            hint: kind === "approve" ? "Such as: style B, and call it Pão Quente. Leave it empty to go with the plan and what it suggests." : "Leave it empty to let it go on where it stopped.",
+            hint: kind === "approve" ? "Such as: call it Pão Quente, and show the prices. Leave it empty to go with the plan and what it suggests." : "Leave it empty to let it go on where it stopped.",
             long: true,
           });
     if (note === null || (kind === "change" && !note)) return;
@@ -1467,12 +1480,22 @@ export class LiveScreen {
     const also = alsoAt(mediaUsd, building ? narratorOf(project.config) : null);
     const question =
       kind === "approve"
-        ? `Approve the plan and let the team build ${name} for up to $${usd.toFixed(2)}${also}?`
+        ? `Approve the plan and let the team build ${name}${picked ? ` from "${picked.name}"` : ""} for up to $${usd.toFixed(2)}${also}?`
         : `Let the team ${kind === "change" ? (approved ? "make these changes" : "change the plan") : approved ? "go on" : "go on planning"} for up to $${usd.toFixed(2)}${also}?`;
     const go = await this.#confirmSpend(project, question, kind === "approve" ? "Yes, build it" : "Yes, go on", usd);
     if (!go) return;
-    await this.#send("Telling the team", () => answerBuild({ client, paths, project, kind, note: note || undefined, usd, mediaUsd, ...token, ignoreDaily: go.ignoreDaily, fetcher: this.#o.fetcher }));
+    await this.#send("Telling the team", () => answerBuild({ client, paths, project, kind, picked, note: note || undefined, usd, mediaUsd, ...token, ignoreDaily: go.ignoreDaily, fetcher: this.#o.fetcher }));
     await this.#finished(`The team is ${building ? "building" : "planning"}, for up to $${usd.toFixed(2)}. You can close this window at any time.`);
+  }
+
+  /** One of the designs that came with a plan. Undefined: there is nothing to choose. Null: cancelled. */
+  async #pickDesign(project: LoadedProject): Promise<Picked | undefined | null> {
+    this.#working("Looking for its designs");
+    const designs = await designsToPick(this.#o.client, this.#sessions, project);
+    this.#notice = null;
+    if (!designs.length) return undefined;
+    const at = await this.#choose("Which one should the team build? You see them under \"Open its pictures and files\".", designs.map((d) => ({ label: d.name, hint: d.pictures.join(", ") })));
+    return at === null ? null : designs[at]!;
   }
 
   async #openFiles(project: LoadedProject): Promise<void> {

@@ -719,6 +719,10 @@ export class Office {
       writes,
       videos: hands || (!research && makesVideos(floor)),
       speaks: asksWhoSpeaks(this.paths, floor),
+      toPick: projects.flatMap((name) => {
+        const r = this.results.hintOf(name);
+        return r?.pick && !r.early ? [r] : [];
+      }),
       toRead: writes ? toRead(this.paths, floor.id) : [],
       results: projects.flatMap((name) => {
         const r = this.results.hintOf(name);
