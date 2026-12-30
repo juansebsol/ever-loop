@@ -39,6 +39,13 @@ export const projectStateSchema = z
 
 export type ProjectState = z.infer<typeof projectStateSchema>;
 
+/**
+ * A team in the owner's account, with the sandbox it works in. Every research
+ * topic has one of its own, in its state. The team of any other floor does all
+ * of its jobs, so it has a file for itself in `.everloop/teams/`.
+ */
+export type TeamState = Pick<ProjectState, "environment_id" | "agent_id" | "agent_version" | "team" | "pushed">;
+
 export function statePath(p: Paths, project: string): string {
   return join(projectStateDir(p, project), "state.json");
 }
@@ -58,9 +65,30 @@ export function writeState(p: Paths, project: string, state: ProjectState): void
   renameSync(tmp, file);
 }
 
+const teamPath = (p: Paths, floor: string) => join(p.state, "teams", `${floor}.json`);
+
+export function readFloorTeam(p: Paths, floor: string): TeamState {
+  const file = teamPath(p, floor);
+  return projectStateSchema.parse(existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {});
+}
+
+export function writeFloorTeam(p: Paths, floor: string, { environment_id, agent_id, agent_version, team, pushed }: TeamState): void {
+  mkdirSync(join(p.state, "teams"), { recursive: true });
+  const tmp = `${teamPath(p, floor)}.tmp`;
+  writeFileSync(tmp, JSON.stringify({ version: 1, environment_id, agent_id, agent_version, team, pushed, updated_at: new Date().toISOString() }, null, 2) + "\n");
+  renameSync(tmp, teamPath(p, floor));
+}
+
+/** The teams of all floors that have worked, also of those that are closed. */
+export function readFloorTeams(p: Paths): Array<{ floor: string; state: TeamState }> {
+  const dir = join(p.state, "teams");
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).filter((f) => f.endsWith(".json")).sort().map((f) => ({ floor: f.slice(0, -5), state: readFloorTeam(p, f.slice(0, -5)) }));
+}
+
 const uploadsSchema = z.record(z.string(), z.object({ skill_id: z.string(), version: z.string(), sha256: z.string(), uploaded_at: z.string() }));
 
-/** The skills in the owner's account, by their folder in `skills/`. All topics share them. */
+/** The skills in the owner's account, by their folder in `skills/`. All teams share them. */
 export type SkillUploads = z.infer<typeof uploadsSchema>;
 
 const uploadsPath = (p: Paths) => join(p.state, "skills.json");

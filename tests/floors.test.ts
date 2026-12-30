@@ -151,10 +151,13 @@ test("a floor can call its manager something else, and nothing but the name chan
   assert.equal(managerName(changeAgent(p, floor.id, "manager", { effort: "medium" })), "Studio Manager", "the name stays when the model or thinking level changes");
   assert.throws(() => addAgent(p, floor.id, { name: "Studio manager", job: "Leads the team as well", model: "claude-sonnet-5-6", effort: "low" }), /name of the manager/);
 
-  const project = job(p, "first-video", floor.id);
-  const { name: _, ...unnamed } = project.config.team.manager;
-  const same = { ...project, config: { ...project.config, team: { ...project.config.team, manager: unnamed } } };
-  assert.equal(renderAgentPrompt(p, project, "manager"), renderAgentPrompt(p, same, "manager"), "a name alone never asks for an update of the team");
+  const says = () => renderAgentPrompt(p, loadProject(p, "first-video"), "manager");
+  job(p, "first-video", floor.id);
+  const before = says();
+  const file = join(p.floors, `${floor.id}.yaml`);
+  writeFileSync(file, readFileSync(file, "utf8").replace("name: Studio Manager", "name: Boss"));
+  assert.equal(managerName(readFloor(p, floor.id)), "Boss");
+  assert.equal(says(), before, "a name alone never asks for an update of the team");
 });
 
 test("changing a floor is checked before anything is written", () => {
@@ -252,7 +255,7 @@ test("the building adds up what floors spend, and a floor only limits one sessio
   const project = job(p, "spring-posts", floor.id);
   const at = new Date().toISOString();
   const session = (id: string, topic: string | null, status: string, cost: number, cap: number) =>
-    ({ id, topic, status, listCostUsd: cost, budgetUsd: cap, createdAt: at, agentVersion: 1, title: null, activeSeconds: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, deploymentId: null, continued: [] }) satisfies SessionSpend;
+    ({ id, topic, status, listCostUsd: cost, budgetUsd: cap, createdAt: at, agentId: "agent_manager", agentVersion: 1, title: null, activeSeconds: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, deploymentId: null, continued: [] }) satisfies SessionSpend;
   const sessions = [session("a", "spring-posts", "running", 1, 4), session("b", "exploration", "idle", 2, 10), session("c", "a-deleted-topic", "idle", 0.5, 10)];
   const b = buildingStatus(p, sessions);
   const of = (id: string) => b.floors.find((f) => f.floor.id === id)!;

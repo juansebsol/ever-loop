@@ -19,13 +19,13 @@ environment. The whole team shares it. Facts from the Managed Agents documentati
 The allowlist in `building/lab.yaml` covers arXiv, GitHub (including
 raw and codeload), Hugging Face, CVF Open Access, OpenReview, Papers with
 Code, Semantic Scholar, docs.rs, crates.io, PyTorch and media.xiph.org (test
-video clips), Wikipedia and Hacker News. Add a host there and run `npm run everloop -- provision` to
-update the environment.
+video clips), Wikipedia and Hacker News. Add a host there; the
+next session updates the environment.
 
 A build needs documentation, examples and packages from anywhere, so its
-environment is `unrestricted`; `building/builds/<name>/everloop.yaml` says so, and you can
-set it back to `limited` there. It has its own environment, so this never opens
-the network of research.
+environment is `unrestricted`. It belongs to the floor, so this never opens the network of
+research. `building/builds/<name>/everloop.yaml` says so too, and you can set it back to
+`limited` there; that job then gets a team and an environment of its own.
 
 CPU timings from the sandbox are evidence about the sandbox's CPU only. The
 experiment harness records platform, CPU model and core count with every

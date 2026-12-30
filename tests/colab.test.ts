@@ -41,7 +41,7 @@ async function connected(root?: string) {
 }
 
 const session = (patch: Partial<SessionSpend> & { id: string }): SessionSpend => ({
-  topic: "video-upscaling", agentVersion: 1, title: null, status: "running", createdAt: new Date().toISOString(), listCostUsd: 1, activeSeconds: 1, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, budgetUsd: 10, deploymentId: null, continued: [], gpu: true, ...patch,
+  topic: "video-upscaling", agentId: "agent_manager", agentVersion: 1, title: null, status: "running", createdAt: new Date().toISOString(), listCostUsd: 1, activeSeconds: 1, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, budgetUsd: 10, deploymentId: null, continued: [], gpu: true, ...patch,
 });
 
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();

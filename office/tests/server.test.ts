@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -26,7 +26,8 @@ import { copyWorkspace, newWorkspace, writeSkill } from "../../tests/helpers.ts"
 import { handler } from "../server/http.ts";
 import { Office, type OfficeOptions } from "../server/office.ts";
 import type { Action } from "../server/actions.ts";
-import type { AccountRow, BackupInfo, BackupList, BuildInfo, CalendarItem, ChannelInfo, FloorIdeas, GpuInfo, MediaInfo, NarratorInfo, OfficeState, PostsInfo, Ready, ScriptsInfo } from "../server/types.ts";
+import { freeName, slugOf, titleFrom } from "../../src/names.ts";
+import type { AccountRow, AccountTeamsInfo, BackupInfo, BackupList, BuildInfo, CalendarItem, ChannelInfo, FloorIdeas, GpuInfo, MediaInfo, NarratorInfo, NewWork, OfficeState, PostsInfo, Ready, ScriptsInfo } from "../server/types.ts";
 
 const MINE = { managed_by: "everloop", everloop_topic: "video-upscaling" };
 const now = () => new Date().toISOString();
@@ -464,15 +465,75 @@ test("a rule is only removed if it is still the one that was shown", async (t) =
 test("saving a build starts nothing", async (t) => {
   const { act, ask, f } = await office(t);
   const saved = await act({ action: "new-build", name: "bakery-site", goal: "A small website for a bakery.", askFirst: true });
-  assert.equal(saved.body.said, "bakery-site is saved. Nothing has started yet.");
+  assert.equal(saved.body.said, '"Bakery site" is saved under Builds. Nothing has started.');
   assert.deepEqual(f.ops().filter((op) => /create|update|send/.test(op)), []);
   assert.equal((await ask("/api/list?name=build&of=bakery-site")).body.needsApproval, true);
 });
 
 test("errors name places in the menus, not commands to type", async (t) => {
   const { act } = await office(t);
-  const { error } = (await act({ action: "start", topic: "exploration", usd: 2 })).body;
-  assert.doesNotMatch(error, /everloop /);
+  const { error } = (await act({ action: "start", topic: "exploration", usd: 10.5 })).body;
+  assert.match(error, /10/);
+  assert.doesNotMatch(error, /everloop |--/);
+});
+
+test("a job is given on one page: named, saved with its files and started, with the team that is there", async (t) => {
+  const { p, f, own, ask, act, state } = await office(t);
+  const studio = addFloor(p, "Studio", "production").id;
+  const work = async () => (await ask(`/api/list?name=new-work&floor=${studio}`)).body as NewWork;
+  const form = await work();
+  assert.deepEqual([form.money.sessionUsd, form.media, form.taken.includes("video-upscaling")], [10, null, true]);
+  assert.deepEqual(f.ops().filter((op) => /create|update/.test(op)), [], "looking at the form makes nothing");
+
+  const goal = "Research movie, niche ideas for YouTube channel that monetizable";
+  const title = titleFrom(goal);
+  const name = freeName(slugOf(title), form.taken);
+  assert.deepEqual([title, name], ["Research movie niche ideas", "research-movie-niche-ideas"]);
+  assert.equal((await act({ action: "new-build", floor: studio, name, title, goal, askFirst: false })).body.said, `"${title}" is saved under Jobs. Nothing has started.`);
+  const add = (file: string, headers: Record<string, string> = { Origin: `http://${own}`, "X-EverLoop": "office" }) => ask(`/api/build/file?${new URLSearchParams({ build: name, name: file })}`, { method: "POST", headers, body: "hello" });
+  assert.equal((await add("a.txt", {})).status, 403);
+  assert.equal((await add("My logo.svg")).status, 200);
+  for (const bad of ["../../evil.txt", "/etc/x", "..", "", ".env", "id_rsa.pem", "a\\b"]) assert.equal((await add(bad)).status, 400, bad);
+  assert.deepEqual(readdirSync(join(p.builds, name, "files")), ["My logo.svg"]);
+
+  const started = await act({ action: "start", topic: name, usd: 4, withoutPublishing: true });
+  assert.equal(started.status, 200, started.body.error);
+  assert.match(started.body.said, /^Started\./);
+  assert.equal(f.ops().filter((op) => op === "agents.create").length, 4, "the team of the floor is set up on the way, without a question");
+  const { params } = f.calls.findLast((c) => c.op === "sessions.create")!;
+  assert.equal(params.budget.max_list_cost.amount, "400");
+  assert.ok(params.resources.some((r: any) => /files\.tar\.gz/.test(r.mount_path)));
+
+  // The next job is done by the same people, and does not take the name of the first one.
+  const next = await work();
+  assert.equal(freeName(slugOf(title), next.taken), `${name}-2`);
+  await act({ action: "new-build", floor: studio, name: `${name}-2`, title, goal, askFirst: false });
+  await act({ action: "start", topic: `${name}-2`, usd: 4, withoutPublishing: true });
+  assert.equal(f.ops().filter((op) => op === "agents.create").length, 4);
+  assert.ok((await state()).building!.floors.some((x) => x.id === studio && x.used));
+});
+
+test("a new topic is named by its title", async (t) => {
+  const { act, commands } = await office(t);
+  const { said } = (await act({ action: "new-topic", title: "What drains batteries", goal: "Find out what drains the batteries of old phones" })).body;
+  assert.match(said, /The topic "What drains batteries" is created/);
+  assert.deepEqual(commands, [["topic", "new", "what-drains-batteries", "--title", "What drains batteries", "--goal", "Find out what drains the batteries of old phones"]]);
+});
+
+test("the teams in the account are shown, and what is left over can be removed", async (t) => {
+  const { p, f, ask, act } = await office(t);
+  const teams = async () => (await ask("/api/list?name=account-teams")).body as AccountTeamsInfo;
+  createBuild(p, { name: "old-site", goal: "A small website for a bakery." });
+  const created = await f.client.beta.agents.create({ name: "everloop-old-site-manager", metadata: { managed_by: "everloop", everloop_topic: "old-site", everloop_role: "manager" } } as never);
+  writeState(p, "old-site", { ...readState(p, "old-site"), agent_id: created.id, agent_version: 1 });
+  const before = await teams();
+  assert.deepEqual(before.inUse.map((x) => [x.title, x.state]), [["Websites", "With the first job"], ["Efficient AI video upscaling for 4-8 GB consumer GPUs", "Ready"]]);
+  assert.deepEqual(before.leftOver.map((x) => [x.title, x.people.map((a) => a.name), x.free]), [["Old site", ["Manager"], true]]);
+  assert.deepEqual(before.elsewhere, []);
+  assert.equal((await act({ action: "remove-teams", group: "leftOver" })).body.said, "Removed 1 agent. Only your team is left.");
+  assert.deepEqual([...f.archived], [created.id]);
+  assert.deepEqual((await teams()).leftOver, []);
+  assert.equal((await act({ action: "remove-teams", group: "inUse" } as never)).status, 400);
 });
 
 test("everything the CLI can do has its place here", () => {
@@ -584,7 +645,7 @@ test("scripts are read before anything is made, and making them needs an amount"
   assert.deepEqual(await ideas(), [], "there is a job for it now");
   await provision({ client: f.client, paths: p, project: loadProject(p, "bread-video") });
 
-  const session = fakeSession({ id: "sesn_s", metadata: { managed_by: "everloop", everloop_topic: "bread-video" }, status: "idle", created_at: now(), budget: { max_list_cost: { amount: "500" } }, usage: { list_cost: { amount: "100" }, active_seconds: 60 } });
+  const session = fakeSession({ id: "sesn_s", agent: { id: "agent_manager_2" }, metadata: { managed_by: "everloop", everloop_topic: "bread-video" }, status: "idle", created_at: now(), budget: { max_list_cost: { amount: "500" } }, usage: { list_cost: { amount: "100" }, active_seconds: 60 } });
   f.sessions.push(session);
   const shots = [{ at: 0, say: "You need four things.", see: "Four bowls" }];
   file("s1", "script-bread.json", { title: "Bread in five steps", seconds: 38, when: "2027-01-15 18:00", by: "Script Writer", shots });
@@ -738,7 +799,7 @@ test("Google is connected for clips in three steps, agents choose their models, 
   await start(10);
   const sent = f.calls.findLast((c) => c.op === "sessions.create")!.params;
   assert.deepEqual([sent.vault_ids.length, sent.metadata.everloop_media], [1, "on"]);
-  assert.match(f.memories.get("/state/session-context.md")!.content, /up to \$10\.00 at Google/);
+  assert.match(f.notes(readState(p, "tour-video").memory_store_id!).get("/state/session-context.md")!.content, /up to \$10\.00 at Google/);
 
   await act({ action: "media-disconnect" });
   assert.deepEqual([(await media()).step, (await state()).media], ["key", false]);

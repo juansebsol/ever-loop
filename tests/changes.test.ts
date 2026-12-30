@@ -65,14 +65,14 @@ test("everything the owner changed since is named, before and after the team is 
   assert.deepEqual((await since()).sort(), all, "updating the team does not reach a session that exists");
 });
 
-test("a changed job, added files and newer instructions are named too", async () => {
+test("added files and newer instructions are named too, and a changed job counts at once", async () => {
   const { p, since } = await begun();
   const file = join(p.builds, "shop/everloop.yaml");
   writeFileSync(file, readFileSync(file, "utf8").replace("opens in May", "opens in June"));
-  assert.deepEqual(await since(), ["What you want from this build"]);
+  assert.deepEqual(await since(), [], "what a job is about is in its notes, and the team is told to read it again");
   mkdirSync(join(p.builds, "shop/files"), { recursive: true });
   writeFileSync(join(p.builds, "shop/files/logo.svg"), "<svg/>");
-  assert.deepEqual(await since(), ["What you want from this build", "Files you added for the team"]);
+  assert.deepEqual(await since(), ["Files you added for the team"]);
   writeFileSync(join(p.prompts, "tester-build.md"), "You test.\n\n# How\n\nWith care.\n");
   assert.deepEqual((await since()).at(-1), "Other instructions for the team, such as those of a newer EverLoop");
 });

@@ -12,7 +12,7 @@ import { checkResultsRepository } from "./github.ts";
 import type { Paths } from "./paths.ts";
 import { checkVercel, VERCEL_KEY, VERCEL_KEY_PAGE, vercelSettings } from "./previews.ts";
 import { changeLab } from "./setup.ts";
-import { readState } from "./state.ts";
+import { readAllStates, readFloorTeams, readState } from "./state.ts";
 import { activeTopic } from "./topics.ts";
 
 /**
@@ -203,7 +203,7 @@ const SOON = { timeout: 10_000, maxRetries: 1 };
 
 /** The team belongs to one workspace: with a key of another one, it and all its notes would seem to be gone. */
 async function tryAnthropic(paths: Paths, client: Anthropic): Promise<void> {
-  const team = listProjects(paths).map((name) => readState(paths, name).agent_id).find((id) => id !== undefined);
+  const team = [...readFloorTeams(paths), ...readAllStates(paths)].map(({ state }) => state.agent_id).find((id) => id !== undefined);
   try {
     if (team) await client.beta.agents.retrieve(team, {}, SOON);
     else await client.models.retrieve("claude-opus-5-6", {}, SOON);

@@ -77,23 +77,22 @@ export const PLACES = {
   gpu: { menu: ACCOUNTS, label: CONNECTIONS.colab.title },
 
   doctor: { menu: TOOLS, label: "Check that everything works" },
-  provision: { menu: TOOLS, label: "Update the team" },
   status: { menu: TOOLS, label: "Overview of team and sessions" },
   prompt: { menu: TOOLS, label: "What each agent is told" },
-  agents: { menu: TOOLS, label: "Agents in your account" },
+  agents: { menu: TOOLS, label: "Teams in your account" },
   sync: { menu: TOOLS, label: "Copy everything to this computer" },
   demo: { menu: TOOLS, label: "Try an experiment offline" },
 } as const satisfies Record<string, Place>;
 
-/** In no menu, because the owner has no use for them there: the folders, prices of GPUs that are switched off, a file for developers. */
-export const TYPED_ONLY = ["init", "providers", "schema"];
+/** In no menu, because the owner has no use for them there: the folders, a team that gets ready by itself, prices of GPUs that are switched off, a file for developers. */
+export const TYPED_ONLY = ["init", "provision", "providers", "schema"];
 
 export type Command = keyof typeof PLACES;
 
 /** Messages name commands to type. In the live screen, name the menu line instead. */
 export function inMenu(text: string, topics: string[], places: Partial<Record<string, Place>> = PLACES): string {
   const names = topics.map((t) => `|${t}`).join("");
-  const argument = ` (?:--[a-z-]+|\\d+|"[^"]*"|<[^>]+>|(?:EXP|IDEA)-\\w+|new|switch|list|plan|voice|approve|change|continue|manager|researcher|designer|developer|tester${names})(?![\\w-])`;
+  const argument = ` (?:--[a-z-]+|\\d+|"[^"]*"|<[^>]+>|(?:EXP|IDEA)-\\w+|new|switch|list|plan|voice|left-over|elsewhere|approve|change|continue|manager|researcher|designer|developer|tester${names})(?![\\w-])`;
   const command = new RegExp(`(["\`]?)(?:npm run everloop -- |(?<=^|[^\\w/-]|\\x1b\\[\\d+m)everloop )([a-z]+)((?:${argument})*)\\1`, "gm");
   return text
     .replace(command, (all, _quote, name: string, args: string) => {

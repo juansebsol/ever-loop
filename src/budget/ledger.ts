@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
 import { floorIdOf } from "../config/load.ts";
 import { projectStateDir, type Paths } from "../paths.ts";
-import { readAllStates } from "../state.ts";
+import { readAllStates, readFloorTeams } from "../state.ts";
 import { localDate } from "./dates.ts";
 import { phoneTotals, readPhoneSpend, type PhoneSpend } from "./phone.ts";
 import type { SpendSnapshot } from "./policy.ts";
@@ -26,7 +26,9 @@ export { localDate };
 export interface SessionSpend {
   id: string;
   topic: string | null;
-  /** The version of the manager it runs. A session keeps the instructions it started with. */
+  /** The manager it runs. */
+  agentId: string;
+  /** The version of that manager. A session keeps the instructions it started with. */
   agentVersion: number | null;
   title: string | null;
   status: string;
@@ -85,20 +87,24 @@ export const CONTINUE_WITHIN_DAYS = 7;
 
 /**
  * Recent EverLoop sessions across all topics, newest first. A session is ours
- * if it runs a manager recorded in local state or carries EverLoop's metadata.
+ * if it carries EverLoop's metadata or runs a manager recorded in local state. The
+ * metadata comes first, because the manager of a floor does many jobs.
  * Archived sessions are included, because their spend still counts.
  */
 export async function listLabSessions(client: Anthropic, paths: Paths, sinceDays = 31 + CONTINUE_WITHIN_DAYS + 1): Promise<SessionSpend[]> {
   const topicOf = new Map(readAllStates(paths).flatMap(({ topic, state }) => (state.agent_id ? [[state.agent_id, topic] as const] : [])));
+  const floorManagers = new Set(readFloorTeams(paths).map(({ state }) => state.agent_id));
   const since = new Date(Date.now() - sinceDays * 86_400_000).toISOString();
   const out: SessionSpend[] = [];
   for await (const s of client.beta.sessions.list({ "created_at[gte]": since, include_archived: true })) {
-    const topic = topicOf.get(s.agent.id) ?? (s.metadata?.managed_by === "everloop" ? (s.metadata.everloop_topic ?? null) : undefined);
+    const ours = s.metadata?.managed_by === "everloop";
+    const topic = (ours ? s.metadata.everloop_topic : undefined) ?? topicOf.get(s.agent.id) ?? (ours || floorManagers.has(s.agent.id) ? null : undefined);
     if (topic === undefined) continue;
     const u = s.usage;
     out.push({
       id: s.id,
       topic,
+      agentId: s.agent.id,
       agentVersion: s.agent.version ?? null,
       title: s.title ?? null,
       status: s.status,

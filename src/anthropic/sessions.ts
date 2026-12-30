@@ -7,6 +7,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { loadProject, type LoadedProject } from "../config/load.ts";
 import { projectStateDir, type Paths } from "../paths.ts";
 import { readAllStates, readState } from "../state.ts";
+import { readTeam } from "../teams.ts";
 import { preflight, usdToCents, type PreflightResult } from "../budget/policy.ts";
 import { remainingFires } from "../config/cron.ts";
 import { CONTINUE_WITHIN_DAYS, CONTINUED_KEY, formatContinued, isActive, listLabSessions, otherSpend, runningReserve, summarizeSpend, type SessionSpend } from "../budget/ledger.ts";
@@ -18,12 +19,12 @@ import { readMedia, voicesOn } from "../media/connection.ts";
 import { checkKey } from "../media/google.ts";
 import { ALLOWANCE_PATH, giveMedia, hadAnotherVoice, lettersLeft, MEDIA_SAYS, mediaForSession, mediaProblem, newAllowance, readMediaUse, renderAllowance, restOf, voiceSays, type Allowance } from "../media/use.ts";
 import { SPEECH, type Voice } from "../media/voices.ts";
-import { APPROVAL_PATH, DIRECTION_PATH, renderSessionContext } from "../memory/layout.ts";
+import { APPROVAL_PATH, DIRECTION_PATH, OBJECTIVE_PATH, renderObjective, renderSessionContext } from "../memory/layout.ts";
 import { approvalOf, approvePlan, readApproval } from "../builds.ts";
 import { directedSince, otherTopics, readDirection } from "../topics.ts";
 import { attachmentOf } from "./attachment.ts";
 import { renderBuildAnswer, renderKickoff, renderWrapUp } from "./prompt.ts";
-import { staleResources } from "./provision.ts";
+import { readyTeam, staleResources, type Step } from "./provision.ts";
 import { buildSessionParams, mediaOffers, narratorOf, redact, trustedGpu } from "./resources.ts";
 import { Seats } from "./seats.ts";
 
@@ -53,6 +54,8 @@ export interface StartOptions {
   ignoreDaily?: boolean;
   /** What it may spend on clips, pictures and music, besides the cap. Default: nothing. */
   mediaUsd?: number;
+  /** Told about everything that is done to get the team ready first. */
+  onStep?(s: Step): void;
   /** For tests: what answers for Google. */
   fetcher?: typeof fetch;
 }
@@ -118,29 +121,23 @@ export function scheduleReservation(paths: Paths, now = new Date()): { todayUsd:
 export async function startSession(opts: StartOptions): Promise<StartResult> {
   const { client, paths, project } = opts;
   const c = project.config;
-  const state = readState(paths, c.name);
   const capUsd = opts.capUsd ?? c.budget.session_usd;
   if (!(capUsd >= 0.5 && capUsd <= c.budget.session_usd)) {
     throw new StartError(`the cap for one session must be between $0.50 and the configured $${c.budget.session_usd}`);
   }
   floorIsOpen(project);
-  const provisioned = Boolean(state.agent_id && state.environment_id && state.memory_store_id);
-  if (!provisioned && !opts.dryRun) throw new StartError(`topic ${c.name} is not set up in your Anthropic account yet (run: everloop provision ${c.name})`);
-  if (provisioned && !opts.dryRun) {
-    const stale = staleResources(paths, project);
-    if (stale.length) throw new StartError(`${stale.join(", ")} changed since the last provision (run: everloop provision ${c.name}, it is free)`);
-  }
+  const { paused } = readState(paths, c.name);
 
   // Budget preflight from authoritative platform usage, across all topics.
   let pf: PreflightResult;
   let spendKnown = false;
   let sessions: SessionSpend[] = [];
-  if (provisioned && client) {
+  if (client) {
     sessions = await listLabSessions(client, paths);
-    pf = checkMoney(paths, project, sessions, { paused: state.paused, capUsd, ignoreDaily: opts.ignoreDaily });
+    pf = checkMoney(paths, project, sessions, { paused, capUsd, ignoreDaily: opts.ignoreDaily });
     spendKnown = true;
   } else {
-    pf = preflight(c, { todayUsd: 0, monthUsd: 0, gpuMonthUsd: 0 }, { paused: state.paused, capUsd });
+    pf = preflight(c, { todayUsd: 0, monthUsd: 0, gpuMonthUsd: 0 }, { paused, capUsd });
   }
 
   const timeZone = c.schedule.timezone;
@@ -152,6 +149,14 @@ export async function startSession(opts: StartOptions): Promise<StartResult> {
   const narrator = narratorReady(paths, project);
   // A voice from ElevenLabs needs no money from the other service.
   const wantsMedia = offers.length > 0 && (mediaUsd > 0 || planning || narrator?.service === "elevenlabs");
+
+  if (!opts.dryRun) {
+    if (!pf.allowed) throw new PreflightError(pf);
+    if (!client) throw new StartError("no API client");
+    await readyTeam({ client, paths, project, onStep: opts.onStep });
+  }
+  const state = readState(paths, c.name);
+  const team = readTeam(paths, project);
 
   const notes = [
     opts.note,
@@ -168,9 +173,9 @@ export async function startSession(opts: StartOptions): Promise<StartResult> {
   const request = buildSessionParams(c, {
     media,
     gpuVaultId: gpu ? (gpu.vaultId ?? undefined) : c.compute.colab && !noGpu ? readConnection(paths).vault_id : undefined,
-    agentId: state.agent_id ?? "<agent id, after provision>",
-    agentVersion: state.agent_version,
-    environmentId: state.environment_id ?? "<environment id, after provision>",
+    agentId: team.agent_id ?? "<agent id, after provision>",
+    agentVersion: team.agent_version,
+    environmentId: team.environment_id ?? "<environment id, after provision>",
     memoryStoreId: state.memory_store_id ?? "<memory store id, after provision>",
     attachmentId: attached ? (state.harness?.file_id ?? `<${attached.kind} file id, after provision>`) : undefined,
     resultsToken: opts.resultsToken,
@@ -180,15 +185,16 @@ export async function startSession(opts: StartOptions): Promise<StartResult> {
     trigger: "manual",
   });
 
-  if (opts.dryRun) return { sessionId: null, request: redact(request), preflight: pf, spendKnown, capUsd, noGpu };
-  if (!pf.allowed) throw new PreflightError(pf);
-  if (!client) throw new StartError("no API client");
+  if (opts.dryRun || !client) return { sessionId: null, request: redact(request), preflight: pf, spendKnown, capUsd, noGpu };
 
   const allowance = newAllowance(mediaUsd, planning && !mediaUsd ? undefined : (narrator ?? undefined));
   // Tell the team the owner's direction and this session's money and limits through memory.
   const memory = new RemoteMemoryBackend(client, state.memory_store_id!);
   await memory.write(DIRECTION_PATH, readDirection(project.dir));
-  if (c.mode === "build") await memory.write(APPROVAL_PATH, readApproval(project));
+  if (c.mode === "build") {
+    await memory.write(OBJECTIVE_PATH, renderObjective(c, attached !== null));
+    await memory.write(APPROVAL_PATH, readApproval(project));
+  }
   await memory.write(
     "/state/session-context.md",
     renderSessionContext({
@@ -304,10 +310,14 @@ export async function continueSession(opts: ContinueOptions): Promise<{ sessionI
   const text = opts.wrapUp
     ? renderWrapUp(paths.prompts, c, { leftUsd: addUsd, note: opts.note })
     : opts.message ?? `The session may spend up to $${addUsd.toFixed(2)} more. Continue where you stopped.${opts.note ? ` ${opts.note}` : ""}`;
+  // What a job is about is in its notes, so another wish counts for this session as well.
+  const rewritten = c.mode === "build" && !opts.wrapUp && (await memoryOf(client, paths, c.name).write(OBJECTIVE_PATH, renderObjective(c, attachmentOf(paths, project) !== null))) !== "unchanged";
   const redirected = !opts.wrapUp && directedSince(project.dir, s.continued.at(-1)?.at ?? s.createdAt);
-  await messageSession(client, s.id, [text, redirected && "The owner gave a new direction after you began. Read `direction.md` in memory again before you go on.", gpu && `GPU: ${gpu.says}.`, media && `AI clips, pictures and music: ${media}.`].filter(Boolean).join("\n\n"));
+  await messageSession(client, s.id, [text, redirected && "The owner gave a new direction after you began. Read `direction.md` in memory again before you go on.", rewritten && "`objective.md` in memory was brought up to date after you began. Read it again before you go on.", gpu && `GPU: ${gpu.says}.`, media && `AI clips, pictures and music: ${media}.`].filter(Boolean).join("\n\n"));
   return { sessionId: s.id, spentUsd: s.listCostUsd, capUsd, earlierEvents };
 }
+
+const memoryOf = (client: Anthropic, paths: Paths, name: string) => new RemoteMemoryBackend(client, readState(paths, name).memory_store_id!);
 
 /** Give a session that goes on its money for clips, pictures and music. Returns what the team is told. */
 async function mediaToGoOn({ client, paths, project, mediaUsd, wrapUp, fetcher }: ContinueOptions, s: SessionSpend, sessions: SessionSpend[]): Promise<string | null> {
@@ -327,7 +337,7 @@ async function mediaToGoOn({ client, paths, project, mediaUsd, wrapUp, fetcher }
   const another = narrator && hadAnotherVoice(paths, s.id, narrator);
   // All of it again only with a new yes that names it. One that just goes on keeps what it had left.
   const allowance = newAllowance(usd, narrator ?? undefined, mediaUsd === undefined ? lettersLeft(paths, s.id) : undefined);
-  await new RemoteMemoryBackend(client, readState(paths, c.name).memory_store_id!).write(ALLOWANCE_PATH, renderAllowance(allowance, offers));
+  await memoryOf(client, paths, c.name).write(ALLOWANCE_PATH, renderAllowance(allowance, offers));
   giveMedia(paths, s.id, c.name, allowance);
   if (wrapUp) return null;
   return `${saysOf(allowance, planning)}${another ? ". The owner chose another voice for the narrator, and the program has it: make everything the narrator says again" : ""}`;
@@ -349,7 +359,6 @@ export async function answerBuild(opts: { client: Anthropic; paths: Paths; proje
   const store = readState(paths, name).memory_store_id;
   if (kind === "approve" && approvalOf(project) === "left") throw new StartError("you left this plan to the team, so there is nothing to approve");
   if (kind === "approve" && !store) throw new StartError("there is no plan to approve yet");
-  if (staleResources(paths, project).includes("files")) throw new StartError(`the files for the team changed (run: everloop provision ${name}, it is free)`);
   const sessions = await listLabSessions(client, paths);
   const last = sessions.find((s) => s.topic === name);
   if (last && isActive(last)) throw new StartError("the team is still working on it. Wait until it stops, or send it a message");
@@ -357,12 +366,13 @@ export async function answerBuild(opts: { client: Anthropic; paths: Paths; proje
   if (mediaUsd) await checkMedia({ client, paths, sessions, timeZone: project.config.schedule.timezone, usd: mediaUsd, able: mediaOffers(project.config).length > 0, except: last?.id, fetcher });
   if (kind === "approve") await approvePlan(project.dir, new RemoteMemoryBackend(client, store!), note);
   // A session keeps the files and instructions it was created with, so newer ones need a new session.
-  const state = readState(paths, name);
-  const uploaded = attachmentOf(paths, project) ? state.harness?.uploaded_at : undefined;
+  const team = readTeam(paths, project);
   // The keys for clips, pictures, music and voices are among these things.
   const narrator = approvalOf(project) === "needed" ? null : narratorReady(paths, project);
   const noKey = last && ((mediaUsd && !last.media) || (narrator?.service === "elevenlabs" && (!last.media || lateFor(paths, narrator, last))));
-  const current = last && !noKey && !(uploaded && uploaded > last.createdAt) && (last.agentVersion ?? state.agent_version) === state.agent_version;
+  const sameTeam = last && last.agentId === team.agent_id && (last.agentVersion ?? team.agent_version) === team.agent_version && !staleResources(paths, project).length;
+  const uploaded = attachmentOf(paths, project) ? readState(paths, name).harness?.uploaded_at : undefined;
+  const current = last && !noKey && !(uploaded && uploaded > last.createdAt) && sameTeam;
   if (last && current && canContinue(last)) {
     const message = renderBuildAnswer(kind, { usd, approval: approvalOf(project), note, work: project.config.work });
     const r = await continueSession({ client, paths, project, sessionId: last.id, addUsd: usd, mediaUsd, message, ignoreDaily, fetcher });

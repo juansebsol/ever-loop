@@ -326,7 +326,7 @@ test("with no session running the screen shows how the last one ended and can st
 });
 
 test("whoever continues a session is told what changed since, and can start a new one with it instead", async (t) => {
-  const { f, p, session, terminal, effects } = await screen(t, "idle");
+  const { f, p, session, terminal } = await screen(t, "idle");
   session.agent = f.snapshot("agent_manager");
   changeAgent(p, "research", "developer", { count: 3, model: "claude-sonnet-5-6" });
   addRule(p, "researcher", "Only papers from the last two years");
@@ -338,13 +338,12 @@ test("whoever continues a session is told what changed since, and can start a ne
   await terminal.sees(/What should the session of .* do\?/);
   terminal.press("escape");
 
-  // A new one gets the changes: the team is updated first.
-  effects["provision video-upscaling"] = () => void provision({ client: f.client, paths: p, project: loadProject(p, "video-upscaling") });
+  // A new one gets the changes: the team is updated when it starts, without a question.
   await terminal.choose("Continue a session");
   await terminal.sees(/keeps the team it started with/);
   await terminal.choose("Start a new session with the changes");
-  await terminal.sees(/The team has to be updated with your latest settings/);
-  assert.ok(!f.ops().some((op) => /sessions\.(create|update)/.test(op)), "nothing was started or raised");
+  await terminal.sees(/How much may this session spend at most/);
+  assert.ok(!f.ops().some((op) => /sessions\.(create|update)|agents\./.test(op)), "nothing was started, raised or updated");
 });
 
 test("an earlier session can go on after exploring", async (t) => {
@@ -508,7 +507,7 @@ async function plannedBuild(p: Paths, f: ReturnType<typeof fakeClient>, reposito
   createBuild(p, { name: "bakery-site", goal: "A website for a small bakery, with a form to order cakes.", askFirst: true, repository });
   await provision({ client: f.client, paths: p, project: loadProject(p, "bakery-site") });
   f.memories.set("/plan.md", { id: "mem_plan", path: "/plan.md", content: PLAN });
-  f.sessions.push(fakeSession({ id: "sesn_build", metadata: { managed_by: "everloop", everloop_topic: "bakery-site" }, created_at: ago(5), budget: { max_list_cost: { amount: "300" } }, usage: { list_cost: { amount: "150" } } }));
+  f.sessions.push(fakeSession({ id: "sesn_build", agent: { id: "agent_manager" }, metadata: { managed_by: "everloop", everloop_topic: "bakery-site" }, created_at: ago(5), budget: { max_list_cost: { amount: "300" } }, usage: { list_cost: { amount: "150" } } }));
 }
 
 test("a build is described in one go and made without asking, once the amount is confirmed", async (t) => {
@@ -527,13 +526,6 @@ test("a build is described in one go and made without asking, once the amount is
   terminal.press("paste-end");
   await terminal.sees(/ > A site for a small bakery in Porto\. *\n +It must work on phones\./);
   terminal.press("return");
-  await terminal.sees(/A short name/);
-  terminal.type("Bakery Site");
-  terminal.press("return");
-  await terminal.sees(/Use lowercase letters/);
-  for (let i = 0; i < 11; i++) terminal.press("backspace");
-  terminal.type("bakery-site");
-  terminal.press("return");
   await terminal.sees(/Files for the team[\s\S]*Nothing confidential/);
   terminal.type("/no/such/folder");
   terminal.press("return");
@@ -545,27 +537,29 @@ test("a build is described in one go and made without asking, once the amount is
   await terminal.sees(/How should the team work/);
   assert.match(terminal.selected, /^From start to finish/);
   terminal.press("return");
-  await terminal.sees(/bakery-site is saved\. Start the team now/);
-  const project = loadProject(p, "bakery-site");
+  await terminal.sees(/site-for-a-small-bakery is saved\. Start the team now/);
+  const project = loadProject(p, "site-for-a-small-bakery");
+  assert.equal(project.config.title, "Site for a small bakery");
   assert.equal(project.config.objective.trim(), "A site for a small bakery in Porto.\nIt must work on phones.", "a pasted prompt keeps its lines");
   assert.equal(approvalOf(project), "left");
   assert.ok(!f.ops().includes("sessions.create"), "saving is free");
   terminal.press("escape");
   await terminal.sees(/You can start the team at any time/);
-  assert.match(terminal.text, /bakery-site +not started/);
+  assert.match(terminal.text, /site-for-a-small-bakery +not started/);
+  assert.ok(!f.ops().includes("agents.create"), "nobody is hired for it yet");
 
-  await provision({ client: f.client, paths: p, project });
-  await terminal.choose("bakery-site");
+  await terminal.choose("site-for-a-small-bakery");
   await terminal.choose("Start the team");
   await terminal.sees(/How much may the whole job cost at most/);
   terminal.press("return");
-  await terminal.sees(/Let the team make bakery-site from start to finish, for up to \$/);
+  await terminal.sees(/Let the team make site-for-a-small-bakery from start to finish, for up to \$/);
   assert.match(terminal.selected, /^No/, "spending starts on No");
   assert.ok(!f.ops().includes("sessions.create"));
   terminal.press("down");
   terminal.press("return");
   await terminal.sees(/The manager has your job and is in charge/);
   assert.match(JSON.stringify(f.calls.find((c) => c.op === "sessions.create")!.params), /does not want to be asked/);
+  assert.equal(f.ops().filter((op) => op === "agents.create").length, 5, "the team of the floor is there now, for this job and the next");
   assert.deepEqual(commands, []);
 });
 
@@ -774,8 +768,8 @@ test("while a build runs, the research menu stays with the topic, and the sessio
   build.status = "running";
   await terminal.choose("Settings"); // an update reads everything again at once
   await terminal.choose("Tools");
-  await terminal.choose("Update the team");
-  await terminal.sees(/printed by provision/);
+  await terminal.choose("Copy everything to this computer");
+  await terminal.sees(/printed by sync/);
   terminal.press("escape");
   terminal.press("escape");
   terminal.press("escape");
@@ -798,16 +792,16 @@ test("while a build runs, the research menu stays with the topic, and the sessio
   build.status = "idle";
   await terminal.sees(/The session is over/);
   await terminal.sees(/❯ Start something/);
-  assert.deepEqual(commands, [["provision", "video-upscaling"]]);
+  assert.deepEqual(commands, [["sync", "video-upscaling"]]);
 });
 
 test("commands open as pages, and their hints name the menus", async (t) => {
   const { terminal, commands, answers } = await screen(t, "idle");
-  answers.costs = ["\x1b[1mSpending\x1b[22m so far\x1b[2J, next: everloop provision video-upscaling", 0];
+  answers.costs = ["\x1b[1mSpending\x1b[22m so far\x1b[2J, next: everloop agents", 0];
   await terminal.choose("Settings");
   await terminal.choose("Spending");
   await terminal.choose("Sessions");
-  await terminal.sees(/Spending so far, next: "Settings › Tools › Update the team"/);
+  await terminal.sees(/Spending so far, next: "Settings › Tools › Teams in your account"/);
   assert.deepEqual(commands, [["costs", "video-upscaling"]]);
   terminal.press("escape");
   await terminal.sees(/❯ Sessions/);
@@ -823,20 +817,17 @@ test("commands open as pages, and their hints name the menus", async (t) => {
   assert.ok(!commands.some((argv) => argv.includes("--apply")));
 });
 
-test("a new topic is created from two questions, and switching is offered", async (t) => {
+test("a new topic is created from one question, and switching is offered", async (t) => {
   const { terminal, commands } = await screen(t, "idle");
   await terminal.choose("Research");
   await terminal.choose("Create a topic");
-  await terminal.sees(/short name/);
-  terminal.type("battery-life");
-  terminal.press("return");
   await terminal.sees(/find out/);
   terminal.type("What drains batteries");
   terminal.press("return");
-  await terminal.sees(/battery-life is created\. Switch to it now/);
+  await terminal.sees(/what-drains-batteries is created\. Switch to it now/);
   await terminal.choose("No, go back");
   await terminal.sees(/You can switch to it at any time/);
-  assert.deepEqual(commands, [["topic", "new", "battery-life", "--goal", "What drains batteries"]]);
+  assert.deepEqual(commands, [["topic", "new", "what-drains-batteries", "--title", "What drains batteries", "--goal", "What drains batteries"]]);
 });
 
 test("a list longer than the screen follows the cursor", () => {
@@ -964,7 +955,8 @@ test("command output fits the page and names the menus", async () => {
   assert.ok(lines.every((l) => width(l) <= 40), lines.join("\n"));
 
   const topics = ["battery-life", "video-upscaling"];
-  assert.equal(inMenu("(run: everloop provision battery-life)", topics), '(choose "Settings › Tools › Update the team")');
+  assert.equal(inMenu("(run: everloop status battery-life)", topics), '(choose "Settings › Tools › Overview of team and sessions")');
+  assert.equal(inMenu("To remove them: everloop agents --remove left-over", topics), 'To remove them: "Settings › Tools › Teams in your account"');
   assert.equal(inMenu("`npm run everloop -- continue video-upscaling --add 10`", topics), '"Continue a session"');
   assert.equal(inMenu("Approve it: `everloop build approve bakery-site --cap 15`", [...topics, "bakery-site"]), 'Approve it: "Builds"');
   assert.equal(inMenu('then run "everloop explore" (billed)', topics), 'then choose "Start something › Explore new ideas" (billed)');
@@ -1120,10 +1112,10 @@ test("a job for a video asks who speaks, and the answer can be changed", async (
   await terminal.sees(/Which floor should do it/);
   await terminal.choose("Studio");
   await terminal.sees(/What should the team on Studio do/);
-  terminal.type("A short video about the office.");
+  terminal.type("Tour video.");
   terminal.press("return");
-  await terminal.sees(/A short name/);
-  terminal.type("tour-video");
+  await terminal.sees(/Please say a little more/);
+  terminal.type(" It shows the office.");
   terminal.press("return");
   await terminal.sees(/Files for the team/);
   terminal.press("return");

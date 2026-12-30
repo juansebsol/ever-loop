@@ -5577,6 +5577,212 @@ em[data-kind="done"] {
   text-wrap: pretty;
 }
 
+/* Who does the job, at the top of its form. */
+.goes,
+.account-teams li {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+}
+
+:is(.goes, .account-teams) p {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+:is(.goes, .account-teams) :is(b, small) {
+  display: block;
+}
+
+:is(.goes, .account-teams) b {
+  font-weight: 580;
+}
+
+:is(.goes, .account-teams) small {
+  color: var(--soft);
+  font-size: 13.5px;
+}
+
+.faces {
+  display: flex;
+  flex: none;
+}
+
+.faces > * + * {
+  margin-left: -9px;
+}
+
+/* What has an answer already, folded into one line. */
+.form > .more.more.more {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 0;
+  padding: 12px 14px 13px 15px;
+  border-radius: 13px;
+  background: var(--fill);
+  font-weight: 400;
+  text-align: left;
+}
+
+.form > .more.more.more:hover {
+  background: var(--fill-more);
+}
+
+.more b {
+  font-weight: 560;
+}
+
+.more i {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--soft);
+  font-size: 14.5px;
+  font-style: normal;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.more svg {
+  flex: none;
+  color: var(--soft);
+  transition: rotate 0.2s;
+}
+
+.more[aria-expanded="true"] svg {
+  rotate: 180deg;
+}
+
+.options {
+  display: grid;
+  gap: 22px;
+}
+
+.own-files {
+  display: grid;
+  gap: 8px;
+}
+
+.own-files li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0 3px 4px;
+}
+
+.own-files li span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.own-files p {
+  color: var(--soft);
+  font-size: 13.5px;
+}
+
+.own-files .wide {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 8px 15px;
+  border-radius: 12px;
+  background: var(--fill-more);
+  font-weight: 560;
+}
+
+.own-files .wide:hover {
+  background: color-mix(in srgb, var(--ink) 17%, transparent);
+}
+
+.form > .later.later.later {
+  justify-self: center;
+  min-height: 0;
+  margin-top: -8px;
+  padding: 4px 10px 5px;
+  border-radius: 9px;
+  background: none;
+  color: var(--soft);
+  font-size: 14.5px;
+  font-weight: 400;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.form > .later.later.later:hover:not([aria-disabled="true"]) {
+  color: var(--ink);
+}
+
+.later[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* A team that can start at any time. */
+.ready {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  color: var(--soft);
+  line-height: 1.45;
+}
+
+.ready::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #3f9b63;
+}
+
+.account-teams li {
+  padding: 11px 0;
+}
+
+.account-teams li + li {
+  border-top: 1px solid var(--line);
+}
+
+.account-teams p > span {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.account-teams small {
+  margin-top: 3px;
+}
+
+.account-teams em {
+  flex: none;
+  padding: 1px 9px 2px;
+  border-radius: 8px;
+  background: var(--fill-more);
+  font-size: 12.5px;
+  font-style: normal;
+  font-weight: 560;
+}
+
+.account-teams em[data-ready="true"] {
+  background: color-mix(in srgb, #3f9b63 20%, transparent);
+}
+
+.account-teams[data-old="true"] .faces {
+  filter: grayscale(1);
+  opacity: 0.6;
+}
+
 .field {
   display: grid;
   gap: 3px;

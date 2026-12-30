@@ -152,6 +152,10 @@ the building.
 - **You put the team together.** "Add an agent" has everybody named above, one by one, and
   "Custom", where you describe an agent in your own words: its name, its job, and what it may do (search the web, write files, run
   programs). A floor has one manager and up to 12 others.
+- **One team for all jobs.** The people on a floor do every job you give it. The first job
+  sets them up in your Anthropic account, and later ones bring them up to date, by
+  themselves and free of charge. Somebody you add works on the next job that starts.
+- **Every job has its own notes.** Two jobs on one floor know nothing of each other.
 - **The same people stay.** For a new task the manager starts a fresh copy of an agent, because
   that costs less than one that reads its old conversation again. You see the same person, with
   everything they did. Another one appears only while more work at once than you set.
@@ -205,16 +209,17 @@ finished posts.
 | Start although today's limit is used up | `npm run everloop -- run --ignore-daily` |
 
 Exploration is a separate topic with its own team. It starts from recent papers,
-only proposes and never starts research by itself. Set it up once with
-`npm run everloop -- provision exploration`.
+only proposes and never starts research by itself.
 
 ## Build something
 
-For work that is not research: a website, an app, a tool. In the live screen,
-choose "Start something", then "Build something":
+For work that is not research: a website, an app, a tool, or any other job. In the office,
+choose "Give the team a job"; in the live screen "Start something", then "Build something":
 
-1. **You describe it**: type or paste your prompt, and optionally attach a folder
-   with a logo, texts or photos. Choose what it may cost at most.
+1. **You describe it**: type or paste what you need, and choose what it may cost at most.
+   That is all it takes. "Options" has the rest: the name, which comes from your words,
+   files such as a logo or photos, where the results go, and whether you see the plan
+   first. "Save it for later" keeps the job without starting it.
 2. **The manager takes over.** It writes a plan with a checklist of what "done"
    means, and gives each piece of work to the right role.
 3. **The team works**: researchers find out what is needed, a designer decides how
@@ -263,8 +268,7 @@ works for Next.js, Nuxt, Astro, SvelteKit, Gatsby, Vite and plain HTML.
 
 What a role must always or never do, such as which frameworks to use, stands in
 `building/rules/<role>.md`, one file each for the manager, researchers, designers,
-developers and testers. In the live screen, "Rules for the team" under "Team and
-settings" shows them, adds one, removes one or opens the file. As a command:
+developers and testers. "Settings", "Rules" shows them, adds one, removes one or opens the file. As a command:
 
 ```bash
 npm run everloop -- rules developer
@@ -276,9 +280,7 @@ npm run everloop -- rules developer --add "No cookies without asking the visitor
 - They outrank the other instructions, except those about money, safety and honest
   results. They are still instructions: a model can get one wrong, and is told to
   say so when it cannot keep one.
-- New rules reach the team with its next update, which is free and offered before
-  the next session. A session that already started keeps the rules it began with.
-- The files are part of this repository. Rules you add are public if it is.
+- New rules reach the team when the next session starts. A session that already started keeps the rules it began with.
 
 ## Skills
 
@@ -304,7 +306,7 @@ npm run everloop -- floor change websites designer --skills design-taste-fronten
   Max, can contradict each other, so choose one of them.
 - The manager sees who has which skill, and gives out the work accordingly.
 - Your task, your rules and everything about money, safety and honest results win over a skill.
-- They reach the team with its next update, which is free and offered before the next session.
+- They reach the team when the next session starts.
 - Agents that cannot run programs, such as researchers, can only read what a skill says.
 - A skill that is on is uploaded to your Anthropic account, where everybody in the workspace
   can see it.
@@ -542,8 +544,7 @@ To connect it:
    repository**.
 3. Paste the token under "Settings", "Accounts", "GitHub". A repository called `ever-loop-results` is
    found by itself. For another name, set `results_repository` in `building/lab.yaml` before.
-4. Then run `npm run everloop -- doctor` and
-   `npm run everloop -- provision`, so the manager knows about the repository.
+4. `npm run everloop -- doctor` checks it. The next session uses the repository.
 
 The team commits there as "EverLoop", not under your name.
 
@@ -577,6 +578,13 @@ Not in a backup, because it can be loaded again: copies of finished sessions and
 Setting it up takes two steps, and "Backup" opens both pages filled in: create the repository, then make a
 key that reaches only that one. Do not give your team's key access to it, or an agent could change your backups.
 
+## Teams in your account
+
+"Settings", "Tools", "Teams in your account" shows the agents EverLoop made at Anthropic, on
+which floor they are, and what is left over. Agents cost nothing while they rest. Until December
+2026 every job got a copy of the team, so there may be old ones: "Remove" takes them away for good.
+Your team, your jobs and their results stay, and so does a copy that is still at work.
+
 ## Commands
 
 | | |
@@ -598,7 +606,8 @@ key that reaches only that one. Do not give your team's key access to it, or an 
 | `experiments`, `results`, `memory` | Look at records and notes |
 | `sync` | Copy memory and session outputs to this computer |
 | `costs`, `schedule`, `pause`, `resume` | Spending and automatic sessions |
-| `init`, `login`, `doctor`, `provision`, `prompt`, `agents` | Setup |
+| `init`, `login`, `doctor`, `prompt` | Setup |
+| `agents`, `provision` | The teams in your account, and removing old copies; setting up a team without starting anything |
 | `demo`, `providers`, `schema` | Offline demo, GPU catalog, record schema |
 
 Commands use the active topic unless you name one. `npm run everloop -- <command> --help`

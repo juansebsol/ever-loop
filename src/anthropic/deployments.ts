@@ -7,7 +7,7 @@ import { RemoteMemoryBackend } from "../memory/backend.ts";
 import { DIRECTION_PATH, renderSessionContext } from "../memory/layout.ts";
 import { otherTopics, readDirection, TopicError } from "../topics.ts";
 import { renderKickoff } from "./prompt.ts";
-import { staleResources } from "./provision.ts";
+import { readyTeam } from "./provision.ts";
 import { buildDeploymentParams, fingerprint, redact, trustedGpu } from "./resources.ts";
 
 /**
@@ -45,11 +45,6 @@ export function planSchedule(paths: Paths, project: LoadedProject, resultsToken?
   const errors = checkBudgetConfig({ ...c, schedule: { ...c.schedule, enabled: true } })
     .filter((f) => f.severity === "error")
     .map((f) => f.message);
-  if (!state.agent_id || !state.environment_id || !state.memory_store_id) errors.push(`not provisioned (run: everloop provision ${c.name})`);
-  else {
-    const stale = staleResources(paths, project);
-    if (stale.length) errors.push(`${stale.join(", ")} changed since the last provision (run: everloop provision ${c.name})`);
-  }
   if (c.mode === "build") errors.push(`${c.name} is a build. Its sessions start only when you start them`);
   if (project.floor.closed) errors.push(`the floor ${project.floor.name} is closed (run: everloop floor open ${project.floor.id})`);
   if (c.results_repository && !resultsToken) errors.push(`results_repository is configured but ${c.results_repository.token_env} is not set`);
@@ -57,10 +52,10 @@ export function planSchedule(paths: Paths, project: LoadedProject, resultsToken?
   if (c.schedule.enabled && other) errors.push(`topic ${other} already has an active schedule (run: everloop pause ${other})`);
 
   const request = buildDeploymentParams(c, {
-    agentId: state.agent_id ?? "agent_(not provisioned)",
+    agentId: state.agent_id ?? "<agent id, after provision>",
     agentVersion: state.agent_version,
-    environmentId: state.environment_id ?? "env_(not provisioned)",
-    memoryStoreId: state.memory_store_id ?? "memstore_(not provisioned)",
+    environmentId: state.environment_id ?? "<environment id, after provision>",
+    memoryStoreId: state.memory_store_id ?? "<memory store id, after provision>",
     attachmentId: state.harness?.file_id,
     resultsToken,
     kickoff: renderKickoff(paths.prompts, c, { trigger: "scheduled", otherTopics: otherTopics(paths, c.name) }),
@@ -71,8 +66,10 @@ export function planSchedule(paths: Paths, project: LoadedProject, resultsToken?
 }
 
 export async function applySchedule(client: Anthropic, paths: Paths, project: LoadedProject, resultsToken?: string): Promise<{ id: string; upcoming: string[]; action: string }> {
+  const { errors } = planSchedule(paths, project, resultsToken);
+  if (errors.length) throw new Error(`schedule not applied:\n  - ${errors.join("\n  - ")}`);
+  await readyTeam({ client, paths, project });
   const plan = planSchedule(paths, project, resultsToken);
-  if (plan.errors.length) throw new Error(`schedule not applied:\n  - ${plan.errors.join("\n  - ")}`);
   const c = project.config;
   const state = readState(paths, c.name);
 

@@ -1,3 +1,4 @@
+import { buildDir, FILES_PATH, jobWord, RESULTS_MOUNT, speaksIn } from "../anthropic/resources.ts";
 import type { ProjectConfig } from "../config/schema.ts";
 import { experimentJsonSchema } from "../experiments/schema.ts";
 import type { MemoryBackend, WriteResult } from "./backend.ts";
@@ -16,6 +17,7 @@ import type { MemoryBackend, WriteResult } from "./backend.ts";
  *    belong to the team.
  */
 
+export const OBJECTIVE_PATH = "/objective.md";
 export const DIRECTION_PATH = "/direction.md";
 
 export const NO_DIRECTION = `# Direction from the owner
@@ -50,7 +52,7 @@ export interface LayoutEntry {
 
 export const LAYOUT: readonly LayoutEntry[] = [
   { path: "/README.md", owner: "cli", purpose: "How this memory is organized and the rules for updating it" },
-  { path: "/objective.md", owner: "cli", purpose: "Current research objective, question and constraints (from everloop.yaml)" },
+  { path: OBJECTIVE_PATH, owner: "cli", purpose: "Current research objective, question and constraints (from everloop.yaml)" },
   { path: "/direction.md", owner: "cli", purpose: "What the owner wants next. The first entry is in force and outranks the backlog" },
   { path: "/state/session-context.md", owner: "cli", purpose: "Budget, limits and permissions for the next session (rewritten before each manual run)" },
   { path: "/state/current.md", owner: "seed", purpose: "Latest meaningful state: where the research stands and the next recommended experiment" },
@@ -81,7 +83,7 @@ export const EXPLORE_LAYOUT: readonly LayoutEntry[] = [
 /** Everything there is for a topic in `build` mode. It has no experiments. */
 export const BUILD_LAYOUT: readonly LayoutEntry[] = [
   { path: "/README.md", owner: "cli", purpose: "How this memory is organized and the rules for updating it" },
-  { path: "/objective.md", owner: "cli", purpose: "What the owner wants built, in their words" },
+  { path: OBJECTIVE_PATH, owner: "cli", purpose: "The job itself: what the owner wants, in their words, and where the work goes" },
   { path: DIRECTION_PATH, owner: "cli", purpose: "What the owner asked for later. The first entry is in force and outranks the plan" },
   { path: APPROVAL_PATH, owner: "cli", purpose: "Whether the plan is left to the team, needs the owner's yes, or is approved, with the checklist as approved" },
   { path: "/state/session-context.md", owner: "cli", purpose: "Budget and limits for the next session (rewritten before each session)" },
@@ -219,19 +221,48 @@ ${whoWrites(c)}
 `;
 }
 
-function renderJob(c: ProjectConfig): string {
+export const SPEAKS_HEADING = "Who speaks in the videos";
+
+function speaksText(c: ProjectConfig): string | undefined {
+  const speaks = speaksIn(c);
+  return speaks ? (speaks === "clips" ? "The clips themselves. The owner wants no narrator." : "A narrator: one voice, which the owner chose, reads the script over every video.") : undefined;
+}
+
+/** The team's instructions say what belongs into that folder, and how it is published. */
+function placeOf(c: ProjectConfig): string {
+  const folder = `The folder of this ${jobWord(c)} is \`${buildDir(c)}\`.`;
+  if (!c.results_repository) return `${folder} No repository is connected, so the owner gets it packed, as \`/mnt/session/outputs/${c.name}.tar.gz\`.`;
+  return c.build!.folder === "."
+    ? `${folder} It is the clone of a repository that belongs to this ${jobWord(c)} alone.`
+    : `${folder} It is one of several in the owner's repository, which is cloned at \`${RESULTS_MOUNT}\`.`;
+}
+
+function constraintsOf({ constraints: cons }: ProjectConfig): string[] {
+  return [
+    ...(cons.target_vram_gb.length ? [`Target GPU memory: ${cons.target_vram_gb.join(", ")} GB VRAM`] : []),
+    ...(cons.preferred_language ? [`Production code should eventually be ${cons.preferred_language}`] : []),
+    ...(cons.local_inference ? ["Solutions must be able to run locally on consumer computers"] : []),
+    ...cons.notes,
+  ];
+}
+
+const subjectText = (s: ProjectConfig["subjects"][number]) => `- ${s.name}: ${s.url} (${s.access})${s.notes ? `. ${s.notes.trim()}` : ""}`;
+
+/** What a job is about. The instructions of a team say nothing about it, because the same people do the next one. */
+function renderJob(c: ProjectConfig, files: boolean): string {
   const { must_have, style } = c.build!;
   const section = (title: string, text: string | undefined) => (text ? `## ${title}\n\n${text.trim()}\n\n` : "");
   return `# ${c.work === "anything" ? "The job" : "What to build"}: ${c.title}
 
 Name: \`${c.name}\`
 
-${section("What the owner wants", c.objective)}${section("It must have, or must never do", must_have)}${section(c.work === "anything" ? "Examples and styles the owner likes" : "Sites, apps or styles the owner likes", style)}${section("Constraints", c.constraints.notes.map((n) => `- ${n}`).join("\n"))}_This file is generated from the owner's settings. Later wishes are in \`/direction.md\`._
+${section("What the owner wants", c.objective)}${section("It must have, or must never do", must_have)}${section(c.work === "anything" ? "Examples and styles the owner likes" : "Sites, apps or styles the owner likes", style)}${section("Constraints", constraintsOf(c).map((n) => `- ${n}`).join("\n"))}${section("Existing work to look at (read-only)", c.subjects.map(subjectText).join("\n"))}${section(SPEAKS_HEADING, speaksText(c))}${section("Files from the owner", files ? `Packed as \`${FILES_PATH}\`, which is read-only.` : "None.")}${section("Where the work goes", placeOf(c))}_This file is generated from the owner's settings. Later wishes are in \`/direction.md\`._
 `;
 }
 
-export function renderObjective(c: ProjectConfig): string {
-  if (c.mode === "build") return renderJob(c);
+/** `files`: whether the owner attached any to this job. */
+export function renderObjective(c: ProjectConfig, files = false): string {
+  if (c.mode === "build") return renderJob(c, files);
   const cons = c.constraints;
   const lines = [
     `# Objective: ${c.title}`,
@@ -405,11 +436,11 @@ _(none yet)_
 export async function syncLayout(
   backend: MemoryBackend,
   c: ProjectConfig,
-  extra: { backlog?: string; sessionContext?: SessionContext; direction?: string; approval?: string } = {},
+  extra: { backlog?: string; sessionContext?: SessionContext; direction?: string; approval?: string; files?: boolean } = {},
 ): Promise<Record<string, WriteResult>> {
   const results: Record<string, WriteResult> = {};
   results["/README.md"] = await backend.write("/README.md", renderReadme(c));
-  results["/objective.md"] = await backend.write("/objective.md", renderObjective(c));
+  results[OBJECTIVE_PATH] = await backend.write(OBJECTIVE_PATH, renderObjective(c, extra.files));
   if (c.mode === "build") results[APPROVAL_PATH] = await backend.write(APPROVAL_PATH, extra.approval ?? NOT_APPROVED);
   else {
     results["/experiments/experiment.schema.json"] = await backend.write(

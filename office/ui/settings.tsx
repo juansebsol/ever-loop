@@ -1,13 +1,14 @@
-import { Activity, Archive, AudioLines, BookMarked, Bot, CalendarClock, Cpu, DollarSign, Download, FolderGit2, Globe, HeartPulse, KeyRound, ListChecks, LogIn, MonitorPlay, Palette, RefreshCw, Sparkles, Unplug, Wrench, type LucideIcon } from "lucide-react";
+import { Activity, Archive, AudioLines, BookMarked, Bot, CalendarClock, Cpu, DollarSign, Download, FolderGit2, Globe, HeartPulse, KeyRound, ListChecks, LogIn, MonitorPlay, Palette, Sparkles, Unplug, Wrench, type LucideIcon } from "lucide-react";
 import { Fragment, useEffect, useId, useState, type ReactNode } from "react";
 import type { Account } from "../../src/accounts.ts";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
 import { ACCOUNT_GROUPS, CONNECTION_IDS, CONNECTIONS, connectionsFor, type AccountGroup, type ConnectionId } from "../../src/connections.ts";
-import type { AccountInfo, BackupInfo, BuildingInfo } from "../server/types.ts";
+import type { AccountInfo, BackupInfo, BuildingInfo, TeamRow } from "../server/types.ts";
 import { BOARDS, DESIGNS, STYLES } from "../world/designs.ts";
 import { APPEARANCE, BACKUP } from "../world/places.ts";
 import { readList, send } from "./api.ts";
 import { clock, day, Loaded, Menu, nameOf, usd, usdShort, useLoaded } from "./bits.tsx";
+import { Faces, together } from "./builds.tsx";
 import { useOffice, type LimitOf, type Look, type View } from "./context.ts";
 import { Meters } from "./floors.tsx";
 import { Amounts, Confirm, LEAST, SendButton, useAmount } from "./forms.tsx";
@@ -51,18 +52,83 @@ export function Tools({ about }: { about: string | undefined }) {
       <Menu
         entries={[
           { label: PLACES.doctor.label, icon: HeartPulse, onChoose: page(PLACES.doctor.label, { name: "doctor" }) },
-          about !== undefined && { label: PLACES.provision.label, hint: nameOf(about), icon: RefreshCw, onChoose: () => void act({ action: "update-team", topic: about }, "stay") },
         ]}
       />
       <Menu
         entries={[
           { label: PLACES.status.label, icon: Activity, onChoose: page(PLACES.status.label, { name: "status", ...(about && { topic: about }) }) },
           about !== undefined && { label: PLACES.prompt.label, icon: BookMarked, onChoose: () => go({ at: "instructions" }) },
-          { label: PLACES.agents.label, icon: Bot, onChoose: page(PLACES.agents.label, { name: "agents" }) },
+          { label: PLACES.agents.label, icon: Bot, onChoose: () => go({ at: "account-teams" }) },
           about !== undefined && { label: PLACES.sync.label, icon: Download, onChoose: () => void act({ action: "sync", topic: about }, "stay") },
         ]}
       />
     </>
+  );
+}
+
+/** Every agent that EverLoop made in the owner's account, and a way to remove those that nobody needs. */
+export function AccountTeams() {
+  const { act } = useOffice();
+  const teams = useLoaded(() => readList("account-teams"), "account teams");
+  const [asking, ask] = useState<"leftOver" | "elsewhere" | null>(null);
+  return (
+    <Loaded from={teams}>
+      {(t) => {
+        const count = (rows: TeamRow[]) => rows.filter((r) => r.free).reduce((n, r) => n + r.people.length, 0);
+        const agents = (n: number) => `${n} agent${n === 1 ? "" : "s"}`;
+        if (asking) {
+          const n = count(t[asking]);
+          return (
+            <Confirm
+              question={asking === "leftOver" ? `Remove the ${agents(n)} that ${n === 1 ? "is" : "are"} left over?` : `Remove ${agents(n)} that this office does not know?`}
+              about={asking === "leftOver" ? "Your team, your jobs and their results stay. Anthropic cannot bring removed agents back." : "If you use EverLoop on another computer or website with this account, they are its team. It makes new ones with its next job. Anthropic cannot bring removed agents back."}
+              yes="Yes, remove them"
+              danger={asking === "elsewhere"}
+              onNo={() => ask(null)}
+              onYes={() => void act({ action: "remove-teams", group: asking }, "stay").then((ok) => ok && (ask(null), teams.again()))}
+            />
+          );
+        }
+        const list = (rows: TeamRow[], about: (r: TeamRow) => string, old = false) => (
+          <ul className="account-teams" data-old={old}>
+            {rows.map((r, i) => (
+              <li key={i}>
+                <Faces people={r.people} size={34} />
+                <p>
+                  <span>
+                    <b>{r.title}</b>
+                    {r.state && <em data-ready={r.state === "Ready"}>{r.state}</em>}
+                  </span>
+                  <small>{about(r)}</small>
+                </p>
+              </li>
+            ))}
+          </ul>
+        );
+        const group = (what: "leftOver" | "elsewhere", title: string, about: string, each: string) =>
+          t[what].length > 0 && (
+            <>
+              <h3>{title}</h3>
+              {about && <p>{about}</p>}
+              {list(t[what], (r) => `${each}, ${agents(r.people.length)}`, true)}
+              {count(t[what]) > 0 && (
+                <button type="button" className="wide" onClick={() => ask(what)}>
+                  {count(t[what]) === 1 ? "Remove this agent" : `Remove all ${agents(count(t[what]))}`}
+                </button>
+              )}
+            </>
+          );
+        return (
+          <>
+            <p>Agents cost nothing while they rest.</p>
+            <h3>In use</h3>
+            {t.inUse.length ? list(t.inUse, (r) => together(r.people.map((p) => p.name))) : <p>There are none yet. Your first floor brings its team.</p>}
+            {group("leftOver", "Left over", "", "Copy of your team from before")}
+            {group("elsewhere", "From somewhere else", "Made by EverLoop on another computer or website with this account, or by a building you no longer have.", "Not used here")}
+          </>
+        );
+      }}
+    </Loaded>
   );
 }
 

@@ -170,6 +170,8 @@ export const projectConfigSchema = z
     media_services: z.array(z.enum(SERVICES)).default([]),
     /** Whose voices can read a script. Filled in, too. */
     voice_services: z.array(z.enum(VOICE_SERVICES)).default([]),
+    /** These are not the settings of one job: the floor's team is made from them, and does all of its jobs. Filled in, too. */
+    whole_floor: z.boolean().default(false),
 
     team: z.object({ manager: managerSchema, agents: agentsSchema }).strict(),
 

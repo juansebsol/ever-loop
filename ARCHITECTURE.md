@@ -31,7 +31,7 @@ flowchart LR
     GPU["GPU providers: Modal, Salad, home RTX 3070 (disabled)"]
   end
   CFG --> CLI
-  CLI -- "provision" --> AGENT & ENV & MEM & FILES
+  CLI -- "set up, before a session" --> AGENT & ENV & MEM & FILES
   CLI -- "run, watch, tell" --> SES
   CLI -- "schedule --apply" --> DEP
   DEP -- "fires on cron" --> SES
@@ -235,8 +235,10 @@ src/
   people.ts                      the types of agents that can be added
   setup.ts                       the folder of a building: creating it, and moving older files there
   building.ts                    limits and spend of all floors together
+  teams.ts                       which team does a job: that of the floor, or one of its own
   topics.ts                      active topic, direction, ideas, new topics
   builds.ts                      new builds, their files, how far the team may go
+  names.ts                       the name of a job, from what the owner wrote
   previews.ts                    a build's website on Vercel, to look at
   rules.ts                       the owner's rules for each role
   skills.ts                      know-how for single agents: reading and checking
@@ -250,7 +252,7 @@ src/
   config/                        lab.yaml + everloop.yaml schema, loading, cron math
   budget/                        budget policy, preflight, spend ledger
   anthropic/                     client, provisioning, sessions, deployments,
-                                 prompts, upload of the harness or files, pricing
+                                 teams left over in the account, prompts, upload of the harness or files, pricing
   memory/                        memory backends (remote store, local dir), layout
   experiments/                   experiment record schema and ledger audit
   providers/                     GPU provider interface, catalog, local simulation,
@@ -296,7 +298,9 @@ docs/                            guide, methodology, infrastructure, budget, lif
 | A tester who did not build it | Whoever built something knows how it is meant and overlooks what is wrong. It also keeps screenshots and logs out of the manager's context, which is paid for again at every step. |
 | The owner's rules in files of their own | They hold for every topic and build, survive changes to the prompts, and need no knowledge of them. |
 | Skills listed with the agent, and pinned to a version | Everything about an agent stands in one place, and nothing changes in the middle of a job. |
-| Agents set up per floor, not per topic | The owner thinks in teams ("my marketing people"), and a team outlives its jobs. |
+| One team for each floor, which does every job there | The owner thinks in teams ("my marketing people"), and a team outlives its jobs. Research topics have one each, because they need different instructions. |
+| What a job is about in its notes, not in the agents' instructions | A new job needs no new agents, and a changed one counts at once. |
+| The team set up and updated at the start of a session, without a question | It is free, and a question about it means nothing to somebody who sees their team in front of them. |
 | Floors only in EverLoop, not at Anthropic | A floor only groups work. Which one a session belongs to follows from its topic, so there is nothing to create or to keep in step. |
 | As a website, the same program runs in the browser, on stand-ins for Node | Every feature stays the same without a second version of it, and nobody's keys are on a server. Only calls that Anthropic refuses to browsers go through a relay. |
 | Several sessions at once, each counted with its whole cap | Limits hold even if every session uses up its cap, and nothing has to watch them. |

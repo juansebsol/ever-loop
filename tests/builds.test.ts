@@ -11,12 +11,12 @@ import { answerBuild, startSession, StartError } from "../src/anthropic/sessions
 import { approvePlan, createBuild, doneMeans, filesProblem, approvalOf, pathFromInput, readApproval, type Approval, type NewBuild } from "../src/builds.ts";
 import { listBuilds, listTopics, loadProject } from "../src/config/load.ts";
 import { projectConfigSchema } from "../src/config/schema.ts";
-import { APPROVAL_PATH, LEFT_TO_TEAM, NOT_APPROVED, PLAN_PATH } from "../src/memory/layout.ts";
+import { APPROVAL_PATH, LEFT_TO_TEAM, NOT_APPROVED, PLAN_PATH, renderObjective } from "../src/memory/layout.ts";
 import { paths, type Paths } from "../src/paths.ts";
 import { buildProjectReport } from "../src/reports/render.ts";
 import { RemoteMemoryBackend } from "../src/memory/backend.ts";
 import { addRule } from "../src/rules.ts";
-import { readState } from "../src/state.ts";
+import { readFloorTeam } from "../src/state.ts";
 import { activeTopic, createTopic, otherTopics, setActiveTopic } from "../src/topics.ts";
 import { fakeClient, fakeSession } from "./fake-client.ts";
 import { copyWorkspace, projectConfig, tempDir } from "./helpers.ts";
@@ -50,7 +50,7 @@ async function planned(opts: { plan?: boolean; daysAgo?: number; files?: boolean
   await provision({ client: f.client, paths: p, project });
   if (opts.plan !== false) f.memories.set(PLAN_PATH, { id: "mem_plan", path: PLAN_PATH, content: PLAN });
   const created_at = new Date(Date.now() - (opts.daysAgo ?? 0) * 86_400_000 + 1000).toISOString();
-  f.sessions.push(fakeSession({ id: "sesn_plan", created_at, metadata: { managed_by: "everloop", everloop_topic: "bakery-site" }, budget: { max_list_cost: { amount: "500" } }, usage: { list_cost: { amount: "210" } } }));
+  f.sessions.push(fakeSession({ id: "sesn_plan", agent: { id: "agent_manager" }, created_at, metadata: { managed_by: "everloop", everloop_topic: "bakery-site" }, budget: { max_list_cost: { amount: "500" } }, usage: { list_cost: { amount: "210" } } }));
   f.calls.length = 0;
   return { p, f, project };
 }
@@ -129,22 +129,22 @@ test("the instructions of a build are complete, and say where the work goes", ()
   for (const role of agentIds(project.config)) {
     const text = renderAgentPrompt(p, project, role);
     assert.doesNotMatch(text, /\{\{|undefined|\[object/);
-    assert.match(text, /form to order cakes/);
-    assert.match(text, /No cookies/);
+    assert.match(text, /`objective\.md`/);
+    assert.doesNotMatch(text, /order cakes|No cookies/, `${role}: what this build is about is in its notes, so that everybody can work on the next one`);
     assert.doesNotMatch(text, /experiment|allowlist|hypothes/i, `${role}: nothing about research`);
   }
   const { folder } = project.config.build!;
   const manager = renderAgentPrompt(p, project, "manager");
   assert.match(manager, /Left to you[\s\S]*Not approved yet[\s\S]*Approved/);
-  assert.ok(manager.includes(`This build has its own folder in it, \`${folder}/\``));
   assert.match(manager, /Never put anything online/);
-  assert.ok(renderAgentPrompt(p, project, "developer").includes(`\`/workspace/results/${folder}\``));
-  const own = renderAgentPrompt(p, loadProject(p, "own-repo"), "manager");
+  const notes = renderObjective(project.config);
+  assert.match(notes, /form to order cakes[\s\S]*No cookies[\s\S]*example\.com/);
+  assert.ok(notes.includes(`\`/workspace/results/${folder}\``));
+  const own = renderObjective(loadProject(p, "own-repo").config);
   assert.match(own, /belongs to this build alone/);
-  assert.doesNotMatch(own, /table `Builds`/);
-  const alone = structuredClone(project);
-  delete alone.config.results_repository;
-  assert.match(renderAgentPrompt(p, alone, "manager"), /No repository is connected/);
+  const alone = structuredClone(project.config);
+  delete alone.results_repository;
+  assert.match(renderObjective(alone), /No repository is connected/);
 
   const kickoff = (approval: Approval) => renderKickoff(p.prompts, project.config, { trigger: "manual", capUsd: 5, approval });
   assert.match(kickoff("left"), /You are in charge[\s\S]*from start to finish[\s\S]*does not want to be asked/);
@@ -204,10 +204,7 @@ test("a build goes on in a new session when the last one is too old or has other
 
   const { p, f, project } = await planned({ files: true });
   writeFileSync(join(project.dir, "files/new.txt"), "new");
-  await assert.rejects(answerBuild({ client: f.client, paths: p, project, kind: "approve", usd: 6 }), /files for the team changed/);
-  assert.equal(approvalOf(project), "needed", "nothing is approved when nothing could start");
   f.sessions[0]!.created_at = new Date(Date.now() - 60_000).toISOString();
-  await provision({ client: f.client, paths: p, project });
   const again = await answerBuild({ client: f.client, paths: p, project, kind: "change", note: "use the new file", usd: 2 });
   assert.equal(again.continued, false);
   assert.match(JSON.stringify(f.calls.find((c) => c.op === "sessions.create")!.params.resources), /files\.tar\.gz/);
@@ -245,7 +242,7 @@ test("a build left to the team starts without a yes, and changes go straight to 
 
 test("new instructions or rules need a new session, because a session keeps those it started with", async () => {
   const { p, f, project } = await planned({ handsOff: true });
-  f.sessions[0]!.agent.version = readState(p, "bakery-site").agent_version;
+  f.sessions[0]!.agent.version = readFloorTeam(p, "websites").agent_version;
   addRule(p, "developer", "Use PostgreSQL");
   assert.deepEqual(staleResources(p, project), ["manager", "developer"]);
   await provision({ client: f.client, paths: p, project });
@@ -256,7 +253,7 @@ test("new instructions or rules need a new session, because a session keeps thos
 test("only builds have a designer and a tester, and the tester cannot search the web or edit", async () => {
   assert.deepEqual(agentIds(projectConfig()), ["manager", "researcher", "developer"]);
   const { p, f, project } = await planned();
-  assert.deepEqual(Object.keys(readState(p, "bakery-site").team).sort(), ["designer", "developer", "researcher", "tester"]);
+  assert.deepEqual(Object.keys(readFloorTeam(p, "websites").team).sort(), ["designer", "developer", "researcher", "tester"]);
   const enabled = (role: Role) => (buildToolset(project.config, role).configs ?? []).filter((c) => c.enabled).map((c) => c.name).sort();
   assert.deepEqual(enabled("tester"), ["bash", "glob", "grep", "read", "write"]);
   assert.ok(enabled("designer").includes("bash"));

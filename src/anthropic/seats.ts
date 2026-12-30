@@ -35,7 +35,7 @@ export class Seats {
   constructor(topic: string | null = null, c: ProjectConfig | null = null) {
     this.#nameOf = namesFor(topic, c);
     this.#countOf = (agentName) => {
-      const id = agentIdIn(agentName ?? "", topic);
+      const id = agentIdIn(agentName ?? "", [topic, c?.floor], c);
       return c && Object.hasOwn(c.team.agents, id) ? c.team.agents[id]!.count : 1;
     };
   }

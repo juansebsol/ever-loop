@@ -28,7 +28,7 @@ interface CommandSpec {
 export const COMMANDS: Record<string, CommandSpec> = {
   run: { run: cmd.cmdRun, usage: 'run [topic] [--note "TEXT"] [--cap USD] [--media-cap USD] [--ignore-daily] [--dry-run] [--no-watch] [--no-repo]', summary: "Start a session in Anthropic's cloud", group: "Work" },
   explore: { run: cmd.cmdExplore, usage: 'explore [--about "AREA"] [--cap USD] [--ignore-daily] [--dry-run] [--no-watch] [--no-repo]', summary: "Start a session that looks for new topics", group: "Work" },
-  build: { run: cmd.cmdBuild, usage: 'build [list] | build new <name> --goal "TEXT" [--floor ID] [--title T] [--must "TEXT"] [--style "TEXT"] [--files FOLDER] [--repo URL] [--ask-first] | build plan <name> | build change <name> "TEXT" --cap USD | build continue <name> --cap USD [--note "TEXT"] | build approve <name> --cap USD [--note "TEXT"]', summary: "Have the team plan, design, build and test something", group: "Work" },
+  build: { run: cmd.cmdBuild, usage: 'build [list] | build new [name] --goal "TEXT" [--floor ID] [--title T] [--must "TEXT"] [--style "TEXT"] [--files FOLDER] [--repo URL] [--ask-first] | build plan <name> | build change <name> "TEXT" --cap USD | build continue <name> --cap USD [--note "TEXT"] | build approve <name> --cap USD [--note "TEXT"]', summary: "Have the team plan, design, build and test something", group: "Work" },
   preview: { run: cmd.cmdPreview, usage: "preview [build] [--public]", summary: "Put a build's website on Vercel and get a link to it", group: "Work" },
   continue: { run: cmd.cmdContinue, usage: 'continue [topic] [session] --wrap-up | --add USD [--media-cap USD]  [--note "TEXT"] [--ignore-daily] [--yes] [--no-watch]', summary: "Continue a stopped session: finish it up, or give it more money", group: "Work" },
   watch: { run: cmd.cmdWatch, usage: "watch [topic] [session]", summary: "Follow a session live (Ctrl-C detaches)", group: "Work" },
@@ -44,7 +44,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
   media: { run: cmd.cmdMedia, usage: cmd.MEDIA_USAGE, summary: "Let agents make clips, pictures and music with your credits at Google", group: "Setup" },
   limits: { run: cmd.cmdLimits, usage: "limits [--session USD] [--daily USD] [--monthly USD] [--yes]", summary: "How much all floors together may spend", group: "Money and schedule" },
 
-  topic: { run: cmd.cmdTopic, usage: 'topic [list] | topic new <name> --goal "TEXT" [--title T] [--question Q] | topic new [name] --from IDEA-ID | topic switch <name> [--yes]', summary: "List, create or switch research topics", group: "Topics" },
+  topic: { run: cmd.cmdTopic, usage: 'topic [list] | topic new [name] --goal "TEXT" [--title T] [--question Q] | topic new [name] --from IDEA-ID | topic switch <name> [--yes]', summary: "List, create or switch research topics", group: "Topics" },
   rules: { run: cmd.cmdRules, usage: 'rules [manager|researcher|designer|developer|tester] [--add "TEXT"] [--remove NUMBER]', summary: "Your own rules for each role, such as which frameworks to use", group: "Topics" },
   steer: { run: cmd.cmdSteer, usage: 'steer [topic] ["TEXT"]', summary: "Set the direction for the next sessions, or show it", group: "Topics" },
   ideas: { run: cmd.cmdIdeas, usage: 'ideas [IDEA-ID [--like | --dislike | --unmark] [--note "WHY"]] [--json] [--local]', summary: "Show the ideas that exploration proposed, and say which you like", group: "Topics" },
@@ -65,9 +65,9 @@ export const COMMANDS: Record<string, CommandSpec> = {
   init: { run: cmd.cmdInit, usage: "init", summary: "Check the workspace and show next steps", group: "Setup" },
   login: { run: cmd.cmdLogin, usage: "login [--browser]", summary: "Show which accounts are connected, or sign in to Anthropic", group: "Setup" },
   doctor: { run: cmd.cmdDoctor, usage: "doctor [topic]", summary: "Check tools, credentials, settings and the results repository", group: "Setup" },
-  provision: { run: cmd.cmdProvision, usage: "provision [topic] [--dry-run]", summary: "Create or update a topic's team and memory (free)", group: "Setup" },
+  provision: { run: cmd.cmdProvision, usage: "provision [topic] [--dry-run]", summary: "Create or update a team now; starting a session does it, too (free)", group: "Setup" },
   prompt: { run: cmd.cmdPrompt, usage: "prompt [topic] [agent]", summary: "Print a team member's instructions", group: "Setup" },
-  agents: { run: cmd.cmdAgents, usage: "agents", summary: "List EverLoop agents in the workspace", group: "Setup" },
+  agents: { run: cmd.cmdAgents, usage: "agents [--remove left-over|elsewhere] [--yes]", summary: "The teams in your Anthropic account, and removing copies nobody needs", group: "Setup" },
   providers: { run: cmd.cmdProviders, usage: "providers [simulate]", summary: "GPU providers, hardware and prices", group: "Setup" },
   schema: { run: cmd.cmdSchema, usage: "schema", summary: "Write schemas/experiment.schema.json", group: "Setup" },
 };
@@ -161,7 +161,7 @@ async function main(argv: string[]): Promise<number> {
       for (const issue of e.issues) err(`  ${issue}`);
       return 1;
     }
-    if (e instanceof Anthropic.APIError) {
+    if (e instanceof Anthropic.APIError || (e instanceof Anthropic.AnthropicError && /resolve authentication/.test(e.message))) {
       err(`${c.red("error")} ${describeApiError(e)}`);
       return 1;
     }

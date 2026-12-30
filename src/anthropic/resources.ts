@@ -21,14 +21,25 @@ type SessionCreate = Anthropic.Beta.Sessions.SessionCreateParams;
 type DeploymentCreate = Anthropic.Beta.Deployments.DeploymentCreateParams;
 
 /** Where the harness, or the files of a build, are mounted, below `/mnt/session/uploads`. */
-export function attachmentMount(c: ProjectConfig): string {
+export function attachmentMount(c: Pick<ProjectConfig, "mode">): string {
   return c.mode === "build" ? "/files.tar.gz" : "/harness.tar.gz";
 }
+/** The same for the files of a build, as the team sees it. */
+export const FILES_PATH = `/mnt/session/uploads${attachmentMount({ mode: "build" })}`;
 /** Below `/mnt/session/uploads` as well. */
 export const MEDIA_MOUNT = "/media.py";
 export const RESULTS_MOUNT = "/workspace/results";
 
-export const METADATA_KEYS = { topic: "everloop_topic", role: "everloop_role", managedBy: "managed_by" } as const;
+export const METADATA_KEYS = { topic: "everloop_topic", floor: "everloop_floor", role: "everloop_role", managedBy: "managed_by" } as const;
+
+/** Whose a team is: of a floor, or of one topic or job. */
+const ownerOf = (c: ProjectConfig): Record<string, string> => (c.whole_floor ? { [METADATA_KEYS.floor]: c.floor } : { [METADATA_KEYS.topic]: c.name });
+
+/** Where the work of a build goes: into the clone of the repository it is published to. */
+export function buildDir(c: ProjectConfig): string {
+  const folder = c.build?.folder ?? ".";
+  return folder === "." ? RESULTS_MOUNT : `${RESULTS_MOUNT}/${folder}`;
+}
 
 /**
  * The team comes from the floor. Sessions run the manager; it calls on the
@@ -146,11 +157,15 @@ export function agentName(c: ProjectConfig, id: string): string {
   return `${resourceName(c)}-${id}`;
 }
 
-/** Who is meant by a name such as `everloop-bakery-fact-checker`. Without the topic, only the ready-made roles can be told apart. */
-export function agentIdIn(name: string, topic?: string | null): string {
-  const prefix = topic ? `everloop-${topic}-` : null;
-  if (prefix && name.startsWith(prefix)) return name.slice(prefix.length);
-  return ROLES.find((r) => name.endsWith(`-${r}`)) ?? name;
+/**
+ * Who is meant by a name such as `everloop-production-video-editor`. `owners`
+ * are the floor and the topic or job that a team can be named after. Without them,
+ * only the ready-made roles can be told apart.
+ */
+export function agentIdIn(name: string, owners: ReadonlyArray<string | null | undefined> = [], c: ProjectConfig | null = null): string {
+  const ids = owners.flatMap((o) => (o && name.startsWith(`everloop-${o}-`) ? [name.slice(`everloop-${o}-`.length)] : []));
+  // One of these names can begin with the other. Then it is the one that leaves somebody who exists.
+  return ids.find((id) => id === MANAGER || (c && Object.hasOwn(c.team.agents, id))) ?? ids.sort((a, b) => a.length - b.length)[0] ?? ROLES.find((r) => name.endsWith(`-${r}`)) ?? name;
 }
 
 /**
@@ -160,7 +175,7 @@ export function agentIdIn(name: string, topic?: string | null): string {
 export function namesFor(topic: string | null, c: ProjectConfig | null): (agentName: string | null | undefined) => string {
   return (agentName) => {
     if (!agentName) return "Agent";
-    const id = agentIdIn(agentName, topic);
+    const id = agentIdIn(agentName, [topic, c?.floor], c);
     if (id === agentName) return "Agent";
     if (c && id !== MANAGER && Object.hasOwn(c.team.agents, id)) return displayName(c, id);
     return id.replace(/-/g, " ").replace(/^./, (ch) => ch.toUpperCase());
@@ -195,7 +210,7 @@ export function buildEnvironmentParams(c: ProjectConfig): EnvironmentCreate {
   const hasPackages = Object.keys(packages).length > 0;
   return {
     name: resourceName(c),
-    description: `EverLoop sandbox for topic ${c.name}`,
+    description: c.whole_floor ? "The EverLoop sandbox for every job of one floor" : `EverLoop sandbox for topic ${c.name}`,
     config: {
       type: "cloud",
       networking:
@@ -210,7 +225,7 @@ export function buildEnvironmentParams(c: ProjectConfig): EnvironmentCreate {
             },
       ...(hasPackages ? { packages: { type: "packages", ...packages } } : {}),
     },
-    metadata: { [METADATA_KEYS.topic]: c.name, [METADATA_KEYS.managedBy]: "everloop" },
+    metadata: { ...ownerOf(c), [METADATA_KEYS.managedBy]: "everloop" },
   };
 }
 
@@ -256,7 +271,7 @@ function buildColab(c: ProjectConfig, id: string): { mcp_servers: NonNullable<Ag
 }
 
 const BUILD_DESCRIPTIONS: Record<Role, (c: ProjectConfig) => string> = {
-  manager: (c) => `Leads the team that builds: ${c.title}. Plans, delegates, checks results by using them and publishes.`,
+  manager: () => "Leads the team on every job it gets. Plans, delegates, checks results by using them and publishes.",
   researcher: () =>
     "Finds out what a decision needs: comparable products, documentation, tools, facts. Cannot run code. " +
     "Give it one self-contained question, what to read or avoid, a limit on the number of sources, and the file to write.",
@@ -302,7 +317,7 @@ export function buildAgentParams(c: ProjectConfig, id: string, systemPrompt: str
     ...(colab ? { mcp_servers: colab.mcp_servers } : {}),
     ...(skills.length ? { skills } : {}),
     ...(id === MANAGER ? { multiagent: buildTeam(c, team) } : {}),
-    metadata: { [METADATA_KEYS.topic]: c.name, [METADATA_KEYS.role]: id, [METADATA_KEYS.managedBy]: "everloop" },
+    metadata: { ...ownerOf(c), [METADATA_KEYS.role]: id, [METADATA_KEYS.managedBy]: "everloop" },
   };
 }
 

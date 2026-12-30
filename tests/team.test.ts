@@ -147,16 +147,18 @@ test("a pause that the platform refuses is not recorded as paused", async () => 
   assert.equal(readState(p, "video-upscaling").paused, false);
 });
 
-test("a session does not start with a team that does not match the settings", async () => {
+test("a session starts with a team that matches the settings", async () => {
   const p = workspace();
   const f = fakeClient();
   await provision({ client: f.client, paths: p, project: video(p) });
   writeFileSync(p.lab, readFileSync(p.lab, "utf8") + "\nresults_repository:\n  url: https://github.com/example/results\n");
   const start = () => startSession({ client: f.client, paths: p, project: video(p), resultsToken: "t" });
-  await assert.rejects(start, /manager changed since the last provision/);
-  assert.ok(!f.ops().includes("sessions.create"));
-  await provision({ client: f.client, paths: p, project: video(p) });
   assert.equal((await start()).sessionId, "sesn_new");
+  const did = f.ops().filter((op) => /agents\.|sessions\.create/.test(op)).slice(-2);
+  assert.deepEqual(did, ["agents.update agent_manager", "sessions.create"], "it is brought up to date right before, without a question");
+  f.calls.length = 0;
+  await start();
+  assert.ok(!f.ops().some((op) => op.startsWith("agents.")), "and left alone while nothing changed");
 });
 
 test("messages reach a running session, with an interrupt only when asked", async () => {

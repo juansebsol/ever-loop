@@ -56,7 +56,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   clock, log and steps, `gpu.ts` the menu for GPU time, `media.ts` the one for AI media, `terminal.ts`).
   `floors.ts` (floors, their agents, the ready-made `TEAMS`), `people.ts` (the types of agents that can be added), `setup.ts`
   (`settle()`: the folder `building/`, new or moved from the old places), `building.ts` (limits and
-  spend of all floors, `moneyLeft`), `topics.ts` (active topic, direction, ideas), `builds.ts` (new builds, their
+  spend of all floors, `moneyLeft`), `topics.ts` (active topic, direction, ideas), `teams.ts` (which team does a job: `teamOf()`), `names.ts` (a job's name from the owner's words), `builds.ts` (new builds, their
   files, `approvalOf`), `rules.ts` (the owner's rules), `skills.ts` (skills of single agents), `github.ts` (repo check),
   `previews.ts` (a build's website on Vercel), `accounts.ts` (the owner's accounts: try, keep and remove a key,
   sign in), `connections.ts` (all seven accounts with their names, groups and order, also for the browser), `env.ts` (reading and changing `.env`).
@@ -138,7 +138,8 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 - `README.md` is short, for visitors; how to use each part is in `docs/guide.md`. `docs/images/` has
   the logo and the pictures, `docs/video/everloop.mp4` the film (73 seconds, 1080p, for Product Hunt and the like).
 - `.everloop/` local state (git-ignored): `active-topic`,
-  `topics/<name>/state.json` (resource ids, fingerprints, applied schedule),
+  `teams/<floor>.json` (the agents and the environment of a floor), `topics/<name>/state.json` (the memory store, files, applied schedule; for research
+  also its agents),
   demo memory, mirror, outputs.
 
 ## Conventions
@@ -452,8 +453,22 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   first. The owner asked for this for the ideas.
 - `--ignore-daily` is the owner's override for one start. The monthly ceiling
   has no override.
-- Agents are named `everloop-<topic>-<role>` and reused by every session of the
-  topic; only a new topic gets new agents.
+- One team for each floor (December 2026, the owner: "my team is the studio manager and this researcher that I have in front of me. When I'm making
+  the job, I'm just sending these two dudes to work, not creating a whole new team"; approved as a clickable draft). Until then every job got copies of all
+  agents, because its text stood in their instructions. Now the instructions say only how somebody works, and the job is in `/objective.md` of its memory
+  (`renderObjective`), written again at every start. So never put a word about one job into a prompt; a test checks it. Agents are named
+  `everloop-<floor>-<role>`, the environment `everloop-<floor>`. A job keeps its own memory, files, results and sessions, so jobs know nothing of each other.
+  Research topics keep a team each (`everloop-<topic>-<role>`), because their instructions, tools and limits differ; theirs did not change by a word (compared). A
+  job whose own settings change agents, tools or the sandbox gets a team of its own too, without a question.
+- Nobody sets up a team by hand: `readyTeam()` runs inside `startSession()` after the check of the money, makes or updates what is needed (free), and makes agents again that
+  were removed at Anthropic. "Set up the team" and "Update the team" are gone from all menus; `provision` is only typed. A plan that is approved after the team
+  changed goes on in a new session.
+- "Teams in your account" (same request; Settings, Tools; `everloop agents --remove`): `leftovers.ts` sorts all agents of EverLoop into in use, left over
+  (copies from before) and from somewhere else (another computer or website with the same account). Removing is `agents.archive`, which cannot be undone, so it asks. Whoever is at
+  work or starts by itself stays.
+- A job is given on one page (same request: "you should probably auto-generate that from my request"): what to do, the most it may cost, and "Options" for the rest,
+  each with an answer already. Its name comes from the words (`titleFrom`, `freeName`), without a model. Never ask for a technical name again. It is saved
+  before it starts, so nothing is lost if it cannot.
 - A set team (December 2026: the owner saw "Developer 3", "Developer 4" and "Designer 2" appear after a second job
   and found it confusing). The manager still calls a fresh copy (a thread) for a new task, but `Seats` gives it the place of
   somebody who is free, so the owner sees the same employee with the work and cost of all copies together. Busy and
@@ -661,14 +676,18 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 238 TypeScript and 45
-Python tests, `npm --prefix office run check` 121 more.
+repository) and the live screen. `npm run check` runs 252 TypeScript and 45
+Python tests, `npm --prefix office run check` 125 more.
 
 The website (December 2026) was compared with the version for a computer, both with the same pretend services: 118 answers of the
 server, every request that was sent, 28 pages and their pictures, in Chrome; the main steps also in Safari's engine. What differed were
 random ids, times and what is listed above. Live since 2026-12-28 at https://everloop.sebastiansol.com and https://ever-loop.vercel.app (Vercel project `ever-loop`).
 It was built on a branch `remote-build`, and became `main` on 2026-12-29, when the owner had tried it and said that it works perfectly. So there is one version for both, a computer and the website,
 and every push to `main` puts the website online (Vercel's production branch). `main-lts` is `main` from before, a copy that the owner wants to keep: never change it. Not tried: Firefox, Windows.
+
+One team for each floor and the page for a job (December 2026) are tested with a pretend account only, also by clicking through them in Chrome, and with a
+workspace of the version before: its sessions go on with their own agents, its jobs keep their notes. Not known: whether a team that reads the job from its notes works as well as one that has it in its
+instructions; the owner's first job will tell. On the website, a job with files attached could not start before that (no `/tmp` on the disk in the browser).
 
 One click for YouTube and Colab is live and works with real accounts: the owner connected all seven accounts on the website on 2026-12-29, YouTube and Colab with one click each, both clients of the
 project at Google being theirs. Not known: whether Google approves the permission for YouTube (not asked yet), and how Anthropic's renewal of the sign-in for Colab goes in a real session. A headless

@@ -7,7 +7,7 @@ import { isFromShell, keepSetting, loadEnvFile } from "../env.ts";
 import type { Paths } from "../paths.ts";
 import { holdSending } from "../posts/posts.ts";
 import { settle } from "../setup.ts";
-import { readAllStates } from "../state.ts";
+import { readAllStates, readFloorTeams } from "../state.ts";
 import { EXPLORATION_TOPIC } from "../topics.ts";
 import { blobSha, bytesOf, contentOf, filesOf, placeOf, type KeptFile } from "./files.ts";
 import { BackupRepository, type Entry } from "./github.ts";
@@ -250,6 +250,7 @@ export function isUntouched(p: Paths): boolean {
   const { files } = filesOf(p);
   return (
     !readAllStates(p).some(({ state }) => state.agent_id || state.memory_store_id) &&
+    !readFloorTeams(p).length &&
     !listBuilds(p).length &&
     listTopics(p).every((t) => t === EXPLORATION_TOPIC) &&
     !files.some((f) => /^state\/(posts\/|scripts\.json|ideas\.json)/.test(f.path))

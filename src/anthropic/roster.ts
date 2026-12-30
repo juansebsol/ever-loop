@@ -67,7 +67,7 @@ export function teamTable(c: ProjectConfig, about: SkillTexts = {}): string {
 ${ids.map((id) => `| \`${agentName(c, id)}\` | ${member(c, id).count} | ${whatFor(c, id)}${knows(c, id, about)} |`).join("\n")}`;
 }
 
-export function writersTable(c: ProjectConfig, dir: string): string {
+export function writersTable(c: ProjectConfig): string {
   const build = c.mode === "build";
   const rows: Array<[string, string]> = [
     ["You", build ? "All shared memory files (plan, state, decisions, journal), and every commit" : "All shared memory files (state, indexes, decisions, journal), the session report, the results repository"],
@@ -76,7 +76,7 @@ export function writersTable(c: ProjectConfig, dir: string): string {
     ? {
         researcher: ["Researchers", "`/workspace/briefs/<slug>.md`, and `notes/<slug>.md` in memory"],
         designer: ["Designers", "`design.md` in memory, `/workspace/sketches/`, and pictures"],
-        developer: ["Developers", `The files their task names, in \`${dir}\``],
+        developer: ["Developers", "The files their task names, in the folder of the build"],
         tester: ["Testers", "`/workspace/tests/`, and pictures in `/workspace/shots/`"],
       }
     : {

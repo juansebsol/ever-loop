@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { useOffice } from "./context.ts";
+import { useOffice, type View } from "./context.ts";
 import type { Money } from "../server/types.ts";
 import { usd, usdShort } from "./bits.tsx";
 import { alsoAt } from "../../src/media/voices.ts";
@@ -88,9 +88,10 @@ export function dollars(text: string, max: number): number | null {
   return text.trim() && n >= LEAST && n <= max ? Math.round(n * 100) / 100 : null;
 }
 
-/** One of a few amounts, or another one that is typed. */
+/** One of a few amounts, or another one that is typed. It is `start` until the owner chooses. */
 export function useAmount(start: number, max: number) {
-  const [chosen, choose] = useState<number | "other">(start);
+  const [picked, choose] = useState<number | "other" | null>(null);
+  const chosen = picked ?? start;
   const [typed, type] = useState("");
   return { chosen, choose, typed, type, amount: chosen === "other" ? dollars(typed, max) : chosen };
 }
@@ -143,12 +144,21 @@ export interface SpendProps {
   /** Anything else to agree to, such as a session without publishing. */
   warning?: string | null;
   children?: ReactNode;
+  /** Between the amounts and the button. */
+  more?: ReactNode;
+  /** Below the button. */
+  after?: ReactNode;
+  /** What to know before saying yes, in small letters. */
+  note?: string;
+  /** Before another page is opened from here. */
+  onLeave?(): void;
   onSpend(amount: number, overDaily: boolean, mediaUsd?: number): void;
 }
 
 /** Choose an amount, then answer a question that names it. Nothing is spent before that yes. */
-export function Spend({ label, money, suggested, already = 0, about, question, yes, button, missing, warning, children, media, onSpend }: SpendProps) {
+export function Spend({ label, money, suggested, already = 0, about, question, yes, button, missing, warning, children, more, after, note, media, onLeave, onSpend }: SpendProps) {
   const { go } = useOffice();
+  const leaveFor = (view: View) => (onLeave?.(), go(view));
   const max = money.sessionUsd;
   const fits = Math.floor(Math.min(max, money.leftTodayUsd, money.leftMonthUsd) * 100) / 100;
   const start = Math.min(suggested ?? max, fits >= LEAST ? fits : Math.min(5, max));
@@ -164,7 +174,7 @@ export function Spend({ label, money, suggested, already = 0, about, question, y
 
   if (asking && amount !== null) {
     const extra = [over && `Today could then reach ${usd(money.todayUsd + money.runningUsd + amount + already)}, over your limit of ${usdShort(money.dailyUsd)}.`, warning].filter(Boolean).join(" ");
-    return <Confirm question={`${question(amount, alsoAt(mediaUsd, media?.narrator ?? null))}${extra ? ` ${extra}` : ""}`} yes={over ? `${yes}, over today's limit` : yes} onNo={() => setAsking(false)} onYes={() => onSpend(amount, over, mediaUsd ?? undefined)} />;
+    return <Confirm question={`${question(amount, alsoAt(mediaUsd, media?.narrator ?? null))}${extra ? ` ${extra}` : ""}`} about={note} yes={over ? `${yes}, over today's limit` : yes} onNo={() => setAsking(false)} onYes={() => onSpend(amount, over, mediaUsd ?? undefined)} />;
   }
   return (
     <form
@@ -190,7 +200,7 @@ export function Spend({ label, money, suggested, already = 0, about, question, y
         {overMonth ? (
           <p className="note">
             {money.leftMonthUsd < LEAST ? `Your limit of ${usdShort(money.monthlyUsd)} for a month is used up. To start this now, ` : `Only ${usd(money.leftMonthUsd)} is left of your limit of ${usdShort(money.monthlyUsd)} for a month. Choose less, or `}
-            <button type="button" className="link" onClick={() => go({ at: "limit", of: "month" })}>
+            <button type="button" className="link" onClick={() => leaveFor({ at: "limit", of: "month" })}>
               raise the monthly limit
             </button>
             .
@@ -199,7 +209,7 @@ export function Spend({ label, money, suggested, already = 0, about, question, y
           over && (
             <p className="note">
               That goes over your daily limit of {usdShort(money.dailyUsd)}. You can allow it once in the next step, or{" "}
-              <button type="button" className="link" onClick={() => go({ at: "limit", of: "day" })}>
+              <button type="button" className="link" onClick={() => leaveFor({ at: "limit", of: "day" })}>
                 change the daily limit
               </button>
               .
@@ -207,11 +217,13 @@ export function Spend({ label, money, suggested, already = 0, about, question, y
           )
         )}
       </Amounts>
-      {media && <MediaAmounts money={media} of={forMedia} />}
+      {media && <MediaAmounts money={media} of={forMedia} onLeave={onLeave} />}
+      {more}
       {/* Not disabled: a button that says why it does not go on is easier to understand. */}
       <button type="submit" className="primary wide" aria-disabled={wrong !== null}>
         {wrong ?? button}
       </button>
+      {after}
     </form>
   );
 }

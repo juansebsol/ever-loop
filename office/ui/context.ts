@@ -21,7 +21,8 @@ export type Look = "building" | "team" | "board";
 /** What is written into a form already. The owner can change every word. */
 export interface Seed {
   goal: string;
-  name: string;
+  /** What it is called. Without one it comes from the goal. */
+  title?: string;
   /** The idea it comes from. */
   idea?: string;
   /** It is about ideas only: no video, and nothing to approve in between. */
@@ -30,6 +31,7 @@ export interface Seed {
   way?: "whole" | "plan";
   place?: "shared" | "own";
   repository?: string;
+  files?: File[];
 }
 
 /** What the panel on the right can show. */
@@ -45,7 +47,7 @@ export type View =
   | { at: "team" | "house-rules" | "floor-limit" | "close-floor" | "models" }
   /** `team`: the one that is chosen already. */
   | { at: "add-floor"; team?: TeamKind }
-  | { at: "settings" | "spending" | "automatic" | "rules" | "gpu" | "accounts" | "tools" | "instructions" }
+  | { at: "settings" | "spending" | "automatic" | "rules" | "gpu" | "accounts" | "tools" | "instructions" | "account-teams" }
   | { at: "limit"; of: LimitOf }
   /** `as`: the type that is needed. */
   | { at: "hire"; as?: AgentTypeId }
@@ -97,6 +99,8 @@ export interface OfficeTools {
   close(): void;
   /** Send an action and show what happened. `undo` takes it back, and is offered beside the message. Resolves to false when it failed. */
   act(action: Action, after?: "close" | "stay" | "back", undo?: Action): Promise<boolean>;
+  /** The same for something that takes several steps. The last sentence is shown. */
+  run(work: (send: (action: Action) => Promise<string>) => Promise<string>, after?: "close" | "stay" | "back", undo?: Action): Promise<boolean>;
   busy: boolean;
   /** Ask at once what is new, instead of in a few seconds. */
   refresh(): Promise<void>;

@@ -18,7 +18,8 @@ import { OFFER_IDS, offerOf, reach, TRY_USD, USUAL } from "../src/media/offers.t
 import { asksWhoSpeaks, chooseMediaPeople, mediaPeople } from "../src/media/people.ts";
 import { ALLOWANCE_PATH, hearVoice, mediaUse, newAllowance, readMediaUse, renderAllowance, tryMedia, worthReading } from "../src/media/use.ts";
 import { alsoAt, LETTERS_PER_START, type Speaks, type Voice } from "../src/media/voices.ts";
-import { PLAN_PATH } from "../src/memory/layout.ts";
+import { PLAN_PATH, renderObjective } from "../src/memory/layout.ts";
+import { readState } from "../src/state.ts";
 import { paths } from "../src/paths.ts";
 import { fakeClient, fakeSession } from "./fake-client.ts";
 import { fakeElevenLabs } from "./fake-elevenlabs.ts";
@@ -146,7 +147,7 @@ test("agents get it only where the owner chose, and nobody else's instructions c
   changeAgent(l.p, "studio", "generative-artist", { media: { pictures: "banana-4k" } });
   const some = renderAgentPrompt(l.p, loadProject(l.p, "tour-video"), "generative-artist");
   assert.match(some, /no service for clips and music/);
-  assert.doesNotMatch(some, /ffprobe|--with omni/);
+  assert.doesNotMatch(some, /look at several single frames|--with omni/i);
   assert.throws(() => changeAgent(l.p, "studio", "manager", { media: USUAL }), /manager/);
   chooseMediaPeople(l.p, []);
   assert.equal(all("tour-video"), before[0], "word for word as before");
@@ -176,8 +177,10 @@ test("a session gets the key's place and an amount, never the key", async () => 
   await assert.rejects(second(16), /only \$15\.00 of the \$25\.00/);
   await assert.rejects(second(5), /does not accept this key/, "found out before the team needs it");
   await second(0);
-  assert.deepEqual([s.created().vault_ids, s.allowance().usd], [undefined, 0]);
-  assert.match(l.memories.get("/state/session-context.md")!.content, /nothing in this session/);
+  const { memory_store_id } = readState(l.p, "second-video");
+  const notes = l.notes(memory_store_id!);
+  assert.deepEqual([s.created().vault_ids, JSON.parse(notes.get(ALLOWANCE_PATH)!.content).usd, s.allowance().usd], [undefined, 0, 10], "each video has notes of its own");
+  assert.match(notes.get("/state/session-context.md")!.content, /nothing in this session/);
 });
 
 test("what was made is counted by our own prices, and the rest is free again when the session has ended", async () => {
@@ -257,26 +260,24 @@ test("another choice is named to whoever continues, and the team is updated for 
 const KORE: Voice = { service: "google", id: "Kore", name: "Kore" };
 const ADA: Voice = { service: "elevenlabs", id: "v1", name: "Ada" };
 
-test("a narrator and the clips' own sound are two different jobs, and without a choice nothing is said about it", async () => {
+test("a narrator and the clips' own sound are two different jobs, and the notes of the job say which it is", async () => {
   const l = await connected();
   const s = await studio(l);
   const says = (id: string) => renderAgentPrompt(l.p, s.project(), id);
   const team = agentIds(s.project().config);
   const before = team.map(says);
-  assert.doesNotMatch(before.join(), /Who speaks in the videos|media\.py speak/);
-
-  changeSpeaks(l.p, s.project(), KORE);
-  for (const id of team) assert.match(says(id), /The owner wants a narrator/, id);
+  const notes = () => renderObjective(s.project().config);
+  for (const id of team) assert.match(says(id), /If it says nothing about that, the owner did not choose[\s\S]*When a narrator speaks[\s\S]*When the clips speak/, id);
   assert.match(says("generative-artist"), /media\.py speak --out voice\/03/);
   assert.doesNotMatch(says("script-writer"), /media\.py/, "only who makes clips makes the voice");
-  assert.doesNotMatch(team.map(says).join(), /Kore/, "another voice needs no new team");
-  const narrated = team.map(says);
-  changeSpeaks(l.p, s.project(), { service: "google", id: "Puck", name: "Puck" });
-  assert.deepEqual(team.map(says), narrated);
+  assert.doesNotMatch(notes(), /Who speaks/);
 
+  changeSpeaks(l.p, s.project(), KORE);
+  assert.match(notes(), /## Who speaks in the videos\n\nA narrator/);
+  assert.doesNotMatch(notes(), /Kore/, "the voice itself is in the allowance of the session");
   changeSpeaks(l.p, s.project(), "clips");
-  for (const id of team) assert.match(says(id), /The owner wants no narrator/, id);
-  assert.doesNotMatch(team.map(says).join(), /media\.py speak/);
+  assert.match(notes(), /## Who speaks in the videos\n\nThe clips/);
+  assert.deepEqual(team.map(says), before, "another choice needs no new team");
   assert.match(readFileSync(join(l.p.builds, "tour-video", "everloop.yaml"), "utf8"), /^# A job for the team[\s\S]*speaks: clips/, "the rest of the file stays");
   assert.equal(usualSpeaks(l.p), "clips", "the next job begins with it");
   chooseMediaPeople(l.p, []);

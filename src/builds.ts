@@ -1,6 +1,8 @@
-import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, createWriteStream, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import type { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { parseDocument, stringify } from "yaml";
 import { FILES_DIR, FILES_EXCLUDES, isExcluded, listFiles } from "./anthropic/attachment.ts";
@@ -13,7 +15,9 @@ import type { MemoryBackend } from "./memory/backend.ts";
 import { changeMedia } from "./media/connection.ts";
 import type { Speaks } from "./media/voices.ts";
 import { APPROVAL_PATH, LEFT_TO_TEAM, NOT_APPROVED, PLAN_PATH } from "./memory/layout.ts";
+import { freeName, slugOf, titleFrom } from "./names.ts";
 import { CONFIG_FILE, type Paths } from "./paths.ts";
+import { readAllStates } from "./state.ts";
 import { TopicError } from "./topics.ts";
 
 /**
@@ -106,6 +110,21 @@ function addFiles(source: string, buildDir: string): number {
   return listFiles(target, FILES_EXCLUDES).length;
 }
 
+/** Keep a file that the owner chose in the browser. `path` can have folders in it. */
+export async function keepFile(buildDir: string, path: string, data: Readable): Promise<void> {
+  const parts = path.split("/");
+  if (parts.some((x) => !x || x === "." || x === ".." || /[\\\0]/.test(x))) throw new TopicError("that is not a name for a file");
+  if (parts.some((x) => isExcluded(x, FILES_EXCLUDES))) throw new TopicError(`${parts.at(-1)} looks like a file with secrets, so it is not attached`);
+  const target = filesDir(buildDir);
+  const file = join(target, ...parts);
+  mkdirSync(dirname(file), { recursive: true });
+  await pipeline(data, createWriteStream(file));
+  const problem = filesProblem(target);
+  if (!problem) return;
+  rmSync(file);
+  throw new TopicError(problem);
+}
+
 // ---------------------------------------------------------------------------
 // Creating builds
 
@@ -140,6 +159,15 @@ export function nameProblem(p: Paths, name: string): string | null {
   return listProjects(p).includes(name) ? `${name} exists already` : null;
 }
 
+/** Names that something has or had, whose notes would otherwise be mixed with those of a new one. */
+export const takenNames = (p: Paths): string[] => [...new Set([...listProjects(p), ...readAllStates(p).map((s) => s.topic)])];
+
+/** Title and name for new work, from what the owner wrote about it. */
+export function nameFor(p: Paths, goal: string, title?: string): { name: string; title: string } {
+  const words = title?.trim() || titleFrom(goal) || "New job";
+  return { title: words, name: freeName(slugOf(words), takenNames(p)) };
+}
+
 export function createBuild(p: Paths, b: NewBuild, now = new Date()): { dir: string; findings: Finding[]; files: number } {
   const problem = nameProblem(p, b.name) ?? (b.files ? filesProblem(b.files) : null);
   if (problem) throw new TopicError(problem);
@@ -149,8 +177,8 @@ export function createBuild(p: Paths, b: NewBuild, now = new Date()): { dir: str
   if (floor.work === "research") throw new TopicError(`${floor.name} works on research topics. Give this to another floor`);
   const what = floor.work === "anything" ? "job" : "build";
   const text = `# ${what === "job" ? "A job for the team" : "Something to build"}. Git ignores this folder, so nothing about it is
-# published with EverLoop. The team comes from its floor and the budget from
-# lab.yaml, and anything set here overrides it for this ${what}.
+# published with EverLoop. The team of its floor does it, and the budget comes
+# from lab.yaml. With other agents set here, this ${what} gets a team of its own.
 ${stringify(
   {
     name: b.name,

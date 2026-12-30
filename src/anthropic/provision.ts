@@ -4,7 +4,8 @@ import { NotFoundError, toFile } from "@anthropic-ai/sdk";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { LoadedProject } from "../config/load.ts";
 import type { Paths } from "../paths.ts";
-import { readSkillUploads, readState, writeSkillUploads, writeState, type ProjectState, type SkillUploads } from "../state.ts";
+import { readSkillUploads, readState, writeFloorTeam, writeSkillUploads, writeState, type ProjectState, type SkillUploads, type TeamState } from "../state.ts";
+import { readTeam, teamOf } from "../teams.ts";
 import { RemoteMemoryBackend, type MemoryBackend } from "../memory/backend.ts";
 import { syncLayout } from "../memory/layout.ts";
 import { readApproval } from "../builds.ts";
@@ -28,9 +29,9 @@ import {
 } from "./resources.ts";
 
 /**
- * Idempotent provisioning: create the topic's environment, memory store and
- * team once, then update them in place when the configuration or a prompt
- * changes. Agents are versioned by the platform, so an update creates
+ * Idempotent provisioning: create the memory store of a topic or job, and the
+ * team with its environment, once, then update them in place when the configuration
+ * or a prompt changes. All jobs of a floor share its team (`teams.ts`). Agents are versioned by the platform, so an update creates
  * a new version and running sessions keep the version they started with.
  *
  * Nothing here is billable by itself: resources cost nothing until a session
@@ -54,10 +55,10 @@ export interface ProvisionOptions {
   onStep?: (s: Step) => void;
 }
 
-export function renderAgentPrompt(paths: Paths, project: LoadedProject, id: string): string {
-  const c = project.config;
+/** `c`: what its team is made from, if that is known already. */
+export function renderAgentPrompt(paths: Paths, project: LoadedProject, id: string, c = teamOf(paths, project)): string {
   return renderInstructions(paths.prompts, c, id, {
-    attachmentPath: attachmentOf(paths, project) ? `/mnt/session/uploads${attachmentMount(c)}` : null,
+    attachmentPath: c.mode !== "build" && attachmentOf(paths, project) ? `/mnt/session/uploads${attachmentMount(c)}` : null,
     resultsMountPath: c.results_repository ? RESULTS_MOUNT : null,
     rules: Object.fromEntries(ROLES.map((r) => [r, readRules(paths, r)])),
     skills: Object.fromEntries(allSkills(c).map((s) => [s, readSkill(paths, s)?.about ?? ""])),
@@ -123,7 +124,7 @@ export function readMemorySeed(projectDir: string): Record<string, string> {
   return out;
 }
 
-export async function seedMemory(backend: MemoryBackend, project: LoadedProject): Promise<Record<string, string>> {
+export async function seedMemory(backend: MemoryBackend, paths: Paths, project: LoadedProject): Promise<Record<string, string>> {
   // Topic seed files first, so they take precedence over the generic
   // defaults (both are written only when absent). CLI-owned files are always
   // rewritten by syncLayout afterwards.
@@ -131,66 +132,119 @@ export async function seedMemory(backend: MemoryBackend, project: LoadedProject)
   for (const [path, content] of Object.entries(readMemorySeed(project.dir))) {
     results[path] = await backend.write(path, content, { ifAbsent: true });
   }
-  Object.assign(results, await syncLayout(backend, project.config, { direction: readDirection(project.dir), approval: readApproval(project) }));
+  Object.assign(results, await syncLayout(backend, project.config, { direction: readDirection(project.dir), approval: readApproval(project), files: attachmentOf(paths, project) !== null }));
   return results;
 }
 
 /**
- * What no longer matches the configuration, prompts or attached files since the last
- * provision. A session would run with the old version, for example with a
- * manager that has not been told about a newly connected results repository.
+ * What no longer matches the settings, prompts or attached files since the team was
+ * last brought up to date, or is not there yet. A session would run with the old version, for
+ * example with a manager that has not been told about a new colleague.
  */
 export function staleResources(paths: Paths, project: LoadedProject): string[] {
-  const c = project.config;
-  const state = readState(paths, c.name);
+  const c = teamOf(paths, project);
+  const crew = readTeam(paths, project, c);
   const stale: string[] = [];
-  if (state.pushed.environment !== fingerprint(buildEnvironmentParams(c))) stale.push("environment");
+  if (crew.pushed.environment !== fingerprint(buildEnvironmentParams(c))) stale.push("environment");
   const attached = attachmentOf(paths, project);
-  if (attached && state.harness?.sha256 !== contentHash(attached)) stale.push(attached.kind);
+  if (attached && readState(paths, project.config.name).harness?.sha256 !== contentHash(attached)) stale.push(attached.kind);
   const refs = skillRefs(paths, c, readSkillUploads(paths));
   for (const id of agentIds(c)) {
     const skills = skillsOf(c, id).map((s) => refs.get(s)!);
-    if (state.pushed[id] !== fingerprint(buildAgentParams(c, id, renderAgentPrompt(paths, project, id), state.team, skills))) stale.push(id);
+    if (crew.pushed[id] !== fingerprint(buildAgentParams(c, id, renderAgentPrompt(paths, project, id, c), crew.team, skills))) stale.push(id);
   }
   return stale;
 }
 
-export async function provision(opts: ProvisionOptions): Promise<{ state: ProjectState; steps: Step[] }> {
+/** Whether everything a session needs was created once. */
+export function isSetUp(paths: Paths, project: LoadedProject): boolean {
+  const { agent_id, environment_id } = readTeam(paths, project);
+  return Boolean(agent_id && environment_id && readState(paths, project.config.name).memory_store_id);
+}
+
+/**
+ * Get the team ready for a session: set it up if it is not there, and bring it up
+ * to date if something changed. That is free and nobody is asked, because
+ * the people on the floor are the ones the owner chose. A second try does nothing.
+ */
+export async function readyTeam(opts: Omit<ProvisionOptions, "dryRun">): Promise<Step[]> {
   const { client, paths, project } = opts;
-  const c = project.config;
-  const state = readState(paths, c.name);
+  if (isSetUp(paths, project) && !staleResources(paths, project).length) {
+    // It can have been removed on another computer. Then it is made again.
+    const manager = await client.beta.agents.retrieve(readTeam(paths, project).agent_id!);
+    if (!manager.archived_at) return [];
+  }
+  return (await provision(opts)).steps;
+}
+
+/** Agents that were removed from the account cannot be brought back, so new ones take their place. */
+async function forgetRemoved(client: Anthropic, crew: TeamState): Promise<void> {
+  const known = [...Object.entries(crew.team).map(([id, a]) => [id, a.id] as const), ...(crew.agent_id ? [[MANAGER, crew.agent_id] as const] : [])];
+  const now = await Promise.all(known.map(async ([id, agentId]) => ({ id, gone: Boolean((await client.beta.agents.retrieve(agentId)).archived_at) })));
+  for (const { id, gone } of now) {
+    if (!gone) continue;
+    delete crew.pushed[id];
+    delete crew.team[id];
+    if (id === MANAGER) crew.agent_id = crew.agent_version = undefined;
+  }
+}
+
+/** Two jobs of one floor can start at the same moment, and must not both create its team. */
+const atWork = new Map<string, Promise<unknown>>();
+
+export async function provision(opts: ProvisionOptions): Promise<{ state: ProjectState; crew: TeamState; steps: Step[] }> {
+  const c = teamOf(opts.paths, opts.project);
+  const key = `${opts.paths.root} ${c.whole_floor} ${c.name}`;
+  const mine = (atWork.get(key) ?? Promise.resolve()).catch(() => {}).then(() => bringUpToDate(opts));
+  atWork.set(key, mine);
+  try {
+    return await mine;
+  } finally {
+    if (atWork.get(key) === mine) atWork.delete(key);
+  }
+}
+
+async function bringUpToDate(opts: ProvisionOptions): Promise<{ state: ProjectState; crew: TeamState; steps: Step[] }> {
+  const { client, paths, project } = opts;
+  // The notes and files belong to this job or topic. The team can belong to the floor.
+  const own = project.config;
+  const c = teamOf(paths, project);
+  const state = readState(paths, own.name);
+  const crew: TeamState = c.whole_floor ? readTeam(paths, project, c) : state;
   const steps: Step[] = [];
   const step = (s: Step) => {
     steps.push(s);
     opts.onStep?.(s);
   };
   const save = () => {
-    if (!opts.dryRun) writeState(paths, c.name, state);
+    if (opts.dryRun) return;
+    writeState(paths, own.name, state);
+    if (c.whole_floor) writeFloorTeam(paths, c.floor, crew);
   };
 
   // 1. Environment
   const envParams = buildEnvironmentParams(c);
   const envFp = fingerprint(envParams);
-  if (!state.environment_id) {
+  if (!crew.environment_id) {
     if (opts.dryRun) step({ resource: "environment", action: "create", detail: envParams.name });
     else {
       const env = await client.beta.environments.create(envParams);
-      state.environment_id = env.id;
-      state.pushed.environment = envFp;
+      crew.environment_id = env.id;
+      crew.pushed.environment = envFp;
       save();
       step({ resource: "environment", action: "create", id: env.id });
     }
-  } else if (state.pushed.environment !== envFp) {
+  } else if (crew.pushed.environment !== envFp) {
     if (!opts.dryRun) {
-      await client.beta.environments.update(state.environment_id, { config: envParams.config, description: envParams.description ?? null });
-      state.pushed.environment = envFp;
+      await client.beta.environments.update(crew.environment_id, { config: envParams.config, description: envParams.description ?? null });
+      crew.pushed.environment = envFp;
       save();
     }
-    step({ resource: "environment", action: "update", id: state.environment_id, detail: "network or package settings changed" });
-  } else step({ resource: "environment", action: "unchanged", id: state.environment_id });
+    step({ resource: "environment", action: "update", id: crew.environment_id, detail: "network or package settings changed" });
+  } else step({ resource: "environment", action: "unchanged", id: crew.environment_id });
 
   // 2. Memory store
-  const storeParams = buildMemoryStoreParams(c);
+  const storeParams = buildMemoryStoreParams(own);
   if (!state.memory_store_id) {
     if (opts.dryRun) step({ resource: "memory store", action: "create", detail: storeParams.name });
     else {
@@ -204,7 +258,7 @@ export async function provision(opts: ProvisionOptions): Promise<{ state: Projec
 
   // 3. Memory layout and seed (CLI-owned files refreshed, agent files untouched)
   if (state.memory_store_id && !opts.dryRun) {
-    const results = await seedMemory(new RemoteMemoryBackend(client, state.memory_store_id), project);
+    const results = await seedMemory(new RemoteMemoryBackend(client, state.memory_store_id), paths, project);
     const changed = Object.values(results).filter((r) => r === "created" || r === "updated").length;
     step({ resource: "memory layout", action: changed ? "update" : "unchanged", detail: `${changed} file(s) written` });
   } else if (opts.dryRun) step({ resource: "memory layout", action: "update", detail: "seed after the store exists" });
@@ -247,11 +301,13 @@ export async function provision(opts: ProvisionOptions): Promise<{ state: Projec
   }
   const refs = skillRefs(paths, c, uploads);
 
+  if (!opts.dryRun) await forgetRemoved(client, crew);
+
   // 6. The team first, then the manager, whose definition pins the team's versions.
   // Agents are versioned: an update creates a new version, so changing a team
   // member also updates the manager.
   const syncAgent = async (id: string, current: { id: string; version: number } | undefined): Promise<{ id: string; version: number } | undefined> => {
-    const params = buildAgentParams(c, id, renderAgentPrompt(paths, project, id), state.team, skillsOf(c, id).map((s) => refs.get(s)!));
+    const params = buildAgentParams(c, id, renderAgentPrompt(paths, project, id, c), crew.team, skillsOf(c, id).map((s) => refs.get(s)!));
     const fp = fingerprint(params);
     const model = params.model as { id: string; effort?: unknown };
     const about = `${model.id}, effort ${String(model.effort)}`;
@@ -261,13 +317,13 @@ export async function provision(opts: ProvisionOptions): Promise<{ state: Projec
         return undefined;
       }
       const agent = await client.beta.agents.create(params);
-      state.pushed[id] = fp;
+      crew.pushed[id] = fp;
       step({ resource: id, action: "create", id: agent.id, detail: about });
       return { id: agent.id, version: agent.version };
     }
     // In a dry run the team's versions have not moved yet, so infer the manager's update from theirs.
     const teamChanges = opts.dryRun && id === MANAGER && steps.some((s) => teamIds(c).includes(s.resource) && s.action !== "unchanged");
-    if (state.pushed[id] === fp && !teamChanges) {
+    if (crew.pushed[id] === fp && !teamChanges) {
       step({ resource: id, action: "unchanged", id: current.id, detail: `version ${current.version}` });
       return current;
     }
@@ -293,20 +349,20 @@ export async function provision(opts: ProvisionOptions): Promise<{ state: Projec
       if (!now || now.version === current.version) throw e;
       return change(now.version);
     });
-    state.pushed[id] = fp;
+    crew.pushed[id] = fp;
     step({ resource: id, action: "update", id: agent.id, detail: `now version ${agent.version}` });
     return { id: agent.id, version: agent.version };
   };
 
   for (const id of teamIds(c)) {
-    const agent = await syncAgent(id, state.team[id]);
-    if (agent) state.team[id] = agent;
+    const agent = await syncAgent(id, crew.team[id]);
+    if (agent) crew.team[id] = agent;
     save();
   }
-  const manager = await syncAgent(MANAGER, state.agent_id ? { id: state.agent_id, version: state.agent_version ?? 1 } : undefined);
+  const manager = await syncAgent(MANAGER, crew.agent_id ? { id: crew.agent_id, version: crew.agent_version ?? 1 } : undefined);
   if (manager) {
-    state.agent_id = manager.id;
-    state.agent_version = manager.version;
+    crew.agent_id = manager.id;
+    crew.agent_version = manager.version;
   }
   save();
 
@@ -318,5 +374,5 @@ export async function provision(opts: ProvisionOptions): Promise<{ state: Projec
       detail: "still uses the previous team or harness; run `everloop schedule --apply` to move it",
     });
   }
-  return { state, steps };
+  return { state, crew, steps };
 }

@@ -6,13 +6,7 @@ import { calledOn } from "../world/look.ts";
 import { readList } from "./api.ts";
 import { Loaded, Menu, useWatched } from "./bits.tsx";
 import { useOffice } from "./context.ts";
-import { asName, FoundIdeas } from "./Panel.tsx";
-
-/** As many whole words of it as fit. */
-function shortName(title: string): string {
-  const name = asName(title).replace(/^[^a-z]+/, "");
-  return name.length <= 30 ? name : name.slice(0, 31).replace(/-[^-]*$/, "");
-}
+import { FoundIdeas } from "./Panel.tsx";
 
 /** Ideas of a floor: what the owner writes down, and what the team finds. They cost nothing until one becomes work. */
 export function Ideas({ floor }: { floor: FloorInfo }) {
@@ -29,9 +23,9 @@ export function Ideas({ floor }: { floor: FloorInfo }) {
   };
   const take = (i: FloorIdeas["ideas"][number]) => {
     const about = i.why ? `${i.title}\n\n${i.why}` : i.title;
-    const name = shortName(i.title);
-    if (research) go({ at: "new-topic", from: { goal: about, name, idea: i.id } });
-    else go({ at: "new-build", from: { goal: floor.writes ? `Make a video from this idea: ${about}` : about, name, idea: i.id } });
+    const from = { title: i.title, idea: i.id };
+    if (research) go({ at: "new-topic", from: { goal: about, ...from } });
+    else go({ at: "new-build", from: { goal: floor.writes ? `Make a video from this idea: ${about}` : about, ...from } });
   };
   const month = new Date().toLocaleDateString("en-US", { timeZone: state.timeZone, month: "short", day: "numeric" });
   return (
@@ -77,7 +71,7 @@ export function Ideas({ floor }: { floor: FloorInfo }) {
               onChoose: () =>
                 go({
                   at: "new-build",
-                  from: { goal: "Find 10 ideas for our next videos. Look at what people ask about and watch in our field, and at what we have made already. Hand in the ideas, the best one first, and make nothing yet.", name: `ideas-${asName(month)}`, whole: true },
+                  from: { goal: "Find 10 ideas for our next videos. Look at what people ask about and watch in our field, and at what we have made already. Hand in the ideas, the best one first, and make nothing yet.", title: `Video ideas, ${month}`, whole: true },
                 }),
             },
           ]}

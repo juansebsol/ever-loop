@@ -3,12 +3,14 @@ import { join } from "node:path";
 import { z } from "zod";
 import { ACCOUNTS } from "../../src/accounts.ts";
 import { answerBuild, continueSession, downloadOutputs, isActive, messageSession, raiseCap, startSession, stopSession, wrapUpRunning, WRAP_UP_USD } from "../../src/anthropic/sessions.ts";
+import { accountTeams, removeTeams } from "../../src/anthropic/leftovers.ts";
 import { looksSchema } from "../../src/backup/backup.ts";
 import { choosePlan, chooseFloors } from "../../src/colab/connection.ts";
 import { stopAll } from "../../src/colab/machines.ts";
 import { PLAN_IDS, type PlanId } from "../../src/colab/plans.ts";
-import { changeSpeaks, createBuild, filesDir, nameProblem } from "../../src/builds.ts";
+import { changeSpeaks, createBuild, filesDir, nameFor, nameProblem } from "../../src/builds.ts";
 import { requireTopic, resultsToken } from "../../src/cli/commands.ts";
+import { MENUS } from "../../src/cli/live/menu.ts";
 import type { LoadedProject } from "../../src/config/load.ts";
 import { checkResultsRepository } from "../../src/github.ts";
 import { DIRECTION_PATH } from "../../src/memory/layout.ts";
@@ -78,12 +80,13 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("change-agent"), floor: name, agent, ...describes, name: describes.name.optional(), model: thinks.model.optional(), effort: thinks.effort.optional(), media: mediaSchema.optional() }),
   z.object({ action: z.literal("dismiss"), floor: name, agent }),
   z.object({ action: z.literal("limits"), sessionUsd: z.number(), dailyUsd: z.number(), monthlyUsd: z.number() }),
-  z.object({ action: z.literal("new-build"), floor: name.optional(), name, goal: text(20_000).min(20, "please say a little more, in a sentence or two"), repository: z.string().optional(), askFirst: z.boolean(), speaks: speaksSchema.optional(), /** The one it was made from. */ idea: z.string().optional() }),
+  z.object({ action: z.literal("new-build"), floor: name.optional(), name, /** Without one it is made from the name. */ title: text(200).optional(), goal: text(20_000).min(20, "please say a little more, in a sentence or two"), repository: z.string().optional(), askFirst: z.boolean(), speaks: speaksSchema.optional(), /** The one it was made from. */ idea: z.string().optional() }),
   z.object({ action: z.literal("build-speaks"), build: name, speaks: speaksSchema }),
-  z.object({ action: z.literal("update-team"), topic: name }),
+  /** Agents that no floor and no topic here needs. */
+  z.object({ action: z.literal("remove-teams"), group: z.enum(["leftOver", "elsewhere"]) }),
   z.object({ action: z.literal("mark-idea"), id: z.string(), verdict: z.enum(["more", "no"]).nullable(), note }),
   z.object({ action: z.literal("idea-to-topic"), id: z.string() }),
-  z.object({ action: z.literal("new-topic"), name, goal: text(4000).min(20, "please say a little more, in a sentence or two"), idea: z.string().optional() }),
+  z.object({ action: z.literal("new-topic"), title: text(200).min(1, "give it a name first"), goal: text(4000).min(20, "please say a little more, in a sentence or two"), idea: z.string().optional() }),
   z.object({ action: z.literal("switch-topic"), topic: name }),
   z.object({ action: z.literal("steer"), topic: name, text: text(20_000).min(1) }),
   z.object({ action: z.literal("add-rule"), role: z.enum(ROLES), text: text(2000).min(1) }),
@@ -144,7 +147,7 @@ export type Action = z.input<typeof actionSchema>;
 
 const usd = (n: number) => `$${n.toFixed(2)}`;
 
-const LATER = "The team gets it in a free update, offered before its next session.";
+const LATER = "It counts from the next job on.";
 
 /** Do it, and say in a sentence what happened. */
 export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<string> {
@@ -205,9 +208,9 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
     case "new-build": {
       const problem = nameProblem(paths, a.name) ?? (a.repository ? await repositoryProblem(a.repository) : null);
       if (problem) throw new Error(problem);
-      createBuild(paths, { name: a.name, floor: a.floor, goal: a.goal, repository: a.repository || undefined, askFirst: a.askFirst, speaks: a.speaks });
+      createBuild(paths, { name: a.name, title: a.title || undefined, floor: a.floor, goal: a.goal, repository: a.repository || undefined, askFirst: a.askFirst, speaks: a.speaks });
       if (a.idea) ideaMade(paths, a.idea);
-      return `${a.name} is saved. Nothing has started yet.`;
+      return `"${o.titleOf(a.name)}" is saved under ${requireTopic(a.name, paths).config.work === "software" ? MENUS.builds : "Jobs"}. Nothing has started.`;
     }
 
     case "build-speaks":
@@ -266,10 +269,13 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       changeLimits(paths, { sessionUsd: a.sessionUsd, dailyUsd: a.dailyUsd, monthlyUsd: a.monthlyUsd });
       return "Your spending limits are saved. They count from the next start on.";
 
-    case "update-team":
-      await o.run(["provision", a.topic]);
-      if (o.teamNeeds(requireTopic(a.topic, paths))) throw new Error("the team is still not up to date");
-      return "The team is up to date.";
+    case "remove-teams": {
+      await o.known();
+      const n = await removeTeams(client, paths, a.group, o.sessions);
+      if (!n) return "There was nothing to remove.";
+      const left = (await accountTeams(client, paths, o.sessions))[a.group].length;
+      return `Removed ${n} agent${n === 1 ? "" : "s"}. ${left ? "Who is still needed for a job stays until it is done." : a.group === "leftOver" ? "Only your team is left." : ""}`.trim();
+    }
 
     case "mark-idea": {
       const mark = await markIdea(o.memory(EXPLORATION_TOPIC), await idea(o, a.id), a.verdict, a.note);
@@ -282,10 +288,12 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       return `The topic ${slug} is created. Switch to it when you want the team to work on it.`;
     }
 
-    case "new-topic":
-      await o.run(["topic", "new", a.name, "--goal", a.goal]);
+    case "new-topic": {
+      const { name, title } = nameFor(paths, a.goal, a.title);
+      await o.run(["topic", "new", name, "--title", title, "--goal", a.goal]);
       if (a.idea) ideaMade(paths, a.idea);
-      return `The topic ${a.name} is created. Switch to it when you want the team to work on it.`;
+      return `The topic "${title}" is created. Switch to it when you want the team to work on it.`;
+    }
 
     case "switch-topic": {
       const before = activeTopic(paths);

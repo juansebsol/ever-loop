@@ -391,6 +391,7 @@ export function FloorTeam({ floor }: { floor: FloorInfo }) {
   const voices = line.voices.get(floor.id);
   return (
     <>
+      {floor.work !== "research" && <p className="ready">Ready. This team does every job on this floor, and what you change here counts from the next job on.</p>}
       <PriceHead />
       <ul className="crew">
         {floor.agents.map((a) => (
@@ -658,7 +659,7 @@ export function HouseRules({ floor }: { floor: FloorInfo }) {
 }
 
 /** One that never had work is gone afterwards. */
-export const closeTitle = (floor: FloorInfo) => `${floor.used ? "Close" : "Remove"} this floor`;
+export const closeTitle = (floor: FloorInfo) => `${floor.used ? "Close this floor" : "Remove this floor and its team"}`;
 
 /** `onDone`: also when the owner changed their mind. Without it, this is a page of the panel. */
 export function CloseFloor({ floor, onDone }: { floor: FloorInfo; onDone?(): void }) {

@@ -77,6 +77,13 @@ test("the disk in the browser does what a real one does", () => {
   }
 });
 
+test("there is a place for temporary files, where attached ones are packed", () => {
+  const dir = webFs.mkdtempSync("/tmp/everloop-attachment-");
+  webFs.writeFileSync(`${dir}/files.tar.gz`, "packed");
+  assert.equal(webFs.readFileSync(`${dir}/files.tar.gz`, "utf8"), "packed");
+  webFs.rmSync(dir, { recursive: true });
+});
+
 test("a file that is read or written piece by piece stays the same", async () => {
   const film = realCrypto.randomBytes(700_000);
   const out = webFs.createWriteStream("/film.mp4");

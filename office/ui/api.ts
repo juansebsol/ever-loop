@@ -37,6 +37,8 @@ export const videoAt = (id: string) => `/api/post/video?${new URLSearchParams({ 
 export const coverAt = (id: string) => `/api/post/cover?${new URLSearchParams({ id })}`;
 /** Hand in a video of the owner's own. Resolves to its id. */
 export const addVideo = async (file: File) => (await answer<{ id: string }>(await reach(`/api/post/add?${new URLSearchParams({ name: file.name })}`, { method: "POST", headers: { "Content-Type": "application/octet-stream", ...own }, body: file }))).id;
+/** Give the team a file for a build that was saved. */
+export const addBuildFile = async (build: string, file: File) => void (await answer(await reach(`/api/build/file?${new URLSearchParams({ build, name: file.name })}`, { method: "POST", headers: { "Content-Type": "application/octet-stream", ...own }, body: file })));
 export const readPage = (query: Record<string, string | undefined>) => get<Page>("page", query);
 export const readList = <K extends keyof Lists>(name: K, query: Record<string, string> = {}) => get<Lists[K]>("list", { ...query, name });
 

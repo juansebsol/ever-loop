@@ -463,14 +463,14 @@ export const mediaMissing = (m: MediaMoney | null | undefined, amount: number | 
   !m ? null : amount === null || (amount > 0 && amount < 1) ? `For clips, enter at least ${usdShort(1)}` : amount > m.left + 1e-9 ? `Only ${usd(m.left)} is left for clips this month` : null;
 
 /** Beside what the team may cost: what it may spend at the service. */
-export function MediaAmounts({ money: { offers, left, narrator }, of }: { money: MediaMoney; of: ReturnType<typeof useAmount> }) {
+export function MediaAmounts({ money: { offers, left, narrator }, of, onLeave }: { money: MediaMoney; of: ReturnType<typeof useAmount>; onLeave?(): void }) {
   const { go } = useOffice();
   const { amount } = of;
   if (left < 1) {
     return (
       <p className="note">
         Nothing is left for clips, pictures and music this month, so the team works without them{narrator?.service === "google" && ", and without the narrator"}. You can{" "}
-        <button type="button" className="link" onClick={() => go({ at: "media-service", part: "limit" })}>
+        <button type="button" className="link" onClick={() => (onLeave?.(), go({ at: "media-service", part: "limit" }))}>
           raise the limit
         </button>
         .

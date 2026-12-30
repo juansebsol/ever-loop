@@ -4,17 +4,19 @@ import type { Paths } from "../paths.ts";
 import { ROLE_PLURAL } from "../rules.ts";
 import { readSkill } from "../skills.ts";
 import { readSkillUploads, readState, type SkillUploads } from "../state.ts";
+import { readTeam, teamOf } from "../teams.ts";
 import { attachmentOf, contentHash } from "./attachment.ts";
 import { EFFORT_NOTES, modelTitle } from "./pricing.ts";
-import { MEDIA_HEADING, SPEAKS_HEADING } from "./prompt.ts";
+import { MEDIA_HEADING } from "./prompt.ts";
 import { renderAgentPrompt, skillRefs } from "./provision.ts";
-import { agentIdIn, agentIds, agentName, buildAgentParams, displayName, jobWord, MANAGER, member, roleOf, skillsOf, type Role } from "./resources.ts";
+import { agentIdIn, agentIds, buildAgentParams, displayName, MANAGER, member, roleOf, skillsOf, type Role } from "./resources.ts";
 
 /**
  * What the owner changed after a session began. A session keeps the team it
  * was created with: the platform can only replace the tools of one that exists, not its
  * skills, models, instructions or agents. So whoever continues a session is told what
  * will not count. It is compared with the copy of the team that the session has.
+ * What a job is about is no part of it: that is in its notes, so the team reads it again.
  */
 export interface Change {
   /** Whom it is about, or null for the whole team. */
@@ -28,16 +30,18 @@ export async function changesSince(client: Anthropic, paths: Paths, project: Loa
   const s = await client.beta.sessions.retrieve(sessionId);
   if (!s.agent.system) return [];
   const c = project.config;
-  const { team, harness } = readState(paths, c.name);
+  const { harness } = readState(paths, c.name);
+  const base = teamOf(paths, project);
+  const { team } = readTeam(paths, project, base);
   const uploads = readSkillUploads(paths);
   const refs = skillRefs(paths, c, uploads);
   const multi = s.agent.multiagent;
   const called = multi && "subagents" in multi && multi.subagents.type === "enabled" ? multi.subagents.predefined_agents : [];
-  const before = new Map<string, Was>([[MANAGER, s.agent], ...called.map((a): [string, Was] => [agentIdIn(a.name, c.name), a])]);
+  const before = new Map<string, Was>([[MANAGER, s.agent], ...called.map((a): [string, Was] => [agentIdIn(a.name, [c.name, c.floor], c), a])]);
 
   const people: Change[] = [];
   const rules = new Set<string>();
-  const whole = { house: false, goal: false, speaks: false, rest: false };
+  const whole = { house: false, goal: false, rest: false };
   const gpu = { was: false, is: false };
   const attached = attachmentOf(paths, project);
   const files = attached !== null && (!harness || harness.sha256 !== contentHash(attached) || harness.uploaded_at > s.created_at);
@@ -49,7 +53,7 @@ export async function changesSince(client: Anthropic, paths: Paths, project: Loa
       people.push({ who, what: "new on the team" });
       continue;
     }
-    const is = buildAgentParams(c, id, renderAgentPrompt(paths, project, id), team, skillsOf(c, id).map((x) => refs.get(x)!));
+    const is = buildAgentParams(base, id, renderAgentPrompt(paths, project, id, base), team, skillsOf(c, id).map((x) => refs.get(x)!));
     const role = roleOf(c, id);
     const can = abilities(was.tools, is.tools ?? []);
     const [old, now] = [partsOf(was.system ?? ""), partsOf(is.system ?? "")];
@@ -60,7 +64,7 @@ export async function changesSince(client: Anthropic, paths: Paths, project: Loa
     const list = [
       ...skills(paths, uploads, was.skills, skillsOf(c, id), new Map([...refs].map(([x, ref]) => [x, ref.version ?? null]))),
       ...model(was.model, is.model as { id: string; effort?: unknown }),
-      ...(id === MANAGER ? [] : count(s.agent.system, agentName(c, id), member(c, id).count)),
+      ...(id === MANAGER ? [] : count(s.agent.system, was.name, member(c, id).count)),
       ...can,
       ...(media ? [!now.body.has(MEDIA_HEADING) ? "no AI clips, pictures or music any more" : old.body.has(MEDIA_HEADING) ? "another choice for AI clips, pictures and music" : "may make AI clips, pictures and music now"] : []),
       ...(changed("job") || (role === null && rest.has("Your job")) ? ["a new job description"] : []),
@@ -69,12 +73,11 @@ export async function changesSince(client: Anthropic, paths: Paths, project: Loa
 
     if (role && changed("rules")) rules.add(ROLE_PLURAL[role]);
     whole.house ||= changed("house");
-    whole.goal ||= rest.has("The job") || rest.has("The topic");
-    whole.speaks ||= rest.has(SPEAKS_HEADING);
+    whole.goal ||= rest.has("The topic");
     gpu.was ||= was.mcp_servers.length > 0;
     gpu.is ||= (is.mcp_servers ?? []).length > 0;
     // The manager reads who is on the team, and the others begin with what the work is about. That is told already.
-    const told = [id === MANAGER ? "Your team" : "", "The job", "The topic", "Your job", "What the team works on", MEDIA_HEADING, SPEAKS_HEADING, ...(can.length || files ? ["The sandbox", "How to work"] : [])];
+    const told = [id === MANAGER ? "Your team" : "", "The topic", "Your job", ...(c.mode === "build" ? [] : ["What the team works on"]), MEDIA_HEADING, ...(can.length || files ? ["The sandbox", "How to work"] : [])];
     whole.rest ||= [...rest].some((title) => !told.includes(title));
   }
   for (const id of before.keys()) if (!agentIds(c).includes(id)) people.push({ who: nameOf(id), what: "no longer on the team, but still in this session" });
@@ -82,8 +85,7 @@ export async function changesSince(client: Anthropic, paths: Paths, project: Loa
   const all = [
     ...[...rules].map((who) => `Your rules for ${who}`),
     whole.house && "The house rules of this floor",
-    whole.goal && `What you want from this ${c.mode === "build" ? jobWord(c) : "topic"}`,
-    whole.speaks && SPEAKS_HEADING,
+    whole.goal && "What you want from this topic",
     files && (attached.kind === "files" ? "Files you added for the team" : "The programs that come with this topic"),
     gpu.was !== gpu.is && (gpu.is ? "GPU time, which is on now" : "GPU time, which is off now, but not for this session"),
     // Everything about GPUs is in several places of the instructions.
@@ -159,7 +161,7 @@ function partsOf(system: string): Record<Part, string> & { body: Map<string, str
   }
   const parts = Object.fromEntries(found.map(([part, at], i) => [part, system.slice(at, found[i + 1]?.[1]).trim()]));
   const body = new Map((parts.body ?? "").split(/^(?=# )/m).map((text) => [/^# (.*)/.exec(text)?.[1] ?? "", text.trim()]));
-  // Whoever is no manager begins with what the work is about.
+  // Whoever is no manager begins with what the topic is about.
   if (!body.has("The job") && !body.has("The topic")) body.delete("");
   // The manager gets the rules of the others as well, after its own. They are told once, for whom they are.
   const rules = (parts.rules ?? "").split("# The owner's rules for your team")[0]!.trim();

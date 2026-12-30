@@ -7,11 +7,11 @@ import type { Paths } from "../paths.ts";
 /**
  * What belongs to a building: all of `building/`, and from `.everloop/` what
  * EverLoop remembers, such as which team in the owner's account belongs to
- * which topic. Keys and sign-ins are never part of it (`keys.ts` has those),
+ * which floor. Keys and sign-ins are never part of it (`keys.ts` has those),
  * and what can be loaded again is left out too.
  */
 
-const REMEMBERED = ["active-topic", "skills.json", "gpu-use.json", "media-use.json", "scripts.json", "ideas.json", "phone", "posts", "queue", "topics"];
+const REMEMBERED = ["active-topic", "skills.json", "gpu-use.json", "media-use.json", "scripts.json", "ideas.json", "phone", "posts", "queue", "teams", "topics"];
 /** In the folder of a topic: copies of results, of the notes at Anthropic, and the offline demo. */
 const COPIES = /^topics\/[^/]+\/(sessions|memory-mirror|demo-[^/]*)$/;
 const JUNK = /^(\.DS_Store|Thumbs\.db|.*\.tmp)$/;

@@ -7,10 +7,12 @@ import { maxRuns } from "../config/cron.ts";
 import { isBuild, paths as resolvePaths, projectStateDir, type Paths } from "../paths.ts";
 import { ACCOUNT_TEXT, ACCOUNTS, checkAccount, signIn } from "../accounts.ts";
 import { loadEnvFile } from "../env.ts";
-import { readState, statePath } from "../state.ts";
+import { readState } from "../state.ts";
+import { readTeam } from "../teams.ts";
 import { createClient, credentialHint, describeApiError, sessionUrl } from "../anthropic/client.ts";
-import { provision, renderAgentPrompt, seedMemory, staleResources } from "../anthropic/provision.ts";
+import { isSetUp, provision, renderAgentPrompt, seedMemory, staleResources, type Step } from "../anthropic/provision.ts";
 import { answerBuild, canContinue, checkMoney, continueSession, downloadOutputs, isActive, messageSession, StartError, startSession, stopSession, watchSession, WRAP_UP_USD } from "../anthropic/sessions.ts";
+import { accountTeams, countAgents, removable, removeTeams, type AccountTeam } from "../anthropic/leftovers.ts";
 import { applySchedule, planSchedule, setPaused } from "../anthropic/deployments.ts";
 import { changesSince, changeText } from "../anthropic/changes.ts";
 import { Seats } from "../anthropic/seats.ts";
@@ -27,7 +29,7 @@ import { KIND_TEXT, KINDS, OFFER_IDS, offerOf, priceText, SERVICE_TEXT, TRY_USD,
 import { chooseMediaPeople, mediaPeople } from "../media/people.ts";
 import { mediaUse, readMediaUse, tryMedia } from "../media/use.ts";
 import { ELEVENLABS, LETTERS_PER_START, SPEECH, speaksText, voiceKey, type Speaks } from "../media/voices.ts";
-import { approvalOf, changeSpeaks, codePlace, createBuild, pathFromInput } from "../builds.ts";
+import { approvalOf, changeSpeaks, codePlace, createBuild, nameFor, pathFromInput } from "../builds.ts";
 import { choosePlan, chooseFloors, disconnect, isReady, planTitle, readConnection, readPlan, saveKey, startSignIn, stepOf } from "../colab/connection.ts";
 import { colabPage } from "../colab/google.ts";
 import { GoogleError, ownKey } from "../google.ts";
@@ -124,7 +126,7 @@ function memoryFor(ctx: Ctx, project: LoadedProject): MemoryBackend {
   if (ctx.flags.local) return new LocalMemoryBackend(localMemoryDir(ctx.paths, project.config.name, "mirror"));
   const state = readState(ctx.paths, project.config.name);
   if (!state.memory_store_id) {
-    throw new UserError(`no memory store yet (run: everloop provision ${project.config.name}, or add --demo for the offline demo)`);
+    throw new UserError(`the team has not worked on ${project.config.name} yet, so there are no notes (add --demo for the offline demo)`);
   }
   return new RemoteMemoryBackend(client(), state.memory_store_id);
 }
@@ -150,8 +152,7 @@ export async function cmdInit(ctx: Ctx): Promise<void> {
   out("Next steps:");
   out(`  1. ${c.bold("everloop login")}           connect Anthropic, and GitHub for the results`);
   out(`  2. ${c.bold("everloop doctor")}          check tools, credentials and settings`);
-  out(`  3. ${c.bold("everloop provision")}       create the team in your Anthropic account (free)`);
-  out(`  4. ${c.bold("everloop run")}             start a session (billed, capped)`);
+  out(`  3. ${c.bold("everloop run")}             start a session (billed, capped)`);
 }
 
 async function checkAnthropic(ctx: Ctx): Promise<void> {
@@ -229,9 +230,9 @@ export async function cmdDoctor(ctx: Ctx): Promise<void> {
       out(
         `  ${mark.info()} schedule ${p.config.schedule.enabled ? "enabled" : "disabled"}: "${p.config.schedule.cron}" (${p.config.schedule.timezone}), worst case ${exp.runsPerDay} sessions/day = ${money(exp.dailyUsd)}/day, ${money(exp.monthlyUsd)}/month`,
       );
-      const st = readState(ctx.paths, name);
-      const stale = st.agent_id ? staleResources(ctx.paths, p) : [];
-      out(`  ${stale.length ? mark.warn() : st.agent_id ? mark.ok() : mark.info()} ${st.agent_id ? `team created (manager ${st.agent_id} v${st.agent_version})${stale.length ? c.yellow(`; ${stale.join(", ")} changed since, run: everloop provision ${name}`) : ""}` : `team not created yet (run: everloop provision ${name})`}`);
+      const { agent_id, agent_version } = readTeam(ctx.paths, p);
+      const ready = agent_id !== undefined && !staleResources(ctx.paths, p).length;
+      out(`  ${ready ? mark.ok() : mark.info()} ${agent_id ? `team created (manager ${agent_id} v${agent_version})${ready ? "" : "; it gets your latest changes with its next session"}` : "team not created yet; that happens with its first session"}`);
       const repo = p.config.results_repository;
       if (!repo) out(`  ${mark.info()} no results repository: finished work stays in memory and session outputs (run: everloop login)`);
       else {
@@ -275,7 +276,7 @@ function printTopics(ctx: Ctx): void {
 }
 
 async function newTopic(ctx: Ctx, args: string[]): Promise<void> {
-  if (args.length > 1) throw new UserError('usage: everloop topic new <name> --goal "..." [--title "..."] [--question "..."], or: topic new [name] --from IDEA-001');
+  if (args.length > 1) throw new UserError('usage: everloop topic new [name] --goal "..." [--title "..."] [--question "..."], or: topic new [name] --from IDEA-001');
   const from = textFlag(ctx, "from");
   let created;
   let name = args[0];
@@ -287,10 +288,13 @@ async function newTopic(ctx: Ctx, args: string[]): Promise<void> {
     created = createTopic(ctx.paths, topicFromIdea(idea, name));
   } else {
     const goal = textFlag(ctx, "goal");
-    if (!name || !goal) throw new UserError('usage: everloop topic new <name> --goal "what you want to find out" [--title "..."] [--question "..."]');
+    if (!goal) throw new UserError('usage: everloop topic new [name] --goal "what you want to find out" [--title "..."] [--question "..."]');
+    const made = nameFor(ctx.paths, goal, textFlag(ctx, "title"));
+    const title = textFlag(ctx, "title") ?? name?.replace(/-/g, " ") ?? made.title;
+    name ??= made.name;
     created = createTopic(ctx.paths, {
       name,
-      title: textFlag(ctx, "title") ?? name.replace(/-/g, " "),
+      title,
       objective: goal,
       research_question: textFlag(ctx, "question") ?? "What is the most promising way to reach this objective, and what evidence supports it?",
     });
@@ -299,8 +303,7 @@ async function newTopic(ctx: Ctx, args: string[]): Promise<void> {
   for (const f of created.findings) out(`  ${f.severity === "error" ? mark.fail() : mark.warn()} ${f.message}`);
   out("Read it and adjust the objective if needed, then:");
   out(`  everloop topic switch ${name}`);
-  out(`  everloop provision${c.dim("     creates its team and memory (free)")}`);
-  out(`  everloop run${c.dim("           starts the first session (billed)")}`);
+  out(`  everloop run${c.dim("     starts the first session (billed)")}`);
 }
 
 async function switchTopic(ctx: Ctx, args: string[]): Promise<void> {
@@ -325,7 +328,6 @@ async function switchTopic(ctx: Ctx, args: string[]): Promise<void> {
   setActiveTopic(ctx.paths, name);
   out(`${mark.ok()} active topic: ${c.bold(name)}`);
   if (previous && previous !== name) out(c.dim(`  A session of ${previous} that is already running finishes on its own.`));
-  if (!next.agent_id) out(`Next: everloop provision${c.dim("  creates its team and memory (free)")}`);
 }
 
 /** The text of `steer` and `tell`. One word is far more likely a mistyped topic name than an instruction. */
@@ -379,7 +381,7 @@ export async function cmdStop(ctx: Ctx): Promise<void> {
 async function loadIdeas(ctx: Ctx): Promise<{ ideas: Idea[]; problems: string[] }> {
   const project = requireTopic(EXPLORATION_TOPIC, ctx.paths);
   if (!ctx.flags.local && !readState(ctx.paths, EXPLORATION_TOPIC).memory_store_id) {
-    throw new UserError(`no ideas yet: set up the exploration team with "everloop provision ${EXPLORATION_TOPIC}" (free), then run "everloop explore" (billed)`);
+    throw new UserError(`no ideas yet. "everloop explore" starts a session that searches for some (billed)`);
   }
   const text = await memoryFor(ctx, project).read(IDEAS_PATH);
   return text === null ? { ideas: [], problems: [] } : parseIdeas(text);
@@ -444,7 +446,7 @@ export async function cmdExplore(ctx: Ctx): Promise<void> {
 
 const BUILD_USAGE = `usage:
   everloop build                                      your builds
-  everloop build new <name> --goal "what to build and for whom" [--floor ID] [--title T] [--must "TEXT"] [--style "TEXT"] [--files FOLDER] [--repo URL] [--voice NAME|clips] [--ask-first]
+  everloop build new [name] --goal "what to build and for whom" [--floor ID] [--title T] [--must "TEXT"] [--style "TEXT"] [--files FOLDER] [--repo URL] [--voice NAME|clips] [--ask-first]
   everloop build plan <name>                          read the plan
   everloop build change <name> "what should change" --cap 5
   everloop build continue <name> --cap 10 [--note "TEXT"]
@@ -458,7 +460,7 @@ const ANSWERS = { approve: "approve", change: "change", continue: "more" } as co
 export async function cmdBuild(ctx: Ctx): Promise<void> {
   const [sub, name, ...rest] = ctx.args;
   if ((sub === undefined || sub === "list") && !name) return printBuilds(ctx);
-  if (sub === "new" && name && !rest.length) return newBuild(ctx, name);
+  if (sub === "new" && !rest.length) return newBuild(ctx, name);
   if (sub === "voice" && name && rest.length <= 1) return speaksOf(ctx, name, rest[0]);
   if (!name || !["plan", ...Object.keys(ANSWERS)].includes(sub!) || rest.length !== (sub === "change" ? 1 : 0)) throw new UserError(BUILD_USAGE);
   if (!isBuild(ctx.paths, name)) throw new UserError(`no build named "${name}" (builds: ${listBuilds(ctx.paths).join(", ") || "none"})`);
@@ -471,7 +473,7 @@ export async function cmdBuild(ctx: Ctx): Promise<void> {
   // The amount is never assumed: this is where it starts to cost money.
   const usd = usdFlag(ctx, "cap");
   if (usd === undefined) throw new UserError(`say what it may spend at most, such as: everloop build ${sub} ${name}${sub === "change" ? ' "..."' : ""} --cap ${sub === "change" ? 5 : 15}`);
-  if (!readState(ctx.paths, name).agent_id) throw new UserError(`the team has not worked on ${name} yet (start it with: everloop run ${name})`);
+  if (!readState(ctx.paths, name).memory_store_id) throw new UserError(`the team has not worked on ${name} yet (start it with: everloop run ${name})`);
   const token = sessionToken(ctx, project, false);
   let r;
   try {
@@ -523,20 +525,22 @@ function printBuilds(ctx: Ctx): void {
       return [name, "", c.red((e as Error).message), "", ""];
     }
   });
-  if (!rows.length) return out('No builds yet. Start one with: everloop build new <name> --goal "what to build and for whom"');
+  if (!rows.length) return out('No builds yet. Start one with: everloop build new [name] --goal "what to build and for whom"');
   table(["BUILD", "FLOOR", "TITLE", "PLAN", "CODE"], rows, { maxWidth: [30, 20, 60, 16, 80] });
 }
 
-async function newBuild(ctx: Ctx, name: string): Promise<void> {
+async function newBuild(ctx: Ctx, given?: string): Promise<void> {
   const goal = textFlag(ctx, "goal");
   if (!goal) throw new UserError(BUILD_USAGE);
+  const made = nameFor(ctx.paths, goal, textFlag(ctx, "title"));
+  const name = given ?? made.name;
   const files = textFlag(ctx, "files");
   const voice = textFlag(ctx, "voice");
   const { dir, findings } = createBuild(ctx.paths, {
     name,
     goal,
     floor: textFlag(ctx, "floor"),
-    title: textFlag(ctx, "title"),
+    title: textFlag(ctx, "title") ?? (given ? undefined : made.title),
     mustHave: textFlag(ctx, "must"),
     style: textFlag(ctx, "style"),
     files: files && pathFromInput(files),
@@ -547,7 +551,6 @@ async function newBuild(ctx: Ctx, name: string): Promise<void> {
   out(`${mark.ok()} created ${dir}`);
   for (const f of findings) out(`  ${f.severity === "error" ? mark.fail() : mark.warn()} ${f.message}`);
   out("Next:");
-  out(`  everloop provision ${name}${c.dim("     creates its team and memory (free)")}`);
   out(`  everloop run ${name} --cap ${ctx.flags["ask-first"] ? `5${c.dim("   the team plans, then waits for your yes (billed)")}` : `20${c.dim("  the team works from start to finish (billed)")}`}`);
 }
 
@@ -1032,14 +1035,40 @@ function printMedia(paths: Paths, sessions: SessionSpend[]): void {
   out(c.dim("  EverLoop's own count. What really stops it is the monthly spend cap that you set at Google."));
 }
 
-export async function cmdAgents(_ctx: Ctx): Promise<void> {
-  const rows: string[][] = [];
-  for await (const a of client().beta.agents.list()) {
-    if (a.metadata?.managed_by !== "everloop") continue;
-    rows.push([a.id, a.metadata.everloop_topic ?? "", a.metadata.everloop_role ?? "", String(a.version), typeof a.model === "string" ? a.model : a.model.id, a.updated_at?.slice(0, 16) ?? ""]);
+/** What each group of agents is called on the command line, and what is said about it. */
+const AGENT_GROUPS = {
+  "left-over": { group: "leftOver", title: "Left over", about: "Copies of your team from before. Nobody needs them any more." },
+  elsewhere: { group: "elsewhere", title: "From somewhere else", about: "Made by EverLoop on another computer or website with this account, or in a building that is gone." },
+} as const;
+
+export async function cmdAgents(ctx: Ctx): Promise<void> {
+  const remove = textFlag(ctx, "remove");
+  if (remove !== undefined && !Object.hasOwn(AGENT_GROUPS, remove)) throw new UserError("usage: everloop agents [--remove left-over|elsewhere] [--yes]");
+  const sessions = await listLabSessions(client(), ctx.paths, 31);
+  const teams = await accountTeams(client(), ctx.paths, sessions);
+  if (remove) {
+    const { group } = AGENT_GROUPS[remove as keyof typeof AGENT_GROUPS];
+    const n = countAgents(removable(teams[group]));
+    if (!n) return out("There is nothing to remove.");
+    if (!ctx.flags.yes && !(await confirm(`Remove ${n} agent${n === 1 ? "" : "s"}? Anthropic cannot bring them back. Your team, your jobs and their results stay.`))) throw new UserError("cancelled; nothing changed");
+    const gone = await removeTeams(client(), ctx.paths, group, sessions);
+    return out(`${mark.ok()} removed ${gone} agent${gone === 1 ? "" : "s"}`);
   }
-  if (!rows.length) return out("No EverLoop agents in this workspace yet.");
-  table(["AGENT", "TOPIC", "ROLE", "VERSION", "MODEL", "UPDATED"], rows);
+  const rows = (list: AccountTeam[]) => list.map((t) => [t.title, t.agents.map((a) => a.name).join(", "), t.busy ?? ""]);
+  if (!Object.values(teams).some((t) => t.length)) return out("There are no agents in your account yet. The first session makes the team.");
+  heading("In use");
+  if (teams.inUse.length) table(["TEAM", "AGENTS", ""], rows(teams.inUse));
+  else out("None yet. The next session makes the team.");
+  for (const [name, { group, title, about }] of Object.entries(AGENT_GROUPS)) {
+    if (!teams[group].length) continue;
+    out();
+    heading(title);
+    out(c.dim(about));
+    table(["TEAM", "AGENTS", ""], rows(teams[group]));
+    if (removable(teams[group]).length) out(`To remove them: everloop agents --remove ${name}`);
+  }
+  out();
+  out(c.dim("Agents cost nothing while they rest."));
 }
 
 export async function cmdPrompt(ctx: Ctx): Promise<void> {
@@ -1060,12 +1089,14 @@ export async function cmdProvision(ctx: Ctx): Promise<void> {
     paths: ctx.paths,
     project,
     dryRun,
-    onStep: (s) => {
-      const action = s.action === "unchanged" ? c.dim(s.action) : c.cyan(s.action);
-      out(`  ${s.action === "unchanged" ? mark.info() : mark.ok()} ${s.resource.padEnd(14)} ${action.padEnd(9)} ${s.id ?? ""} ${s.detail ? c.dim(s.detail) : ""}`);
-    },
+    onStep: printStep,
   });
-  if (!dryRun) out(c.dim(`State saved to ${statePath(ctx.paths, project.config.name)}. This is free; sessions are billed.`));
+  if (!dryRun) out(c.dim("This is free, and happens by itself when a session starts."));
+}
+
+function printStep(s: Step): void {
+  const action = s.action === "unchanged" ? c.dim(s.action) : c.cyan(s.action);
+  out(`  ${s.action === "unchanged" ? mark.info() : mark.ok()} ${s.resource.padEnd(14)} ${action.padEnd(9)} ${s.id ?? ""} ${s.detail ? c.dim(s.detail) : ""}`);
 }
 
 export async function cmdRun(ctx: Ctx): Promise<void> {
@@ -1138,9 +1169,8 @@ async function runSession(ctx: Ctx, project: LoadedProject, note: string | undef
   const token = sessionToken(ctx, project, dryRun);
   let result;
   try {
-    const provisioned = Boolean(readState(ctx.paths, name).agent_id);
     result = await startSession({
-      client: dryRun && !provisioned ? null : client(),
+      client: dryRun && !isSetUp(ctx.paths, project) ? null : client(),
       paths: ctx.paths,
       project,
       dryRun,
@@ -1149,6 +1179,7 @@ async function runSession(ctx: Ctx, project: LoadedProject, note: string | undef
       capUsd: usdFlag(ctx, "cap"),
       mediaUsd: usdFlag(ctx, "media-cap"),
       ignoreDaily: Boolean(ctx.flags["ignore-daily"]),
+      onStep: (s) => s.action !== "unchanged" && printStep(s),
     });
   } catch (e) {
     if (e instanceof StartError) throw new UserError(e.message);
@@ -1247,7 +1278,7 @@ export async function cmdWatch(ctx: Ctx): Promise<void> {
 export async function writeBrief(api: Anthropic, paths: Paths, project: LoadedProject, session: SessionSpend): Promise<{ markdown: string; file: string }> {
   const { name, title, schedule } = project.config;
   const store = readState(paths, name).memory_store_id;
-  if (!store) throw new UserError(`the team of ${name} is not set up here (run: everloop provision ${name})`);
+  if (!store) throw new UserError(`the team has no notes on ${name} here`);
   const markdown = typed(
     await buildSessionBrief({
       topic: { name, title },
@@ -1284,22 +1315,23 @@ export async function cmdStatus(ctx: Ctx): Promise<void> {
   const { project } = topicArgs(ctx);
   const cfg = project.config;
   const st = readState(ctx.paths, cfg.name);
+  const team = readTeam(ctx.paths, project);
   heading(`${cfg.title}`);
   kv([
     ["topic", `${cfg.name}${activeTopic(ctx.paths) === cfg.name ? " (active)" : ""}`],
     ["floor", `${project.floor.name}${project.floor.closed ? c.yellow(" (closed)") : ""}`],
     ["team", teamText(project)],
-    ["manager", st.agent_id ? `${st.agent_id} v${st.agent_version}` : null],
-    ...teamIds(cfg).map((id): [string, string | null] => [id, st.team[id] ? `${st.team[id].id} v${st.team[id].version}` : null]),
+    ["manager", team.agent_id ? `${team.agent_id} v${team.agent_version}` : null],
+    ...teamIds(cfg).map((id): [string, string | null] => [id, team.team[id] ? `${team.team[id].id} v${team.team[id].version}` : null]),
     ["results", cfg.results_repository?.url ?? "memory and session outputs only"],
-    ["environment", st.environment_id],
+    ["environment", team.environment_id],
     ["memory store", st.memory_store_id],
     [cfg.mode === "build" ? "files" : "harness", st.harness ? `${st.harness.file_id} (${st.harness.sha256.slice(0, 12)})` : null],
     ["schedule", st.deployment_id ? `${st.deployment_id} ${st.schedule ? `"${st.schedule.cron}" ${st.schedule.timezone}` : "(manual only)"}` : cfg.schedule.enabled ? "configured, not applied" : "disabled"],
     ["paused", st.paused ? c.yellow("yes") : "no"],
   ]);
   printFindings(project);
-  if (!st.agent_id) return;
+  if (!st.memory_store_id) return;
   const all = await listLabSessions(client(), ctx.paths);
   const sessions = all.filter((s) => s.topic === cfg.name);
   const spend = summarizeSpend(all, otherSpend(ctx.paths, cfg.name), cfg.schedule.timezone);
@@ -1432,7 +1464,7 @@ export async function cmdMemory(ctx: Ctx): Promise<void> {
     return;
   }
   if (sub === "seed") {
-    const results = await seedMemory(mem, project);
+    const results = await seedMemory(mem, ctx.paths, project);
     for (const [path, r] of Object.entries(results)) out(`  ${r === "created" || r === "updated" ? mark.ok() : mark.info()} ${path} ${c.dim(r)}`);
     return;
   }
@@ -1443,7 +1475,7 @@ export async function cmdSync(ctx: Ctx): Promise<void> {
   const { project } = topicArgs(ctx);
   const name = project.config.name;
   const st = readState(ctx.paths, name);
-  if (!st.memory_store_id || !st.agent_id) throw new UserError(`the team of ${name} is not created yet (run: everloop provision ${name})`);
+  if (!st.memory_store_id) throw new UserError(`the team has not worked on ${name} yet, so there is nothing to copy`);
   const dir = localMemoryDir(ctx.paths, name, "mirror");
   const counts = await mirror(new RemoteMemoryBackend(client(), st.memory_store_id), new LocalMemoryBackend(dir));
   out(`${mark.ok()} memory mirrored to ${dir}: ${counts.created} new, ${counts.updated} updated, ${counts.unchanged} unchanged`);
@@ -1472,7 +1504,7 @@ export async function cmdCosts(ctx: Ctx): Promise<void> {
     ["GPU monthly", money(cfg.budget.gpu_monthly_usd)],
     ["schedule exposure", `${exp.runsPerDay}/day → ${money(exp.dailyUsd)}/day, ${money(exp.monthlyUsd)}/31 days${cfg.schedule.enabled ? "" : c.dim(" (schedule disabled)")}`],
   ]);
-  if (!st.agent_id) return;
+  if (!st.memory_store_id) return;
   const sessions = await listLabSessions(client(), ctx.paths);
   const spend = summarizeSpend(sessions, otherSpend(ctx.paths, cfg.name), cfg.schedule.timezone);
   out();
@@ -1497,8 +1529,7 @@ export async function cmdReport(ctx: Ctx): Promise<void> {
   const { project } = topicArgs(ctx);
   const mem = memoryFor(ctx, project);
   let spend: { todayUsd: number; monthUsd: number } | undefined;
-  const st = readState(ctx.paths, project.config.name);
-  if (mem.kind === "remote" && st.agent_id) {
+  if (mem.kind === "remote") {
     const s = summarizeSpend(await listLabSessions(client(), ctx.paths), otherSpend(ctx.paths, project.config.name), project.config.schedule.timezone);
     spend = { todayUsd: s.todayUsd, monthUsd: s.monthUsd };
   }
@@ -1613,7 +1644,7 @@ export async function cmdDemo(ctx: Ctx): Promise<void> {
   out(c.dim("No API calls. The harness runs locally and writes to a local copy of the research memory,"));
   out(c.dim("exactly as the agent does in the cloud sandbox. No agent reasoning happens here."));
   out();
-  await seedMemory(memory, project);
+  await seedMemory(memory, ctx.paths, project);
   out(`  ${mark.ok()} memory seeded at ${memDir}`);
   const harnessDir = join(ctx.paths.root, project.config.harness.path);
   const args = ["-m", "vreuse", "demo", "--memory", memDir, "--outputs", outputs, "--session-id", `local-${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, "")}`];

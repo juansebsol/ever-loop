@@ -2,7 +2,7 @@
 
 ## 1. Orient (you)
 
-Read, in this order: `README.md`, `objective.md`, `direction.md`, `approval.md`, `state/session-context.md`, `state/current.md` and, if it exists, `plan.md` in memory. Look at what is in `{{build_dir}}` already. In a new session, that and memory are all there is from earlier ones.
+Read, in this order: `README.md`, `objective.md`, `direction.md`, `approval.md`, `state/session-context.md`, `state/current.md` and, if it exists, `plan.md` in memory. Look at what is already in the folder of this job, which `objective.md` names. In a new session, that and memory are all there is from earlier ones.
 
 Without a plan, go to 2. With a plan you may carry out, go to 3. If the owner asked for changes to something that is finished already, treat each wish as a part and go to 3.
 

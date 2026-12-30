@@ -3,13 +3,13 @@ import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type Anthropic from "@anthropic-ai/sdk";
 import { createClient, describeApiError, sessionUrl } from "../../src/anthropic/client.ts";
-import { staleResources } from "../../src/anthropic/provision.ts";
+import { accountTeams, type AccountTeam } from "../../src/anthropic/leftovers.ts";
 import { agentIdIn, MANAGER, mediaOffers, narratorOf, ROLES, runsPrograms, type Role } from "../../src/anthropic/resources.ts";
 import { Seats } from "../../src/anthropic/seats.ts";
 import { canContinue, downloadOutputs, isActive } from "../../src/anthropic/sessions.ts";
 import { listLabSessions, sessionsOn, type SessionSpend } from "../../src/budget/ledger.ts";
 import { buildingStatus, moneyLeft, type BuildingStatus, type FloorStatus } from "../../src/building.ts";
-import { approvalOf } from "../../src/builds.ts";
+import { approvalOf, takenNames } from "../../src/builds.ts";
 import { disconnect, hasEnded, isReady, readConnection, readPlan, saveKey, startSignIn, stepOf, type ColabOptions } from "../../src/colab/connection.ts";
 import { COLAB_PERMISSION, colabPage } from "../../src/colab/google.ts";
 import { GoogleError, offersOneClick, ownKey, type SigningIn } from "../../src/google.ts";
@@ -39,6 +39,7 @@ import { makePreview, openToAnyone, readPreview } from "../../src/previews.ts";
 import { handsIn, hasChannel, readSettings } from "../../src/posts/channel.ts";
 import { ACCOUNTS, forgetKey, hasAccount, howConnected, signIn, useKey, type Account, type AccountOptions, type SignInOptions } from "../../src/accounts.ts";
 import { readState } from "../../src/state.ts";
+import { floorTeam } from "../../src/teams.ts";
 import { activeTopic, EXPLORATION_TOPIC } from "../../src/topics.ts";
 import { Phone } from "./phone/phone.ts";
 import { Voices } from "./phone/voices.ts";
@@ -47,7 +48,7 @@ import { toRead } from "./desk.ts";
 import { Inbox } from "./inbox.ts";
 import { Posts } from "./posts.ts";
 import { Screens } from "./screens.ts";
-import type { AccountRow, AgentInfo, BuildingInfo, FeedItem, FloorInfo, GpuInfo, Kind, MediaInfo, NarratorInfo, Money, OfficeState, Person, PreviewInfo, Ready, SessionInfo, SessionRow, Story } from "./types.ts";
+import type { AccountRow, AccountTeamsInfo, AgentInfo, BuildingInfo, FeedItem, FloorInfo, GpuInfo, Kind, MediaInfo, NarratorInfo, Money, NewWork, OfficeState, Person, PreviewInfo, Ready, SessionInfo, SessionRow, Story, TeamRow } from "./types.ts";
 
 /**
  * What the teams are doing, for the browser. It reads the same things at the
@@ -198,7 +199,7 @@ class Recording {
   people(): Person[] {
     return this.activity.members(this.threads, this.running).map(({ agentName, ...m }) => ({
       ...m,
-      ...kindOf(this.#config?.team ?? null, m.name === "Manager" ? MANAGER : agentIdIn(agentName ?? "", this.spend.topic)),
+      ...kindOf(this.#config?.team ?? null, m.name === "Manager" ? MANAGER : agentIdIn(agentName ?? "", [this.spend.topic, this.#config?.floor], this.#config)),
     }));
   }
 
@@ -752,9 +753,6 @@ export class Office {
     if (!project) return `There is no topic yet. Create one under "${MENUS.research}".`;
     const errors = project.findings.filter((f) => f.severity === "error");
     if (errors.length) return `${project.file} has problems: ${errors.map((f) => f.message).join("; ")}`;
-    const needs = this.teamNeeds(project);
-    if (needs === "setup") return "This topic's team is not set up in your Anthropic account yet. That is free, and offered when you start a session.";
-    if (needs === "update") return "Settings, rules or instructions changed. The team gets them in a free update, offered when you start a session.";
     return readState(this.paths, project.config.name).paused ? `This topic is paused, so it starts no sessions. You can resume it under "${PLACES.resume.menu}".` : null;
   }
 
@@ -925,23 +923,53 @@ export class Office {
     return topic === EXPLORATION_TOPIC || isBuild(this.paths, topic);
   }
 
-  teamNeeds(project: LoadedProject): Ready["team"] {
-    if (!readState(this.paths, project.config.name).agent_id) return "setup";
-    return staleResources(this.paths, project).length ? "update" : null;
-  }
-
   ready(topic: string): Ready {
     const project = loadProject(this.paths, topic);
-    const repo = project.config.results_repository;
     const st = readState(this.paths, topic);
+    return {
+      ...this.#means(project),
+      running: this.runningOn(topic) !== null,
+      scheduledUsd: st.paused && st.deployment_id && st.schedule ? st.schedule.session_usd : null,
+    };
+  }
+
+  /** The same for a job that is not there yet. */
+  newWork(floor: Floor): NewWork {
+    const project = { config: floorTeam(this.paths, floor), floor, dir: "", file: "", findings: [] };
+    return { ...this.#means(project), taken: takenNames(this.paths) };
+  }
+
+  #means(project: LoadedProject): Pick<Ready, "money" | "publishing" | "media"> {
+    const repo = project.config.results_repository;
     const offers = mediaOffers(project.config);
     return {
-      team: this.teamNeeds(project),
-      running: this.runningOn(topic) !== null,
       money: this.moneyFor(project),
       publishing: repo && !resultsToken(project) ? `${repo.token_env} is not set in .env, so the team cannot publish to ${repo.url}.` : null,
-      scheduledUsd: st.paused && st.deployment_id && st.schedule ? st.schedule.session_usd : null,
       media: offers.length ? { offers, left: mediaUse(this.paths, this.sessions, this.timeZone).left, narrator: narratorOf(project.config) } : null,
+    };
+  }
+
+  /** Every agent that EverLoop made in the owner's account. */
+  async accountTeams(): Promise<AccountTeamsInfo> {
+    const { leftOver, elsewhere, inUse } = await accountTeams(this.client, this.paths, this.sessions);
+    const row = (t: AccountTeam, floor: Floor | null, state: string): TeamRow => ({ title: t.title, people: t.agents.map((a) => ({ ...kindOf(floor, a.is), name: a.name })), state, free: !t.busy });
+    const floorOf = (t: AccountTeam) => {
+      try {
+        return loadProject(this.paths, t.of).floor;
+      } catch {
+        return null; // the job is gone, or its settings have a problem
+      }
+    };
+    const floors = allFloors(this.paths).filter((f) => f.work !== "research").flatMap((f): TeamRow[] => {
+      const there = inUse.some((t) => t.floor && t.of === f.id);
+      if (f.closed && !there) return [];
+      const people = [{ ...kindOf(f, MANAGER), name: managerName(f) }, ...Object.entries(f.agents).map(([id, a]) => ({ ...kindOf(f, id), name: a.name }))];
+      return [{ title: f.name, people, state: f.closed ? "Closed" : there ? "Ready" : "With the first job", free: false }];
+    });
+    return {
+      inUse: [...floors, ...inUse.filter((t) => !t.floor).map((t) => ({ ...row(t, floorOf(t), "Ready"), free: false }))],
+      leftOver: leftOver.map((t) => row(t, floorOf(t), t.busy ?? "")),
+      elsewhere: elsewhere.map((t) => row(t, null, t.busy ?? "")),
     };
   }
 
@@ -962,7 +990,7 @@ export class Office {
 
   memory(topic: string): RemoteMemoryBackend {
     const store = readState(this.paths, topic).memory_store_id;
-    if (!store) throw new Error(`the team of ${topic} is not set up yet, so it has no notes`);
+    if (!store) throw new Error("the team has not worked on this yet, so there are no notes");
     return new RemoteMemoryBackend(this.client, store);
   }
 

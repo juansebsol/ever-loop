@@ -535,7 +535,6 @@ export interface CalendarItem {
 
 /** What has to be true before a session can start. */
 export interface Ready {
-  team: "setup" | "update" | null;
   /** A session works on the same topic or build. */
   running: boolean;
   money: Money;
@@ -545,6 +544,29 @@ export interface Ready {
   scheduledUsd: number | null;
   /** What this team makes clips, pictures and music with, and what is left for it this month. Null: nobody does. */
   media: { offers: OfferId[]; left: number; /** Who reads the script, if the job has a narrator. */ narrator: Voice | null } | null;
+}
+
+/** What the form for a new job has to know. */
+export interface NewWork extends Pick<Ready, "money" | "publishing" | "media"> {
+  /** Names that others have. */
+  taken: string[];
+}
+
+/** Agents in the owner's account that belong together. */
+export interface TeamRow {
+  title: string;
+  /** The manager first. */
+  people: Array<Kind & { name: string }>;
+  state: string;
+  /** It can be removed. */
+  free: boolean;
+}
+
+/** `elsewhere`: nothing in this building knows them. */
+export interface AccountTeamsInfo {
+  inUse: TeamRow[];
+  leftOver: TeamRow[];
+  elsewhere: TeamRow[];
 }
 
 /** One message on the owner's phone, texted or said in a call. */

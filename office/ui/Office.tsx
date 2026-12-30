@@ -202,15 +202,19 @@ export function Office() {
   const swap = useCallback((view: View) => setViews((v) => [...v.slice(0, -1), view]), []);
   const close = useCallback(() => setViews([]), []);
 
-  const act = async (action: Action, after: "close" | "stay" | "back" = "close", undo?: Action): Promise<boolean> => {
+  const order = async (action: Action): Promise<string> => {
+    const said = await send(action);
+    // What was just started is what the owner wants to see.
+    if (action.action === "start" || action.action === "answer") pick.current = null;
+    if (action.action === "continue") pick.current = action.session;
+    return said;
+  };
+  const run: OfficeTools["run"] = async (work, after = "close", undo) => {
     if (busy) return false;
     setBusy(true);
     setNotice(null);
     try {
-      const said = await send(action);
-      // What was just started is what the owner wants to see.
-      if (action.action === "start" || action.action === "answer") pick.current = null;
-      if (action.action === "continue") pick.current = action.session;
+      const said = await work(order);
       await ask.current();
       setNotice({ text: said, wrong: false, undo });
       if (after === "close") setViews([]);
@@ -223,6 +227,8 @@ export function Office() {
       setBusy(false);
     }
   };
+
+  const act: OfficeTools["act"] = (action, after, undo) => run((send) => send(action), after, undo);
 
   const watch = async (id: string, at: string) => {
     setBusy(true);
@@ -313,11 +319,13 @@ export function Office() {
   const research = floor?.work === "research";
   const jobs = jobOn(floor);
   const begin: { label: string; view: View } = fresh ? { label: FIRST_FLOOR, view: { at: "add-floor" } } : research ? { label: MENUS.start, view: { at: "start" } } : { label: jobs.start, view: { at: "new-build" } };
+  /** Not when it is open already: what was typed there would be gone. */
+  const beginNow = () => views.at(-1)?.at !== begin.view.at && open(begin.view);
   const compose = () => {
     setViews([]);
     composer.current?.focus();
   };
-  const tools: OfficeTools = { stage, state, floor, visit, session, go: (v) => setViews((all) => [...all, v]), open, swap, back, deep: views.length > 1, close, act, busy, refresh: () => ask.current(), broken, recheck, show, watch, compose, design, redesign, style, restyle, board, rehang };
+  const tools: OfficeTools = { stage, state, floor, visit, session, go: (v) => setViews((all) => [...all, v]), open, swap, back, deep: views.length > 1, close, act, run, busy, refresh: () => ask.current(), broken, recheck, show, watch, compose, design, redesign, style, restyle, board, rehang };
 
   const things: Record<Thing, string> = {
     door: running ? MENUS.session : begin.label,
@@ -329,7 +337,7 @@ export function Office() {
   };
   const onThing = (thing: Thing) => {
     const notes = session?.topic ?? (research ? state.topic?.name : undefined);
-    if (thing === "door") open(running ? { at: "session" } : begin.view);
+    if (thing === "door") running ? open({ at: "session" }) : beginNow();
     else if (thing === "board") {
       open({ at: "updates", onBoard: true });
       // Also when the owner looked away since the last click.
@@ -449,7 +457,7 @@ export function Office() {
                 <Composer key={session!.id} field={composer} onSession={() => open({ at: "session" })} />
               ) : (
                 <div className="starts">
-                  <button type="button" className="primary" disabled={!here} onClick={() => open(begin.view)}>
+                  <button type="button" className="primary" disabled={!here} onClick={beginNow}>
                     {begin.label}
                   </button>
                   {here && state.canContinue && (

@@ -52,6 +52,13 @@ export function fakeClient() {
   const answers: Array<string | Error> = [];
   const versions = new Map<string, number>();
   const agents = new Map<string, any>();
+  const archived = new Set<string>();
+  const deployments: any[] = [];
+  /** The notes of the second store and later ones. All others, also those a test only names, are in `memories`. */
+  const stores = new Map<string, typeof memories>();
+  const notes = (store: string) => stores.get(store) ?? memories;
+  const note = (id: string) => [memories, ...stores.values()].flatMap((m) => [...m.values()]).find((m) => m.id === id)!;
+  let made = 0;
   /** An agent and whom it can call as they are now, the way a session keeps them. */
   const snapshot = (id: string): any => {
     const { model, multiagent, ...a } = structuredClone(agents.get(id));
@@ -113,13 +120,18 @@ export function fakeClient() {
         update: async (_id: string, p: any) => (log("environments.update", p), { id: "env_1" }),
       },
       memoryStores: {
-        create: async (p: any) => (log("memoryStores.create", p), { id: "memstore_1" }),
+        create: async (p: any) => {
+          log("memoryStores.create", p);
+          const id = `memstore_${++made}`;
+          if (made > 1) stores.set(id, new Map());
+          return { id };
+        },
         memories: {
-          list: (_store: string, q: any = {}) =>
-            each([...memories.values()].filter((m) => m.path.startsWith(q.path_prefix ?? "/")).map((m) => ({ type: "memory", id: m.id, path: m.path, content_sha256: createHash("sha256").update(m.content).digest("hex"), content_size_bytes: m.content.length, updated_at: "" }))),
-          create: async (_store: string, p: any) => void memories.set(p.path, { id: `mem_${++n}`, path: p.path, content: p.content }),
-          update: async (id: string, p: any) => void ([...memories.values()].find((m) => m.id === id)!.content = p.content),
-          retrieve: async (id: string) => [...memories.values()].find((m) => m.id === id)!,
+          list: (store: string, q: any = {}) =>
+            each([...notes(store).values()].filter((m) => m.path.startsWith(q.path_prefix ?? "/")).map((m) => ({ type: "memory", id: m.id, path: m.path, content_sha256: createHash("sha256").update(m.content).digest("hex"), content_size_bytes: m.content.length, updated_at: "" }))),
+          create: async (store: string, p: any) => void notes(store).set(p.path, { id: `mem_${++n}`, path: p.path, content: p.content }),
+          update: async (id: string, p: any) => void (note(id).content = p.content),
+          retrieve: async (id: string) => note(id),
         },
       },
       /** A file can have its `content`. Without it, its text is its id. */
@@ -127,7 +139,9 @@ export function fakeClient() {
       agents: {
         create: async (p: any) => {
           log("agents.create", p);
-          const id = `agent_${p.metadata.everloop_role}`;
+          const first = `agent_${p.metadata.everloop_role}`;
+          let id = first;
+          for (let i = 2; agents.has(id); i++) id = `${first}_${i}`;
           versions.set(id, 1);
           agents.set(id, { ...p, id, version: 1 });
           return { id, version: 1 };
@@ -138,12 +152,17 @@ export function fakeClient() {
           agents.set(id, { ...agents.get(id), ...p, version: versions.get(id)! });
           return { id, version: versions.get(id)! };
         },
+        /** One that a test only names is there, too. */
+        retrieve: async (id: string) => ({ id, version: versions.get(id) ?? 1, archived_at: archived.has(id) ? "2026-12-01T00:00:00Z" : null }),
+        list: () => each([...agents.values()].filter((a) => !archived.has(a.id))),
+        archive: async (id: string) => (log(`agents.archive ${id}`, null), void archived.add(id)),
       },
       deployments: {
         create: async (p: any) => (log("deployments.create", p), { id: "depl_1", schedule: null }),
         update: async (id: string, p: any) => (log("deployments.update", p), { id, schedule: null }),
         pause: async (id: string) => log("deployments.pause", id),
         unpause: async (id: string) => log("deployments.unpause", id),
+        list: () => each(deployments),
       },
       sessions: {
         list: (q: any) => (log("sessions.list", q), each(sessions)),
@@ -176,5 +195,5 @@ export function fakeClient() {
       },
     },
   };
-  return { client: client as unknown as Anthropic, snapshot, answers, versions, calls, sessions, memories, history, streams, files, threads, threadEvents, ops: () => calls.map((c) => c.op) };
+  return { client: client as unknown as Anthropic, snapshot, answers, versions, calls, sessions, memories, notes, agents, archived, deployments, history, streams, files, threads, threadEvents, ops: () => calls.map((c) => c.op) };
 }

@@ -15,7 +15,8 @@ import { APPEARANCE, BACKUP, TEAM } from "../world/places.ts";
 import { pictureAt, readList, readPage } from "./api.ts";
 import { clock, day, Loaded, Menu, minutes, nameOf, Portrait, Prose, Sections, usd, usdShort, useLoaded } from "./bits.tsx";
 import { useOffice, type OfficeTools, type Seed, type View } from "./context.ts";
-import { Answer, BuildView, Builds, jobOn, NewBuild, StartOn } from "./builds.tsx";
+import { titleFrom } from "../../src/names.ts";
+import { Answer, BuildView, Builds, FROM_WORDS, jobOn, NewBuild, StartOn } from "./builds.tsx";
 import { Backup, Connect, KeyFile, Restore, StartFresh } from "./Backup.tsx";
 import { AddFloor, AgentSettings, FIRST_FLOOR, CloseFloor, closeTitle, FloorLimit, FloorTeam, HireAgent, HouseRules, Models, priceOf, ROLE_JOBS, thinks } from "./floors.tsx";
 import { Calendar } from "./Calendar.tsx";
@@ -34,7 +35,7 @@ import { Picture } from "./Picture.tsx";
 import { ChangePost, LeavePost, Posts, PostView } from "./Posts.tsx";
 import { Preview } from "./Preview.tsx";
 import { DropScript, Scripts, ScriptView } from "./Scripts.tsx";
-import { AccountPage, Accounts, Appearance, Limit, limitTitle, Settings, Spending, Tools } from "./settings.tsx";
+import { AccountPage, Accounts, AccountTeams, Appearance, Limit, limitTitle, Settings, Spending, Tools } from "./settings.tsx";
 import { ElevenLabsAccount, Voices } from "./Voices.tsx";
 
 const WRAP_UP_USD = 2;
@@ -78,6 +79,7 @@ const TITLES: Partial<Record<View["at"], string>> = {
   "start-fresh": "Start fresh",
   tools: MENUS.tools,
   instructions: PLACES.prompt.label,
+  "account-teams": PLACES.agents.label,
   notes: PLACES.memory.label,
   experiments: PLACES.experiments.label,
   direction: PLACES.steer.label,
@@ -119,11 +121,11 @@ export function titleOf(view: View, { state, floor }: OfficeTools): string {
     case "screen":
       return `${calledOn(floor)(view.name)}'s computer`;
     case "build":
-      return view.name;
+      return nameOf(view.name);
     case "build-speaks":
       return "Who speaks";
     case "answer":
-      return view.post || view.script ? "Ask for changes" : view.scripts ? (view.scripts.length === 1 ? "Make the video" : "Make the videos") : view.name;
+      return view.post || view.script ? "Ask for changes" : view.scripts ? (view.scripts.length === 1 ? "Make the video" : "Make the videos") : nameOf(view.name);
     case "post-change":
       return POST[view.what];
     case "post-leave":
@@ -359,6 +361,8 @@ export function Panel({ view }: { view: View }) {
       return <RulesOf role={view.role as Role} />;
     case "tools":
       return <Tools about={whose} />;
+    case "account-teams":
+      return <AccountTeams />;
     case "automatic":
       return (
         topic !== undefined && (
@@ -952,20 +956,18 @@ function Topics() {
 
 function NewTopic({ from }: { from?: Seed }) {
   const { act } = useOffice();
-  const [name, setName] = useState(from?.name ?? "");
+  const [title, setTitle] = useState(from?.title ?? "");
   const [goal, setGoal] = useState(from?.goal ?? "");
-  const missing = !/^[a-z][a-z0-9-]+$/.test(name) ? "Give it a short name first" : goal.trim().length < 20 ? "Describe the goal first" : null;
+  const called = title.trim() || titleFrom(goal);
+  const missing = goal.trim().length < 20 ? "Describe the goal first" : null;
   return (
-    <form className="form" onSubmit={(e) => (e.preventDefault(), missing || void act({ action: "new-topic", name, goal, idea: from?.idea }))}>
-      <TextField label="A short name" hint="Lowercase letters, numbers and dashes." placeholder="battery-life" value={name} onChange={(v) => setName(asName(v))} />
+    <form className="form" onSubmit={(e) => (e.preventDefault(), missing || void act({ action: "new-topic", title: called, goal, idea: from?.idea }))}>
       <TextField label="What do you want to find out?" hint="One or two sentences. The team works towards this." long={5} value={goal} onChange={setGoal} />
+      {goal.trim() && <TextField label="Name" hint={FROM_WORDS} value={title || titleFrom(goal)} onChange={setTitle} />}
       <SendButton label="Create the topic" missing={missing} />
     </form>
   );
 }
-
-/** What was typed, as a name. */
-export const asName = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-/, "").slice(0, 48);
 
 // ---------------------------------------------------------------------------
 // Settings

@@ -1,14 +1,16 @@
-import { AudioLines, FileText, FolderOpen, FolderPlus, MonitorPlay, NotebookText, Plus, ScrollText } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { AudioLines, ChevronDown, FileText, FolderOpen, FolderPlus, MonitorPlay, NotebookText, Plus, ScrollText, X } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
 import type { Speaks } from "../../src/media/voices.ts";
-import type { FloorInfo, Ready } from "../server/types.ts";
-import { readList } from "./api.ts";
-import { Loaded, Menu, nameOf, Prose, Sections, usd, useLoaded } from "./bits.tsx";
+import { freeName, slugOf, titleFrom } from "../../src/names.ts";
+import type { Action } from "../server/actions.ts";
+import type { FloorInfo, Kind, NewWork, Ready } from "../server/types.ts";
+import { calledOn } from "../world/look.ts";
+import { addBuildFile, readList } from "./api.ts";
+import { Loaded, Menu, nameOf, Portrait, Prose, Sections, usd, usdShort, useLoaded } from "./bits.tsx";
 import { useOffice, type Seed } from "./context.ts";
-import { Choices, SendButton, Spend, TextField } from "./forms.tsx";
+import { Choices, Spend, TextField } from "./forms.tsx";
 import { WhoSpeaks } from "./Narrator.tsx";
-import { asName } from "./Panel.tsx";
 
 /** Builds, and starting sessions of any kind. */
 
@@ -21,62 +23,169 @@ export function Builds({ floor }: { floor: FloorInfo }) {
   return (
     <>
       <Menu entries={[{ label: jobOn(floor).start, icon: Plus, main: true, onChoose: () => go({ at: "new-build" }) }]} />
-      <Loaded from={builds}>{(list) => <Menu entries={list.map((b) => ({ label: b.title, hint: b.state, about: b.problem ?? (b.title.toLowerCase().replaceAll(" ", "-") === b.name ? undefined : b.name), onChoose: () => go({ at: "build", name: b.name }) }))} />}</Loaded>
+      <Loaded from={builds}>{(list) => <Menu entries={list.map((b) => ({ label: b.title, hint: b.state, about: b.problem ?? undefined, onChoose: () => go({ at: "build", name: b.name }) }))} />}</Loaded>
     </>
   );
 }
 
+export const FROM_WORDS = "From your words. Change it if you like.";
+
+/** The faces of a team, next to each other. */
+export function Faces({ people, size = 38 }: { people: Array<Pick<Kind, "role" | "color"> & { name: string }>; size?: number }) {
+  return (
+    <span className="faces">
+      {people.slice(0, 5).map((p, i) => (
+        <Portrait key={i} name={p.name} kind={p} size={size} />
+      ))}
+    </span>
+  );
+}
+
+/** "Studio Manager, Researcher and Developer" */
+export const together = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? ""));
+
+/** Everything about a new job on one page: what to do and what it may cost. The rest has an answer already. */
 export function NewBuild({ floor, from }: { floor: FloorInfo; from?: Seed }) {
+  const work = useLoaded(() => readList("new-work", { floor: floor.id }), floor.id);
+  return <Loaded from={work}>{(w) => <JobForm floor={floor} from={from} work={w} />}</Loaded>;
+}
+
+function JobForm({ floor, from, work }: { floor: FloorInfo; from?: Seed; work: NewWork }) {
   const word = jobOn(floor).one;
-  const { state, act, go, swap } = useOffice();
+  const { state, run, swap } = useOffice();
   const [goal, setGoal] = useState(from?.goal ?? "");
-  const [name, setName] = useState(from?.name ?? "");
+  const [title, setTitle] = useState(from?.title ?? "");
   const [place, setPlace] = useState<"shared" | "own">(from?.place ?? "shared");
   const [repository, setRepository] = useState(from?.repository ?? "");
   const [way, setWay] = useState<"whole" | "plan">(from?.way ?? (floor.writes && !from?.whole ? "plan" : "whole"));
   const [speaks, setSpeaks] = useState<Speaks | null>(null);
+  const [files, setFiles] = useState<File[]>(from?.files ?? []);
+  const [opened, open] = useState(from?.place === "own");
   const asks = floor.speaks && !from?.whole;
-  const missing =
-    goal.trim().length < 20 ? "Describe the job first"
-    : !/^[a-z][a-z0-9-]+$/.test(name) ? "Give it a short name first"
-    : place === "own" && !repository.trim() ? "Enter the address of the repository first"
-    : null;
+  const plans = way === "plan";
+  const called = title.trim() || titleFrom(goal);
+  const first = floor.writes ? "script" : "plan";
+  const missing = goal.trim().length < 20 ? `Describe the ${word} first` : place === "own" && !repository.trim() ? "Enter the address of the repository first" : null;
+  const keep = () => swap({ at: "new-build", from: { ...from, goal, title, way, place, repository, files } });
+
+  /** Saved first, so that nothing is lost if it cannot start. */
+  const save = async (send: (action: Action) => Promise<string>): Promise<{ name: string; said: string }> => {
+    const name = freeName(slugOf(called), work.taken);
+    const said = await send({ action: "new-build", floor: floor.id, name, title: called, goal, askFirst: plans, speaks: (asks && speaks) || undefined, idea: from?.idea, ...(place === "own" ? { repository: repository.trim() } : {}) });
+    try {
+      for (const f of files) await addBuildFile(name, f);
+    } catch (e) {
+      swap({ at: "build", name });
+      throw new Error(`"${called}" is saved, but a file is missing. ${(e as Error).message}`);
+    }
+    return { name, said };
+  };
+  const start = (usd: number, overDaily: boolean, mediaUsd?: number) =>
+    run(async (send) => {
+      const { name } = await save(send);
+      try {
+        return await send({ action: "start", topic: name, usd, mediaUsd, overDaily, withoutPublishing: place === "shared" && work.publishing !== null });
+      } catch (e) {
+        swap({ at: "build", name });
+        throw new Error(`"${called}" is saved, but it did not start. ${(e as Error).message}`);
+      }
+    });
+
+  const summary = [plans ? `${first === "script" ? "Script" : "Plan"} first` : "Start to finish", place === "own" ? "own repository" : state.publishes ? "results repository" : "session files", files.length > 0 && `${files.length} file${files.length === 1 ? "" : "s"}`].filter(Boolean).join(", ");
   return (
-    <form
-      className="form"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (missing) return;
-        void act({ action: "new-build", floor: floor.id, name, goal, askFirst: way === "plan", speaks: (asks && speaks) || undefined, idea: from?.idea, ...(place === "own" ? { repository: repository.trim() } : {}) }, "back").then((ok) => ok && go({ at: "build", name }));
-      }}
+    <Spend
+      money={work.money}
+      label={plans ? `How much may the ${first} cost at most? You decide about the rest when you have it.` : "How much may it cost at most?"}
+      suggested={plans ? 5 : undefined}
+      media={plans || !work.media ? null : { ...work.media, narrator: asks && speaks && speaks !== "clips" ? speaks : null, suggested: 10 }}
+      question={(n, more) => `Start "${called}" for up to ${usdShort(n)}${more}?`}
+      note={plans ? `The team makes nothing before you say yes to the ${first}.` : undefined}
+      yes="Yes, start"
+      button={plans ? `Start with the ${first}` : `Start the ${word}`}
+      missing={missing}
+      warning={place === "shared" ? without(work) : null}
+      onLeave={keep}
+      onSpend={(...amounts) => void start(...amounts)}
+      more={
+        <>
+          <button type="button" className="more" aria-expanded={opened} onClick={() => open(!opened)}>
+            <b>Options</b>
+            <i>{!opened && summary}</i>
+            <ChevronDown size={17} strokeWidth={1.9} aria-hidden />
+          </button>
+          {opened && (
+            <div className="options">
+              <TextField label="Name" hint={FROM_WORDS} value={title || titleFrom(goal)} onChange={setTitle} />
+              <Choices
+                label="How should the team work?"
+                value={way}
+                onChange={setWay}
+                options={[
+                  { value: "whole", label: "From start to finish", about: "The manager decides and delivers. Nobody asks you anything" },
+                  floor.writes
+                    ? { value: "plan", label: "Show me the script first", about: "The team writes and plans, then stops until you say yes" }
+                    : { value: "plan", label: "Show me the plan first", about: "The team plans, then stops until you say yes" },
+                ]}
+              />
+              <Choices
+                label={word === "job" ? "Where should the results go?" : "Where should the code go?"}
+                value={place}
+                onChange={setPlace}
+                options={[
+                  state.publishes ? { value: "shared", label: "Into your results repository", about: "In a folder of its own, with the date and the name" } : { value: "shared", label: "Only into the session's files", about: "No results repository is connected" },
+                  { value: "own", label: "Into a repository of its own", about: "Better for work you hand over to somebody" },
+                ]}
+              />
+              {place === "own" && <TextField label="Its address on GitHub" hint="Create it with a README first, and allow your EverLoop token to write to it." placeholder="https://github.com/you/bakery-site" value={repository} onChange={setRepository} />}
+              <AddFiles files={files} onChange={setFiles} />
+            </div>
+          )}
+        </>
+      }
+      after={
+        <button type="button" className="later" aria-disabled={missing !== null} onClick={() => missing || void run(async (send) => (await save(send)).said)}>
+          Save it for later
+        </button>
+      }
     >
-      <TextField label={word === "job" ? "What should the team do?" : "What should the team build?"} hint={word === "job" ? "What you need, what it is for, who will read it, and anything it must know. Write as much as you want." : "What it is, who it is for, what it must have, and sites or styles you like. Write as much as you want, or paste your whole prompt."} long={9} value={goal} onChange={setGoal} />
-      <TextField label="A short name" hint="Lowercase letters, numbers and dashes." placeholder={word === "job" ? "spring-campaign" : "bakery-site"} value={name} onChange={(v) => setName(asName(v))} />
-      {asks && <WhoSpeaks value={speaks} onChange={setSpeaks} onConnect={() => swap({ at: "new-build", from: { ...from, goal, name, way, place, repository } })} />}
-      <Choices
-        label="How should the team work?"
-        value={way}
-        onChange={setWay}
-        options={[
-          { value: "whole", label: "From start to finish", about: "The manager decides and delivers. Nobody asks you anything" },
-          floor.writes
-            ? { value: "plan", label: "Show me the script first", about: "The team writes and plans, then stops until you say yes" }
-            : { value: "plan", label: "Show me the plan first", about: "The team plans, then stops until you say yes" },
-        ]}
-      />
-      <Choices
-        label={word === "job" ? "Where should the results go?" : "Where should the code go?"}
-        value={place}
-        onChange={setPlace}
-        options={[
-          state.publishes ? { value: "shared", label: "Into your results repository", about: "In a folder of its own, with the date and the name" } : { value: "shared", label: "Only into the session's files", about: "No results repository is connected" },
-          { value: "own", label: "Into a repository of its own", about: "Better for work you hand over to somebody" },
-        ]}
-      />
-      {place === "own" && <TextField label="Its address on GitHub" hint="Create it with a README first, and allow your EverLoop token to write to it." placeholder="https://github.com/you/bakery-site" value={repository} onChange={setRepository} />}
-      <p>Saving is free and starts nothing. You can add files, such as a logo or photos, in the next step.</p>
-      <SendButton label={`Save the ${word}`} missing={missing} />
-    </form>
+      <div className="goes">
+        <Faces people={floor.agents} />
+        <p>
+          <b>{together(floor.agents.map((a) => `${calledOn(floor)(a.name)}${a.count > 1 ? ` × ${a.count}` : ""}`))}</b>
+          <small>Your team on this floor</small>
+        </p>
+      </div>
+      <TextField label={word === "job" ? "What should they do?" : "What should they build?"} placeholder={word === "job" ? "What you need, and what it is for" : "What it is, and who it is for"} long={7} value={goal} onChange={setGoal} />
+      {asks && <WhoSpeaks value={speaks} onChange={setSpeaks} onConnect={keep} />}
+    </Spend>
+  );
+}
+
+/** Files such as a logo or photos. They wait here until the job is saved. */
+function AddFiles({ files, onChange }: { files: File[]; onChange(files: File[]): void }) {
+  const pick = useRef<HTMLInputElement>(null);
+  const add = (more: FileList | null) => onChange([...files.filter((f) => ![...(more ?? [])].some((x) => x.name === f.name)), ...(more ?? [])]);
+  return (
+    <div className="own-files">
+      <input ref={pick} type="file" multiple hidden onChange={(e) => (add(e.target.files), (e.target.value = ""))} />
+      <button type="button" className="wide" onClick={() => pick.current?.click()}>
+        <FolderPlus size={17} strokeWidth={1.9} aria-hidden />
+        Add files for the team
+      </button>
+      {files.length > 0 && (
+        <ul>
+          {files.map((f) => (
+            <li key={f.name}>
+              <span>{f.name}</span>
+              <button type="button" className="plain" aria-label={`Leave out ${f.name}`} title="Leave it out" onClick={() => onChange(files.filter((x) => x !== f))}>
+                <X size={16} strokeWidth={1.9} aria-hidden />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {files.length > 0 && <p>Nothing confidential: this team can open any website.</p>}
+    </div>
   );
 }
 
@@ -129,31 +238,17 @@ export function BuildView({ name }: { name: string }) {
   );
 }
 
-/** What has to be right before a session can start. The team is set up or updated first, which is free. */
+/** What has to be right before a session can start. The team gets ready by itself. */
 function WhenReady({ topic, children }: { topic: string; children(ready: Ready): ReactNode }) {
-  const { act, busy } = useOffice();
   const ready = useLoaded(() => readList("ready", { topic }), topic);
   return (
     <Loaded from={ready}>
-      {(r) => {
-        if (r.running) return <p>The team is working on {nameOf(topic)} already. Two sessions at once would write the same notes. You can raise its cap, or start something else beside it.</p>;
-        if (r.team) {
-          return (
-            <div className="form">
-              <p>{r.team === "setup" ? "This team is not set up in your Anthropic account yet. That is free." : "The team has to be updated with your latest settings, rules and instructions first. That is free."}</p>
-              <button type="button" className="primary wide" disabled={busy} onClick={() => void act({ action: "update-team", topic }, "stay").then(ready.again)}>
-                {busy ? "One moment" : r.team === "setup" ? "Set up the team" : "Update the team"}
-              </button>
-            </div>
-          );
-        }
-        return children(r);
-      }}
+      {(r) => (r.running ? <p>The team is working on {nameOf(topic)} already. Two sessions at once would write the same notes. You can raise its cap, or start something else beside it.</p> : children(r))}
     </Loaded>
   );
 }
 
-const without = (r: Ready) => (r.publishing ? `${r.publishing} It starts without publishing.` : null);
+const without = (r: Pick<Ready, "publishing">) => (r.publishing ? `${r.publishing} It starts without publishing.` : null);
 
 export function StartOn({ topic }: { topic: string }) {
   const { state, act, back } = useOffice();
@@ -174,9 +269,9 @@ export function StartOn({ topic }: { topic: string }) {
           <Loaded from={build}>
             {(b) =>
               b?.planning ? (
-                <Spend money={ready.money} label="How much may planning cost at most? You decide about the rest when you have the plan." suggested={5} question={(n) => `Let the team plan ${topic} for up to ${usd(n)}? It makes nothing before you say yes to the plan.`} yes="Yes, start" button="Start planning" warning={without(ready)} onSpend={start(ready.publishing !== null)} />
+                <Spend money={ready.money} label="How much may planning cost at most? You decide about the rest when you have the plan." suggested={5} question={(n) => `Let the team plan "${nameOf(topic)}" for up to ${usd(n)}? It makes nothing before you say yes to the plan.`} yes="Yes, start" button="Start planning" warning={without(ready)} onSpend={start(ready.publishing !== null)} />
               ) : (
-                <Spend money={ready.money} label="How much may the whole job cost at most?" media={ready.media && { ...ready.media, suggested: 10 }} question={(n, more) => `Let the team make ${topic} from start to finish, for up to ${usd(n)}${more}?`} yes="Yes, start" button="Start the team" warning={without(ready)} onSpend={start(ready.publishing !== null)} />
+                <Spend money={ready.money} label="How much may the whole job cost at most?" media={ready.media && { ...ready.media, suggested: 10 }} question={(n, more) => `Let the team make "${nameOf(topic)}" from start to finish, for up to ${usd(n)}${more}?`} yes="Yes, start" button="Start the team" warning={without(ready)} onSpend={start(ready.publishing !== null)} />
               )
             }
           </Loaded>
@@ -193,7 +288,7 @@ export function Answer({ name, kind, approved, post, script, scripts }: { name: 
   const videos = scripts?.length === 1 ? "this video" : `these ${scripts?.length} videos`;
   const make = scripts && { label: "Anything to add?", hint: "The team gets what you approved, word for word. Leave it empty if that is all.", question: (n: number, more: string) => `Let the team make ${videos} for up to ${usd(n)}${more}?`, yes: "Yes, go ahead", button: scripts.length === 1 ? "Make the video" : "Make the videos", suggested: undefined };
   const ask = make ?? {
-    approve: { label: "Anything to add, or answers to its questions?", hint: "Leave it empty to go with the plan and what it suggests.", question: (n: number, more: string) => `Approve the plan and let the team make ${name} for up to ${usd(n)}${more}?`, yes: "Yes, go ahead", button: "Approve the plan", suggested: undefined },
+    approve: { label: "Anything to add, or answers to its questions?", hint: "Leave it empty to go with the plan and what it suggests.", question: (n: number, more: string) => `Approve the plan and let the team make "${nameOf(name)}" for up to ${usd(n)}${more}?`, yes: "Yes, go ahead", button: "Approve the plan", suggested: undefined },
     change: { label: post || script ? "What should be different?" : approved ? "What should change?" : "What should change in the plan?", hint: "Name everything at once. The team reads this as it is.", question: (n: number, more: string) => `Let the team ${script ? "change the script" : approved ? "make these changes" : "change the plan"} for up to ${usd(n)}${more}?`, yes: "Yes, go on", button: "Ask for the changes", suggested: approved && !script ? 5 : 2 },
     more: { label: "Anything it should do first?", hint: "Leave it empty to let it go on where it stopped.", question: (n: number, more: string) => `Let the team ${approved ? "go on" : "go on planning"} for up to ${usd(n)}${more}?`, yes: "Yes, go on", button: approved ? "Go on" : "Go on planning", suggested: approved ? 5 : 2 },
   }[kind];

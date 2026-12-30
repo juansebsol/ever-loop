@@ -149,7 +149,7 @@ test("CLI: a configured results repository without a token stops a real run", ()
   const r = cli(p, "run");
   assert.equal(r.status, 1);
   assert.match(r.text, /EVERLOOP_GITHUB_TOKEN is not set/);
-  assert.match(cli(p, "run", "--no-repo").text, /not set up in your Anthropic account/);
+  assert.match(cli(p, "run", "--no-repo").text, /Anthropic is not connected yet/);
 });
 
 test("CLI: ideas are listed and turned into topics", () => {

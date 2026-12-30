@@ -31,7 +31,9 @@ const PART = 4 * 1024 * 1024;
 declare const FileReaderSync: undefined | { new (): { readAsArrayBuffer(blob: Blob): ArrayBuffer } };
 let useBlobs = typeof FileReaderSync !== "undefined";
 
-const root: FolderNode = { names: new Map(), at: Date.now(), mode: 0o755 };
+const folder = (): FolderNode => ({ names: new Map(), at: Date.now(), mode: 0o755 });
+/** A disk always has a place for temporary files, as every computer does. */
+const root: FolderNode = { ...folder(), names: new Map([["tmp", folder()]]) };
 const isFolder = (n: Node): n is FolderNode => "names" in n;
 const sizeOf = (n: FileNode) => (n.data instanceof Uint8Array ? n.data.length : n.data.size);
 

@@ -3,6 +3,8 @@ import type { IncomingMessage, RequestListener, ServerResponse } from "node:http
 import { pipeline } from "node:stream/promises";
 import { z } from "zod";
 import { describeApiError } from "../../src/anthropic/client.ts";
+import { keepFile } from "../../src/builds.ts";
+import { requireTopic } from "../../src/cli/commands.ts";
 import { coverFile, readPost, videoFile } from "../../src/posts/posts.ts";
 import { tryFile } from "../../src/media/use.ts";
 import { VOICE_SERVICES } from "../../src/media/voices.ts";
@@ -116,6 +118,11 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
     if (req.method === "POST" && url.pathname === "/api/post/add") {
       if (!isOwnPage(req)) return send(res, 403, { error: "Only the office itself may do that" });
       return send(res, 200, { id: (await office.posts.add(q.get("name") ?? "", req)).id });
+    }
+    if (req.method === "POST" && url.pathname === "/api/build/file") {
+      if (!isOwnPage(req)) return send(res, 403, { error: "Only the office itself may do that" });
+      await keepFile(requireTopic(q.get("build") ?? "", office.paths).dir, q.get("name") ?? "", req);
+      return send(res, 200, {});
     }
     if (req.method !== "GET") return send(res, 405, { error: "Not possible" });
     switch (url.pathname) {

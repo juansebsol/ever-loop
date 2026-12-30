@@ -15,7 +15,7 @@ import { loadLedger } from "../../src/experiments/ledger.ts";
 import { layoutFor, PLAN_PATH } from "../../src/memory/layout.ts";
 import { isActive } from "../../src/anthropic/sessions.ts";
 import { agentIds, displayName, roleOf, ROLES, runsPrograms } from "../../src/anthropic/resources.ts";
-import { canAdd, TEAMS } from "../../src/floors.ts";
+import { canAdd, readFloor, TEAMS } from "../../src/floors.ts";
 import { hasChannel, isReady as isOnAir } from "../../src/posts/channel.ts";
 import { listRules, ROLE_PLURAL } from "../../src/rules.ts";
 import { listSkills, SKILL_GROUPS, SUITS } from "../../src/skills.ts";
@@ -65,7 +65,6 @@ const PAGES: Record<string, (o: Office, q: Query) => Promise<Page>> = {
     if (!agentIds(loadProject(o.paths, project(o, q)).config).includes(agent)) throw new Error(`this team has no ${agent}`);
     return ["prompt", project(o, q), agent];
   }, "markdown"),
-  agents: output("Agents in your account", () => ["agents"]),
 };
 
 export async function readPage(o: Office, q: Query): Promise<Page> {
@@ -255,6 +254,9 @@ const LISTS = {
     return agentIds(config).map((id) => ({ id, name: displayName(config, id), role: roleOf(config, id) }));
   },
   ready: async (o: Office, q: Query) => o.ready(need(q, "topic")),
+  "new-work": async (o: Office, q: Query) => o.newWork(readFloor(o.paths, need(q, "floor"))),
+  /** Which agents are in the owner's account, and who needs them. */
+  "account-teams": async (o: Office) => o.accountTeams(),
   /** What a session does not know about, if it goes on. */
   changes: async (o: Office, q: Query) => changesSince(o.client, o.paths, loadProject(o.paths, need(q, "topic")), need(q, "session")),
 };

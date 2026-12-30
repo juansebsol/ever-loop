@@ -4,14 +4,14 @@ import { stripVTControlCharacters } from "node:util";
 import type Anthropic from "@anthropic-ai/sdk";
 import { createClient, describeApiError, sessionUrl } from "../../anthropic/client.ts";
 import { automaticState, planSchedule } from "../../anthropic/deployments.ts";
-import { staleResources } from "../../anthropic/provision.ts";
+import { accountTeams, countAgents, removable, removeTeams } from "../../anthropic/leftovers.ts";
 import { agentIds, displayName, mediaOffers, narratorOf, ROLES, type Role } from "../../anthropic/resources.ts";
 import { Seats } from "../../anthropic/seats.ts";
 import { changesSince, changeText } from "../../anthropic/changes.ts";
 import { answerBuild, canContinue, continueSession, downloadOutputs, isActive, messageSession, raiseCap, startSession, stopSession, wrapUpRunning, WRAP_UP_USD } from "../../anthropic/sessions.ts";
 import { CONTINUE_WITHIN_DAYS, listLabSessions, otherSpend, summarizeSpend, type SessionSpend } from "../../budget/ledger.ts";
 import { moneyLeft, readLimits, type MoneyLeft } from "../../building.ts";
-import { approvalOf, changeSpeaks, codePlace, createBuild, filesDir, filesProblem, nameProblem, pathFromInput } from "../../builds.ts";
+import { approvalOf, changeSpeaks, codePlace, createBuild, filesDir, filesProblem, nameFor, pathFromInput } from "../../builds.ts";
 import { listBuilds, listProjects, listTopics, loadProject, readLab, type LoadedProject } from "../../config/load.ts";
 import { isNew, listFloors, managerName, type Floor } from "../../floors.ts";
 import { loadLedger } from "../../experiments/ledger.ts";
@@ -233,19 +233,14 @@ export class LiveScreen {
     this.#shown = next;
 
     const st = readState(paths, topic);
-    const needs = running ? null : teamNeeds(paths, this.#project);
     const problems = this.#project.findings.filter((f) => f.severity === "error");
     this.#attention = problems.length
       ? `${this.#project.file} has problems: ${problems.map((f) => f.message).join("; ")}`
       : !running && next?.topic && this.#planWaits(next.topic)
         ? `The plan for ${next.topic} is waiting for your answer, under "${MENUS.builds}".`
-      : needs === "setup"
-        ? "This topic's team is not set up in your Anthropic account yet. That is free, and offered when you start a session."
-        : needs === "update"
-          ? "Settings, rules or instructions changed. The team gets them in a free update, offered when you start a session."
-          : st.paused
-            ? `This topic is paused, so it starts no sessions. You can resume it under "${PLACES.resume.menu}".`
-            : null;
+        : st.paused
+          ? `This topic is paused, so it starts no sessions. You can resume it under "${PLACES.resume.menu}".`
+          : null;
     this.#budgetAt = Date.now();
     // Nothing waits for it. What goes wrong is said where the owner uses it.
     if (worthWatching(paths, this.#sessions)) void watchMachines({ ...this.#colab(), sessions: this.#sessions, timeZone: readLimits(paths).timeZone, reader: this.#machines }).catch(() => {});
@@ -714,25 +709,8 @@ export class LiveScreen {
   /** The topic's memory in the cloud. */
   #memory(topic: string): RemoteMemoryBackend {
     const store = readState(this.#o.paths, topic).memory_store_id;
-    if (!store) throw new Error(`the team of ${topic} is not set up yet (run: everloop provision)`);
+    if (!store) throw new Error(`the team has not worked on ${topic} yet, so there are no notes`);
     return new RemoteMemoryBackend(this.#o.client, store);
-  }
-
-  /** Make sure the topic's team exists and has the latest instructions. False if the owner declines. */
-  async #teamReady(project: LoadedProject): Promise<boolean> {
-    const { paths } = this.#o;
-    const { name } = project.config;
-    const needs = teamNeeds(paths, project);
-    if (!needs) return true;
-    const question =
-      needs === "setup"
-        ? `The team of ${name} is not set up in your Anthropic account yet. That is free. Set it up now?`
-        : "The team has to be updated with your latest settings, rules and instructions first. That is free. Update it now?";
-    if (!(await this.#confirm(question, needs === "setup" ? "Yes, set it up" : "Yes, update it", { harmless: true }))) return false;
-    await this.#send(needs === "setup" ? "Setting up the team" : "Updating the team", () => this.#collect(["provision", name]));
-    await this.#reload();
-    if (teamNeeds(paths, project)) throw new Error("the team is still not up to date");
-    return true;
   }
 
   // -------------------------------------------------------------------------
@@ -851,7 +829,7 @@ export class LiveScreen {
           ]
         : []),
       { ...entry("topic", "Each topic keeps what its team learned.", () => this.#switchTopic()), hint: topic ? `Now ${name}` : undefined, gap: true },
-      entry("topic new", "You give it a name and a goal.", () => this.#newTopic()),
+      entry("topic new", "You say what you want to find out.", () => this.#newTopic()),
     ];
   }
 
@@ -942,9 +920,8 @@ export class LiveScreen {
     const name = this.#project?.config.name;
     return [
       entry("doctor", "Tools, accounts, settings and the results repository.", () => this.#output("Health check", ["doctor", ...(name ? [name] : [])])),
-      ...(name ? [entry("provision", "Free. If something changed, it is also offered before a session starts.", () => this.#provision())] : []),
       ...(name ? [{ ...entry("status", "Ids, budget and recent sessions.", () => this.#output("Overview", ["status", name])), gap: true }, entry("prompt", "Its instructions, with your rules in them.", () => this.#instructions())] : []),
-      { ...entry("agents", "All agents EverLoop created.", () => this.#output("Agents", ["agents"])), gap: !name },
+      { ...entry("agents", "Who works for you, and copies that nobody needs any more.", () => this.#accountTeams()), gap: !name },
       ...(name ? [entry("sync", "The notes, and the files sessions produced.", () => this.#output("Copied to this computer", ["sync", name], { changes: "Copying. This can take a minute" }))] : []),
       ...(this.#topic ? [{ ...entry("demo", "Runs on this computer, free.", () => this.#demo()), gap: true }] : []),
     ];
@@ -958,7 +935,6 @@ export class LiveScreen {
     this.#mustBeFree(topic);
     const project = requireTopic(topic, paths);
     const c = project.config;
-    if (!(await this.#teamReady(project))) return;
     await this.#wake(topic);
     const token = await this.#publishing(project);
     if (token === null) return;
@@ -1203,14 +1179,13 @@ export class LiveScreen {
     const before = activeTopic(paths);
     await this.#send("Switching", () => this.#collect(["topic", "switch", name, "--yes"]));
     await this.#finished(`The topic is now ${name}.${before && before !== name ? ` ${before} is paused and keeps everything it learned.` : ""}`);
-    if (teamNeeds(paths, loadProject(paths, name)) === "setup") await this.#teamReady(loadProject(paths, name));
   }
 
   async #newTopic(): Promise<void> {
-    const name = await this.#ask("A short name for it, such as battery-life:", { hint: "Lowercase letters, numbers and dashes." });
-    if (!name) return;
     const goal = await this.#ask("What do you want to find out?", { hint: "One or two sentences. The team works towards this." });
-    if (goal) await this.#createTopic(name, ["topic", "new", name, "--goal", goal]);
+    if (!goal) return;
+    const { name, title } = nameFor(this.#o.paths, goal);
+    await this.#createTopic(name, ["topic", "new", name, "--title", title, "--goal", goal]);
   }
 
   async #createTopic(name: string, argv: string[]): Promise<void> {
@@ -1348,8 +1323,6 @@ export class LiveScreen {
       { long: true },
     );
     if (!goal) return;
-    const name = await this.#askValid("A short name for it, such as bakery-site:", "Lowercase letters, numbers and dashes.", (v) => nameProblem(paths, v));
-    if (!name) return;
     const files = await this.#askValid("Files for the team, such as a logo, texts or photos?", "Drag a folder into this window, or leave it empty. Nothing confidential: this team can open any website.", (v) => (v ? filesProblem(pathFromInput(v)) : null));
     if (files === null) return;
     const repository = await this.#askRepository();
@@ -1361,7 +1334,8 @@ export class LiveScreen {
     if (way === null) return;
     const speaks = asksWhoSpeaks(paths, floor) ? await askSpeaks(this.#askingAccounts(), undefined) : undefined;
     if (speaks === null) return;
-    const r = createBuild(paths, { name, goal, floor: floor.id, files: files ? pathFromInput(files) : undefined, repository: repository || undefined, askFirst: way === 1, speaks });
+    const { name, title } = nameFor(paths, goal);
+    const r = createBuild(paths, { name, title, goal, floor: floor.id, files: files ? pathFromInput(files) : undefined, repository: repository || undefined, askFirst: way === 1, speaks });
     this.#levels.length = 1;
     this.#builds();
     const saved = `${name} is saved${r.files ? ` with ${r.files} attached file${r.files === 1 ? "" : "s"}` : ""}`;
@@ -1401,7 +1375,6 @@ export class LiveScreen {
     const { client, paths } = this.#o;
     this.#mustBeFree(name);
     const project = requireTopic(name, paths);
-    if (!(await this.#teamReady(project))) return;
     await this.#wake(name);
     const token = await this.#publishing(project);
     if (token === null) return;
@@ -1475,7 +1448,6 @@ export class LiveScreen {
     const { name } = project.config;
     this.#mustBeFree(name);
     const approved = approvalOf(project) !== "needed";
-    if (!(await this.#teamReady(project))) return;
     await this.#wake(name);
     const token = await this.#publishing(project);
     if (token === null) return;
@@ -1608,7 +1580,6 @@ export class LiveScreen {
     if (!schedule.enabled) {
       throw new Error(`automatic sessions are switched off in building/topics/${name}/everloop.yaml. Look at "${PLACES.schedule.label}" first. To allow them, set enabled to true under schedule in that file`);
     }
-    if (!(await this.#teamReady(project))) return;
     const plan = planSchedule(this.#o.paths, project, resultsToken(project));
     if (plan.errors.length) throw new Error(plan.errors.join("\n"));
     const question = `Let sessions start by themselves ("${schedule.cron}", ${schedule.timezone})? They can spend up to $${plan.exposure.monthlyUsd.toFixed(2)} a month, until you pause the topic.`;
@@ -1625,8 +1596,30 @@ export class LiveScreen {
     await this.#finished(paused ? `${name} is paused: no new sessions until you resume it. A session that is running goes on.` : `${name} can start sessions again.`);
   }
 
-  async #provision(): Promise<void> {
-    await this.#output("The team", ["provision", this.#name()], { changes: "Updating the team" });
+  async #accountTeams(): Promise<void> {
+    const { client, paths } = this.#o;
+    const title = PLACES.agents.label;
+    this.#working("Loading");
+    const teams = await accountTeams(client, paths, this.#sessions);
+    const [left, others] = [teams.leftOver, teams.elsewhere].map((t) => countAgents(removable(t))) as [number, number];
+    this.#notice = null;
+    if (!left && !others) return this.#output(title, ["agents"]);
+    const choice = await this.#choose(`${title}. Agents cost nothing while they rest.`, [
+      { label: "Show all of them" },
+      ...(left ? [{ label: `Remove ${agentsText(left)} left over`, hint: "Copies of your team from before" }] : []),
+      ...(others ? [{ label: `Remove ${agentsText(others)} from somewhere else`, hint: "Made on another computer or website, or in a building that is gone" }] : []),
+    ]);
+    if (choice === null) return;
+    if (choice === 0) return this.#output(title, ["agents"]);
+    const group = choice === 1 && left ? "leftOver" : "elsewhere";
+    const n = group === "leftOver" ? left : others;
+    const question =
+      group === "leftOver"
+        ? `Remove the ${agentsText(n)} left over? Your team, your jobs and their results stay. Anthropic cannot bring removed agents back.`
+        : `Remove ${agentsText(n)} that this EverLoop does not know? If you use it on another computer or website with this account, they are its team, and it makes new ones with its next job. Anthropic cannot bring removed agents back.`;
+    if (!(await this.#confirm(question, "Yes, remove them"))) return;
+    const gone = await this.#send("Removing them", () => removeTeams(client, paths, group, this.#sessions));
+    await this.#finished(`Removed ${agentsText(gone)}.`);
   }
 
   async #instructions(): Promise<void> {
@@ -1736,11 +1729,7 @@ function usdText(usd: number): string {
   return `$${Number.isInteger(usd) ? usd : usd.toFixed(2)}`;
 }
 
-/** What provisioning would do for a topic's team now. */
-function teamNeeds(paths: Paths, project: LoadedProject): "setup" | "update" | null {
-  if (!readState(paths, project.config.name).agent_id) return "setup";
-  return staleResources(paths, project).length ? "update" : null;
-}
+const agentsText = (n: number): string => `${n} agent${n === 1 ? "" : "s"}`;
 
 function titleOf(paths: Paths, topic: string): string {
   try {

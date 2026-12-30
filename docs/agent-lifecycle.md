@@ -24,28 +24,41 @@ them; lists are replaced as a whole. Unknown keys are errors.
 its schedule. Nothing is deleted. If the topic you return to had a schedule,
 EverLoop asks before it starts again, because that spends money.
 
-## 2. Provision (creates resources, free)
+## 2. The team in your account (by itself, free)
+
+The first session on a floor registers its team in your Anthropic account, and every
+later one brings it up to date before it starts. You never have to do it yourself. To
+look, or to do it without starting anything:
 
 ```bash
 npm run everloop -- provision --dry-run     # what would be created or updated
 npm run everloop -- provision
 ```
 
-Provisioning registers the team in your Anthropic account. Nothing runs yet.
-Each run compares fingerprints and only changes what changed:
+A floor has one team, and the same agents do every job there. What a job is about
+stands in its own notes (`objective.md`), not in the agents' instructions, so a new
+job needs no new agents. Research is different: its topics need different instructions,
+so each topic keeps a team of its own. So does a job whose `everloop.yaml` sets other
+agents, tools or limits for the sandbox than its floor.
 
-| Resource | Created | Updated when |
-|---|---|---|
-| Environment `everloop-<topic>` | first run | networking or packages change |
-| Memory store `everloop-<topic>` | first run | never replaced; files are seeded if absent |
-| Memory layout | first run | EverLoop-owned files are rewritten, others only created if missing |
-| Harness file (if the topic has one) | first run | its source changes |
-| Agents of the floor, one by one | first run, or when added to the floor | model, thinking level, job, prompt, your rules or tools change |
-| Manager agent | last | its own settings change, or a team member got a new version |
+EverLoop compares fingerprints and only changes what changed:
+
+| Resource | One for each | Created | Updated when |
+|---|---|---|---|
+| Environment | floor, or research topic | first session | networking or packages change |
+| Agents, one by one | floor, or research topic | first session, or when added to the floor | model, thinking level, job, prompt, your rules or tools change |
+| Manager agent | floor, or research topic | last | its own settings change, or a team member got a new version |
+| Memory store, with its layout | topic or job | its first session | never replaced; EverLoop-owned files are rewritten, others only created if missing |
+| Harness or your files (if there are any) | topic or job | its first session | the source changes |
 
 The manager refers to exact versions of its team, so it is always updated
-after them. Resource ids are stored in `.everloop/topics/<topic>/state.json`
-(git-ignored).
+after them. An agent that was removed at Anthropic is made again. Ids are stored in
+`.everloop/teams/<floor>.json` and `.everloop/topics/<name>/state.json` (git-ignored).
+
+Until December 2026 every job got agents of its own. Those copies cost nothing, and you can
+remove them: "Settings", "Tools", "Teams in your account", or
+`npm run everloop -- agents --remove left-over`. A team that is at work or starts by
+itself stays. Notes and results are never removed, but Anthropic cannot bring back an agent.
 
 ## 3. Run a session (billed)
 
@@ -63,9 +76,9 @@ Before creating the session EverLoop:
    floor is closed,
 3. refuses if a results repository is configured but its token is missing
    (`--no-repo` runs without publishing),
-4. refuses if settings, prompts or the harness changed since the last
-   provision, so a session never runs with an outdated team,
-5. writes your current direction and this session's limits into memory,
+4. sets up the team, or brings it up to date with your settings, prompts and files,
+   so a session never runs with an outdated team,
+5. writes the job, your current direction and this session's limits into memory,
 6. creates the session with its hard budget cap, the memory store, the
    harness, the results repository and the kickoff message.
 
@@ -133,7 +146,8 @@ stopped, with its conversation and files. For an earlier session, name it:
 screen, "Continue a session" lists every session that can still go on, of all
 topics, also after you explored or worked on something else. It works for 7
 days, for the money you name, and within your daily and monthly limits (`--ignore-daily` skips the
-daily one). The session keeps the instructions it started with. Loading a long
+daily one). The session keeps the agents and instructions it started with; for a job, a
+new session has today's team and goes on from its saved notes and results. Loading a long
 conversation again costs money before any work is done, so for new research a
 new session is usually cheaper: it starts empty and reads the memory.
 
@@ -203,9 +217,11 @@ checklist to `approval.md`, so that a later change to it would show. "Ask for
 changes to the plan" sends the team back to it. Both ask for an amount.
 
 What you say to a build that stopped goes to the same session while it can be
-continued (7 days, no new files attached, and no changed instructions or rules);
+continued (7 days, no new files attached, and the same team, instructions and rules);
 that team still knows what it did. Otherwise a new session starts from memory and
 the repository.
+
+Every job has notes of its own, so what a team learned in one does not get into another.
 
 A job on a floor for anything else (`prompts/protocol-job.md`), such as marketing,
 goes the same way: plan with a checklist, do the work part by part, have every part
@@ -291,7 +307,7 @@ Platform behavior to know:
 - Errors can pause a deployment automatically; `npm run everloop -- status` shows it.
 - Scheduled runs read your latest direction, because `steer` writes it to
   memory. They do not get fresh money figures and rely on the hard cap.
-- After `npm run everloop -- provision` changes the team, or when you replace the GitHub
+- After you change the team, or when you replace the GitHub
   token, run `schedule --apply` again so the deployment uses the new one.
 
 ## 8. What carries over
