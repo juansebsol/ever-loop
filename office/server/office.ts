@@ -16,6 +16,8 @@ import { GoogleError, offersOneClick, ownKey, type SigningIn } from "../../src/g
 import { allowance, cardsOf, runningNow, SessionReader, tryOut, watchMachines, worthWatching } from "../../src/colab/machines.ts";
 import { connectVoices, listVoices, mediaStep, readMedia, servicesOn, usualSpeaks, voicesOn } from "../../src/media/connection.ts";
 import { asksWhoSpeaks, mediaPeople } from "../../src/media/people.ts";
+import { mediaFor } from "../../src/people.ts";
+import { firstOf } from "../../src/anthropic/site.ts";
 import { hearVoice, mediaUse, readMediaUse, tryFile, tryMedia, worthReading } from "../../src/media/use.ts";
 import { voiceKey, type Voice } from "../../src/media/voices.ts";
 import { previewOptions, resultsToken, useClient, writeBrief } from "../../src/cli/commands.ts";
@@ -698,7 +700,7 @@ export class Office {
   #floorInfo({ floor, projects, used, atWork, spend }: FloorStatus): FloorInfo {
     const agents: AgentInfo[] = [
       { agent: MANAGER, role: MANAGER, color: null, ...floor.manager, name: "Manager", job: null, can: [], count: 1, skills: floor.manager.skills ?? [], media: null },
-      ...Object.entries(floor.agents).map(([id, a]) => ({ ...kindOf(floor, id), name: a.name, job: a.job ?? null, can: a.can ?? [], count: a.count, model: a.model, effort: a.effort, skills: a.skills ?? [], media: floor.work !== "research" && runsPrograms(a) ? (a.media ?? {}) : null })),
+      ...Object.entries(floor.agents).map(([id, a]) => ({ ...kindOf(floor, id), name: a.name, job: a.job ?? null, can: a.can ?? [], count: a.count, model: a.model, effort: a.effort, skills: a.skills ?? [], media: floor.work !== "research" && runsPrograms(a) ? (mediaFor(a, floor.work) ?? {}) : null })),
     ];
     const research = floor.work === "research";
     // What was written before the floor became something else can still be read.
@@ -962,13 +964,15 @@ export class Office {
     return { ...this.#means(project), taken: takenNames(this.paths) };
   }
 
-  #means(project: LoadedProject): Pick<Ready, "money" | "publishing" | "media"> {
+  #means(project: LoadedProject): Pick<Ready, "money" | "publishing" | "media" | "first"> {
     const repo = project.config.results_repository;
     const offers = mediaOffers(project.config);
+    const left = offers.length ? mediaUse(this.paths, this.sessions, this.timeZone).left : 0;
     return {
       money: this.moneyFor(project),
       publishing: repo && !resultsToken(project) ? `${repo.token_env} is not set in .env, so the team cannot publish to ${repo.url}.` : null,
-      media: offers.length ? { offers, left: mediaUse(this.paths, this.sessions, this.timeZone).left, narrator: narratorOf(project.config) } : null,
+      media: offers.length ? { offers, left, narrator: narratorOf(project.config) } : null,
+      first: firstOf(project.config, left),
     };
   }
 

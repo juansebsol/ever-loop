@@ -71,7 +71,7 @@ export const OFFERS = {
   "omni-720p": { kind: "clips", service: "google", title: "Gemini Omni 1.2 Flash", detail: "720p", model: "gemini-omni-1.2-flash", size: "720p", usd: 0.0695 },
   "omni-1080p": { kind: "clips", service: "google", title: "Gemini Omni 1.2 Flash", detail: "1080p, sharper", model: "gemini-omni-1.2-flash", size: "1080p", usd: 0.104 },
   "banana-1k": { kind: "pictures", service: "google", title: "Nano Banana 3", detail: "1K, enough for a frame", model: "gemini-nano-banana-3", size: "1K", usd: 0.0336 },
-  "banana-4k": { kind: "pictures", service: "google", title: "Nano Banana 3", detail: "4K, for print and covers", model: "gemini-nano-banana-3", size: "4K", usd: 0.113 },
+  "banana-4k": { kind: "pictures", service: "google", title: "Nano Banana 3", detail: "4K, for websites, covers and print", model: "gemini-nano-banana-3", size: "4K", usd: 0.113 },
   "lyria-4": { kind: "music", service: "google", title: "Lyria 4", detail: "Up to 5 minutes", model: "lyria-4", usd: 0.1 },
 } as const satisfies Record<string, Offer>;
 
@@ -105,5 +105,13 @@ export function reach(usd: number, offers: readonly OfferId[]): string {
 /** What the owner can choose for a month, and for one job. */
 export const MONTHLY = [10, 25, 50, 100];
 export const PER_JOB = [5, 10, 20];
+
+export const onlyPictures = (offers: readonly OfferId[]): boolean => offers.length > 0 && offers.every((o) => OFFERS[o].kind === "pictures");
+
+/** What the owner can choose for one job, and what is suggested. Pictures cost cents where clips cost dollars. */
+export const forOneJob = (offers: readonly OfferId[]): { amounts: number[]; usual: number } => (onlyPictures(offers) ? { amounts: [1, 3, 5], usual: 3 } : { amounts: PER_JOB, usual: 10 });
+
+/** What a team makes with it, in words. */
+export const madeText = (offers: readonly OfferId[]): string => (onlyPictures(offers) ? "pictures" : "clips, pictures and music");
 /** A new account cannot make more in a day: https://aistudio.google.com/docs/rate-limits */
 export const CLIPS_A_DAY = 40;

@@ -4,6 +4,7 @@
     python3 media.py left
     python3 media.py clip --with omni-720p --seconds 6 --shape 9:16 --out shots/03.mp4 "What is seen and heard"
     python3 media.py picture --with banana-1k --shape 9:16 --out frames/03.jpg "What is on it"
+    python3 media.py picture --with banana-4k --shape 1:4 --like logo.png --out ideas/market.jpg - < request.txt
     python3 media.py song --with lyria-4 --out music.mp3 "How it sounds, and how long it is"
     python3 media.py speak --out voice/03 "The words the narrator reads"
 
@@ -314,7 +315,7 @@ def arguments(argv):
             c.add_argument("--first", help="a picture that the clip begins with")
             c.add_argument("--last", help="a picture that it ends with; needs --first, and 10 seconds at most")
         if what != "song":
-            c.add_argument("--shape", default="16:9", choices=("16:9", "9:16") if what == "clip" else ("16:9", "9:16", "1:1", "4:3", "3:4"))
+            c.add_argument("--shape", default="16:9", choices=("16:9", "9:16") if what == "clip" else ("16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3", "4:5", "21:9", "1:4"))
             c.add_argument("--like", action="append", help="a picture of a person, thing or style to keep; up to 6 times")
     a = p.parse_args(argv)
     if a.what == "left":

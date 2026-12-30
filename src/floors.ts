@@ -8,7 +8,7 @@ import { servicesOn } from "./media/connection.ts";
 import { USUAL } from "./media/offers.ts";
 import { projectStateDir, type Paths } from "./paths.ts";
 import { changeChannel, handsIn, hasChannel, readSettings } from "./posts/channel.ts";
-import { AGENT_TYPES, agentType, canBecome, changeOfTeam, kindOf, KINDS, outgrown, type AgentTypeId, type TeamKind } from "./people.ts";
+import { AGENT_TYPES, agentType, canBecome, changeOfTeam, kindOf, KINDS, mediaFor, outgrown, type AgentTypeId, type TeamKind } from "./people.ts";
 import { requireSkill } from "./skills.ts";
 
 /**
@@ -369,7 +369,8 @@ export function changeAgent(p: Paths, floorId: string, id: string, c: AgentChang
   const next = { ...before, ...Object.fromEntries(Object.entries(c).filter(([, v]) => v !== undefined)) };
   if (next.like) delete next.can; // its tools come with its role
   if (!next.job) delete next.job;
-  if (!next.media || !Object.values(next.media).some(Boolean)) delete next.media; // so that somebody without it stays as they were
+  // Somebody without it stays as they were. A designer has it from the start, so their no is written down.
+  if (!next.media || (!Object.values(next.media).some(Boolean) && !mediaFor({ like: next.like }, f.work))) delete next.media;
   if (c.skills) next.skills = chosenSkills(p, c.skills, before.skills);
   f.agents[id] = next;
   return write(p, f);

@@ -226,13 +226,16 @@ choose "Give the team a job"; in the live screen "Start something", then "Build 
    That is all it takes. "Options" has the rest: the name, which comes from your words,
    files such as a logo or photos, where the results go, and whether you decide in
    between. "Save it for later" keeps the job without starting it.
-2. **The team designs three first screens**, if it has a designer: three very different
-   ideas, as real pages with real pictures. The manager writes a plan with a checklist of
-   what "done" means. Then the team stops.
-3. **You pick one.** "Pick a design" at the bottom of the office shows them, also live in
-   your browser. "Build" asks what the rest may cost. If none of them is right, say what
+2. **The team shows you ideas first**, if it has a designer. With [Google AI Studio](#ai-media)
+   connected, it draws four very different pictures of the whole page, with your real text.
+   Without it, it builds three first screens as real pages. The manager writes a plan with a
+   checklist of what "done" means. Then the team stops.
+3. **You pick one.** "Pick a design" at the bottom of the office shows them, and a click makes
+   one large. "Build" asks what the rest may cost. If none of them is right, say what
    you miss, and the team makes others.
-4. **The team builds it**: the whole product grows out of the screen you picked. Developers
+4. **The team builds it**: the whole product grows out of the design you picked. After a drawn
+   idea, it first makes every photo and background the page needs, in one style, then builds the
+   page and compares it with the picture, side by side. Developers
    build it part by part, the designer compares every screen with the one you picked, and a
    tester who did not build it tries out every part, in a real browser for websites. Only
    then does it count as done and is published.
@@ -240,15 +243,16 @@ choose "Give the team a job"; in the live screen "Start something", then "Build 
    also lists what the manager decided for you. Say what should change, and the
    team goes on.
 
-The first screens have a small amount of their own, $15 unless you change it. If you do not
-want to be asked at all, choose "From start to finish" under "Options": the manager then picks
-the best of the three. A team without a designer shows you its plan instead, if you choose
+The ideas have a small amount of their own, $10 unless you change it, and $3 for the pictures.
+First screens have $15. These are estimates. If you do not want to be asked at all, choose "From
+start to finish" under "Options": the manager then picks the best one. A team without a designer shows you its plan instead, if you choose
 "Show me the plan first". As commands: `--ask-first` with `build new`, and `--design "<name>"` with `build approve`.
 
 Photos come from Wikimedia Commons and Openverse, only those that a business may use and change.
 The team puts the photographer and the license of each into `CREDITS.md`. It can also cut a single
 thing, such as a car or a vase, out of its background. Your own photos are always better, so add
-them if you have some.
+them if you have some. Your products, places and logo are never made up: AI may only change the light
+and the background of a real photo, and `CREDITS.md` says where it did.
 
 ### See the result
 
@@ -259,7 +263,7 @@ manager says about it, and the next step:
 | You asked for | The page shows | Next step |
 |---|---|---|
 | A website | its pictures, for a computer and a phone | Open the website |
-| A website, and the first screens are ready | the three of them, one in large | Pick one, and choose the amount for the rest |
+| A website, and the ideas are ready | all of them, one in large | Pick one, and choose the amount for the rest |
 | Only a design | the designs | Pick one and have it built, for an amount you choose |
 | Scripts | each script | Approve it, then have the video made |
 | A video | the video, also on the wall | Choose when to post it, or save it |
@@ -416,15 +420,16 @@ credits there. In the office and in the live screen: "Settings", "Accounts", "Go
 2. **Set the most for a month,** in EverLoop and at Google. EverLoop's limit is a count of its own. The one
    that really stops is Google's: under "Monthly spend cap", choose "Edit spend cap". Google can notice it
    up to 10 minutes late. Leave auto-reload off there.
-3. **Choose who uses it.** Only agents that run programs can, such as the Generative Artist.
+3. **Choose who uses it.** Only agents that run programs can, such as the Generative Artist. A Designer
+   on a floor for websites draws with it from the start, and you can turn that off on their page.
 
 After that:
 
 - **Each agent has its own models.** Click somebody, then "AI media", and choose what makes the clips, the
   pictures and the music, or nothing. The prices stand beside them.
 - **Each job gets its own amount,** beside what the team may cost: none, $5, $10, $20 or another one. $10 is
-  about 145 seconds of clips, and a shot often takes two or three tries. While the team only plans or writes
-  a script, it makes nothing.
+  about 145 seconds of clips, and a shot often takes two or three tries. For a website it is $1, $3 or $5, and $3 is about 25 pictures.
+  While the team only plans or writes a script, it makes nothing, except the ideas for a website.
 - **"Try whether it works"** makes a small picture for about $0.03.
 - **What was used** is on the same page. What a job did not use is free again a few minutes after it ended.
 

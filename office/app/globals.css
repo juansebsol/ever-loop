@@ -5703,6 +5703,16 @@ em[data-kind="done"] {
   gap: 10px;
 }
 
+.tiles:has(label:nth-child(4):last-child) {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+/* Drawn from top to bottom, a page is long and narrow. */
+.tiles[data-drawn="true"]:has(label:nth-child(4):last-child) {
+  grid-template-columns: repeat(4, 1fr);
+  gap: 7px;
+}
+
 .tiles label {
   position: relative;
   padding: 6px 6px 0;
@@ -5739,6 +5749,10 @@ em[data-kind="done"] {
   object-fit: cover;
   object-position: top;
   border-radius: 8px;
+}
+
+.tiles[data-drawn="true"] img {
+  aspect-ratio: 1 / 2;
 }
 
 .tiles b {

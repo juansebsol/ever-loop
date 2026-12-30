@@ -613,6 +613,33 @@ test("a plan is read in full, and building starts only after a yes and an amount
   assert.ok(!f.ops().includes("sessions.create"));
 });
 
+test("with a service for pictures a new website begins with four ideas, and the yes names both amounts", async (t) => {
+  const g = fakeGoogle();
+  const { f, p, terminal } = await screen(t, "idle", undefined, g.fetcher as typeof fetch);
+  const o = { client: f.client, paths: p, fetcher: g.fetcher as typeof fetch };
+  await useMediaKey(o, "good-key");
+  limitMedia(p, 25);
+  await connectMedia(o);
+  createBuild(p, { name: "bakery-site", goal: "A website for a small bakery in Porto", askFirst: true });
+  await terminal.choose("Builds");
+  await terminal.choose("bakery-site");
+  await terminal.choose("Start the team");
+  await terminal.sees(/How much may the ideas cost at most\?[\s\S]*picked one/);
+  assert.match(terminal.selected, /^\$7 +all that is left/);
+  terminal.press("return");
+  await terminal.sees(/how much for pictures, from your credits at Google\?/);
+  assert.match(terminal.selected, /^\$3/);
+  assert.doesNotMatch(terminal.text, /Nothing +It works without/, "ideas cannot be drawn without it");
+  terminal.press("return");
+  await terminal.sees(/draw four ideas for bakery-site for up to \$7\.00[\s\S]*\$3[\s\S]*before you pick one/);
+  assert.match(terminal.selected, /^No/, "spending starts on No");
+  assert.ok(!f.ops().includes("sessions.create"));
+  terminal.press("down");
+  terminal.press("return");
+  await terminal.sees(/The manager has your job/);
+  assert.match(f.notes(readState(p, "bakery-site").memory_store_id!).get("/state/session-context.md")!.content, /up to \$3\.00 at Google/);
+});
+
 test("a plan that comes with first screens is approved by picking one", async (t) => {
   const { f, terminal } = await screen(t, "idle", async (p, f) => {
     await plannedBuild(p, f);

@@ -21,11 +21,11 @@ import { findModel, MODEL_NOTES, MODEL_PRICES, modelTitle } from "../anthropic/p
 import { buildingStatus, changeKindSafely, changeLimits, closeFloorSafely, readLimits, type FloorStatus } from "../building.ts";
 import { ABILITIES, EFFORT_LEVELS, type Ability, type AgentSettings } from "../config/schema.ts";
 import { addAgent, addFloor, changeAgent, changeFloor, hireType, openFloor, readFloor, removeAgent, TEAMS, whoHas, WORK_TEXT, type AgentChanges, type Floor } from "../floors.ts";
-import { AGENT_TYPES, kindOf, planUsd, showsScreens, type TeamKind } from "../people.ts";
+import { AGENT_TYPES, FIRST_USD, firstMediaPeople, kindOf, mediaFor, type TeamKind } from "../people.ts";
 import { designsToPick } from "../results.ts";
 import { settle } from "../setup.ts";
 import { listSkills, readSkill, SKILL_GROUPS } from "../skills.ts";
-import { connectMedia, connectVoices, disconnectMedia, disconnectVoices, limitMedia, listVoices, mediaStep, readMedia, useMediaKey, voicesOn } from "../media/connection.ts";
+import { connectMedia, connectVoices, disconnectMedia, disconnectVoices, limitMedia, listVoices, mediaStep, readMedia, servicesOn, useMediaKey, voicesOn } from "../media/connection.ts";
 import { KIND_TEXT, KINDS, OFFER_IDS, offerOf, priceText, SERVICE_TEXT, TRY_USD, type MediaChoice, type OfferId } from "../media/offers.ts";
 import { chooseMediaPeople, mediaPeople } from "../media/people.ts";
 import { mediaUse, readMediaUse, tryMedia } from "../media/use.ts";
@@ -40,6 +40,7 @@ import { checkResultsRepository } from "../github.ts";
 import { checkVercel, makePreview, openToAnyone, PreviewError, readPreview, vercelSettings, waitForPreview, type PreviewOptions } from "../previews.ts";
 import { addRule, listRules, removeRule, ROLE_PLURAL, rulesFile } from "../rules.ts";
 import { siteOf } from "../site.ts";
+import { firstOf } from "../anthropic/site.ts";
 import { DIRECTION_PATH, PLAN_PATH } from "../memory/layout.ts";
 import {
   activeTopic,
@@ -564,9 +565,8 @@ async function newBuild(ctx: Ctx, given?: string): Promise<void> {
   out(`${mark.ok()} created ${dir}`);
   for (const f of findings) out(`  ${f.severity === "error" ? mark.fail() : mark.warn()} ${f.message}`);
   out("Next:");
-  const { floor } = requireTopic(name, ctx.paths);
-  const screens = showsScreens(floor.work, Object.values(floor.agents).map((a) => a.like));
-  out(`  everloop run ${name} --cap ${ctx.flags["ask-first"] ? `${planUsd(screens)}${c.dim(`  the team ${screens ? "makes three first screens" : "plans"}, then waits for your yes (billed)`)}` : `20${c.dim("  the team works from start to finish (billed)")}`}`);
+  const first = firstOf(requireTopic(name, ctx.paths).config);
+  out(`  everloop run ${name} --cap ${ctx.flags["ask-first"] ? `${FIRST_USD[first]}${first === "ideas" ? " --media-cap 3" : ""}${c.dim(`  the team ${{ ideas: "draws four ideas", screens: "makes three first screens", plan: "plans" }[first]}, then waits for your yes (billed)`)}` : `20${c.dim("  the team works from start to finish (billed)")}`}`);
 }
 
 /** Who is meant by a name, such as "Kore", or "clips" for no narrator. */
@@ -689,7 +689,7 @@ function agentFlags(ctx: Ctx): AgentChanges {
   return Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined));
 }
 
-function printFloor(f: Floor): void {
+function printFloor(p: Paths, f: Floor): void {
   heading(`${f.name}${f.closed ? c.yellow(" (closed)") : ""}`);
   kv([
     ["team for", TEAMS[kindOf(f)].title],
@@ -708,7 +708,11 @@ function printFloor(f: Floor): void {
     { maxWidth: [16, 20, 5, 12, 8, 14, 60] },
   );
   for (const a of [{ name: "Manager", ...f.manager }, ...Object.values(f.agents)]) if (a.skills?.length) out(`  Skills of ${a.name}: ${a.skills.join(", ")}`);
-  for (const a of Object.values(f.agents)) if (a.media) out(`  ${a.name} makes ${KINDS.filter((k) => a.media![k]).map((k) => `${KIND_TEXT[k].title.toLowerCase()} with ${a.media![k]}`).join(", ")}`);
+  for (const a of Object.values(f.agents)) {
+    const media = (servicesOn(p).length ? mediaFor(a, f.work) : a.media) ?? {};
+    const made = KINDS.filter((k) => media[k]).map((k) => `${KIND_TEXT[k].title.toLowerCase()} with ${media[k]}`);
+    if (made.length) out(`  ${a.name} makes ${made.join(", ")}`);
+  }
   out(c.dim("  Prices are for a million tokens, about 750,000 words. All models: everloop models"));
 }
 
@@ -733,7 +737,7 @@ export async function cmdFloor(ctx: Ctx): Promise<void> {
       const f = addFloor(p, id!, kind as TeamKind);
       out(`${mark.ok()} added the floor ${c.bold(f.name)} (${f.id}). It costs nothing until you give it work`);
       out();
-      printFloor(f);
+      printFloor(p, f);
       out();
       out("Next:");
       out(`  everloop floor hire ${f.id} developer${c.dim("   adds an agent")}`);
@@ -743,7 +747,7 @@ export async function cmdFloor(ctx: Ctx): Promise<void> {
       wants(1);
       changeFloor(p, id!, { name: textFlag(ctx, "name"), sessionUsd: textFlag(ctx, "cap") === "none" ? null : usdFlag(ctx, "cap"), houseRules: textFlag(ctx, "about") });
       out(`${mark.ok()} saved`);
-      return printFloor(readFloor(p, id!));
+      return printFloor(p, readFloor(p, id!));
     }
     case "turn": {
       wants(2);
@@ -796,7 +800,7 @@ export async function cmdFloor(ctx: Ctx): Promise<void> {
     }
     default:
       if (id) throw new UserError(`usage:\n  ${FLOOR_USAGE.join("\n  ")}`);
-      return printFloor(readFloor(p, sub));
+      return printFloor(p, readFloor(p, sub));
   }
 }
 
@@ -1009,7 +1013,7 @@ export async function cmdMedia(ctx: Ctx): Promise<void> {
       const first = mediaStep(readMedia(paths)) !== "ready";
       await connectMedia({ client: client(), paths });
       const all = mediaPeople(paths);
-      if (first && !all.some((x) => x.on)) chooseMediaPeople(paths, all.filter((x) => x.suits));
+      if (first) chooseMediaPeople(paths, firstMediaPeople(all));
       out(`${mark.ok()} connected`);
       return printMedia(paths, await listLabSessions(client(), paths));
     }

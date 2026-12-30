@@ -47,7 +47,7 @@ async function connected(limit = 25) {
 
 /** A floor for videos with one job, whose team is set up. */
 async function studio(l: Awaited<ReturnType<typeof connected>>, askFirst = false, speaks?: Speaks) {
-  if (!mediaPeople(l.p).some((x) => x.suits)) addFloor(l.p, "Studio", "production");
+  if (!mediaPeople(l.p).some((x) => x.agent === "generative-artist")) addFloor(l.p, "Studio", "production");
   createBuild(l.p, { name: "tour-video", goal: "A short video about the office.", floor: "studio", askFirst, speaks });
   const project = () => loadProject(l.p, "tour-video");
   await provision({ client: l.client, paths: l.p, project: project() });
@@ -133,7 +133,7 @@ test("agents get it only where the owner chose, and nobody else's instructions c
   await connectMedia(l.o);
   assert.deepEqual([all("tour-video"), all("video-upscaling")], before, "connecting alone changes nobody");
 
-  assert.deepEqual(mediaPeople(l.p).filter((x) => x.suits).map((x) => `${x.floor}/${x.agent}`), ["studio/generative-artist"]);
+  assert.deepEqual(mediaPeople(l.p).filter((x) => x.suits).map((x) => `${x.floor}/${x.agent}`), ["websites/designer", "studio/generative-artist"]);
   assert.ok(!mediaPeople(l.p).some((x) => x.floor === "research" || x.agent === "script-writer"), "it takes programs");
   chooseMediaPeople(l.p, mediaPeople(l.p).filter((x) => x.suits));
   assert.deepEqual(readFloor(l.p, "studio").agents["generative-artist"]!.media, USUAL);

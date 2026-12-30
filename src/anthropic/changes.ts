@@ -7,9 +7,10 @@ import { readSkillUploads, readState, type SkillUploads } from "../state.ts";
 import { readTeam, teamOf } from "../teams.ts";
 import { attachmentOf, contentHash } from "./attachment.ts";
 import { EFFORT_NOTES, modelTitle } from "./pricing.ts";
+import { madeText } from "../media/offers.ts";
 import { MEDIA_HEADING } from "./prompt.ts";
 import { renderAgentPrompt, skillRefs } from "./provision.ts";
-import { agentIdIn, agentIds, buildAgentParams, displayName, MANAGER, member, roleOf, skillsOf, type Role } from "./resources.ts";
+import { agentIdIn, agentIds, buildAgentParams, displayName, MANAGER, mediaOf, member, roleOf, skillsOf, type Role } from "./resources.ts";
 
 /**
  * What the owner changed after a session began. A session keeps the team it
@@ -66,7 +67,7 @@ export async function changesSince(client: Anthropic, paths: Paths, project: Loa
       ...model(was.model, is.model as { id: string; effort?: unknown }),
       ...(id === MANAGER ? [] : count(s.agent.system, was.name, member(c, id).count)),
       ...can,
-      ...(media ? [!now.body.has(MEDIA_HEADING) ? "no AI clips, pictures or music any more" : old.body.has(MEDIA_HEADING) ? "another choice for AI clips, pictures and music" : "may make AI clips, pictures and music now"] : []),
+      ...(media ? [!now.body.has(MEDIA_HEADING) ? "no AI clips, pictures or music any more" : `${old.body.has(MEDIA_HEADING) ? "another choice for AI" : "may make AI"} ${madeText(Object.values(mediaOf(c, id) ?? {}))}${old.body.has(MEDIA_HEADING) ? "" : " now"}`] : []),
       ...(changed("job") || (role === null && rest.has("Your job")) ? ["a new job description"] : []),
     ];
     if (list.length) people.push({ who, what: list.join("; ") });

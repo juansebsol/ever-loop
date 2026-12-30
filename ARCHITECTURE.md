@@ -178,7 +178,8 @@ instructions of its own (`manager-job.md`, `protocol-job.md`): texts, plans, rep
 
 A build goes from your description to the result without asking; the session cap
 is what limits it. With `ask_first`, the team stops after the plan, which on a floor for
-software with a designer comes with three first screens to choose from. That stop is
+software with a designer comes with designs to choose from: four drawn ideas with a
+service for pictures (`firstOf()`), else three first screens. That stop is
 a money gate, not only an instruction: the planning session has its own small
 cap, and only your approval raises it or starts another session. That the team
 does not build before the yes, within the planning cap, is an instruction.

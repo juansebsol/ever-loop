@@ -4,16 +4,21 @@
     python3 pictures.py find "wood oven bread" --sheet found/oven.jpg
     python3 pictures.py get commons:12345 --out photos/oven.jpg --credits CREDITS.md
     python3 pictures.py cut photos/car.jpg --out photos/car.webp
+    python3 pictures.py fit big.png --width 2400 --out photos/big.webp
+    python3 pictures.py columns page.png --out page-columns.jpg
+    python3 pictures.py beside idea.jpg page.png --out beside.jpg
 
 `find` asks Wikimedia Commons, and Openverse if that finds nothing. It shows only
 pictures that may be changed and used commercially. `get` downloads one and
 writes the photographer and the license into the credits. `cut` removes the
 background, so that a thing can stand on its own. It works without a graphics
-card and sends the picture nowhere.
+card and sends the picture nowhere. `fit` makes a picture lighter. `columns`
+and `beside` are for looking at long pages: one in columns, or two versions of
+it side by side.
 
 EverLoop mounts this file into the sandbox of teams with a designer. `find` and
-`get` need nothing installed. `--sheet` and `cut` install what they need the
-first time, into a folder of their own.
+`get` need nothing installed. `--sheet` and the others install what they need
+the first time, into a folder of their own.
 
 Python 3.10 or newer.
 """
@@ -372,6 +377,94 @@ def cut(source, out, width):
 
 
 # --------------------------------------------------------------------------
+# Long pictures of whole pages
+
+
+def opened(path):
+    need("pillow")
+    from PIL import Image, ImageOps
+
+    if not os.path.isfile(path):
+        raise Unusable(f"there is no file {path}")
+    # A page of 1440 by 30,000 is fine, a file made to fill the memory is not.
+    Image.MAX_IMAGE_PIXELS = 120_000_000
+    try:
+        picture = ImageOps.exif_transpose(Image.open(path))
+        return picture.convert("RGBA" if picture.mode in ("RGBA", "LA", "P") else "RGB")
+    except (Image.DecompressionBombError, Image.DecompressionBombWarning) as e:
+        raise Unusable(f"{path} is too large: {e}") from e
+
+
+def store(picture, out, quality=86):
+    os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
+    if out.lower().endswith((".jpg", ".jpeg")):
+        from PIL import Image
+
+        if picture.mode != "RGB":
+            ground = Image.new("RGB", picture.size, "white")
+            ground.paste(picture, (0, 0), picture)
+            picture = ground
+        picture.save(out, quality=quality, optimize=True, progressive=True)
+    elif out.lower().endswith(".webp"):
+        picture.save(out, quality=quality, method=6)
+    elif out.lower().endswith(".png"):
+        picture.save(out, optimize=True)
+    else:
+        raise Unusable("--out has to end in .jpg, .webp or .png")
+    print(f"{out}: {picture.width} by {picture.height}, {os.path.getsize(out) // 1000} KB")
+
+
+def scaled(picture, width):
+    from PIL import Image
+
+    return picture if picture.width == width else picture.resize((width, max(1, round(picture.height * width / picture.width))), Image.Resampling.LANCZOS)
+
+
+def fit(source, out, width):
+    """Lighter, and never larger than it was."""
+    picture = opened(source)
+    store(scaled(picture, min(width, picture.width)), out)
+
+
+def columns(source, out, many):
+    """One long page as columns to read from left to right, because a long picture is shrunk until nobody can read it."""
+    from PIL import Image
+
+    picture = opened(source).convert("RGB")
+    gap, over = 24, 40
+    many = many or max(1, min(5, round((picture.height / picture.width / 1.1) ** 0.5)))
+    high = -(-picture.height // many)
+    sheet = Image.new("RGB", (many * (picture.width + gap) - gap, high + (over if many > 1 else 0)), "#ff00ff")
+    for i in range(many):
+        # A little of the column before, so that nothing is lost between two of them.
+        top = max(0, i * high - over)
+        sheet.paste(picture.crop((0, top, picture.width, min(picture.height, top + sheet.height))), (i * (picture.width + gap), 0))
+    store(scaled(sheet, min(sheet.width, 2400)), out)
+    print(f"{many} columns, from left to right")
+
+
+def beside(first, second, out, part):
+    """Two versions of one page, cut into parts at the same share of their height."""
+    from PIL import Image
+
+    wide, gap = 960, 24
+    pair = [scaled(opened(p).convert("RGB"), wide) for p in (first, second)]
+    if not 0.8 < pair[0].height / pair[1].height < 1.25:
+        print(f"look: one is {pair[0].height} high and the other one {pair[1].height}, at the same width. So the parts show different sections")
+    parts = max(1, round(max(p.height for p in pair) / 1300))
+    if part and part > parts:
+        raise Unusable(f"there are only {parts} parts")
+    name, ending = os.path.splitext(out)
+    for i in [part - 1] if part else range(parts):
+        cuts = [p.crop((0, p.height * i // parts, wide, p.height * (i + 1) // parts)) for p in pair]
+        sheet = Image.new("RGB", (2 * wide + gap, max(c.height for c in cuts)), "#ff00ff")
+        for x, c in enumerate(cuts):
+            sheet.paste(c, (x * (wide + gap), 0))
+        store(sheet, f"{name}-{i + 1}{ending}" if parts > 1 else out)
+    print("The first one is on the left, the second one on the right")
+
+
+# --------------------------------------------------------------------------
 
 
 def find(words, many, shape, path):
@@ -437,14 +530,33 @@ def main(argv=None):
     c.add_argument("picture")
     c.add_argument("--out", required=True)
     c.add_argument("--width", type=int, help="make it at most so wide")
+    s = does.add_parser("fit", help="make a picture lighter for a page")
+    s.add_argument("picture")
+    s.add_argument("--out", required=True, help=".webp, .jpg or .png")
+    s.add_argument("--width", type=int, required=True, help="at most so wide")
+    k = does.add_parser("columns", help="cut one long page into columns, so that it can be read")
+    k.add_argument("picture")
+    k.add_argument("--out", required=True)
+    k.add_argument("--many", type=int, choices=range(1, 9), metavar="1-8")
+    b = does.add_parser("beside", help="two versions of a page side by side, in parts")
+    b.add_argument("first")
+    b.add_argument("second")
+    b.add_argument("--out", required=True)
+    b.add_argument("--part", type=int, choices=range(1, 31), metavar="1-30", help="only this part")
     a = parser.parse_args(argv)
     try:
         if a.does == "find":
             find(a.words, a.many, a.shape, a.sheet)
         elif a.does == "get":
             get(a.picture, a.out, a.credits, a.width)
-        else:
+        elif a.does == "cut":
             cut(a.picture, a.out, a.width)
+        elif a.does == "fit":
+            fit(a.picture, a.out, a.width)
+        elif a.does == "columns":
+            columns(a.picture, a.out, a.many)
+        else:
+            beside(a.first, a.second, a.out, a.part)
     except (Unusable, OSError) as e:
         print(e, file=sys.stderr)
         return 1

@@ -17,7 +17,7 @@ export const CONNECTIONS = {
   anthropic: { title: "Anthropic", for: "Runs your team", group: "everybody" },
   github: { title: "GitHub", for: "Keeps what your team makes", group: "everybody" },
   vercel: { title: "Vercel", for: "Shows you websites before they are finished", group: "software" },
-  "ai-studio": { title: "Google AI Studio", for: "Makes clips, pictures and music", group: "production" },
+  "ai-studio": { title: "Google AI Studio", for: "Makes pictures for websites, clips and music", group: "production" },
   elevenlabs: { title: "ElevenLabs", for: "Natural voices for calls and videos", group: "production" },
   youtube: { title: "YouTube", for: "Posts your videos, after your yes", group: "production" },
   colab: { title: "Google Colab", for: "Fast graphics cards for experiments", group: "research" },

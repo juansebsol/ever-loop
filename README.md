@@ -36,7 +36,7 @@ for the next session. It is open source, and every session has a hard spending c
 
 - **Research:** reads papers, runs experiments, and keeps only what holds up. What failed is written down too.
 - **Exploring:** goes through hundreds of recent papers and proposes what is worth trying. You pick.
-- **Building:** a website, an app or a tool from your description. You pick one of three first screens, and an agent that did not build it tests the result.
+- **Building:** a website, an app or a tool from your description. You pick one of the ideas it shows you first, and an agent that did not build it tests the result.
 - **Your own building:** it starts with just a manager. Pick a team for the first floor, or add agents one by one: ready-made ones, or your own.
 - **A model for each agent:** from Haiku 5.5 to Fable 5.2, with the prices beside the choice.
 - **A phone:** text or call anyone on the team, and pass on what you decide. With your ElevenLabs voices, or free ones on your computer.

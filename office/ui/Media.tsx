@@ -1,8 +1,9 @@
 import { AudioLines, CircleDollarSign, Clapperboard, FlaskConical, Image, KeyRound, Music, Unplug, Users } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { PLACES } from "../../src/cli/live/menu.ts";
-import { CLIPS_A_DAY, KEY_NAME, KIND_TEXT, KINDS, MONTHLY, offerOf, offersFor, PER_JOB, priceText, reach, SERVICE_TEXT, SERVICES, TRY_USD, type MediaChoice, type MediaKind, type OfferId } from "../../src/media/offers.ts";
+import { CLIPS_A_DAY, forOneJob, KEY_NAME, KIND_TEXT, KINDS, madeText, MONTHLY, offerOf, offersFor, onlyPictures, priceText, reach, SERVICE_TEXT, SERVICES, TRY_USD, type MediaChoice, type MediaKind, type OfferId } from "../../src/media/offers.ts";
 import { SPEECH, type Voice } from "../../src/media/voices.ts";
+import { firstMediaPeople } from "../../src/people.ts";
 import type { Action } from "../server/actions.ts";
 import type { AgentInfo, FloorInfo, MediaInfo } from "../server/types.ts";
 import { readList, send } from "./api.ts";
@@ -169,7 +170,7 @@ type People = Extract<Action, { action: "media-people" }>["people"];
 
 function PeopleForm({ info, button, busy, onSave }: { info: MediaInfo; button: string; busy: boolean; onSave(people: People): void }) {
   const { go, state } = useOffice();
-  const [chosen, setChosen] = useState(() => new Set(info.people.filter((x) => (info.people.some((y) => y.on) ? x.on : x.suits)).map((x) => `${x.floor} ${x.agent}`)));
+  const [chosen, setChosen] = useState(() => new Set((info.step === "ready" ? info.people.filter((x) => x.on) : firstMediaPeople(info.people)).map((x) => `${x.floor} ${x.agent}`)));
   const idOf = (x: People[number]) => `${x.floor} ${x.agent}`;
   const all = new Set(info.people.map((x) => x.floor)).size > 1;
   return (
@@ -185,10 +186,10 @@ function PeopleForm({ info, button, busy, onSave }: { info: MediaInfo; button: s
           ))}
         </fieldset>
       ) : state.building?.fresh ? (
-        <p>You have no team yet. When you add a Generative Artist, they use it from the start.</p>
+        <p>You have no team yet. When you add a Generative Artist, or a Designer for websites, they use it from the start.</p>
       ) : (
         <>
-          <p>Nobody can use it yet. It takes an agent that runs programs, such as the Generative Artist of a Production team.</p>
+          <p>Nobody can use it yet. It takes an agent that runs programs, such as the Designer of a Websites team or the Generative Artist of a Production team.</p>
           <button type="button" className="wide" onClick={() => go({ at: "add-floor", team: "production" })}>
             {PLACES.floor.label}
           </button>
@@ -451,25 +452,28 @@ export interface MediaMoney {
   left: number;
   /** Who reads the script. Google's voices are paid from this amount, too. */
   narrator: Voice | null;
-  /** What is chosen first, as far as it is left. */
-  suggested: number;
+  /** What is chosen first, as far as it is left. Default: what suits the team. */
+  suggested?: number;
+  /** Without it, there is nothing to do. */
+  needed?: boolean;
 }
 
 /** What it is chosen to be at first. Zero: nothing. */
-export const mediaStart = (m: MediaMoney | null | undefined) => (m ? ([...PER_JOB].reverse().find((a) => a <= Math.min(m.left, m.suggested)) ?? 0) : 0);
+export const mediaStart = (m: MediaMoney | null | undefined) => (m ? (forOneJob(m.offers).amounts.findLast((a) => a <= Math.min(m.left, m.suggested ?? forOneJob(m.offers).usual)) ?? 0) : 0);
 
 /** Why an amount cannot be taken, or null. */
 export const mediaMissing = (m: MediaMoney | null | undefined, amount: number | null) =>
-  !m ? null : amount === null || (amount > 0 && amount < 1) ? `For clips, enter at least ${usdShort(1)}` : amount > m.left + 1e-9 ? `Only ${usd(m.left)} is left for clips this month` : null;
+  !m || (m.needed && m.left < 1) ? null : amount === null || (amount < 1 && (amount > 0 || m.needed)) ? `For ${madeText(m.offers).split(",")[0]}, enter at least ${usdShort(1)}` : amount > m.left + 1e-9 ? `Only ${usd(m.left)} is left for ${madeText(m.offers).split(",")[0]} this month` : null;
 
 /** Beside what the team may cost: what it may spend at the service. */
-export function MediaAmounts({ money: { offers, left, narrator }, of, onLeave }: { money: MediaMoney; of: ReturnType<typeof useAmount>; onLeave?(): void }) {
+export function MediaAmounts({ money: { offers, left, narrator, needed }, of, onLeave }: { money: MediaMoney; of: ReturnType<typeof useAmount>; onLeave?(): void }) {
   const { go } = useOffice();
   const { amount } = of;
+  const what = madeText(offers);
   if (left < 1) {
     return (
       <p className="note">
-        Nothing is left for clips, pictures and music this month, so the team works without them{narrator?.service === "google" && ", and without the narrator"}. You can{" "}
+        Nothing is left for {what} this month, so the team works without them{narrator?.service === "google" && ", and without the narrator"}. You can{" "}
         <button type="button" className="link" onClick={() => (onLeave?.(), go({ at: "media-service", part: "limit" }))}>
           raise the limit
         </button>
@@ -478,8 +482,8 @@ export function MediaAmounts({ money: { offers, left, narrator }, of, onLeave }:
     );
   }
   return (
-    <Amounts label="And the clips, pictures and music?" about={`From your ${GOOGLE.title} credits. Left this month: ${usd(left)}.`} amounts={[0, ...PER_JOB.filter((a) => a <= left)]} of={of}>
-      {amount !== null && <p>{amount ? `${usdShort(amount)} is ${reach(amount, offers)}${offers.some((o) => offerOf(o).kind === "clips") ? ", and a shot often takes two or three tries" : ""}.` : `Only animation, and footage and music that is free.${narrator?.service === "google" ? " And no narrator, because the voice is paid from this." : ""}`}</p>}
+    <Amounts label={`And the ${what}?`} about={`From your ${GOOGLE.title} credits. Left this month: ${usd(left)}.`} amounts={[...(needed ? [] : [0]), ...forOneJob(offers).amounts.filter((a) => a <= left)]} of={of}>
+      {amount !== null && <p>{amount ? `${usdShort(amount)} is ${reach(amount, offers)}${offers.some((o) => offerOf(o).kind === "clips") ? ", and a shot often takes two or three tries" : ""}.` : onlyPictures(offers) ? "Only the photos you give, and free ones." : `Only animation, and footage and music that is free.${narrator?.service === "google" ? " And no narrator, because the voice is paid from this." : ""}`}</p>}
       {narrator?.service === "elevenlabs" && <p>Besides, {narrator.name} may read up to {LETTERS}.</p>}
     </Amounts>
   );

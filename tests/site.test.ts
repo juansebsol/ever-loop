@@ -6,17 +6,22 @@ import { test } from "node:test";
 import { renderBuildAnswer, renderInstructions } from "../src/anthropic/prompt.ts";
 import { provision } from "../src/anthropic/provision.ts";
 import { answerBuild, startSession } from "../src/anthropic/sessions.ts";
-import { SITE_HEADING } from "../src/anthropic/site.ts";
+import { firstOf, IDEAS_HEADING, SITE_HEADING } from "../src/anthropic/site.ts";
 import { approvalOf, createBuild, readApproval } from "../src/builds.ts";
 import { loadProject } from "../src/config/load.ts";
 import { addFloor, changeAgent, readFloor } from "../src/floors.ts";
 import { APPROVAL_PATH, PLAN_PATH } from "../src/memory/layout.ts";
 import { paths, type Paths } from "../src/paths.ts";
-import { AGENT_TYPES, planUsd, showsScreens, TASTE } from "../src/people.ts";
-import { designsToPick } from "../src/results.ts";
+import { AGENT_TYPES, FIRST_USD, mediaFor, TASTE } from "../src/people.ts";
+import { connectMedia, limitMedia, useMediaKey } from "../src/media/connection.ts";
+import { forOneJob } from "../src/media/offers.ts";
+import { chooseMediaPeople, mediaPeople } from "../src/media/people.ts";
+import { ALLOWANCE_PATH } from "../src/media/use.ts";
+import { designsToPick, pickedOf, whatIsIt } from "../src/results.ts";
 import { requireSkill } from "../src/skills.ts";
 import { listLabSessions } from "../src/budget/ledger.ts";
 import { fakeClient, fakeSession } from "./fake-client.ts";
+import { fakeGoogle } from "./fake-google.ts";
 import { copyWorkspace, ROOT, tempDir } from "./helpers.ts";
 
 
@@ -40,7 +45,7 @@ test("a website begins with three first screens, and the manager adds no taste o
   const designer = told(p, "bakery-site", "designer");
   assert.match(designer, /# First screens[\s\S]*One that is only clean and correct has failed/);
   assert.match(designer, /# Pictures[\s\S]*pictures\.py find/);
-  assert.match(readApproval(loadProject(p, "bakery-site")), /except the first screens the owner chooses from/);
+  assert.match(readApproval(loadProject(p, "bakery-site")), /except the ideas or first screens the owner chooses from/);
   assert.match(readApproval(loadProject(p, "letters")), /except style sketches/);
   assert.doesNotMatch(told(p, "letters", "manager"), /first screen|pictures\.py|look\.mjs/);
 });
@@ -134,7 +139,80 @@ test("a yes that starts a new session names the first screen too", async () => {
 test("without anything to pick, an answer reads as it did", () => {
   assert.match(renderBuildAnswer("approve", { usd: 6, approval: "given" }), /^I approve the plan\. Build it\. The checklist/);
   assert.match(renderBuildAnswer("approve", { usd: 6, approval: "given", work: "anything", picked: { name: "Tiles", pictures: [] } }), /^I approve the plan\. I choose the design "Tiles"\. Go on with it, and leave the other ones out\. Go ahead with it\./);
-  assert.deepEqual([showsScreens("software", ["designer"]), showsScreens("software", ["developer", null]), showsScreens("anything", ["designer"]), planUsd(true) > planUsd(false)], [true, false, false, true]);
+});
+
+// ---------------------------------------------------------------------------
+// With a service for pictures: four ideas are drawn before anything is built
+
+/** The same, with a service for pictures connected. */
+async function drawing() {
+  const p = workspace();
+  const f = fakeClient();
+  const o = { client: f.client, paths: p, fetcher: fakeGoogle().fetcher };
+  await useMediaKey(o, "good-key");
+  limitMedia(p, 25);
+  await connectMedia(o);
+  return { p, f, o };
+}
+
+test("what a team shows first depends on its work, its designer and the money for pictures", async () => {
+  const { p } = await drawing();
+  const first = (name: string, left?: number) => firstOf(loadProject(p, name).config, left);
+  assert.deepEqual([first("bakery-site"), first("bakery-site", 0.5), first("letters")], ["ideas", "screens", "plan"]);
+  const who = () => mediaPeople(p).find((x) => x.agent === "designer")!;
+  assert.deepEqual([who().on, who().suits, who().chosen], [true, true, false], "a designer draws from the start, and nobody has to turn it on");
+  assert.equal(readFloor(p, "websites").agents.designer!.media, undefined);
+
+  chooseMediaPeople(p, mediaPeople(p).filter((x) => x.agent !== "designer"));
+  assert.deepEqual([first("bakery-site"), who().on, readFloor(p, "websites").agents.designer!.media], ["screens", false, {}], "the owner's no is kept");
+  chooseMediaPeople(p, mediaPeople(p).filter((x) => x.agent === "designer"));
+  assert.deepEqual([first("bakery-site"), readFloor(p, "websites").agents.designer!.media], ["ideas", { pictures: "banana-4k" }], "no clips and no music");
+
+  const { agents } = readFloor(p, "websites");
+  assert.deepEqual(mediaFor({ like: "designer" }, "software"), { pictures: "banana-4k" });
+  assert.deepEqual([mediaFor({ like: "designer" }, "anything"), mediaFor({ like: "developer" }, "software")], [undefined, undefined]);
+  assert.ok(agents.designer && FIRST_USD.plan < FIRST_USD.ideas && FIRST_USD.ideas < FIRST_USD.screens);
+  assert.deepEqual(forOneJob(["banana-4k"]), { amounts: [1, 3, 5], usual: 3 });
+  assert.equal(forOneJob(["omni-720p", "banana-4k"]).usual, 10);
+});
+
+test("the team is told to draw four ideas, and nothing about clips or a narrator", async () => {
+  const { p } = await drawing();
+  const boss = told(p, "bakery-site", "manager");
+  assert.match(boss, new RegExp(`# ${IDEAS_HEADING}[\\s\\S]*takes the place of the three first screens[\\s\\S]*"drawn": true`));
+  const designer = told(p, "bakery-site", "designer");
+  assert.match(designer, new RegExp(`# ${IDEAS_HEADING}[\\s\\S]*media\\.py picture --with banana-4k --shape 1:4[\\s\\S]*pictures\\.py beside`));
+  assert.match(designer, /the request of each idea into `design\.md` in memory/, "a new session has an empty disk, and not everybody has a repository");
+  for (const text of [boss, designer]) assert.doesNotMatch(text, /narrator|list of shots|frames\/03/i);
+  for (const id of ["developer", "tester", "researcher"]) assert.doesNotMatch(told(p, "bakery-site", id), new RegExp(`${IDEAS_HEADING}|media\\.py`));
+  assert.doesNotMatch(told(p, "letters", "manager"), /media\.py|Ideas are drawn/);
+
+  chooseMediaPeople(p, []);
+  assert.deepEqual(["manager", "designer"].map((id) => told(p, "bakery-site", id)), ["manager", "designer"].map((id) => told(workspace(), "bakery-site", id)), "turned off, everything is as without a service");
+});
+
+test("the ideas have money for pictures while the team plans, and without it three screens are built", async () => {
+  const { p, f, o } = await drawing();
+  const project = loadProject(p, "bakery-site");
+  const context = () => f.memories.get("/state/session-context.md")!.content;
+  await startSession({ ...o, project, capUsd: 10, mediaUsd: 3 });
+  assert.match(context(), /up to \$3\.00 at Google/);
+  assert.match(f.calls.findLast((c) => c.op === "sessions.create")!.params.initial_events[0].content[0].text, /nothing except the ideas or first screens to choose from/);
+  assert.equal(JSON.parse(f.memories.get(ALLOWANCE_PATH)!.content).usd, 3);
+  await startSession({ ...o, project, capUsd: 10 });
+  assert.match(context(), /nothing while you plan, so have three first screens built/);
+});
+
+test("a picked idea is one that still has to be built", async () => {
+  const outputs = ["market", "oven", "street", "night"].map((n) => ({ id: n, name: `${n}-computer.jpg`, size: 9, at: "" }));
+  const said = { kind: "design", drawn: true, choices: outputs.map((x) => ({ name: x.id, files: [x.name] })) };
+  const made = whatIsIt(outputs, said, "software");
+  assert.deepEqual([made.kind, made.drawn, made.designs.length], ["design", true, 4]);
+  assert.equal(whatIsIt(outputs, { ...said, drawn: undefined }, "software").drawn, false);
+  assert.equal(whatIsIt(outputs, { ...said, drawn: "yes" }, "software").kind, "design", "a wrong word does not hide the designs");
+  const picked = pickedOf(made, made.designs[1]!);
+  assert.deepEqual(picked, { name: "oven", pictures: ["oven-computer.jpg"], drawn: true });
+  assert.match(renderBuildAnswer("approve", { usd: 6, approval: "given", work: "software", picked }), /^I approve the plan\. I choose the idea "oven" \(`oven-computer\.jpg`\)\. Make it real: first the pictures it needs, then the page/);
 });
 
 // ---------------------------------------------------------------------------
@@ -234,4 +312,25 @@ print(json.dumps([first, credits, os.path.exists("site/photos/oven.jpg"), refuse
   assert.match(refused[2], /its license does not allow it/);
   assert.match(unknown[2], /is no picture that `find` printed/);
   assert.deepEqual([kind[0][0], kind[1], kind[2]], [1, false, false], "a page in place of a picture is not kept");
+});
+
+test("a long page can be read in columns, and laid beside the picture it was built from", { skip }, (t) => {
+  // A test installs nothing. The program does it by itself, the first time somebody uses it.
+  if (!python(`sys.path.insert(0, os.path.join(p.HOME, f"python{sys.version_info[0]}.{sys.version_info[1]}")); print(json.dumps(importlib.util.find_spec("PIL") is not None))`)) return t.skip("Pillow is not there yet");
+  const [sizes, seen, uneven, wrong] = python(`
+p.need("pillow")
+from PIL import Image
+page = Image.new("RGB", (400, 1600), "white")
+page.paste("red", (0, 1500, 400, 1600))
+page.save("idea.png"); Image.new("RGB", (800, 3200), "blue").save("page.png"); Image.new("RGB", (400, 400), "blue").save("short.png")
+size = lambda f: Image.open(f).size
+made = [run("columns", "idea.png", "--out", "a/columns.jpg", "--many", "4"), run("fit", "page.png", "--width", "400", "--out", "small.webp"), run("fit", "idea.png", "--width", "9000", "--out", "same.jpg"), run("beside", "idea.png", "page.png", "--out", "beside.png")]
+last = Image.open("a/columns.jpg").convert("RGB").getpixel((4 * 424 - 224, 400))
+both = Image.open("beside-1.png")
+print(json.dumps([[m[0] for m in made] + [size("a/columns.jpg"), size("small.webp"), size("same.jpg"), both.size], [last[0] > 200 and last[1] < 60, both.getpixel((10, 10)), both.getpixel((1900, 10)), sorted(x for x in os.listdir() if x.startswith("beside"))], run("beside", "idea.png", "short.png", "--out", "x.png", "--part", "1")[1], [run("columns", "nothing.png", "--out", "x.jpg"), run("fit", "idea.png", "--width", "100", "--out", "x.gif")]]))`);
+  assert.deepEqual(sizes, [0, 0, 0, 0, [1672, 440], [400, 1600], [400, 1600], [1944, 1280]]);
+  assert.deepEqual(seen, [true, [255, 255, 255], [0, 0, 255], ["beside-1.png", "beside-2.png", "beside-3.png"]]);
+  assert.match(uneven, /look: one is 3840 high and the other one 960/);
+  assert.deepEqual(wrong.map((x: [number]) => x[0]), [1, 1]);
+  assert.match(wrong[1][2], /has to end in \.jpg, \.webp or \.png/);
 });

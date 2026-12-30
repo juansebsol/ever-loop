@@ -30,9 +30,10 @@ import { Activity, agentName, SESSION_EVENTS, THREAD_EVENTS } from "./activity.t
 import { SessionReader, watchMachines, worthWatching } from "../../colab/machines.ts";
 import { floorsMenu, limitsMenu, type Asking } from "./floors.ts";
 import { asksWhoSpeaks } from "../../media/people.ts";
-import { planUsd, showsScreens } from "../../people.ts";
+import { FIRST_USD, type First } from "../../people.ts";
 import { designsToPick } from "../../results.ts";
-import type { Picked } from "../../anthropic/site.ts";
+import { firstOf, type Picked } from "../../anthropic/site.ts";
+import { floorTeam } from "../../teams.ts";
 import { mediaUse, readMediaUse, worthReading } from "../../media/use.ts";
 import { alsoAt, speaksText } from "../../media/voices.ts";
 import { askMediaUsd, askSpeaks } from "./media.ts";
@@ -622,13 +623,17 @@ export class LiveScreen {
   }
 
   /** What it may spend on clips, pictures and music. Not asked where nobody makes any. Null: cancelled. */
-  async #askMedia(project: LoadedProject, suggested: number): Promise<number | undefined | null> {
+  async #askMedia(project: LoadedProject, suggested: Parameters<typeof askMediaUsd>[2]): Promise<number | undefined | null> {
     const offers = mediaOffers(project.config);
     if (!offers.length) return undefined;
     const { client, paths } = this.#o;
     if (worthReading(paths, this.#sessions)) await this.#send("Counting what was used", () => readMediaUse({ client, paths, sessions: this.#sessions }));
     this.#notice = null;
-    return askMediaUsd(this.#asking(), mediaUse(paths, this.#sessions, readLimits(paths).timeZone).left, suggested, offers, narratorOf(project.config));
+    return askMediaUsd(this.#asking(), this.#leftForMedia(), suggested, offers, narratorOf(project.config));
+  }
+
+  #leftForMedia(): number {
+    return mediaUse(this.#o.paths, this.#sessions, readLimits(this.#o.paths).timeZone).left;
   }
 
   /** Last question before spending. Says so when it goes over today's limit. */
@@ -1331,9 +1336,9 @@ export class LiveScreen {
     const repository = await this.#askRepository();
     if (repository === null) return;
     const whole = { label: "From start to finish", hint: "The manager decides and delivers. Nobody asks you anything" };
-    const screens = this.#showsScreens(floor);
-    const ways = screens
-      ? [{ label: "Show me three first screens", hint: "The team designs three, then stops until you pick one" }, whole]
+    const first = this.#first(floorTeam(paths, floor));
+    const ways = first !== "plan"
+      ? [first === "ideas" ? { label: "Show me four ideas first", hint: "The team draws four, then stops until you pick one" } : { label: "Show me three first screens", hint: "The team designs three, then stops until you pick one" }, whole]
       : [whole, { label: "Show me the plan first", hint: "The team plans, then stops until you say yes" }];
     const way = await this.#choose("How should the team work?", ways);
     if (way === null) return;
@@ -1348,9 +1353,9 @@ export class LiveScreen {
     this.#notice = { kind: "ok", text: `${name} is saved. You can start the team at any time.` };
   }
 
-  /** Whether the team makes three first screens, of which the owner picks one. */
-  #showsScreens(floor: Floor): boolean {
-    return showsScreens(floor.work, Object.values(floor.agents).map((a) => a.like));
+  /** What a team shows before it builds. */
+  #first(config: LoadedProject["config"]): First {
+    return firstOf(config, this.#leftForMedia());
   }
 
   /** Which team gets the job. Not asked while there is only one that takes jobs. */
@@ -1389,13 +1394,14 @@ export class LiveScreen {
     const token = await this.#publishing(project);
     if (token === null) return;
     const planning = approvalOf(project) === "needed";
-    const screens = this.#showsScreens(project.floor);
-    const cap = await this.#askCap(project, !planning ? "How much may the whole job cost at most?" : screens ? "How much may the first screens cost at most? You decide about building when you have picked one." : "How much may planning cost at most? You decide about building when you have the plan.", planning ? planUsd(screens) : undefined);
+    const first = this.#first(project.config);
+    const firstCost = { ideas: "How much may the ideas cost at most? You decide about building when you have picked one.", screens: "How much may the first screens cost at most? You decide about building when you have picked one.", plan: "How much may planning cost at most? You decide about building when you have the plan." }[first];
+    const cap = await this.#askCap(project, planning ? firstCost : "How much may the whole job cost at most?", planning ? FIRST_USD[first] : undefined);
     if (cap === null) return;
-    const mediaUsd = planning ? undefined : await this.#askMedia(project, 10);
+    const mediaUsd = !planning ? await this.#askMedia(project, "usual") : first === "ideas" ? await this.#askMedia(project, "needed") : undefined;
     if (mediaUsd === null) return;
     const question = planning
-      ? `Let the team ${screens ? `design three first screens for ${name}` : `plan ${name}`} for up to $${cap.toFixed(2)}? It builds nothing before you ${screens ? "pick one" : "say yes to the plan"}.`
+      ? `Let the team ${{ ideas: `draw four ideas for ${name}`, screens: `design three first screens for ${name}`, plan: `plan ${name}` }[first]} for up to $${cap.toFixed(2)}${alsoAt(mediaUsd, null)}? It builds nothing before you ${first === "plan" ? "say yes to the plan" : "pick one"}.`
       : `Let the team make ${name} from start to finish, for up to $${cap.toFixed(2)}${alsoAt(mediaUsd, narratorOf(project.config))}?`;
     const go = await this.#confirmSpend(project, question, "Yes, start", cap);
     if (!go) return;
@@ -1420,7 +1426,7 @@ export class LiveScreen {
       const approved = approvalOf(project) !== "needed";
       if (!last) return [{ id: "start", label: "Start the team", about: approved ? "You choose the amount. The manager does the rest." : "You choose the amount. Nothing is built before your yes.", run: () => this.#startBuild(name) }];
       return [
-        ...(plan && !approved ? [{ id: "approve", label: "Approve the plan, and build it", about: this.#showsScreens(project.floor) ? "You pick one of its first screens, and choose the amount." : "You choose the amount.", run: () => this.#answer(project, "approve") }] : []),
+        ...(plan && !approved ? [{ id: "approve", label: "Approve the plan, and build it", about: firstOf(project.config) !== "plan" ? "You pick one of its designs, and choose the amount." : "You choose the amount.", run: () => this.#answer(project, "approve") }] : []),
         ...(plan || approved ? [{ id: "change", label: approved ? "Ask for changes" : "Ask for changes to the plan", about: approved ? "The team changes what is built." : "The team changes it, and asks you again.", run: () => this.#answer(project, "change") }] : []),
         ...(approved || !plan ? [{ id: "more", label: approved ? "Go on" : "Go on planning", about: approved ? "With what is still open on the checklist." : "The session stopped before the plan was written.", run: () => this.#answer(project, "more") }] : []),
       ];
@@ -1475,7 +1481,7 @@ export class LiveScreen {
     const building = approved || kind === "approve";
     const usd = await this.#askCap(project, kind === "approve" ? "How much may building it cost at most?" : "How much may that cost at most?", kind === "approve" ? undefined : building ? 5 : 2);
     if (usd === null) return;
-    const mediaUsd = building ? await this.#askMedia(project, kind === "approve" ? 10 : 0) : undefined;
+    const mediaUsd = building ? await this.#askMedia(project, kind === "approve" ? "usual" : 0) : undefined;
     if (mediaUsd === null) return;
     const also = alsoAt(mediaUsd, building ? narratorOf(project.config) : null);
     const question =

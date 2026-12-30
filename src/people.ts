@@ -1,5 +1,6 @@
 import type { Ability, AgentSettings, ReadyMade, Work } from "./config/schema.ts";
-import { finishesVideos, makesVideos } from "./desk/writer.ts";
+import { finishesVideos, makesMedia, makesVideos } from "./desk/writer.ts";
+import type { MediaChoice } from "./media/offers.ts";
 
 /**
  * Everybody who can be added to a floor, and what they start with. Whoever
@@ -98,11 +99,28 @@ export const canBecome = (f: Team): TeamKind[] => {
   return now === "research" ? [] : (["software", "production", "custom"] as const).filter((k) => k !== now && !(k === "custom" && makesVideos(f)));
 };
 
-/** Whether a team shows three first screens before it builds. The owner picks one. */
-export const showsScreens = (work: Work, roles: Iterable<string | null | undefined>): boolean => work === "software" && [...roles].includes("designer");
+/** What a designer for websites makes pictures with, once a service is connected: sharp enough for a whole page with its words. */
+export const DRAWS: MediaChoice = { pictures: "banana-4k" };
 
-/** What a first session that ends with a plan is suggested to cost at most. Finished screens cost more than a text. */
-export const planUsd = (screens: boolean): number => (screens ? 15 : 5);
+const designsPages = (a: Pick<AgentSettings, "like">, work: Work): boolean => work === "software" && a.like === "designer";
+
+/**
+ * What somebody uses a connected service for. A designer for websites has it from the start,
+ * because their team draws its ideas first. An empty choice is the owner's no.
+ */
+export const mediaFor = (a: Pick<AgentSettings, "like" | "media">, work: Work): MediaChoice | undefined => a.media ?? (designsPages(a, work) ? DRAWS : undefined);
+
+/** Whether pictures and clips are what somebody is there for. */
+export const suitsMedia = (a: Pick<AgentSettings, "name" | "like" | "can">, work: Work): boolean => makesMedia(a) || designsPages(a, work);
+
+/** Who has it when a service was just connected: as it was decided before, or else whoever it suits. */
+export const firstMediaPeople = <P extends { on: boolean; suits: boolean; chosen: boolean }>(all: P[]): P[] => all.filter((x) => (all.some((y) => y.chosen) ? x.on : x.suits));
+
+/** What a team shows before it builds: ideas drawn as pictures, three built first screens, or only its plan. The owner picks one of the first two. */
+export type First = "ideas" | "screens" | "plan";
+
+/** What a first session that ends there is suggested to cost at most. A built screen costs more than a text or a picture. */
+export const FIRST_USD: Record<First, number> = { ideas: 10, screens: 15, plan: 5 };
 
 const isA = (a: Somebody, t: AgentType): boolean => (t.like ? a.like === t.like : !a.like && a.name === t.name);
 

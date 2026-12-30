@@ -10,6 +10,7 @@ import type { Role } from "../../src/anthropic/resources.ts";
 import type { MediaStep } from "../../src/media/connection.ts";
 import type { MediaChoice, OfferId } from "../../src/media/offers.ts";
 import type { MediaPerson } from "../../src/media/people.ts";
+import type { First } from "../../src/people.ts";
 import type { MediaUse } from "../../src/media/use.ts";
 import type { Speaks, Voice, VoiceOption, VoiceService } from "../../src/media/voices.ts";
 import type { ChannelStep } from "../../src/posts/channel.ts";
@@ -270,6 +271,8 @@ export interface ResultInfo extends Pick<ResultHint, "session" | "topic" | "titl
   said: string | null;
   looks: Array<Look<ResultFile>>;
   designs: Array<{ name: string; looks: Array<Look<ResultFile>> }>;
+  /** They are pictures of ideas, and nothing of them is built. */
+  drawn: boolean;
   texts: ResultFile[];
   videos: ResultFile[];
   files: ResultFile[];
@@ -612,10 +615,12 @@ export interface Ready {
   scheduledUsd: number | null;
   /** What this team makes clips, pictures and music with, and what is left for it this month. Null: nobody does. */
   media: { offers: OfferId[]; left: number; /** Who reads the script, if the job has a narrator. */ narrator: Voice | null } | null;
+  /** What this team shows before it builds, with what is left for pictures. */
+  first: First;
 }
 
 /** What the form for a new job has to know. */
-export interface NewWork extends Pick<Ready, "money" | "publishing" | "media"> {
+export interface NewWork extends Pick<Ready, "money" | "publishing" | "media" | "first"> {
   /** Names that others have. */
   taken: string[];
 }

@@ -45,6 +45,8 @@ export interface Made {
   looks: Look[];
   /** The designs the owner can choose from. */
   designs: Array<{ name: string; looks: Look[] }>;
+  /** The designs are pictures of ideas, and nothing of them is built. */
+  drawn: boolean;
   /** What there is to read, the most important first. Without any, the brief. */
   texts: Output[];
   videos: Output[];
@@ -57,6 +59,7 @@ const saidSchema = z.object({
   note: textOf(1200).nullish().catch(null),
   files: z.array(z.string()).max(60).nullish().catch(null),
   choices: z.array(z.object({ name: lineOf(40).refine((s) => s !== ""), files: z.array(z.string()).max(40) })).max(8).nullish().catch(null),
+  drawn: z.boolean().nullish().catch(null),
 });
 
 const typeOf = (name: string) => extname(name).slice(1).toLowerCase();
@@ -139,7 +142,7 @@ export function whatIsIt(outputs: Output[], said: unknown, work: Work): Made {
   }
   // The final screens are the result, not the sketches they began with.
   const final = shown.length || !screens.length ? pictures : screens;
-  return { kind, said: word !== null, note: word?.note || null, looks: looksOf(final), designs, texts: brief && (work === "research" || !texts.length) ? [brief] : texts, videos, files: others };
+  return { kind, said: word !== null, note: word?.note || null, looks: looksOf(final), designs, drawn: kind === "design" && designs.length > 0 && word?.drawn === true, texts: brief && (work === "research" || !texts.length) ? [brief] : texts, videos, files: others };
 }
 
 /** What a session left for the owner, as far as it is known now. Costs nothing. */
@@ -168,13 +171,13 @@ export async function designsToPick(client: Anthropic, sessions: SessionSpend[],
   const { name, work } = project.config;
   for (const s of sessions.filter((x) => x.topic === name).slice(0, 4)) {
     const { made } = await readMade(client, s.id, work);
-    if (made.kind) return made.designs.length > 1 ? made.designs.map((d) => ({ name: d.name, pictures: picturesOf(d) })) : [];
+    if (made.kind) return made.designs.length > 1 ? made.designs.map((d) => pickedOf(made, d)) : [];
   }
   return [];
 }
 
-/** The names of the files that show a design. */
-export const picturesOf = (d: Made["designs"][number]): string[] => d.looks.flatMap((l) => [l.wide, l.tall].flatMap((f) => f?.name ?? []));
+/** One of the designs, with the names of the files that show it. */
+export const pickedOf = (made: Pick<Made, "drawn">, d: Made["designs"][number]): Picked => ({ name: d.name, pictures: d.looks.flatMap((l) => [l.wide, l.tall].flatMap((f) => f?.name ?? [])), ...(made.drawn ? { drawn: true } : {}) });
 
 export interface Ending {
   /** What stopped the team before it was done. Null: it finished on its own. */

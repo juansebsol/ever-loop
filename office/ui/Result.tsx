@@ -235,7 +235,7 @@ function Designs({ of: r, floor, says, more }: { of: ResultInfo; floor: FloorInf
       {r.designs.length > 2 ? (
         <>
           <Screens look={design.looks[0]!} all={r.designs.flatMap((d) => d.looks)} session={r.session} />
-          <div className="tiles" role="radiogroup" aria-label="Which design?">
+          <div className="tiles" data-drawn={r.drawn} role="radiogroup" aria-label="Which design?">
             {r.designs.map((d, i) => (
               <label key={i} data-on={d === design}>
                 <input type="radio" name="design" checked={d === design} onChange={() => pick(i)} />
@@ -261,10 +261,10 @@ function Designs({ of: r, floor, says, more }: { of: ResultInfo; floor: FloorInf
         <Screens look={design.looks[0]!} all={design.looks} session={r.session} />
       )}
       {says}
-      {r.planning && software && r.published && <OpenWebsite of={r} label={`Try ${several ? (r.designs.length === 2 ? "both" : "all of them") : "it"} in your browser`} plain />}
+      {r.planning && software && r.published && !r.drawn && <OpenWebsite of={r} label={`Try ${several ? (r.designs.length === 2 ? "both" : "all of them") : "it"} in your browser`} plain />}
       {(r.pick ? null : more) ??
         (r.running ? null : (
-          <Act about="Nothing was built yet, only designed. You choose the amount on the next page.">
+          <Act about={r.drawn ? "These are pictures, so a word in them may be wrong. It will be right on the real page. You choose the amount on the next page." : "Nothing was built yet, only designed. You choose the amount on the next page."}>
             <Main icon={Palette} label={`${software ? "Build" : "Go on with"} ${several ? design.name : "this design"}`} onChoose={() => go({ at: "answer", name: r.topic, ...next, design: { name: design.name, session: r.session, look: design.looks[0]! } })} />
           </Act>
         ))}

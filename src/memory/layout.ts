@@ -1,4 +1,4 @@
-import { buildDir, FILES_PATH, jobWord, RESULTS_MOUNT, speaksIn } from "../anthropic/resources.ts";
+import { buildDir, FILES_PATH, jobWord, mediaOffers, RESULTS_MOUNT, speaksIn } from "../anthropic/resources.ts";
 import type { ProjectConfig } from "../config/schema.ts";
 import { experimentJsonSchema } from "../experiments/schema.ts";
 import type { MemoryBackend, WriteResult } from "./backend.ts";
@@ -33,7 +33,7 @@ export const PLAN_PATH = "/plan.md";
 
 export const notApproved = (job: boolean) => `# The owner's answer to the plan
 
-**Not approved yet.** Plan, then stop. ${job ? "Build nothing except style sketches" : "Build nothing except the first screens the owner chooses from"}.
+**Not approved yet.** Plan, then stop. ${job ? "Build nothing except style sketches" : "Build nothing except the ideas or first screens the owner chooses from"}.
 `;
 
 export const LEFT_TO_TEAM = `# The owner's answer to the plan
@@ -98,8 +98,7 @@ export const BUILD_LAYOUT: readonly LayoutEntry[] = [
 
 export function layoutFor(c: ProjectConfig): readonly LayoutEntry[] {
   if (c.mode === "build") {
-    const media = c.media_services.length > 0 && Object.values(c.team.agents).some((a) => a.media);
-    return media ? [...BUILD_LAYOUT, { path: "/state/media.json", owner: "cli", purpose: "What this session may spend on AI clips, pictures and music. Read by the program that makes them" }] : BUILD_LAYOUT;
+    return mediaOffers(c).length ? [...BUILD_LAYOUT, { path: "/state/media.json", owner: "cli", purpose: "What this session may spend on AI clips, pictures and music. Read by the program that makes them" }] : BUILD_LAYOUT;
   }
   return c.mode === "explore" ? [...LAYOUT, ...EXPLORE_LAYOUT] : LAYOUT;
 }

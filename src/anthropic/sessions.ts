@@ -25,7 +25,7 @@ import { approvalOf, approvePlan, readApproval } from "../builds.ts";
 import { directedSince, otherTopics, readDirection } from "../topics.ts";
 import { attachmentOf, uploadTool } from "./attachment.ts";
 import { makesFilms } from "./film.ts";
-import { hasDesigner, pickedText, type Picked } from "./site.ts";
+import { firstOf, hasDesigner, pickedText, type Picked } from "./site.ts";
 import { renderBuildAnswer, renderKickoff, renderWrapUp } from "./prompt.ts";
 import { readyTeam, staleResources, type Step } from "./provision.ts";
 import { buildSessionParams, mediaOffers, narratorOf, redact, trustedGpu } from "./resources.ts";
@@ -212,7 +212,7 @@ export async function startSession(opts: StartOptions): Promise<StartResult> {
       maxExperiments: c.mode === "build" ? null : c.limits.max_experiments_per_session,
       maxMinutes: c.limits.max_session_minutes,
       gpu: gpu ? gpu.says : trustedGpu(c),
-      media: offers.length ? saysOf(allowance, planning) : undefined,
+      media: offers.length ? saysOf(allowance, planning, c) : undefined,
       generatedAt: new Date().toISOString(),
       trigger: "manual",
     }),
@@ -236,8 +236,8 @@ function narratorReady(paths: Paths, project: LoadedProject): Voice | null {
 }
 
 /** What the team is told about its money for all of this. */
-function saysOf(a: Allowance, planning: boolean): string {
-  if (!a.usd && planning) return MEDIA_SAYS.planning;
+function saysOf(a: Allowance, planning: boolean, c: LoadedProject["config"]): string {
+  if (!a.usd && planning) return firstOf(c) === "ideas" ? MEDIA_SAYS.planningToDraw : MEDIA_SAYS.planning;
   return [a.usd ? MEDIA_SAYS.some(a.usd) : MEDIA_SAYS.none, a.voice && voiceSays(a)].filter(Boolean).join("; ");
 }
 
@@ -349,7 +349,7 @@ async function mediaToGoOn({ client, paths, project, mediaUsd, wrapUp, fetcher }
   await memoryOf(client, paths, c.name).write(ALLOWANCE_PATH, renderAllowance(allowance, offers));
   giveMedia(paths, s.id, c.name, allowance);
   if (wrapUp) return null;
-  return `${saysOf(allowance, planning)}${another ? ". The owner chose another voice for the narrator, and the program has it: make everything the narrator says again" : ""}`;
+  return `${saysOf(allowance, planning, c)}${another ? ". The owner chose another voice for the narrator, and the program has it: make everything the narrator says again" : ""}`;
 }
 
 /** A session has the keys of the day it began. */

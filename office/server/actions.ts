@@ -197,13 +197,14 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       const project = await getReady(o, a.build, a.withoutPublishing);
       if (a.kind === "change" && !a.note) throw new Error("say what should change");
       if (a.kind === "build" && !a.design) throw new Error("choose a design first");
-      const pictures = a.design ? await o.results.design(a.build, a.design) : [];
+      const picked = a.design ? await o.results.design(a.build, a.design) : undefined;
+      const pictures = picked?.pictures ?? [];
       const video = a.post ? readPost(paths, a.post) : null;
       const script = a.script ? readScript(paths, a.script) : null;
       const approved = scriptsFor(o, a.build, a.scripts ?? []);
       const about = video?.from ? aboutThe("video", video.title, video.from.name) : script ? aboutThe("script", script.title, script.from.name) : approved.length ? `${approvedText(approved, o.timeZone)}\n\n` : a.kind === "build" ? `${theDesign(a.design!, pictures)}\n\n` : "";
       const note = `${about}${a.note ?? ""}`.trim();
-      await answerBuild({ client, paths, project, fetcher: o.colab.fetcher, kind: a.kind, picked: a.design ? { name: a.design, pictures } : undefined, note: note || undefined, usd: a.usd, mediaUsd: a.mediaUsd, resultsToken: resultsToken(project), ignoreDaily: a.overDaily });
+      await answerBuild({ client, paths, project, fetcher: o.colab.fetcher, kind: a.kind, picked, note: note || undefined, usd: a.usd, mediaUsd: a.mediaUsd, resultsToken: resultsToken(project), ignoreDaily: a.overDaily });
       // The message is only in this session. A later one has to know it, too.
       if (a.kind === "build") await steer(o, a.build, `I chose the design "${a.design}" (${named(pictures)}) and want it built. That takes the place of what I said about making only the design.`, extendDirection);
       if (video) askedForChanges(paths, video.id);

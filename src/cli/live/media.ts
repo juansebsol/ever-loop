@@ -4,8 +4,9 @@ import { readLimits } from "../../building.ts";
 import { CONNECTIONS } from "../../connections.ts";
 import { changeAgent, readFloor } from "../../floors.ts";
 import { connectMedia, connectVoices, disconnectMedia, disconnectVoices, limitMedia, listVoices, mediaStep, readMedia, servicesOn, useMediaKey, usualSpeaks, voicesOn, type MediaStep } from "../../media/connection.ts";
-import { AI_MEDIA, CLIPS_A_DAY, KIND_TEXT, KINDS, MONTHLY, offerOf, offersFor, priceText, reach, SERVICE_TEXT, TRY_USD, type MediaChoice, type MediaKind } from "../../media/offers.ts";
+import { AI_MEDIA, CLIPS_A_DAY, forOneJob, KIND_TEXT, KINDS, madeText, MONTHLY, offerOf, offersFor, priceText, reach, SERVICE_TEXT, TRY_USD, type MediaChoice, type MediaKind } from "../../media/offers.ts";
 import { chooseMediaPeople, mediaPeople } from "../../media/people.ts";
+import { firstMediaPeople, mediaFor } from "../../people.ts";
 import { mediaUse, tryMedia } from "../../media/use.ts";
 import { ELEVENLABS, LETTERS_PER_START, sameVoice, SPEECH, type Speaks, type Voice } from "../../media/voices.ts";
 import type { AskingAccounts } from "./accounts.ts";
@@ -103,7 +104,7 @@ async function askLimit(s: AskingAccounts): Promise<void> {
 async function finish(s: AskingAccounts): Promise<void> {
   await s.send("Connecting", () => connectMedia(s.colab));
   const all = mediaPeople(s.paths);
-  if (!all.some((x) => x.on)) chooseMediaPeople(s.paths, all.filter((x) => x.suits));
+  chooseMediaPeople(s.paths, firstMediaPeople(all));
   const on = mediaPeople(s.paths).filter((x) => x.on).map((x) => x.name);
   s.done(on.length ? `Connected. ${on.join(", ")} can use it. ${LATER}` : "Connected. Now choose who uses it.");
 }
@@ -182,13 +183,14 @@ export function personMedia(s: Asking, floorId: string, id: string): Entry[] {
   const now = () => readFloor(s.paths, floorId);
   const { work, agents } = now();
   if (work === "research" || !agents[id] || !runsPrograms(agents[id]) || !servicesOn(s.paths).length) return [];
+  const choice = () => mediaFor(now().agents[id]!, now().work);
   const uses = (k: MediaKind) => {
-    const offer = now().agents[id]?.media?.[k];
+    const offer = now().agents[id] && choice()?.[k];
     return offer ? `${offerOf(offer).title}, ${priceText(offerOf(offer).usd)} ${KIND_TEXT[k].one}` : "Nothing";
   };
   const choose = async (k: MediaKind) => {
     const offers = offersFor(k);
-    const media: MediaChoice = now().agents[id]!.media ?? {};
+    const media = choice() ?? {};
     const at = await s.choose(`${KIND_TEXT[k].title}: what should it use?`, [...offers.map((o) => ({ label: `${offerOf(o).title}, ${offerOf(o).detail}`, hint: `${priceText(offerOf(o).usd)} ${KIND_TEXT[k].one}, ${SERVICE_TEXT[offerOf(o).service].title}` })), { label: "Nothing", hint: KIND_TEXT[k].without }], media[k] ? offers.indexOf(media[k]) : offers.length);
     if (at === null) return;
     changeAgent(s.paths, floorId, id, { media: { ...media, [k]: offers[at] } });
@@ -199,16 +201,19 @@ export function personMedia(s: Asking, floorId: string, id: string): Entry[] {
       id: "media",
       label: AI_MEDIA,
       about: "What it makes clips, pictures and music with.",
-      hint: agents[id].media ? GOOGLE : "Off",
+      hint: Object.values(choice() ?? {}).some(Boolean) ? GOOGLE : "Off",
       run: () => s.enter(AI_MEDIA, () => KINDS.map((k) => ({ id: k, label: KIND_TEXT[k].title, hint: uses(k), run: () => choose(k) }))),
     },
   ];
 }
 
-/** Asked beside the cap of a session. Undefined: nobody on this team uses a service. Null: cancelled. */
-export async function askMediaUsd(s: Asking, left: number, suggested: number, offers: Parameters<typeof reach>[1], narrator: Voice | null): Promise<number | null> {
-  const amounts = [5, 10, 20].filter((a) => a <= left);
-  const at = await s.choose(`And how much for clips, pictures and music, from your credits at ${GOOGLE}? Left this month: ${priceText(left)}`, [{ label: "Nothing", hint: narrator?.service === "google" ? "It works without them, and without the narrator" : "It works without them" }, ...amounts.map((a) => ({ label: `$${a}`, hint: reach(a, offers) })), ...(left >= 1 ? [{ label: "Another amount" }] : [])], amounts.indexOf(suggested) + 1);
-  if (at === null || at === 0) return at;
-  return amounts[at - 1] ?? s.askUsd("How much for clips, pictures and music?", { suggested: Math.floor(Math.min(left, suggested || 5)), max: Math.floor(left), amounts: [] });
+/** Asked beside the cap of a session. `suggested`: "needed" where the work begins with pictures. Null: cancelled. */
+export async function askMediaUsd(s: Asking, left: number, suggested: "usual" | "needed" | 0, offers: Parameters<typeof reach>[1], narrator: Voice | null): Promise<number | null> {
+  const { amounts: all, usual } = forOneJob(offers);
+  const amounts = all.filter((a) => a <= left);
+  const what = madeText(offers);
+  const none = suggested === "needed" ? [] : [{ label: "Nothing", hint: narrator?.service === "google" ? "It works without them, and without the narrator" : "It works without them" }];
+  const at = await s.choose(`And how much for ${what}, from your credits at ${GOOGLE}? Left this month: ${priceText(left)}`, [...none, ...amounts.map((a) => ({ label: `$${a}`, hint: reach(a, offers) })), ...(left >= 1 ? [{ label: "Another amount" }] : [])], suggested ? amounts.findLastIndex((a) => a <= usual) + none.length : 0);
+  if (at === null || at < none.length) return at;
+  return amounts[at - none.length] ?? s.askUsd(`How much for ${what}?`, { suggested: Math.floor(Math.min(left, usual)), max: Math.floor(left), amounts: [] });
 }

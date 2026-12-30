@@ -806,6 +806,39 @@ test("three first screens wait until one is picked, and that is the yes to the p
   assert.deepEqual((await floor()).toPick, [], "it is picked");
 });
 
+test("with a service for pictures a website begins with four ideas, and the one that is picked gets built", async (t) => {
+  const { p, f, o, ask, act } = await office(t);
+  const work = async () => (await ask("/api/list?name=new-work&floor=websites")).body as NewWork;
+  const { first, media } = await work();
+  assert.deepEqual([first, media], ["screens", null]);
+  await act({ action: "media-key", key: "good-key" });
+  await act({ action: "media-limit", usd: 25 });
+  await act({ action: "media-connect", people: ((await ask("/api/list?name=media")).body as MediaInfo).people.filter((x) => x.suits) });
+  assert.deepEqual([(await work()).first, (await work()).media!.offers], ["ideas", ["banana-4k"]]);
+
+  await act({ action: "new-build", floor: "websites", name: "bakery-site", title: "Bakery site", goal: "A small website for a bakery in Porto.", askFirst: true });
+  assert.equal(((await ask("/api/list?name=ready&topic=bakery-site")).body as Ready).first, "ideas");
+  const started = await act({ action: "start", topic: "bakery-site", usd: 10, mediaUsd: 3, overDaily: true, withoutPublishing: true });
+  assert.equal(started.status, 200, started.body.error);
+  const sent = f.calls.findLast((c) => c.op === "sessions.create")!.params;
+  assert.deepEqual([sent.vault_ids.length, sent.resources.filter((r: any) => r.type === "file").map((r: any) => r.mount_path)], [1, ["/media.py", "/pictures.py"]]);
+
+  const s = fakeSession({ id: "sesn_new", agent: { id: sent.agent.id, version: sent.agent.version }, metadata: sent.metadata, status: "idle", created_at: new Date(Date.now() - 60_000).toISOString(), budget: { max_list_cost: { amount: "1000" } }, usage: { list_cost: { amount: "100" }, active_seconds: 60 } });
+  f.sessions.push(s);
+  const file = (filename: string, content = filename) => f.files.push({ id: `file_${filename}`, scope: "sesn_new", filename, content, size_bytes: content.length, created_at: now(), downloadable: true });
+  const names = ["Market", "Oven", "Street", "Night"];
+  for (const n of names) file(`${n.toLowerCase()}-computer.jpg`);
+  file("result.json", JSON.stringify({ kind: "design", drawn: true, note: "I would take Oven.", choices: names.map((n) => ({ name: n, files: [`${n.toLowerCase()}-computer.jpg`] })) }));
+  await o.reload();
+  await o.results.idle;
+  const r = (await ask("/api/list?name=result&session=sesn_new")).body as ResultInfo;
+  assert.deepEqual([r.pick, r.drawn, r.designs.map((d) => d.name)], [true, true, names]);
+  const said = await act({ action: "answer", build: "bakery-site", kind: "approve", design: "Oven", usd: 5, mediaUsd: 3, withoutPublishing: true, overDaily: true });
+  assert.equal(said.status, 200, said.body.error);
+  const message = JSON.stringify(f.calls.filter((c) => c.op.startsWith("events.send") || c.op === "sessions.create").at(-1)!.params);
+  assert.match(message, /I choose the idea \\"Oven\\" \(`oven-computer\.jpg`\)\. Make it real/);
+});
+
 test("a job that was stopped shows how far it came, and one that left nothing shows what was there before", async (t) => {
   const { p, f, o, ask, act } = await office(t);
   await act({ action: "new-build", floor: "websites", name: "bakery-site", title: "Bakery site", goal: "A small website for a bakery in Porto.", askFirst: false });
@@ -894,9 +927,9 @@ test("Google is connected for clips in three steps, agents choose their models, 
   assert.match((await act({ action: "media-limit", usd: 0.2 })).body.error, /between \$1/);
   await act({ action: "media-limit", usd: 25 });
   const { people } = await media();
-  assert.deepEqual(people.filter((x) => x.suits).map((x) => x.agent), ["generative-artist"]);
+  assert.deepEqual(people.filter((x) => x.suits).map((x) => x.agent), ["designer", "generative-artist"]);
   await act({ action: "media-connect", people: people.filter((x) => x.suits) });
-  assert.deepEqual([(await media()).step, (await state()).media, (await media()).people.filter((x) => x.on).length], ["ready", true, 1]);
+  assert.deepEqual([(await media()).step, (await state()).media, (await media()).people.filter((x) => x.on).length], ["ready", true, 2]);
   assert.equal(((await ask("/api/list?name=accounts")).body as AccountRow[]).find((a) => a.id === "ai-studio")!.how, "Connected");
   const broken = async () => (await ask("/api/list?name=broken")).body.filter((id: string) => id === "ai-studio");
   const { google } = readMedia(p);
@@ -1042,11 +1075,11 @@ test("accounts can be connected before there is a team, and those who come for v
   assert.deepEqual(accounts, await list(), "the note on the left and the page say the same");
 
   await act({ action: "add-floor", name: "Websites", kind: "software" });
-  assert.deepEqual([await people(), handIn()], [[], []], "not for those who have other work");
+  assert.deepEqual([await people(), handIn()], [["websites designer"], []], "a designer draws pages, but hands in no videos");
   await act({ action: "add-floor", name: "Studio", kind: "production" });
-  assert.deepEqual([await people(), handIn()], [["studio generative-artist"], ["studio"]]);
+  assert.deepEqual([await people(), handIn()], [["websites designer", "studio generative-artist"], ["studio"]]);
   await act({ action: "add-floor", name: "Films", kind: "production" });
-  assert.deepEqual([await people(), handIn()], [["studio generative-artist", "films generative-artist"], ["studio", "films"]]);
+  assert.deepEqual([await people(), handIn()], [["websites designer", "studio generative-artist", "films generative-artist"], ["studio", "films"]]);
 
   // Where videos go out without a yes, nobody new is let in by itself.
   channel({ unasked: true });

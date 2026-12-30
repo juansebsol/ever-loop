@@ -6,10 +6,10 @@ import { isWriter } from "../desk/writer.ts";
 import { ROLE_PLURAL } from "../rules.ts";
 import { MACHINE_PREFIX } from "../colab/google.ts";
 import { SPEAKS_HEADING } from "../memory/layout.ts";
-import { CLIP_SECONDS, CLIPS_A_DAY, KIND_TEXT, KINDS, offerOf, priceText, SERVICE_TEXT, type MediaChoice, type MediaKind } from "../media/offers.ts";
+import { CLIP_SECONDS, CLIPS_A_DAY, KIND_TEXT, KINDS, offerOf, onlyPictures, priceText, SERVICE_TEXT, type MediaChoice, type MediaKind } from "../media/offers.ts";
 import { colabTools, displayName, FILES_PATH, jobWord, MANAGER, MEDIA_MOUNT, mediaOf, mediaOffers, member, roleOf, skillsOf, teamIds, toolsOf, type Role } from "./resources.ts";
 import { filmSection } from "./film.ts";
-import { pickedText, siteSection, type Picked } from "./site.ts";
+import { firstOf, pickedText, siteSection, type Picked } from "./site.ts";
 import { rosterNotes, teamTable, writersTable, type SkillTexts } from "./roster.ts";
 
 /**
@@ -289,10 +289,14 @@ const MEDIA_COMMANDS: Record<MediaKind, (offer: string) => string> = {
   music: (offer) => `song --with ${offer} --out music.mp3 "A 40-second ... Instrumental only."`,
 };
 
+/** A team for websites that makes nothing but pictures: no shots, and nobody who speaks. What it draws first is in `site.ts`. */
+const onlyDraws = (c: ProjectConfig): boolean => c.work === "software" && onlyPictures(mediaOffers(c));
+
 /** How to use the owner's service for clips, pictures and music. Teams without one are told nothing. */
 function mediaSection(c: ProjectConfig, id: string): string[] {
   const list = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words.join());
   const kindsOf = (m: MediaChoice) => KINDS.filter((k) => m[k]);
+  const draws = onlyDraws(c);
   const price = (m: MediaChoice, k: MediaKind) => {
     const { title, detail, usd } = offerOf(m[k]!);
     return `${title} (${detail}), ${priceText(usd)} ${KIND_TEXT[k].one}`;
@@ -306,16 +310,20 @@ function mediaSection(c: ProjectConfig, id: string): string[] {
     return [
       `# ${MEDIA_HEADING}
 
-The owner has an account at ${SERVICE_TEXT.google.title} that makes them. It costs the owner money of its own, besides the cap of this session:
+The owner has an account at ${SERVICE_TEXT.google.title} that makes ${draws ? "pictures" : "them"}. It costs the owner money of its own, besides the cap of this session:
 
 ${who.join("\n")}
 
-- \`state/session-context.md\` in memory says how much this session may spend there. If it says nothing, plan without it.
+- \`state/session-context.md\` in memory says how much this session may spend there. If it says nothing, plan without it.${
+        draws
+          ? ""
+          : `
 - Before anything is made, there is a list of shots: how long each one is, and whether it needs an AI clip at all. A still picture that moves, an animation made with code or free footage is often enough, and costs little or nothing.
-- Count two or three tries for every clip. Put the total into the plan, so that the owner knows what it buys.
+- Count two or three tries for every clip. Put the total into the plan, so that the owner knows what it buys.`
+      }
 - Give every task its share in dollars. A program counts what the whole session has spent, and stops there.
 - Every report says what was spent, and what was thrown away. The brief says the total.
-- When the money is used up, finish with what is there. Do not look for another way to such clips.`,
+- When the money is used up, finish with what is there. Do not look for another way to such ${draws ? "pictures" : "clips"}.`,
     ];
   }
   const mine = mediaOf(c, id);
@@ -329,12 +337,12 @@ You can make ${list(kindsOf(mine).map((k) => KIND_TEXT[k].title.toLowerCase()))}
 
 You use it through one program, \`${program}\`, and in no other way:
 
-${kindsOf(mine).map((k) => `- ${KIND_TEXT[k].title}: ${price(mine, k)}. \`${MEDIA_COMMANDS[k](mine[k]!)}\``).join("\n")}
+${kindsOf(mine).map((k) => `- ${KIND_TEXT[k].title}: ${price(mine, k)}. \`${draws ? `picture --with ${mine[k]} --shape 3:2 --out photos/oven.jpg "..."` : MEDIA_COMMANDS[k](mine[k]!)}\``).join("\n")}
 - \`left\` prints what is left. Add \`--help\` for everything else.
 
 What to know:
 
-- \`state/session-context.md\` in memory says whether there is money for it in this session. The program knows the amount and stops there. Your task may name a smaller share; then stay within it.${without.length ? `\n- You have no service for ${list(without.map((k) => KIND_TEXT[k].title.toLowerCase()))}. Make that with code, or use what is free for commercial work.` : ""}${
+- \`state/session-context.md\` in memory says whether there is money for it in this session. The program knows the amount and stops there. Your task may name a smaller share; then stay within it.${without.length && !draws ? `\n- You have no service for ${list(without.map((k) => KIND_TEXT[k].title.toLowerCase()))}. Make that with code, or use what is free for commercial work.` : ""}${
       mine.clips
         ? `
 - A clip has ${CLIP_SECONDS.least} to ${CLIP_SECONDS.most} seconds and shows one shot. Say what is seen, what moves, how the camera moves, the light, the style, and what is heard. Leave out all lettering: titles and captions are added afterwards.${mine.pictures ? "\n- A picture costs less than a second of a clip. So get the first frame of a shot right as a picture, and begin the clip with it: `--first frames/03.jpg`." : ""}
@@ -344,7 +352,7 @@ What to know:
 - After three tries that did not work, change the shot instead of trying again. A new account may make only ${CLIPS_A_DAY} clips a day.`
         : ""
     }
-- If the service refuses something, describe something else. Never try to get around its rules. No real people, no brands, and no characters that belong to others.
+- If the service refuses something, describe something else. Never try to get around its rules. ${draws ? "No real people, and no brands or characters that belong to others, except on the real things that the owner sells." : "No real people, no brands, and no characters that belong to others."}
 - Your report says what it cost, which model made what, and what was thrown away. Whatever was made this way is AI-made, and whoever publishes it has to know.
 - The key is in no file and in no variable: what the sandbox has is a stand-in that works only for this service. Do not print it or send it anywhere.`,
   ];
@@ -356,7 +364,7 @@ What to know:
  * choice needs no new team.
  */
 function speaksSection(c: ProjectConfig, id: string): string[] {
-  if (c.mode !== "build" || !mediaOffers(c).length) return [];
+  if (c.mode !== "build" || !mediaOffers(c).length || onlyDraws(c)) return [];
   const makers = teamIds(c).filter((x) => mediaOf(c, x)).map((x) => displayName(c, x));
   const program = `python3 /mnt/session/uploads${MEDIA_MOUNT}`;
   return [
@@ -580,7 +588,7 @@ function assignment(c: ProjectConfig, approval: Approval): string {
   const job = c.work === "anything";
   return {
     left: `You are in charge of ${what}, from start to finish. The owner is away and does not want to be asked. If there is no plan yet, write it first. Then ${job ? "give out the work, have it checked" : "give out the work, have it built and tested"}, publish it and report. \`state/current.md\` says how far it is.`,
-    needed: `Plan ${what}. This session ends with a plan for the owner to approve. ${job ? "Make nothing yet except short samples" : "Build nothing except the first screens to choose from"}.`,
+    needed: `Plan ${what}. This session ends with a plan for the owner to approve. ${job ? "Make nothing yet except short samples" : `Build nothing except the ${firstOf(c) === "ideas" ? "ideas or " : ""}first screens to choose from`}.`,
     given: `Work on ${what}. The owner approved the plan, so go on with ${job ? "the work" : "building it"}. \`approval.md\` holds the checklist it is measured against, and \`state/current.md\` says how far it is.`,
   }[approval];
 }

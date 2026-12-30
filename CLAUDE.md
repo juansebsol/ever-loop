@@ -83,7 +83,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   that has an amount for it, and writes `media-use.json` into the outputs. `tools/check_video.py`: the program that measures a finished video
   (ffmpeg and standard library only), mounted into every session of a team for videos. `tools/pictures.py`: the same for a team with a designer, it finds
   free photos, writes their credits and cuts things out. `.everloop/tools.json` remembers their upload.
-- `src/anthropic/site.ts`: which design skill leads, the check of a page, and what the team is told about the design that was picked.
+- `src/anthropic/site.ts`: which design skill leads, the check of a page, what a team shows first (`firstOf()`), the ideas that are drawn, and what the team is told about the design that was picked.
 - `src/anthropic/film.ts`: how a video is made, in eight steps, and who is told which part (`makesFilms()`). `src/posts/numbers.ts`: the views in a job's notes.
 - `prompts/`: `manager.md`, `researcher.md`, `developer.md` (system prompts),
   `protocol-{research,explore}.md` (rendered into the manager's), and
@@ -537,6 +537,13 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   `showsScreens()` (a floor for software with a designer), and `result.json` with the kind `design`. Picking one is the yes to the plan (`picked` in `answerBuild()`), also when the team
   stopped before it wrote one, and stands in `approval.md`, so later sessions know it. "From start to finish" stays: then the manager picks. $15 for them is an estimate, nothing measured.
   The page shows two designs side by side, three or more as one in large with tiles below.
+- Ideas are drawn first (December 2026, the owner, after four pages built by Claude looked "terrible" and one page drawn by ChatGPT looked "way way better": this "should be part of our workflow
+  even before we have a design"). With a service for pictures, a new website begins with four pictures of the whole page, 1:4 in 4K, drawn from its real text. They take the place of the three first
+  screens, so the owner is still asked once. Then every photo it needs is made in one style, the page is built and laid beside the picture (`pictures.py beside`), and the weakest section is drawn
+  once more, twice at most. A Designer on a floor for software draws from the start once Google is connected (`mediaFor()` in `people.ts`, not written into the floor's file); `media: {}` in the file is
+  the owner's no. The ideas need an amount for pictures ($3 suggested, no "None"); with less than $1 left this month there are three first screens instead. Real products, places, people and logos begin with real
+  photos, and faces are never redrawn, because ChatGPT made up cars, a fact and a logo. What stands in a picture is never a source. The words and the request of each idea are kept in `design.md`, because a new
+  session has an empty disk. A ChatGPT plan cannot be used from here. $10 and $3 are estimates.
 - Free pictures (same request): `tools/pictures.py` asks Wikimedia Commons, then Openverse, and takes only CC0, public domain, BY and BY-SA. Cutting out uses the model BEN2 (MIT, 223 MB, checked by
   SHA-256, 4.6 GB of memory): good for one thing that stands clear of its background, bad for a pile of things, and then it says so. BiRefNet needed 10.5 GB, more than the sandbox has.
 - Previews (December 2026, asked for by the owner): the build's folder goes from GitHub to
@@ -722,8 +729,8 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 282 TypeScript and 45
-Python tests, `npm --prefix office run check` 130 more.
+repository) and the live screen. `npm run check` runs 288 TypeScript and 45
+Python tests, `npm --prefix office run check` 131 more.
 
 The website (December 2026) was compared with the version for a computer, both with the same pretend services: 118 answers of the
 server, every request that was sent, 28 pages and their pictures, in Chrome; the main steps also in Safari's engine. What differed were
@@ -737,6 +744,9 @@ instructions; the owner's first job will tell. On the website, a job with files 
 
 The eight steps of a video, the check of a finished one and "Team sees the views" (December 2026) are tested with a pretend account and with films made by ffmpeg.
 No real team has worked this way yet. Not known: whether ffmpeg is in Anthropic's sandbox from the start (their own examples use it without installing it).
+
+Drawn ideas (December 2026) are tested with a pretend account and a pretend Google, also by clicking through them in Chrome, on a computer and on the website. The instructions of all other teams did not change by a
+word (62 texts compared). Not known: whether Google's model designs a page as well as ChatGPT did (never compared), what it costs, and whether a team gets from the picture to the same page.
 
 Three first screens, picking one, the check of a page and free pictures (December 2026) are tested with a pretend account, also by clicking through them in Chrome, on a computer and on the website. The
 search and the cutting out were tried for real, but on a Mac. No real team has worked this way yet. Not known: what the first screens cost, whether the sandbox has the memory for cutting out next to a

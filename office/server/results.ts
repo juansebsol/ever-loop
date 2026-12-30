@@ -1,4 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import type { Picked } from "../../src/anthropic/site.ts";
 import { CONTINUE_WITHIN_DAYS, isActive, type SessionSpend } from "../../src/budget/ledger.ts";
 import { doneMeans } from "../../src/builds.ts";
 import { clean } from "../../src/cli/live/text.ts";
@@ -11,7 +12,7 @@ import { PLAN_PATH } from "../../src/memory/layout.ts";
 import { isBuild, type Paths } from "../../src/paths.ts";
 import { readSettings } from "../../src/posts/channel.ts";
 import { listPosts } from "../../src/posts/posts.ts";
-import { checklistOf, isSeen, keepOutput, markSeen, PICTURES, picturesOf, readEnding, readMade, readText, VIDEOS, type Ending, type Look, type Made } from "../../src/results.ts";
+import { checklistOf, isSeen, keepOutput, markSeen, pickedOf, PICTURES, readEnding, readMade, readText, VIDEOS, type Ending, type Look, type Made } from "../../src/results.ts";
 import { readState } from "../../src/state.ts";
 import type { ResultFile, ResultHint, ResultInfo } from "./types.ts";
 
@@ -219,6 +220,7 @@ export class Results {
       said: k.ending.said && clean(k.ending.said),
       looks: k.made.looks.map(look),
       designs: k.made.designs.map((d) => ({ name: d.name, looks: d.looks.map(look) })),
+      drawn: k.made.drawn,
       texts: k.made.texts.map(file),
       videos: k.made.videos.map(file),
       files: k.made.files.map(file),
@@ -252,12 +254,13 @@ export class Results {
     return { path: await keepOutput(this.#o.client, this.#o.paths, s.topic!, k.from, f), name: f.name };
   }
 
-  /** The names of the pictures of a design, so that the team knows which one is meant. */
-  async design(topic: string, name: string): Promise<string[]> {
+  /** A design with the names of its pictures, so that the team knows which one is meant. */
+  async design(topic: string, name: string): Promise<Picked> {
     const s = this.#o.sessions.find((x) => x.topic === topic);
-    const found = s && (await this.#read(s)).made.designs.find((d) => d.name === name);
+    const made = s && (await this.#read(s)).made;
+    const found = made?.designs.find((d) => d.name === name);
     if (!found) throw new Error("that design is not there any more. Open the result again");
-    return picturesOf(found);
+    return pickedOf(made!, found);
   }
 
   seen(session: string): void {
