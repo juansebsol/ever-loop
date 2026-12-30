@@ -17,7 +17,7 @@ import type { Detail } from "./view.ts";
 /** The service that makes clips, pictures and music, and who on the team uses it. */
 
 const { title: GOOGLE, keyPage, keyPageTitle, keySteps, capPage } = SERVICE_TEXT.google;
-const LATER = "Its teams get it in a free update, offered before the next session.";
+const LATER = "It counts from the next job on.";
 
 export function mediaMenu(s: AskingAccounts): void {
   readMedia(s.paths); // says what is wrong with it before the menu opens

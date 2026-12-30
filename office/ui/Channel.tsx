@@ -366,7 +366,7 @@ const Most = ({ value, onChange }: { value: number; onChange(value: number): voi
 const Floors = ({ info, value, onChange }: { info: ChannelInfo; value: string[]; onChange(value: string[]): void }) => (
   <fieldset className="checks">
     <legend>Floors that hand in videos</legend>
-    <p>Their teams are told how. That is a free update, offered before their next session.</p>
+    <p>Their teams are told how, from their next job on.</p>
     {info.floors.map((f) => (
       <label key={f.id}>
         <input type="checkbox" checked={value.includes(f.id)} onChange={(e) => onChange(e.target.checked ? [...value, f.id] : value.filter((id) => id !== f.id))} />

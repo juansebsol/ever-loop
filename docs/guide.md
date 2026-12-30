@@ -152,6 +152,10 @@ the building.
 - **You put the team together.** "Add an agent" has everybody named above, one by one, and
   "Custom", where you describe an agent in your own words: its name, its job, and what it may do (search the web, write files, run
   programs). A floor has one manager and up to 12 others.
+- **One leads.** On a floor for videos that is a Studio Manager, who also hands in the finished
+  videos. If you add one to another floor, they take the place of the Manager there and keep the
+  model and skills. "Replace with a Manager", on their page, turns it back. Research always has a
+  Manager.
 - **One team for all jobs.** The people on a floor do every job you give it. The first job
   sets them up in your Anthropic account, and later ones bring them up to date, by
   themselves and free of charge. Somebody you add works on the next job that starts.
@@ -345,8 +349,8 @@ If your plan has another number of units, enter it.
 
 - **It costs nothing extra.** When the units are used up, Google stops the machines and does not
   bill you. The Anthropic session around it costs what it always does.
-- **You choose the floors** that may use it; at first that is Research. Their teams get it with
-  their next update, which is free and offered before the next session.
+- **You choose the floors** that may use it; at first that is Research. Their teams get it
+  from the next session on.
 - **Your limit is checked** before every session, and about once a minute while the office or the
   live screen is open. In between, only the plan itself stops the team. Machines that a session
   left behind are stopped the next time EverLoop looks.

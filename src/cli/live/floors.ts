@@ -5,7 +5,7 @@ import { ABILITIES, EFFORT_LEVELS, MODEL_IDS, type Ability, type AgentSettings }
 import { runsPrograms } from "../../anthropic/resources.ts";
 import { addAgent, addFloor, canAdd, changeAgent, changeFloor, hireType, managerName, openFloor, readFloor, removeAgent, TEAMS, whoHas, WORK_TEXT, type Floor, type TeamKind } from "../../floors.ts";
 import type { Paths } from "../../paths.ts";
-import { AGENT_TYPES, sameType, typesFor } from "../../people.ts";
+import { AGENT_TYPES, sameType, STUDIO_MANAGER, typesFor } from "../../people.ts";
 import { listSkills, readSkill, SKILL_GROUPS, SUITS } from "../../skills.ts";
 import type { Entry } from "./app.ts";
 import { personMedia } from "./media.ts";
@@ -28,7 +28,7 @@ export interface Asking {
   show(sessionId: string): void;
 }
 
-const LATER = "Its teams get it in a free update, offered before the next session.";
+const LATER = "It counts from the next job on.";
 const CAN: Record<Ability, string> = { web: "search the web", files: "write files", programs: "run programs" };
 const usd = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
 const list = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : (words[0] ?? ""));
@@ -213,12 +213,13 @@ const jobOf = (a: AgentSettings) => (a.like ? AGENT_TYPES.find((t) => t.id === a
 async function hire(s: Asking, floorId: string): Promise<void> {
   const f = readFloor(s.paths, floorId);
   const agents = Object.values(f.agents);
-  const types = typesFor({ managerName: managerName(f), agents });
+  const types = typesFor({ managerName: managerName(f), work: f.work });
   const kind = await s.choose("Who is needed?", [...types.map((t) => ({ label: t.name, hint: sameType(t, agents) ? `One more. ${t.about}` : t.about })), { label: "Custom", hint: "You describe the job" }]);
   if (kind === null) return;
   const type = types[kind];
   if (type) {
     const { floor, id } = hireType(s.paths, floorId, type.id);
+    if (type.leads) return s.done(`${type.name} leads ${floor.name} now, in place of the ${managerName(f)}, with ${thinks(floor.manager)}. ${LATER}`);
     const a = floor.agents[id]!;
     return s.done(`${a.count > 1 ? `Up to ${a.count} × ${a.name} work` : `${a.name} works`} on ${floor.name} now, with ${thinks(a)}. ${LATER}`);
   }
@@ -307,7 +308,14 @@ function personMenu(s: Asking, floorId: string, id: string, detail: (id: string)
                 s.done(`${a.name} left. What it did is kept.`);
               } },
             ]
-          : []),
+          : managerName(readFloor(s.paths, floorId)) === STUDIO_MANAGER
+            ? [{ id: "dismiss", label: "Replace with a Manager", about: "The model, the thinking level and the skills stay.", gap: true, run: async () => {
+                if (!(await s.confirm(`Put a Manager in the place of the ${STUDIO_MANAGER}?`, "Yes, replace them"))) return;
+                const { name } = removeAgent(s.paths, floorId, id);
+                s.back();
+                s.done(`A Manager leads ${name} now. ${LATER}`);
+              } }]
+            : []),
       ];
     },
     { detail: () => detail(id) },

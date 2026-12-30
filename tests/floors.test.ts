@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { parse, stringify } from "yaml";
 import { MODEL_NOTES, MODEL_PRICES, EFFORT_NOTES, findModel } from "../src/anthropic/pricing.ts";
 import { planSchedule } from "../src/anthropic/deployments.ts";
 import { provision, renderAgentPrompt, staleResources } from "../src/anthropic/provision.ts";
@@ -11,7 +12,7 @@ import { listLabSessions, type SessionSpend } from "../src/budget/ledger.ts";
 import { buildingStatus, changeLimits, closeFloorSafely, moneyLeft, readLimits } from "../src/building.ts";
 import { createBuild } from "../src/builds.ts";
 import { listTopics, loadProject } from "../src/config/load.ts";
-import { EFFORT_LEVELS, MODEL_IDS } from "../src/config/schema.ts";
+import { EFFORT_LEVELS, MODEL_IDS, type Work } from "../src/config/schema.ts";
 import { addAgent, addFloor, allFloors, bringBack, changeAgent, changeFloor, FIRST_FLOOR, FloorError, hireType, isNew, managerName, openFloor, readFloor, removeAgent, TEAMS, type TeamKind } from "../src/floors.ts";
 import { paths, type Paths } from "../src/paths.ts";
 import { AGENT_TYPES, typesFor } from "../src/people.ts";
@@ -19,7 +20,7 @@ import { settle } from "../src/setup.ts";
 import { readState, writeState } from "../src/state.ts";
 import { createTopic } from "../src/topics.ts";
 import { fakeClient, fakeSession } from "./fake-client.ts";
-import { copyWorkspace, newWorkspace } from "./helpers.ts";
+import { copyWorkspace, newWorkspace, writeSkill } from "./helpers.ts";
 
 const workspace = () => paths(copyWorkspace({ harness: false }));
 const job = (p: Paths, name: string, floor: string) => {
@@ -68,11 +69,12 @@ test("the types of agents are the ones that were agreed on, and one more of a ki
   const { id } = addFloor(p, "Everybody", "custom");
   for (const t of AGENT_TYPES) hireType(p, id, t.id);
   const f = readFloor(p, id);
-  assert.deepEqual(Object.values(f.agents).map((a) => a.name), AGENT_TYPES.map((t) => t.name));
-  assert.equal(new Set(Object.values(f.agents).flatMap((a) => a.color ?? [])).size, 4, "each has a color of its own");
+  assert.deepEqual([...Object.values(f.agents).map((a) => a.name), managerName(f)], AGENT_TYPES.map((t) => t.name), "the Studio Manager is the one who leads");
+  assert.equal(new Set(Object.values(f.agents).flatMap((a) => a.color ?? [])).size, 3, "each has a color of its own");
   assert.equal(hireType(p, id, "developer").floor.agents.developer!.count, 2);
   assert.throws(() => hireType(p, id, "studio-manager"), /has a Studio Manager already/);
-  assert.deepEqual(AGENT_TYPES.filter((t) => !typesFor({ managerName: "Manager", agents: Object.values(readFloor(p, id).agents) }).includes(t)).map((t) => t.id), ["studio-manager"], "one is enough");
+  const missing = (managerName: string, work: Work) => AGENT_TYPES.filter((t) => !typesFor({ managerName, work }).includes(t)).map((t) => t.id);
+  assert.deepEqual([missing("Manager", "anything"), missing("Studio Manager", "anything"), missing("Manager", "research")], [[], ["studio-manager"], ["studio-manager"]], "one is enough");
   const studio = addFloor(p, "Studio", "production");
   assert.throws(() => hireType(p, studio.id, "studio-manager"), /has a Studio Manager already/);
   const project = job(p, "everything", id);
@@ -142,6 +144,53 @@ test("an agent the owner describes gets its own job, model and only the tools it
   assert.deepEqual(manager.multiagent.subagents, { type: "disabled" }, "a manager alone cannot call anybody");
 });
 
+test("a Studio Manager takes the place of the Manager, and a Manager can come back", () => {
+  const p = workspace();
+  writeSkill(p.root, "house-style", "Whenever you write a text");
+  const { id } = addFloor(p, "Channel", "custom");
+  hireType(p, id, "researcher");
+  changeAgent(p, id, "manager", { model: "claude-sonnet-5-6", effort: "medium", skills: ["house-style"] });
+  job(p, "first-video", id);
+  const says = () => renderAgentPrompt(p, loadProject(p, "first-video"), "manager");
+  const [before, told] = [readFloor(p, id), says()];
+
+  const { floor, id: who } = hireType(p, id, "studio-manager");
+  assert.deepEqual([who, managerName(floor), Object.keys(floor.agents)], ["manager", "Studio Manager", ["researcher"]], "nobody is there twice");
+  assert.deepEqual(floor.manager, { ...before.manager, name: "Studio Manager" }, "the settings of the Manager stay");
+  assert.equal(says(), told);
+  assert.throws(() => hireType(p, id, "studio-manager"), /has a Studio Manager already/);
+
+  assert.deepEqual(removeAgent(p, id, "manager"), before);
+  assert.throws(() => removeAgent(p, id, "manager"), /every floor needs its manager/);
+  for (const name of ["Studio Manager", "studio manager"]) assert.throws(() => addAgent(p, id, { name, job: "Leads the team as well", model: "claude-sonnet-5-6", effort: "low" }), /leads a floor/);
+  assert.throws(() => changeAgent(p, id, "researcher", { name: "Studio Manager" }), /leads a floor/);
+  assert.throws(() => hireType(p, "research", "studio-manager"), /only does research/);
+});
+
+test("a floor from before, with a Studio Manager under a Manager, has one who leads", () => {
+  const p = workspace();
+  const { id } = addFloor(p, "Channel", "custom");
+  hireType(p, id, "researcher");
+  const file = join(p.floors, `${id}.yaml`);
+  const from = parse(readFileSync(file, "utf8"));
+  const FORMER = "Looks after the YouTube channel. Writes a title that says what the video shows, a short description, and a note for the owner. Checks every video before handing it in: nothing is cut off, picture and sound fit together, and the license of music, clips and voices allows it. Sends back what looks mass-produced or promises what it does not show.";
+  const skill = "house-style";
+  const was = (more: object) => writeFileSync(file, stringify({ ...from, house_rules: "Short sentences.", agents: { ...from.agents, "studio-manager": { name: "Studio Manager", job: FORMER, can: ["web", "files", "programs"], count: 1, model: "claude-sonnet-5-6", effort: "medium", color: "olive", ...more } } }));
+  was({ skills: [skill] });
+  const now = readFloor(p, id);
+  assert.deepEqual([managerName(now), Object.keys(now.agents), now.manager.skills, now.manager.model, now.house_rules], ["Studio Manager", ["researcher"], [skill], from.manager.model, "Short sentences."]);
+  assert.deepEqual(allFloors(p).find((f) => f.id === id), now);
+  assert.doesNotMatch(readFileSync((changeFloor(p, id, { name: "Our channel" }), file), "utf8"), /olive/, "the file follows with the next change");
+
+  // What the owner wrote or chose for them stays, until the owner replaces the Manager. Even then the words are kept.
+  was({ job: "Answers comments in the tone of a pirate" });
+  assert.deepEqual([managerName(readFloor(p, id)), Object.keys(readFloor(p, id).agents)], ["Manager", ["researcher", "studio-manager"]]);
+  const { floor } = hireType(p, id, "studio-manager");
+  assert.deepEqual([managerName(floor), Object.keys(floor.agents), floor.house_rules], ["Studio Manager", ["researcher"], "Short sentences.\n\nFor the Studio Manager: Answers comments in the tone of a pirate"]);
+  was({ media: { clips: "omni-720p" } });
+  assert.equal(managerName(readFloor(p, id)), "Manager", "whoever makes clips stays");
+});
+
 test("a floor can call its manager something else, and nothing but the name changes", () => {
   const p = workspace();
   const floor = addFloor(p, "Media Team", "production");
@@ -149,7 +198,7 @@ test("a floor can call its manager something else, and nothing but the name chan
   assert.equal(managerName(readFloor(p, "websites")), "Manager");
   assert.deepEqual(Object.values(floor.agents).map((a) => a.name), ["Script Writer", "Generative Artist", "Video Editor"]);
   assert.equal(managerName(changeAgent(p, floor.id, "manager", { effort: "medium" })), "Studio Manager", "the name stays when the model or thinking level changes");
-  assert.throws(() => addAgent(p, floor.id, { name: "Studio manager", job: "Leads the team as well", model: "claude-sonnet-5-6", effort: "low" }), /name of the manager/);
+  assert.throws(() => addAgent(p, floor.id, { name: "Studio manager", job: "Leads the team as well", model: "claude-sonnet-5-6", effort: "low" }), /leads a floor/);
 
   const says = () => renderAgentPrompt(p, loadProject(p, "first-video"), "manager");
   job(p, "first-video", floor.id);
@@ -170,7 +219,7 @@ test("changing a floor is checked before anything is written", () => {
   assert.throws(() => changeAgent(p, id, "script-writer", { count: 9 }), FloorError);
   assert.throws(() => changeAgent(p, id, "script-writer", { job: "" }), FloorError);
   assert.throws(() => changeAgent(p, id, "manager", { count: 2 }), /only the model/);
-  assert.throws(() => removeAgent(p, id, "manager"), /needs its manager/);
+  assert.throws(() => removeAgent(p, "websites", "manager"), /needs its manager/);
   assert.throws(() => addAgent(p, id, { name: "Nobody in particular", model: "claude-sonnet-5-6", effort: "low" }), FloorError, "somebody without a job");
   assert.equal(readFileSync(join(p.floors, `${id}.yaml`), "utf8"), before);
   assert.notEqual(addFloor(p, "New", "custom").id, "new", "ids never hide a command");

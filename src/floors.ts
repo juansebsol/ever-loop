@@ -123,7 +123,28 @@ function parseFloor(text: string, file: string): FloorSettings {
   }
   const r = floorSchema.safeParse(raw);
   if (!r.success) throw new FloorError(`${file}: ${problems(r.error)}`);
-  return r.data;
+  return oneLeader(r.data);
+}
+
+/** What every Studio Manager was told who worked under a manager, which was possible until the end of December 2026. */
+const FORMER_JOB = "Looks after the YouTube channel. Writes a title that says what the video shows, a short description, and a note for the owner. Checks every video before handing it in: nothing is cut off, picture and sound fit together, and the license of music, clips and voices allows it. Sends back what looks mass-produced or promises what it does not show.";
+
+const under = (f: FloorSettings) => Object.entries(f.agents).find(([, a]) => !a.like && a.name === STUDIO_MANAGER);
+
+/** A floor from then gets one who leads as well, unless the owner gave the other one something of their own to do. */
+function oneLeader(f: FloorSettings): FloorSettings {
+  const a = under(f)?.[1];
+  return a && a.job === FORMER_JOB && !a.media && !f.manager.name && f.work !== "research" ? takeOver(f) : f;
+}
+
+/** The Studio Manager leads from now on, with the settings of the manager who goes. */
+function takeOver(f: FloorSettings): FloorSettings {
+  const [id, a] = under(f) ?? [];
+  const agents = Object.fromEntries(Object.entries(f.agents).filter(([key]) => key !== id));
+  const skills = [...new Set([...(f.manager.skills ?? []), ...(a?.skills ?? [])])].sort();
+  // What the owner wrote for the one who worked here before must not get lost.
+  const house_rules = a?.job && a.job !== FORMER_JOB ? [f.house_rules, `For the ${STUDIO_MANAGER}: ${a.job}`].filter(Boolean).join("\n\n") : f.house_rules;
+  return { ...f, ...(house_rules ? { house_rules } : {}), manager: { ...f.manager, name: STUDIO_MANAGER, ...(skills.length ? { skills } : {}) }, agents };
 }
 
 const problems = (e: z.ZodError) => e.issues.map((i) => (i.path.length && i.code !== "custom" ? `${i.path.join(".")}: ${i.message}` : i.message)).join("; ");
@@ -327,6 +348,7 @@ export function changeAgent(p: Paths, floorId: string, id: string, c: AgentChang
   }
   const before = f.agents[id];
   if (!before) throw new FloorError(`there is no agent "${id}" on this floor (agents: ${["manager", ...Object.keys(f.agents)].join(", ")})`);
+  if (c.name !== undefined && c.name.trim() !== before.name) onlyLeads(c.name);
   const next = { ...before, ...Object.fromEntries(Object.entries(c).filter(([, v]) => v !== undefined)) };
   if (next.like) delete next.can; // its tools come with its role
   if (!next.job) delete next.job;
@@ -336,10 +358,16 @@ export function changeAgent(p: Paths, floorId: string, id: string, c: AgentChang
   return write(p, f);
 }
 
+/** Nobody works under a manager by that name, or there would be two who lead. */
+function onlyLeads(name: string): void {
+  if (name.trim().toLowerCase() === STUDIO_MANAGER.toLowerCase()) throw new FloorError(`a ${STUDIO_MANAGER} leads a floor. Choose it from the list of agents, and it takes the place of the Manager`);
+}
+
 export type NewAgent = Pick<AgentSettings, "name" | "model" | "effort"> & Partial<Pick<AgentSettings, "like" | "job" | "can" | "count" | "skills">>;
 
 export function addAgent(p: Paths, floorId: string, a: NewAgent): { floor: Floor; id: string } {
   const f = readFloor(p, floorId);
+  onlyLeads(a.name);
   const id = idFor(a.name, [...RESERVED_IDS, ...Object.keys(f.agents)], "agent");
   const used = Object.values(f.agents).map((x) => x.color);
   const usual = AGENT_TYPES.find((t) => t.name === a.name.trim())?.color;
@@ -360,19 +388,29 @@ export function addAgent(p: Paths, floorId: string, a: NewAgent): { floor: Floor
   return { floor, id };
 }
 
-/** Add one of the types. If somebody of it is there already, one more works beside them. */
+/** Add one of the types. If somebody of it is there already, one more works beside them. Who leads takes the place of the manager. */
 export function hireType(p: Paths, floorId: string, type: AgentTypeId, more: Partial<Pick<AgentSettings, "model" | "effort" | "count">> = {}): { floor: Floor; id: string } {
   const f = readFloor(p, floorId);
   const t = agentType(type);
-  if (!typesFor({ managerName: managerName(f), agents: Object.values(f.agents) }).some((x) => x.id === type)) throw new FloorError(`${f.name} has a ${t.name} already`);
+  if (!typesFor({ managerName: managerName(f), work: f.work }).some((x) => x.id === type)) throw new FloorError(f.work === "research" ? `${f.name} only does research, so it keeps its Manager` : `${f.name} has a ${t.name} already`);
+  if (t.leads) {
+    const next = takeOver(f);
+    const floor = write(p, { ...f, ...next, manager: { ...next.manager, ...(more.model ? { model: more.model } : {}), ...(more.effort ? { effort: more.effort } : {}) } });
+    handIn(p, floorId);
+    return { floor, id: "manager" };
+  }
   const here = Object.entries(f.agents).find(([, a]) => a.name === t.name);
   if (here) return { floor: changeAgent(p, floorId, here[0], { count: here[1].count + (more.count ?? 1) }), id: here[0] };
   return addAgent(p, floorId, { name: t.name, like: t.like, job: t.job, can: t.can, model: more.model ?? t.model, effort: more.effort ?? t.effort, count: more.count });
 }
 
-/** What it did stays in the notes and results. */
+/** What it did stays in the notes and results. When a Studio Manager who leads goes, a Manager takes their place. */
 export function removeAgent(p: Paths, floorId: string, id: string): Floor {
   const f = readFloor(p, floorId);
+  if (id === "manager" && f.manager.name === STUDIO_MANAGER) {
+    const { name: _, ...manager } = f.manager;
+    return write(p, { ...f, manager });
+  }
   if (id === "manager") throw new FloorError("every floor needs its manager. To get rid of the whole team, close the floor");
   if (!f.agents[id]) throw new FloorError(`there is no agent "${id}" on this floor`);
   delete f.agents[id];

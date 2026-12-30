@@ -398,7 +398,7 @@ function Connected({ info, ask }: { info: GpuInfo; ask: Do }) {
 
       <fieldset className="checks">
         <legend>Floors that may use it</legend>
-        <p>Whoever runs programs there can start a machine. A team gets a change in a free update, offered before its next session.</p>
+        <p>Whoever runs programs there can start a machine. A change counts from the next session on.</p>
         {info.floors.map((f) => (
           <label key={f.id}>
             <input type="checkbox" checked={f.on} disabled={busy} onChange={() => void ask({ action: "gpu-floors", floors: info.floors.filter((x) => (x.id === f.id ? !x.on : x.on)).map((x) => x.id) })} />

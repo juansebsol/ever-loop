@@ -134,7 +134,7 @@ async function askPlan(s: AskingGoogle): Promise<void> {
   if (limit === null) return;
   const first = stepOf(g) !== "ready";
   await s.send("Saving", () => choosePlan(s.colab, { plan, units, limit }));
-  s.done(first ? "Connected. The team gets it in a free update, offered before the next session." : `Saved: ${unitsText(limit)} units a month.`);
+  s.done(first ? "Connected. It counts from the next session on." : `Saved: ${unitsText(limit)} units a month.`);
 }
 
 function floors(s: AskingGoogle): void {
@@ -144,7 +144,7 @@ function floors(s: AskingGoogle): void {
       id: f.id,
       label: f.name,
       hint: on.includes(f.id) ? "On" : "Off",
-      about: "Whoever runs programs there can start a machine. The team gets the change in a free update.",
+      about: "Whoever runs programs there can start a machine. It counts from the next session on.",
       run: () => void chooseFloors(s.paths, on.includes(f.id) ? on.filter((id) => id !== f.id) : [...on, f.id]),
     }));
   });

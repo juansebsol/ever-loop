@@ -93,7 +93,7 @@ export function AccountTeams() {
           <ul className="account-teams" data-old={old}>
             {rows.map((r, i) => (
               <li key={i}>
-                <Faces people={r.people} size={34} />
+                <Faces people={r.people.map((p) => (p.role === "manager" ? { ...p, name: "Manager" } : p))} size={34} />
                 <p>
                   <span>
                     <b>{r.title}</b>

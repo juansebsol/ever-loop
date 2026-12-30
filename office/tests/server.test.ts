@@ -885,7 +885,9 @@ test("a new building has a manager, and the first floor takes its place", async 
   assert.deepEqual([own.fresh, own.floors.map((x) => x.name)], [false, ["First floor"]]);
   await act({ action: "hire-type", floor: own.floors[0]!.id, type: "studio-manager" });
   const [floor] = (await state()).building!.floors;
-  assert.deepEqual([floor!.agents.map((a) => a.name), floor!.videos], [["Manager", "Studio Manager"], true]);
+  assert.deepEqual([floor!.managerName, floor!.agents.map((a) => a.name), floor!.videos], ["Studio Manager", ["Manager"], true], "one who leads is enough");
+  assert.match((await act({ action: "dismiss", floor: floor!.id, agent: "manager" })).body.said, /A Manager leads First floor now/);
+  assert.equal((await state()).building!.floors[0]!.managerName, "Manager");
 });
 
 test("accounts can be connected before there is a team, and those who come for videos use them", async (t) => {

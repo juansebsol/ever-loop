@@ -299,6 +299,12 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   has `name: Studio Manager` in the floor's file. That is only what is shown (`managerName()` in `floors.ts`, `calledOn()` in
   `office/world/look.ts`): in the data, the chats and the voices the manager stays "Manager", the instructions do not change, and the
   log of the live screen says "Manager". It makes clips with AI media, below, once that is connected.
+- One who leads (December 2026, the owner: "if i add a studio manager the manager gets removed and the studio manager replaces him, that way we
+  dont have 2 of the same"): until then a Studio Manager could also be hired as somebody who works under the Manager. Now that type has `leads`: `hireType()`
+  gives the manager of the floor that name and keeps the model, thinking level and skills, `removeAgent(…, "manager")` turns it back into a Manager,
+  and nobody else can be called that. Not on a floor for research, which makes no videos. A floor from before with both gets one who leads when it is read
+  (`oneLeader()`), unless the owner changed what the other one does or gave them AI media: then both stay until the owner adds a Studio Manager, and the
+  owner's words go into the house rules.
 - Skills (December 2026, asked for by the owner): `skills: [ids]` on an agent or the manager in the
   floor's file, absent when there are none, so agents without skills keep their fingerprint.
   `provision` uploads them before the agents, shared by all topics (`.everloop/skills.json`), and
@@ -676,7 +682,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 252 TypeScript and 45
+repository) and the live screen. `npm run check` runs 254 TypeScript and 45
 Python tests, `npm --prefix office run check` 125 more.
 
 The website (December 2026) was compared with the version for a computer, both with the same pretend services: 118 answers of the

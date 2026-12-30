@@ -744,8 +744,9 @@ export async function cmdFloor(ctx: Ctx): Promise<void> {
       if (type && flags.job) throw new UserError(`a ${type.name} has a job already. Change it afterwards: everloop floor change ${id} ${type.id} --job "TEXT"`);
       if (!type && !flags.job) throw new UserError(`say what it does with --job, or add one of these: ${AGENT_TYPES.map((t) => t.id).join(", ")}`);
       const { floor, id: added } = type ? hireType(p, id!, type.id, flags) : addAgent(p, id!, { model: "claude-sonnet-5-6", effort: "medium", ...flags, name: agent! });
-      out(`${mark.ok()} ${floor.agents[added]!.name} works on ${floor.name} now`);
-      unused(floor.agents[added]!);
+      const who = floor.agents[added];
+      out(who ? `${mark.ok()} ${who.name} works on ${floor.name} now` : `${mark.ok()} ${managerName(floor)} leads ${floor.name} now, in place of the manager`);
+      if (who) unused(who);
       return later();
     }
     case "change": {
@@ -755,11 +756,12 @@ export async function cmdFloor(ctx: Ctx): Promise<void> {
       if (changed) unused(changed);
       return later();
     }
-    case "dismiss":
+    case "dismiss": {
       wants(2);
-      removeAgent(p, id!, agent!);
-      out(`${mark.ok()} ${agent} left. What it did is kept`);
+      const left = removeAgent(p, id!, agent!);
+      out(agent === "manager" ? `${mark.ok()} a Manager leads ${left.name} now` : `${mark.ok()} ${agent} left. What it did is kept`);
       return later();
+    }
     default:
       if (id) throw new UserError(`usage:\n  ${FLOOR_USAGE.join("\n  ")}`);
       return printFloor(readFloor(p, sub));

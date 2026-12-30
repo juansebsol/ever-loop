@@ -677,7 +677,7 @@ test("floors: add one, hire somebody with a model and its price, and see who is 
   await terminal.sees(/Social media is there/);
   await terminal.choose("Add an agent");
   await terminal.choose("Studio Manager");
-  await terminal.sees(/Studio Manager works on Social media now, with Sonnet 5\.6/);
+  await terminal.sees(/Studio Manager leads Social media now, in place of the Manager, with Opus 5\.6/);
   await terminal.choose("Add an agent");
   await terminal.sees(/Who is needed/);
   await terminal.choose("Custom");
@@ -696,6 +696,11 @@ test("floors: add one, hire somebody with a model and its price, and see who is 
   const floor = readFloor(p, "social-media");
   assert.deepEqual([floor.agents["trend-scout"]!.model, floor.agents["trend-scout"]!.effort], ["claude-haiku-5-5", "low"]);
   await terminal.choose("Its team");
+  await terminal.choose("Studio Manager");
+  await terminal.choose("Replace with a Manager");
+  await terminal.choose("Yes, replace them");
+  await terminal.sees(/A Manager leads Social media now/);
+  assert.equal(readFloor(p, "social-media").manager.name, undefined);
   await terminal.choose("Trend scout");
   await terminal.choose("Let it go");
   await terminal.choose("Yes, let it go");
@@ -1063,7 +1068,7 @@ test("Google is connected step by step from the menu, and tried out", async (t) 
   await terminal.choose("Google AI Pro");
   await terminal.sees(/173 hours on T4/);
   await terminal.choose("100 units");
-  await terminal.sees(/Connected\. The team gets it/);
+  await terminal.sees(/Connected\. It counts from/);
   await terminal.sees(/about 0 of 100 units/);
   await terminal.choose("Try it");
   await terminal.choose("Yes, try it");

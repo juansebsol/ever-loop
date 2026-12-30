@@ -79,7 +79,7 @@ export function Posts({ tab }: { tab: PostTab }) {
         entries={[
           apart && { label: "Let this team hand in videos", icon: UserCheck, onChoose: () => go({ at: "channel", part: "floors" }) },
           { label: info.channel ?? "Your channel", about: "YouTube", hint: info.step === "ready" ? "Connected" : "Signed out", lit: info.step === "ready" ? "good" : "bad", icon: MonitorPlay, onChoose: () => go({ at: "channel" }) },
-          helper && { label: "Add a Studio Manager", icon: UserPlus, about: `On ${floor.name}, they write the texts and hand in the videos.`, onChoose: () => go({ at: "hire", as: "studio-manager" }) },
+          helper && { label: "Add a Studio Manager", icon: UserPlus, about: `They take the place of the Manager on ${floor.name}, and hand in the videos.`, onChoose: () => go({ at: "hire", as: "studio-manager" }) },
           { label: "Add a video of your own", hint: own.busy ? "One moment" : null, icon: Plus, onChoose: own.choose },
         ]}
       />

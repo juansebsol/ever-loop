@@ -1,4 +1,4 @@
-import type { Ability, AgentSettings, ReadyMade } from "./config/schema.ts";
+import type { Ability, AgentSettings, ReadyMade, Work } from "./config/schema.ts";
 
 /**
  * Everybody who can be added to a floor, and what they start with. Whoever
@@ -18,6 +18,8 @@ export interface AgentType {
   job?: string;
   can?: Ability[];
   color?: AgentSettings["color"];
+  /** Leads the floor in place of its manager, and keeps the model, the thinking level and the skills of that one. */
+  leads?: true;
   model: AgentSettings["model"];
   effort: AgentSettings["effort"];
 }
@@ -65,12 +67,10 @@ export const AGENT_TYPES: AgentType[] = [
   {
     id: "studio-manager",
     name: STUDIO_MANAGER,
-    about: "Looks after the channel and hands in the videos",
-    job: "Looks after the YouTube channel. Writes a title that says what the video shows, a short description, and a note for the owner. Checks every video before handing it in: nothing is cut off, picture and sound fit together, and the license of music, clips and voices allows it. Sends back what looks mass-produced or promises what it does not show.",
-    can: ["web", "files", "programs"],
-    color: "olive",
-    model: SONNET,
-    effort: "medium",
+    about: "Leads the floor in place of the Manager, for videos",
+    leads: true,
+    model: OPUS,
+    effort: "high",
   },
 ];
 
@@ -79,6 +79,5 @@ export const agentType = (id: AgentTypeId): AgentType => AGENT_TYPES.find((t) =>
 /** Whether somebody of a type is on a floor already. Another one works beside them then, under the same name. */
 export const sameType = <A extends { name: string }>(t: AgentType, agents: readonly A[]): A | undefined => agents.find((a) => a.name === t.name);
 
-/** Whom a floor can still get: a floor has one Studio Manager, also when that is the one who runs it. */
-export const typesFor = (floor: { managerName: string; agents: ReadonlyArray<{ name: string }> }): AgentType[] =>
-  AGENT_TYPES.filter((t) => t.id !== "studio-manager" || (floor.managerName !== STUDIO_MANAGER && !floor.agents.some((a) => a.name === STUDIO_MANAGER)));
+/** Whom a floor can still get. It has one who leads, and on a floor for research that is always a Manager. */
+export const typesFor = (floor: { managerName: string; work: Work }): AgentType[] => AGENT_TYPES.filter((t) => !t.leads || (floor.managerName !== t.name && floor.work !== "research"));

@@ -20,7 +20,7 @@ import { changeLimits, closeFloorSafely, phoneMoney } from "../../src/building.t
 import { ABILITIES, EFFORT_LEVELS, mediaSchema, MODEL_IDS, skillId, speaksSchema } from "../../src/config/schema.ts";
 import { addIdea, dropIdea, ideaMade } from "../../src/desk/ideas.ts";
 import { approvedText, listScripts, markScripts, readScript } from "../../src/desk/scripts.ts";
-import { addAgent, addFloor, bringBack, changeAgent, changeFloor, hireType, openFloor, readFloor, removeAgent, TEAMS, type TeamKind } from "../../src/floors.ts";
+import { addAgent, addFloor, bringBack, changeAgent, changeFloor, hireType, managerName, openFloor, readFloor, removeAgent, TEAMS, type TeamKind } from "../../src/floors.ts";
 import { AGENT_TYPES } from "../../src/people.ts";
 import { connectMedia, disconnectMedia, disconnectVoices, limitMedia, useMediaKey } from "../../src/media/connection.ts";
 import { chooseMediaPeople } from "../../src/media/people.ts";
@@ -251,7 +251,8 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
 
     case "hire-type": {
       const { floor, id } = hireType(paths, a.floor, a.type, { model: a.model, effort: a.effort });
-      const { name, count } = floor.agents[id]!;
+      if (!floor.agents[id]) return `The ${managerName(floor)} leads ${floor.name} now, in place of the Manager. ${LATER}`;
+      const { name, count } = floor.agents[id];
       return `${count > 1 ? `Up to ${count} × ${name} work` : `${name} works`} on ${floor.name} now. ${LATER}`;
     }
 
@@ -261,7 +262,8 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
 
     case "dismiss": {
       const who = readFloor(paths, a.floor).agents[a.agent]?.name ?? a.agent;
-      removeAgent(paths, a.floor, a.agent);
+      const floor = removeAgent(paths, a.floor, a.agent);
+      if (a.agent === "manager") return `A Manager leads ${floor.name} now. ${LATER}`;
       return `${who} left. What it did is kept.`;
     }
 

@@ -3,7 +3,7 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 import { EFFORT_NOTES, MODEL_NOTES, MODEL_PRICES, modelTitle } from "../../src/anthropic/pricing.ts";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
 import type { TeamKind } from "../../src/floors.ts";
-import { sameType, typesFor, type AgentType, type AgentTypeId } from "../../src/people.ts";
+import { sameType, STUDIO_MANAGER, typesFor, type AgentType, type AgentTypeId } from "../../src/people.ts";
 import type { Action } from "../server/actions.ts";
 import type { Ability, AgentInfo, BuildingInfo, FloorInfo, OfficeState, Role } from "../server/types.ts";
 import { calledOn } from "../world/look.ts";
@@ -523,10 +523,14 @@ function HireType({ floor, type }: { floor: FloorInfo; type: AgentType }) {
       className="form"
       onSubmit={(e) => {
         e.preventDefault();
-        void act({ action: "hire-type", floor: floor.id, type: type.id, ...(here ? {} : { model, effort }) }, "back");
+        void act({ action: "hire-type", floor: floor.id, type: type.id, ...(here || type.leads ? {} : { model, effort }) }, "back");
       }}
     >
-      {here ? (
+      {type.leads ? (
+        <p>
+          The {type.name} plans the work, gives it to the team, checks it and hands in the finished videos. They take the place of the Manager on {floor.name}, with the same model and skills, because one is enough to lead.
+        </p>
+      ) : here ? (
         <p>
           {here.count > 1 ? `${here.count} of them are` : "One is"} here already. One more works beside {here.count > 1 ? "them" : "it"}, with the same settings.
         </p>
@@ -539,7 +543,7 @@ function HireType({ floor, type }: { floor: FloorInfo; type: AgentType }) {
         </>
       )}
       {floor.atWork.length > 0 && <p>{LATER}</p>}
-      <SendButton label={here ? `Add one more ${type.name}` : `Add the ${type.name}`} missing={null} />
+      <SendButton label={type.leads ? "Replace the Manager" : here ? `Add one more ${type.name}` : `Add the ${type.name}`} missing={null} />
     </form>
   );
 }
@@ -593,6 +597,7 @@ function ChangeAgent({ floor, agent: a }: { floor: FloorInfo; agent: AgentInfo }
   const [skills, setSkills] = useState(a.skills);
   const [leaving, setLeaving] = useState(false);
   const boss = a.role === "manager";
+  const studio = boss && floor.managerName === STUDIO_MANAGER;
   const changes = {
     ...(name.trim() !== a.name && { name }),
     ...(job.trim() !== (a.job ?? "") && { job }),
@@ -603,6 +608,9 @@ function ChangeAgent({ floor, agent: a }: { floor: FloorInfo; agent: AgentInfo }
     ...([...skills].sort().join() !== [...a.skills].sort().join() && { skills }),
   };
   const missing = !name.trim() ? "Give it a name first" : !a.role && job.trim().length < 10 ? "Describe its job first" : Object.keys(changes).length ? null : "Nothing changed yet";
+  if (leaving && studio) {
+    return <Confirm question={`Put a Manager in the place of the ${STUDIO_MANAGER} on ${floor.name}?`} about="The model and the skills stay." yes="Yes, replace them" onNo={() => setLeaving(false)} onYes={() => void act({ action: "dismiss", floor: floor.id, agent: a.agent })} />;
+  }
   if (leaving) {
     return <Confirm question={`Take ${a.name} off ${floor.name}? What it did is kept.`} yes="Yes, let it go" danger onNo={() => setLeaving(false)} onYes={() => void act({ action: "dismiss", floor: floor.id, agent: a.agent })} />;
   }
@@ -634,6 +642,11 @@ function ChangeAgent({ floor, agent: a }: { floor: FloorInfo; agent: AgentInfo }
       {!boss && (
         <button type="button" onClick={() => setLeaving(true)}>
           Let it go
+        </button>
+      )}
+      {studio && (
+        <button type="button" onClick={() => setLeaving(true)}>
+          Replace with a Manager
         </button>
       )}
     </form>
