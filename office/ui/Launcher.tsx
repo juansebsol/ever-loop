@@ -407,7 +407,7 @@ export function Idle({ app }: { app: AppId }) {
         ? { text: `This floor only does research. ${app === "work" ? "Builds are made" : app === "scripts" ? "Scripts are written" : "Videos are made"} on the other floors.`, ...elsewhere(app === "work" ? "software" : "production") }
         : app === "scripts"
           ? { text: "Nobody here writes scripts. With a Script Writer in the team, they appear here for you to read before anything is made.", ...hire("script-writer") }
-          : { text: "Nobody here looks after videos. With a Studio Manager in charge, finished videos appear here for you to check before anything is posted.", ...hire("studio-manager") };
+          : { text: "Nobody here makes videos. With a Video Editor in the team, finished videos appear here for you to check before anything is posted.", ...hire("video-editor") };
   return (
     <div className="no-one">
       <span className="tile">

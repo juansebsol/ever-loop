@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 import { CONNECTIONS } from "../../src/connections.ts";
 import type { Action } from "../server/actions.ts";
 import type { FloorInfo, VoicesInfo } from "../server/types.ts";
-import { calledOn } from "../world/look.ts";
 import { send, speech } from "./api.ts";
 import { day, Menu, Portrait } from "./bits.tsx";
 import { useOffice } from "./context.ts";
@@ -226,7 +225,7 @@ function Everybody({ floor, info, ask, onProblem }: { floor: FloorInfo; info: Vo
             <li key={p.name}>
               <Portrait name={p.name} kind={p} state="working" size={36} />
               <label>
-                <b>{calledOn(floor)(p.name)}</b>
+                <b>{p.name}</b>
                 <select
                   value={voice}
                   onChange={(e) => {
@@ -242,7 +241,7 @@ function Everybody({ floor, info, ask, onProblem }: { floor: FloorInfo; info: Vo
                   ))}
                 </select>
               </label>
-              <button type="button" className="plain" data-on={hears === p.name} aria-label={`Hear ${calledOn(floor)(p.name)}`} title="Hear it" onClick={() => void play(p.name, voice)}>
+              <button type="button" className="plain" data-on={hears === p.name} aria-label={`Hear ${p.name}`} title="Hear it" onClick={() => void play(p.name, voice)}>
                 <Volume2 size={18} strokeWidth={1.8} aria-hidden />
               </button>
             </li>

@@ -165,7 +165,7 @@ test("copies of the team from before are found and removed, and nobody who is ne
   const sessions = () => listLabSessions(f.client, p);
   const teams = await accountTeams(f.client, p, await sessions());
   assert.deepEqual(teams.inUse.map((t) => [t.title, t.floor, t.agents.length]), [["Efficient AI video upscaling for 4-8 GB consumer GPUs", false, 3], ["Studio", true, 4]]);
-  assert.deepEqual(teams.inUse[1]!.agents.map((a) => a.name), ["Studio Manager", "Script Writer", "Generative Artist", "Video Editor"].sort((a, b) => Number(b === "Studio Manager") - Number(a === "Studio Manager")));
+  assert.deepEqual(teams.inUse[1]!.agents.map((a) => a.name), ["Manager", "Script Writer", "Generative Artist", "Video Editor"]);
   assert.deepEqual(teams.leftOver.map((t) => [t.of, t.agents.length]), [["ideas", 4], ["menu", 4]]);
   assert.deepEqual(teams.elsewhere.map((t) => [t.of, t.agents.length]), [["shop", 1]]);
 

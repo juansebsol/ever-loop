@@ -10,7 +10,7 @@ import type { Action } from "../server/actions.ts";
 import type { BuildingInfo, FeedItem, FloorInfo, OfficeState, SessionInfo } from "../server/types.ts";
 import { boardOf, designOf, styleOf, type BoardId, type DesignId, type StyleId } from "../world/designs.ts";
 import { DAY_OUTSIDE, hourIn, isDark, lightAt, MIDNIGHT, NOON } from "../world/light.ts";
-import { calledOn, fromTo } from "../world/look.ts";
+import { fromTo } from "../world/look.ts";
 import { Stage, teamOf, type Replay, type Seen } from "../world/stage.ts";
 import { readList, readState, readStory, send } from "./api.ts";
 import { clock, day, minutes, Portrait, usd, usdShort } from "./bits.tsx";
@@ -594,7 +594,7 @@ function Latest({ floor, stage, timeZone, onMessage, onAll }: { floor: FloorInfo
     <div className="latest">
       <button type="button" onClick={() => onMessage(last.id)}>
         <span>
-          <b>{fromTo(last, floor)}</b> <time>{clock(last.at, timeZone)}</time>
+          <b>{fromTo(last)}</b> <time>{clock(last.at, timeZone)}</time>
         </span>
         {last.headline}
       </button>
@@ -706,7 +706,7 @@ function Team({ floor, people, chosen, onChoose }: { floor: FloorInfo | null; pe
           <button type="button" aria-pressed={p.name === chosen} data-state={p.state} onClick={() => onChoose(p.name)}>
             <Portrait name={p.name} kind={p} state={p.state} />
             <span>
-              <b>{calledOn(floor)(p.name)}</b>
+              <b>{p.name}</b>
               <small>{doingOf(p)}</small>
             </span>
           </button>

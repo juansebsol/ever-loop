@@ -2,7 +2,7 @@ import { NotFoundError } from "@anthropic-ai/sdk";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { SessionSpend } from "../budget/ledger.ts";
 import { listProjects, loadProject } from "../config/load.ts";
-import { allFloors, managerName } from "../floors.ts";
+import { allFloors } from "../floors.ts";
 import type { Paths } from "../paths.ts";
 import { readAllStates, readFloorTeams, readState, writeFloorTeam, writeState, type TeamState } from "../state.ts";
 import { teamOf } from "../teams.ts";
@@ -53,7 +53,7 @@ export async function accountTeams(client: Anthropic, paths: Paths, sessions: Se
   const floors = allFloors(paths);
   for (const { floor: id, state } of readFloorTeams(paths)) {
     const floor = floors.find((f) => f.id === id);
-    const nameOf = (is: string) => (floor && is === MANAGER ? managerName(floor) : (floor?.agents[is]?.name ?? capitalized(is)));
+    const nameOf = (is: string) => floor?.agents[is]?.name ?? capitalized(is);
     for (const agent of idsIn(state)) known.set(agent, { group: floor ? "inUse" : "leftOver", title: floor?.name ?? capitalized(id), of: id, nameOf });
   }
   const projects = listProjects(paths);
@@ -65,7 +65,7 @@ export async function accountTeams(client: Anthropic, paths: Paths, sessions: Se
       try {
         const project = loadProject(paths, topic);
         title = project.config.title;
-        nameOf = (is) => (is === MANAGER ? managerName(project.floor) : is in project.config.team.agents ? displayName(project.config, is) : capitalized(is));
+        nameOf = (is) => (is in project.config.team.agents ? displayName(project.config, is) : capitalized(is));
         if (!teamOf(paths, project).whole_floor) group = "inUse";
       } catch {
         group = "inUse"; // its settings have a problem, so nobody can tell

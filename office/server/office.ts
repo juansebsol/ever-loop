@@ -31,7 +31,7 @@ import { capture } from "../../src/cli/ui.ts";
 import { floorIdOf, listProjects, listTopics, loadProject, type LoadedProject } from "../../src/config/load.ts";
 import type { ProjectConfig } from "../../src/config/schema.ts";
 import { makesVideos, writesScripts } from "../../src/desk/writer.ts";
-import { allFloors, isNew, managerName, type Floor } from "../../src/floors.ts";
+import { allFloors, isNew, type Floor, type Former } from "../../src/floors.ts";
 import { RemoteMemoryBackend } from "../../src/memory/backend.ts";
 import { PLAN_PATH } from "../../src/memory/layout.ts";
 import { isBuild, projectStateDir, type Paths } from "../../src/paths.ts";
@@ -44,7 +44,7 @@ import { activeTopic, EXPLORATION_TOPIC } from "../../src/topics.ts";
 import { Phone } from "./phone/phone.ts";
 import { Voices } from "./phone/voices.ts";
 import { Backups } from "./backup.ts";
-import { toRead } from "./desk.ts";
+import { scriptsOn, toRead } from "./desk.ts";
 import { Inbox } from "./inbox.ts";
 import { Posts } from "./posts.ts";
 import { Screens } from "./screens.ts";
@@ -230,6 +230,8 @@ export class Office {
   sessions: SessionSpend[] = [];
   /** The floor that was closed or removed last, as it was before, so that the owner can take it back. */
   lastClosed: Floor | null = null;
+  /** How the floor was that became something else last. */
+  lastTurned: Former | null = null;
   /** The active research topic. */
   topic: LoadedProject | null = null;
   /** What was read of sessions, the one asked for last at the end. */
@@ -328,9 +330,10 @@ export class Office {
 
   get #channel(): OfficeState["channel"] {
     try {
-      return { connected: readSettings(this.paths).connected, waiting: this.posts.waiting };
+      const { connected, unasked } = readSettings(this.paths);
+      return { connected, unasked, waiting: this.posts.waiting };
     } catch {
-      return { connected: false, waiting: 0 }; // its own page says what is wrong
+      return { connected: false, unasked: false, waiting: 0 }; // its own page says what is wrong
     }
   }
 
@@ -686,12 +689,12 @@ export class Office {
       ...Object.entries(floor.agents).map(([id, a]) => ({ ...kindOf(floor, id), name: a.name, job: a.job ?? null, can: a.can ?? [], count: a.count, model: a.model, effort: a.effort, skills: a.skills ?? [], media: floor.work !== "research" && runsPrograms(a) ? (a.media ?? {}) : null })),
     ];
     const research = floor.work === "research";
-    const writes = !research && writesScripts(floor.agents);
+    // What was written before the floor became something else can still be read.
+    const writes = !research && (writesScripts(floor.agents) || scriptsOn(this.paths, floor.id).length > 0);
     const hands = !research && handsIn(this.paths, floor.id);
     return {
       id: floor.id,
       name: floor.name,
-      managerName: managerName(floor),
       work: floor.work,
       closed: floor.closed ?? null,
       agents,
@@ -963,7 +966,7 @@ export class Office {
     const floors = allFloors(this.paths).filter((f) => f.work !== "research").flatMap((f): TeamRow[] => {
       const there = inUse.some((t) => t.floor && t.of === f.id);
       if (f.closed && !there) return [];
-      const people = [{ ...kindOf(f, MANAGER), name: managerName(f) }, ...Object.entries(f.agents).map(([id, a]) => ({ ...kindOf(f, id), name: a.name }))];
+      const people = [{ ...kindOf(f, MANAGER), name: "Manager" }, ...Object.entries(f.agents).map(([id, a]) => ({ ...kindOf(f, id), name: a.name }))];
       return [{ title: f.name, people, state: f.closed ? "Closed" : there ? "Ready" : "With the first job", free: false }];
     });
     return {

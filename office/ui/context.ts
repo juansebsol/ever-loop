@@ -1,8 +1,7 @@
 import { createContext, useContext, useEffect, useRef } from "react";
 import type { Account } from "../../src/accounts.ts";
 import type { ConnectionId } from "../../src/connections.ts";
-import type { TeamKind } from "../../src/floors.ts";
-import type { AgentTypeId } from "../../src/people.ts";
+import type { AgentTypeId, TeamKind } from "../../src/people.ts";
 import type { Action } from "../server/actions.ts";
 import type { FloorInfo, OfficeState, SessionInfo } from "../server/types.ts";
 import type { BoardId, DesignId, StyleId } from "../world/designs.ts";
@@ -44,7 +43,7 @@ export type View =
   | { at: "start" | "continue" | "read" | "log" | "sessions" | "session" | "raise" | "wrap-up" | "stop" }
   | { at: "builds" | "research" | "ideas" | "topics" }
   | { at: "new-build" | "new-topic"; from?: Seed }
-  | { at: "team" | "house-rules" | "floor-limit" | "close-floor" | "models" }
+  | { at: "team" | "change-floor" | "floor-videos" | "house-rules" | "floor-limit" | "close-floor" | "models" }
   /** `team`: the one that is chosen already. */
   | { at: "add-floor"; team?: TeamKind }
   | { at: "settings" | "spending" | "automatic" | "rules" | "gpu" | "accounts" | "tools" | "instructions" | "account-teams" }

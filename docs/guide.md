@@ -145,17 +145,18 @@ the building.
 - **A new floor** starts with a ready-made team or with a manager alone:
   - **Websites:** a Researcher, a Designer, a Developer and a Tester.
   - **Research:** a Researcher and a Developer. There is one of these in a building.
-  - **Production:** a Studio Manager leads a Script Writer, a Generative Artist and a Video Editor.
+  - **Production:** a Script Writer, a Generative Artist and a Video Editor.
   - **Custom:** only your manager. You add who you want.
 - **Production makes videos.** The team works with animation made by code and with footage and
   music that may be used freely, and with [AI clips](#ai-media) if you connect Google.
 - **You put the team together.** "Add an agent" has everybody named above, one by one, and
   "Custom", where you describe an agent in your own words: its name, its job, and what it may do (search the web, write files, run
   programs). A floor has one manager and up to 12 others.
-- **One leads.** On a floor for videos that is a Studio Manager, who also hands in the finished
-  videos. If you add one to another floor, they take the place of the Manager there and keep the
-  model and skills. "Replace with a Manager", on their page, turns it back. Research always has a
-  Manager.
+- **A floor can become something else.** "Team", then "Change this floor": choose Websites, Production
+  or Custom, and you see who leaves, who joins and who stays before anything happens. "Keep" holds on
+  to somebody who would leave. The manager, the house rules, the limit and everything that was made
+  there stay, and "Undo" takes the change back. If you hire and let go people one by one instead, "Team"
+  asks whether the floor should follow. Research works with topics, so it has a floor of its own.
 - **One team for all jobs.** The people on a floor do every job you give it. The first job
   sets them up in your Anthropic account, and later ones bring them up to date, by
   themselves and free of charge. Somebody you add works on the next job that starts.
@@ -189,6 +190,7 @@ npm run everloop -- floor new "Marketing"                         # or --team so
 npm run everloop -- floor hire marketing researcher              # one of the ready-made ones
 npm run everloop -- floor hire marketing "Trend spotter" --job "Finds what people in the trade talk about" --can web --model haiku-5.5
 npm run everloop -- floor change marketing trend-spotter --effort low
+npm run everloop -- floor turn marketing production --keep researcher  # another team, and other work
 npm run everloop -- models                                       # what each model costs
 npm run everloop -- limits --daily 60                            # of the whole building
 ```
@@ -494,8 +496,8 @@ warn that the app is not verified: it is the one you just made yourself.
 
 "Posts" is for floors that make videos: those with a team for it, such as Production, and those you
 chose to hand them in. On the others it shows the way there. If a team does not hand in its videos yet,
-"Let this team hand in videos" changes that. The manager of the floor then does it, or a Studio
-Manager, whom "Posts" offers to add and who writes the texts too.
+"Let this team hand in videos" changes that, and so does "Videos for YouTube" under "Team". The
+manager of the floor hands them in and writes the texts.
 
 1. Give the team a job, such as "Make a Short about our new feature for the channel".
 2. When a video is there, "Posts" shows a number. Open the video and press play. It also plays on

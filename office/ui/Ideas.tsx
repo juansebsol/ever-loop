@@ -2,7 +2,6 @@ import { Compass, Plus } from "lucide-react";
 import { useState } from "react";
 import { PLACES } from "../../src/cli/live/menu.ts";
 import type { FloorIdeas, FloorInfo } from "../server/types.ts";
-import { calledOn } from "../world/look.ts";
 import { readList } from "./api.ts";
 import { Loaded, Menu, useWatched } from "./bits.tsx";
 import { useOffice } from "./context.ts";
@@ -48,7 +47,7 @@ export function Ideas({ floor }: { floor: FloorInfo }) {
               <h3>{i.title}</h3>
               {i.why && <p>{i.why}</p>}
               <footer>
-                <small>{i.by === null ? "Yours" : `From ${calledOn(floor)(i.by)}`}</small>
+                <small>{i.by === null ? "Yours" : `From ${i.by}`}</small>
                 <button type="button" disabled={busy} onClick={() => void act({ action: "note-drop", id: i.id }, "stay").then(refresh)}>
                   {i.by === null ? "Remove" : "Not for me"}
                 </button>

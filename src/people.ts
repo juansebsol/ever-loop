@@ -1,4 +1,5 @@
 import type { Ability, AgentSettings, ReadyMade, Work } from "./config/schema.ts";
+import { finishesVideos, makesVideos } from "./desk/writer.ts";
 
 /**
  * Everybody who can be added to a floor, and what they start with. Whoever
@@ -6,7 +7,7 @@ import type { Ability, AgentSettings, ReadyMade, Work } from "./config/schema.ts
  * needs it too.
  */
 
-export type AgentTypeId = "researcher" | "designer" | "developer" | "tester" | "script-writer" | "generative-artist" | "video-editor" | "studio-manager";
+export type AgentTypeId = "researcher" | "designer" | "developer" | "tester" | "script-writer" | "generative-artist" | "video-editor";
 
 export interface AgentType {
   id: AgentTypeId;
@@ -18,16 +19,12 @@ export interface AgentType {
   job?: string;
   can?: Ability[];
   color?: AgentSettings["color"];
-  /** Leads the floor in place of its manager, and keeps the model, the thinking level and the skills of that one. */
-  leads?: true;
   model: AgentSettings["model"];
   effort: AgentSettings["effort"];
 }
 
 const OPUS = "claude-opus-5-6";
 const SONNET = "claude-sonnet-5-6";
-
-export const STUDIO_MANAGER = "Studio Manager";
 
 export const AGENT_TYPES: AgentType[] = [
   { id: "researcher", name: "Researcher", about: "Reads and finds out what a decision needs", like: "researcher", model: SONNET, effort: "medium" },
@@ -64,14 +61,6 @@ export const AGENT_TYPES: AgentType[] = [
     model: SONNET,
     effort: "high",
   },
-  {
-    id: "studio-manager",
-    name: STUDIO_MANAGER,
-    about: "Leads the floor in place of the Manager, for videos",
-    leads: true,
-    model: OPUS,
-    effort: "high",
-  },
 ];
 
 export const agentType = (id: AgentTypeId): AgentType => AGENT_TYPES.find((t) => t.id === id)!;
@@ -79,5 +68,47 @@ export const agentType = (id: AgentTypeId): AgentType => AGENT_TYPES.find((t) =>
 /** Whether somebody of a type is on a floor already. Another one works beside them then, under the same name. */
 export const sameType = <A extends { name: string }>(t: AgentType, agents: readonly A[]): A | undefined => agents.find((a) => a.name === t.name);
 
-/** Whom a floor can still get. It has one who leads, and on a floor for research that is always a Manager. */
-export const typesFor = (floor: { managerName: string; work: Work }): AgentType[] => AGENT_TYPES.filter((t) => !t.leads || (floor.managerName !== t.name && floor.work !== "research"));
+// ---------------------------------------------------------------------------
+// What a floor is for
+
+export type TeamKind = "software" | "research" | "production" | "custom";
+
+/** The ready-made teams, and who comes with each besides the manager. */
+export const KINDS: Record<TeamKind, { title: string; about: string; people: AgentTypeId[] }> = {
+  software: { title: "Websites", about: "Plans, designs, builds and tests websites, apps and tools", people: ["researcher", "designer", "developer", "tester"] },
+  research: { title: "Research", about: "Finds topics worth exploring, and tests ideas with experiments", people: ["researcher", "developer"] },
+  production: { title: "Production", about: "Writes, makes and edits videos", people: ["script-writer", "generative-artist", "video-editor"] },
+  custom: { title: "Custom", about: "Only your manager. You add who you want", people: [] },
+};
+
+type Somebody = Pick<AgentSettings, "name" | "like" | "can">;
+type Team = { work: Work; agents: Record<string, Somebody> };
+
+/** Nobody chooses it apart from the work and the people, so it is always true. */
+export const kindOf = (f: Team): TeamKind => (f.work !== "anything" ? f.work : makesVideos(f) ? "production" : "custom");
+
+/** What a floor can become. Research works with topics, so it has a floor of its own. With a team for videos, "custom" would change nothing. */
+export const canBecome = (f: Team): TeamKind[] => {
+  const now = kindOf(f);
+  return now === "research" ? [] : (["software", "production", "custom"] as const).filter((k) => k !== now && !(k === "custom" && makesVideos(f)));
+};
+
+const isA = (a: Somebody, t: AgentType): boolean => (t.like ? a.like === t.like : !a.like && a.name === t.name);
+
+/** Who leaves and who joins when a floor becomes something else. Whoever the owner described stays, because nobody could bring them back. */
+export function changeOfTeam(f: Team, to: TeamKind): { leave: string[]; join: AgentTypeId[] } {
+  if (to === "custom") return { leave: [], join: [] };
+  const [here, wanted] = [Object.entries(f.agents), KINDS[to].people.map(agentType)];
+  return {
+    leave: here.filter(([, a]) => AGENT_TYPES.some((t) => isA(a, t)) && !wanted.some((t) => isA(a, t))).map(([id]) => id),
+    join: wanted.filter((t) => !here.some(([, a]) => isA(a, t) || a.name.toLowerCase() === t.name.toLowerCase())).map((t) => t.id),
+  };
+}
+
+/** What the people on a floor would suit better, if the owner hired and let them go one by one until its work did not fit any more. */
+export function outgrown(f: Team): "software" | "production" | null {
+  const has = (...ids: AgentTypeId[]) => Object.values(f.agents).some((a) => ids.some((id) => isA(a, agentType(id))));
+  const videos = Object.values(f.agents).some(finishesVideos);
+  if (f.work === "anything" && !videos && has("developer") && has("designer", "tester")) return "software";
+  return f.work === "software" && videos && !has("developer") ? "production" : null;
+}

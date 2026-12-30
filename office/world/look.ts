@@ -55,10 +55,5 @@ export function lookOf(name: string, role: Role | null): Look {
   };
 }
 
-type Named = { managerName: string } | null | undefined;
-
-/** What to show for somebody. In the data the manager is always "Manager", but a floor can call them something else. */
-export const calledOn = (floor: Named) => (name: string) => (name === "Manager" ? (floor?.managerName ?? name) : name);
-
 /** Who said something, and to whom. */
-export const fromTo = (f: { who: string; to?: string | null }, floor: Named) => [f.who, ...(f.to ? [f.to] : [])].map(calledOn(floor)).join(" to ");
+export const fromTo = (f: { who: string; to?: string | null }) => [f.who, ...(f.to ? [f.to] : [])].join(" to ");

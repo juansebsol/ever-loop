@@ -146,8 +146,6 @@ export interface AtWork {
 export interface FloorInfo {
   id: string;
   name: string;
-  /** What its manager is called on screen. Everywhere else they are "Manager". */
-  managerName: string;
   work: Work;
   /** Since when it is closed. */
   closed: string | null;
@@ -166,7 +164,7 @@ export interface FloorInfo {
   waiting: string[];
   /** Its team hands in videos for the channel. */
   handsIn: boolean;
-  /** Somebody here writes scripts for videos. */
+  /** Somebody here writes scripts for videos, or did. */
   writes: boolean;
   /** Its team is there for videos, so the channel is looked after here. */
   videos: boolean;
@@ -236,8 +234,8 @@ export interface OfficeState {
   media: boolean;
   /** The accounts that are connected, whether or not they still work. */
   accounts: ConnectionId[];
-  /** The channel for videos: whether it is connected, and how many videos wait for the owner. */
-  channel: { connected: boolean; waiting: number };
+  /** The channel for videos: whether it is connected, whether videos go out without a yes, and how many wait for one. */
+  channel: { connected: boolean; unasked: boolean; waiting: number };
   /** Null when the settings of the building cannot be read; `problem` says why. */
   building: BuildingInfo | null;
   /** The id of the floor shown. */

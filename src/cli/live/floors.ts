@@ -1,11 +1,11 @@
 import { EFFORT_NOTES, MODEL_NOTES, MODEL_PRICES, modelTitle } from "../../anthropic/pricing.ts";
 import type { SessionSpend } from "../../budget/ledger.ts";
-import { buildingStatus, changeLimits, closeFloorSafely, readLimits, type FloorStatus } from "../../building.ts";
+import { buildingStatus, changeKindSafely, changeLimits, closeFloorSafely, readLimits, type FloorStatus } from "../../building.ts";
 import { ABILITIES, EFFORT_LEVELS, MODEL_IDS, type Ability, type AgentSettings } from "../../config/schema.ts";
 import { runsPrograms } from "../../anthropic/resources.ts";
-import { addAgent, addFloor, canAdd, changeAgent, changeFloor, hireType, managerName, openFloor, readFloor, removeAgent, TEAMS, whoHas, WORK_TEXT, type Floor, type TeamKind } from "../../floors.ts";
+import { addAgent, addFloor, canAdd, changeAgent, changeFloor, hireType, openFloor, readFloor, removeAgent, TEAMS, whoHas, WORK_TEXT, type Floor } from "../../floors.ts";
 import type { Paths } from "../../paths.ts";
-import { AGENT_TYPES, sameType, STUDIO_MANAGER, typesFor } from "../../people.ts";
+import { AGENT_TYPES, agentType, canBecome, changeOfTeam, kindOf, sameType, type TeamKind } from "../../people.ts";
 import { listSkills, readSkill, SKILL_GROUPS, SUITS } from "../../skills.ts";
 import type { Entry } from "./app.ts";
 import { personMedia } from "./media.ts";
@@ -84,7 +84,7 @@ function floorDetail(f: FloorStatus): Detail {
     facts: state(f),
     sections: [
       ["Works on", WORK_TEXT[floor.work]],
-      [managerName(floor), thinks(floor.manager)],
+      ["Manager", thinks(floor.manager)],
       ...Object.values(floor.agents).map((a) => [`${a.name}${a.count > 1 ? ` × ${a.count}` : ""}`, thinks(a)] as const),
       ...(floor.house_rules ? [["Everybody knows", line(floor.house_rules)] as const] : []),
       ["Most for one session", floor.budget.session_usd ? usd(floor.budget.session_usd) : "As in the whole building"],
@@ -107,6 +107,7 @@ function floorMenu(s: Asking, id: string): void {
         ...f.atWork.map((x) => ({ id: `show ${x.id}`, label: `Show the team on ${x.topic}`, about: "On the first screen, with its costs and messages.", run: () => s.show(x.id) })),
         { id: "team", label: "Its team", about: "Change models, thinking and jobs, or let somebody go.", gap: f.atWork.length > 0, run: () => teamMenu(s, id) },
         { id: "hire", label: "Add an agent", about: "A researcher, a designer, a video editor and others, or one you describe.", run: () => hire(s, id) },
+        ...(canBecome(floor).length ? [{ id: "kind", label: "Change this floor", about: "For websites, for videos or for anything else. What was made there stays.", hint: TEAMS[kindOf(floor)].title, run: () => turn(s, id) }] : []),
         { id: "rules", label: "What everybody there must know", about: "Such as who your customers are, or how you want to sound.", run: () => houseRules(s, floor) },
         { id: "limits", label: "Most for one session", about: `Limits for a day and a month are for the whole building, under "${PLACES.limits.menu} › ${PLACES.limits.label}".`, gap: true, run: () => floorLimit(s, floor) },
         { id: "rename", label: "Rename it", about: "Its work and notes stay as they are.", run: async () => {
@@ -123,6 +124,29 @@ function floorMenu(s: Asking, id: string): void {
     },
     { detail: () => floorDetail(now()!) },
   );
+}
+
+async function turn(s: Asking, id: string): Promise<void> {
+  const floor = readFloor(s.paths, id);
+  const kinds = canBecome(floor);
+  const at = await s.choose(`What should ${floor.name} be for? It is a ${TEAMS[kindOf(floor)].title} floor now.`, kinds.map((k) => ({ label: TEAMS[k].title, hint: k === "custom" ? "Everybody stays. You add and remove people yourself" : TEAMS[k].about })));
+  if (at === null) return;
+  const to = kinds[at]!;
+  const { leave, join } = changeOfTeam(floor, to);
+  const keep: string[] = [];
+  for (;;) {
+    const going = leave.filter((x) => !keep.includes(x));
+    const name = (x: string) => floor.agents[x]!.name;
+    const parts = [going.length && `${list(going.map(name))} ${going.length > 1 ? "leave" : "leaves"}`, join.length && `${list(join.map((x) => agentType(x).name))} ${join.length > 1 ? "join" : "joins"}`].filter(Boolean);
+    const answer = await s.choose(`Make ${floor.name} a ${TEAMS[to].title} floor? ${parts.length ? `${parts.join(", and ")}.` : "Everybody stays."} What was made there stays.`, [{ label: "No, go back" }, { label: "Yes, change it" }, ...going.map((x) => ({ label: `Keep the ${name(x)}` }))]);
+    if (!answer) return;
+    if (answer > 1) {
+      keep.push(going[answer - 2]!);
+      continue;
+    }
+    changeKindSafely(s.paths, id, to, { keep }, s.sessions());
+    return s.done(`${floor.name} is a ${TEAMS[to].title} floor now. ${LATER}`);
+  }
 }
 
 async function newFloor(s: Asking): Promise<void> {
@@ -213,13 +237,11 @@ const jobOf = (a: AgentSettings) => (a.like ? AGENT_TYPES.find((t) => t.id === a
 async function hire(s: Asking, floorId: string): Promise<void> {
   const f = readFloor(s.paths, floorId);
   const agents = Object.values(f.agents);
-  const types = typesFor({ managerName: managerName(f), work: f.work });
-  const kind = await s.choose("Who is needed?", [...types.map((t) => ({ label: t.name, hint: sameType(t, agents) ? `One more. ${t.about}` : t.about })), { label: "Custom", hint: "You describe the job" }]);
+  const kind = await s.choose("Who is needed?", [...AGENT_TYPES.map((t) => ({ label: t.name, hint: sameType(t, agents) ? `One more. ${t.about}` : t.about })), { label: "Custom", hint: "You describe the job" }]);
   if (kind === null) return;
-  const type = types[kind];
+  const type = AGENT_TYPES[kind];
   if (type) {
     const { floor, id } = hireType(s.paths, floorId, type.id);
-    if (type.leads) return s.done(`${type.name} leads ${floor.name} now, in place of the ${managerName(f)}, with ${thinks(floor.manager)}. ${LATER}`);
     const a = floor.agents[id]!;
     return s.done(`${a.count > 1 ? `Up to ${a.count} × ${a.name} work` : `${a.name} works`} on ${floor.name} now, with ${thinks(a)}. ${LATER}`);
   }
@@ -242,7 +264,7 @@ function teamMenu(s: Asking, floorId: string): void {
   const detail = (id: string): Detail => {
     const f = floor();
     const has = (a: { skills?: string[] }) => (a.skills?.length ? [["Skills", a.skills.map((x) => readSkill(s.paths, x)?.title ?? x).join(", ")] as const] : []);
-    if (id === "manager") return { title: managerName(f), facts: thinks(f.manager), sections: [["Job", "Leads the team: plans, gives out the work, checks it and publishes"], ...has(f.manager)] };
+    if (id === "manager") return { title: "Manager", facts: thinks(f.manager), sections: [["Job", "Leads the team: plans, gives out the work, checks it and publishes"], ...has(f.manager)] };
     const a = f.agents[id]!;
     return {
       title: `${a.name}${a.count > 1 ? `, up to ${a.count} at once` : ""}`,
@@ -308,14 +330,7 @@ function personMenu(s: Asking, floorId: string, id: string, detail: (id: string)
                 s.done(`${a.name} left. What it did is kept.`);
               } },
             ]
-          : managerName(readFloor(s.paths, floorId)) === STUDIO_MANAGER
-            ? [{ id: "dismiss", label: "Replace with a Manager", about: "The model, the thinking level and the skills stay.", gap: true, run: async () => {
-                if (!(await s.confirm(`Put a Manager in the place of the ${STUDIO_MANAGER}?`, "Yes, replace them"))) return;
-                const { name } = removeAgent(s.paths, floorId, id);
-                s.back();
-                s.done(`A Manager leads ${name} now. ${LATER}`);
-              } }]
-            : []),
+          : []),
       ];
     },
     { detail: () => detail(id) },

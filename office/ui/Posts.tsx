@@ -1,9 +1,7 @@
-import { Check, Clapperboard, Clock, ExternalLink, Eye, Infinity as Endless, Maximize, MessageCircle, MonitorPlay, Play, Plus, Sparkles, Type, Undo2, UserCheck, UserPlus, X } from "lucide-react";
+import { Check, Clapperboard, Clock, ExternalLink, Eye, Infinity as Endless, Maximize, MessageCircle, MonitorPlay, Play, Plus, Sparkles, Type, Undo2, UserCheck, X } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { instantOf, localDate, localTime } from "../../src/budget/dates.ts";
-import { runsChannel } from "../../src/desk/writer.ts";
 import type { PostInfo, PostsInfo } from "../server/types.ts";
-import { calledOn } from "../world/look.ts";
 import { capital, dayName, nextDays, whenShort, whenText } from "../world/when.ts";
 import { addVideo, coverAt, readList, videoAt } from "./api.ts";
 import { Loaded, Menu, Portrait, useWatched } from "./bits.tsx";
@@ -35,8 +33,7 @@ export function Posts({ tab }: { tab: PostTab }) {
   // What goes out next is on top, and of those that did, the last one.
   const at = (p: PostInfo) => (p.when ? Date.parse(p.when) : 0);
   const shown = of(states).sort((a, b) => Number(a.state === "changing") - Number(b.state === "changing") || (at(a) - at(b)) * (tab === "posted" ? -1 : 1));
-  const helper = floor?.handsIn && !runsChannel({ name: floor.managerName }) && !floor.agents.some(runsChannel);
-  const apart = floor && !floor.handsIn && floor;
+  const apart = floor && !floor.handsIn && floor.work !== "research" && floor;
   return (
     <>
       <ColabToo />
@@ -77,9 +74,8 @@ export function Posts({ tab }: { tab: PostTab }) {
       )}
       <Menu
         entries={[
-          apart && { label: "Let this team hand in videos", icon: UserCheck, onChoose: () => go({ at: "channel", part: "floors" }) },
+          apart && { label: "Let this team hand in videos", icon: UserCheck, onChoose: () => go({ at: "floor-videos" }) },
           { label: info.channel ?? "Your channel", about: "YouTube", hint: info.step === "ready" ? "Connected" : "Signed out", lit: info.step === "ready" ? "good" : "bad", icon: MonitorPlay, onChoose: () => go({ at: "channel" }) },
-          helper && { label: "Add a Studio Manager", icon: UserPlus, about: `They take the place of the Manager on ${floor.name}, and hand in the videos.`, onChoose: () => go({ at: "hire", as: "studio-manager" }) },
           { label: "Add a video of your own", hint: own.busy ? "One moment" : null, icon: Plus, onChoose: own.choose },
         ]}
       />
@@ -319,7 +315,7 @@ export function From({ by, note, floor: id }: { by: string; note: string; floor:
     <div className="from">
       {agent && <Portrait name={agent.name} kind={agent} />}
       <p>
-        <b>{calledOn(floor)(by)}</b>
+        <b>{by}</b>
         {note}
       </p>
     </div>

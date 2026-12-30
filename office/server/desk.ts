@@ -12,7 +12,7 @@ import type { CalendarItem, FloorIdeas, ScriptInfo, ScriptsInfo } from "./types.
 
 /** Scripts, ideas and the calendar of a floor, for the browser. */
 
-const scriptsOn = (paths: Paths, floor: string): Script[] => listScripts(paths).filter((s) => floorIdOf(paths, s.from.topic) === floor);
+export const scriptsOn = (paths: Paths, floor: string): Script[] => listScripts(paths).filter((s) => floorIdOf(paths, s.from.topic) === floor);
 
 /** The jobs whose scripts the owner has not read yet, once for each script. */
 export function toRead(paths: Paths, floor: string): string[] {

@@ -1,7 +1,7 @@
 import { ArrowLeft, Check, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { TeamKind } from "../../src/floors.ts";
 import { CONNECTION_IDS, CONNECTIONS, type ConnectionId } from "../../src/connections.ts";
+import type { TeamKind } from "../../src/people.ts";
 import { readList } from "./api.ts";
 import { Loaded, useLoaded } from "./bits.tsx";
 import { ConnectChannel } from "./Channel.tsx";

@@ -4,8 +4,9 @@ import { scheduleReservation } from "./anthropic/sessions.ts";
 import { floorSpend, isActive, otherSpend, runningReserve, sessionsOn, summarizeSpend, type FloorSpend, type SessionSpend } from "./budget/ledger.ts";
 import { phoneExtra, phoneTotals, readPhoneSpend } from "./budget/phone.ts";
 import { projectsOn, type LoadedProject } from "./config/load.ts";
-import { allFloors, asItCame, closeFloor, FloorError, readFloor, type Floor } from "./floors.ts";
+import { allFloors, asItCame, changeKind, closeFloor, FloorError, readFloor, type Floor, type NewKind } from "./floors.ts";
 import type { Paths } from "./paths.ts";
+import type { TeamKind } from "./people.ts";
 import { readAllStates } from "./state.ts";
 
 /**
@@ -141,6 +142,12 @@ export function phoneMoney(p: Paths, sessions: SessionSpend[], now = new Date())
 
 /** Whether a floor ever had work. What it came with does not count until somebody does something with it. */
 const wasUsed = (p: Paths, id: string, sessions: SessionSpend[]): boolean => projectsOn(p, id).some((name) => !asItCame(p, name)) || sessionsOn(p, sessions, id).length > 0;
+
+/** Make a floor something else, unless its team is at work: what it hands in would find nobody. */
+export function changeKindSafely(p: Paths, id: string, to: TeamKind, how: NewKind, sessions: SessionSpend[]): ReturnType<typeof changeKind> {
+  if (sessionsOn(p, sessions, id).some(isActive)) throw new FloorError(`the team on ${readFloor(p, id).name} is at work. Wrap it up or stop it first`);
+  return changeKind(p, id, to, how);
+}
 
 /** Close a floor, unless something on it can still spend money. */
 export function closeFloorSafely(p: Paths, id: string, sessions: SessionSpend[]): "closed" | "removed" {

@@ -307,7 +307,16 @@ test("floors, agents and limits can be changed, and that sends nothing to Anthro
   await refused({ action: "add-floor", name: "Social media", kind: "custom" }, /already/);
   await ok({ action: "add-floor", name: "Media Team", kind: "production" });
   const media = (await floor("media-team"))!;
-  assert.deepEqual([media.managerName, media.agents.map((a) => a.name)], ["Studio Manager", ["Manager", "Script Writer", "Generative Artist", "Video Editor"]]);
+  assert.deepEqual([media.videos, media.agents.map((a) => a.name)], [true, ["Manager", "Script Writer", "Generative Artist", "Video Editor"]]);
+  assert.equal(await ok({ action: "change-kind", floor: "media-team", kind: "software", keep: ["script-writer"] }), "Media Team is a Websites floor now.");
+  const site = (await floor("media-team"))!;
+  assert.deepEqual([site.work, site.agents.map((a) => a.name)], ["software", ["Manager", "Researcher", "Designer", "Developer", "Tester", "Script Writer"]]);
+  await refused({ action: "undo-kind", floor: "social-media" }, /can't be undone/);
+  await ok({ action: "undo-kind", floor: "media-team" });
+  assert.deepEqual(await floor("media-team"), media, "as it was");
+  await refused({ action: "undo-kind", floor: "media-team" }, /can't be undone/);
+  await refused({ action: "change-kind", floor: "research", kind: "software" }, /at work|floor of its own/);
+  await refused({ action: "floor-videos", floor: "media-team", on: true }, /connect YouTube first/i);
   await ok({ action: "hire", floor: "social-media", name: "Trend spotter", job: "Finds what people talk about this week.", can: ["web"], model: "claude-haiku-5-5", effort: "low" });
   await ok({ action: "change-agent", floor: "social-media", agent: "trend-spotter", model: "claude-sonnet-5-6", effort: "medium", count: 2 });
   const agent = (await floor("social-media"))!.agents[1]!;
@@ -570,7 +579,7 @@ test("a video goes from the team to the channel, and nothing goes out without a 
   await o.look();
   const [post] = (await posts()).posts;
   assert.deepEqual([post!.state, post!.title, post!.by, post!.job], ["check", "Bread in five steps", "Social media manager", "bread-video"]);
-  assert.deepEqual((await state()).channel, { connected: true, waiting: 1 });
+  assert.deepEqual((await state()).channel, { connected: true, unasked: false, waiting: 1 });
   assert.deepEqual((await state()).building!.floors.filter((x) => x.videos).map((x) => x.id), [studio], "Posts is for the floors that hand in videos");
   assert.equal(g.youtube.uploads.size, 0);
 
@@ -883,11 +892,9 @@ test("a new building has a manager, and the first floor takes its place", async 
   await act({ action: "add-floor", name: "First floor", kind: "custom" });
   const own = (await state()).building!;
   assert.deepEqual([own.fresh, own.floors.map((x) => x.name)], [false, ["First floor"]]);
-  await act({ action: "hire-type", floor: own.floors[0]!.id, type: "studio-manager" });
+  await act({ action: "change-kind", floor: own.floors[0]!.id, kind: "production" });
   const [floor] = (await state()).building!.floors;
-  assert.deepEqual([floor!.managerName, floor!.agents.map((a) => a.name), floor!.videos], ["Studio Manager", ["Manager"], true], "one who leads is enough");
-  assert.match((await act({ action: "dismiss", floor: floor!.id, agent: "manager" })).body.said, /A Manager leads First floor now/);
-  assert.equal((await state()).building!.floors[0]!.managerName, "Manager");
+  assert.deepEqual([floor!.agents.map((a) => a.name), floor!.videos], [["Manager", "Script Writer", "Generative Artist", "Video Editor"], true]);
 });
 
 test("accounts can be connected before there is a team, and those who come for videos use them", async (t) => {

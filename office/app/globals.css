@@ -5613,6 +5613,87 @@ em[data-kind="done"] {
   margin-left: -9px;
 }
 
+/* Who leaves a floor, who joins and who stays, when it becomes something else. */
+.cluster h3 {
+  margin: 0 0 9px;
+}
+
+.cluster > div,
+.cluster li {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+}
+
+.cluster li + li {
+  margin-top: 7px;
+}
+
+.cluster p {
+  line-height: 1.35;
+}
+
+.cluster b {
+  flex: 1;
+  font-weight: 500;
+}
+
+.cluster ul .portrait {
+  filter: grayscale(1);
+  opacity: 0.62;
+}
+
+.cluster button {
+  padding: 4px 12px 5px;
+  border-radius: 9px;
+  background: var(--fill);
+  font-size: 13.5px;
+  font-weight: 560;
+}
+
+.cluster button:hover {
+  background: var(--fill-more);
+}
+
+/* A floor whose people suit another kind of work by now. */
+.offer {
+  display: grid;
+  gap: 13px;
+  padding: 16px 17px 17px;
+  border-radius: 16px;
+  background: var(--fill);
+}
+
+.offer p {
+  color: var(--soft);
+  line-height: 1.45;
+}
+
+.offer b {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.offer div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.offer button {
+  padding: 9px 14px 10px;
+  border-radius: 11px;
+  background: var(--fill-more);
+  font-size: 14.5px;
+  font-weight: 560;
+}
+
+.offer button:not(.primary):hover {
+  background: color-mix(in srgb, var(--ink) 17%, transparent);
+}
+
 /* What has an answer already, folded into one line. */
 .form > .more.more.more {
   display: flex;
@@ -5867,6 +5948,16 @@ fieldset legend {
 .choices b {
   display: block;
   font-weight: 560;
+}
+
+.choices em {
+  margin-left: 9px;
+  padding: 2px 8px 3px;
+  border-radius: 7px;
+  background: var(--fill-more);
+  color: var(--soft);
+  font-size: 12.5px;
+  font-style: normal;
 }
 
 /* The voice belongs to the narrator above it. */

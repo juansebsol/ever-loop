@@ -10,7 +10,7 @@ import { makesMedia } from "../../src/desk/writer.ts";
 import { AI_MEDIA, KIND_TEXT } from "../../src/media/offers.ts";
 import type { FeedItem, Role } from "../server/types.ts";
 import { isIdle } from "../world/apps.ts";
-import { calledOn, fromTo } from "../world/look.ts";
+import { fromTo } from "../world/look.ts";
 import { APPEARANCE, BACKUP, TEAM } from "../world/places.ts";
 import { pictureAt, readList, readPage } from "./api.ts";
 import { clock, day, Loaded, Menu, minutes, nameOf, Portrait, Prose, Sections, usd, usdShort, useLoaded } from "./bits.tsx";
@@ -18,7 +18,7 @@ import { useOffice, type OfficeTools, type Seed, type View } from "./context.ts"
 import { titleFrom } from "../../src/names.ts";
 import { Answer, BuildView, Builds, FROM_WORDS, jobOn, NewBuild, StartOn } from "./builds.tsx";
 import { Backup, Connect, KeyFile, Restore, StartFresh } from "./Backup.tsx";
-import { AddFloor, AgentSettings, FIRST_FLOOR, CloseFloor, closeTitle, FloorLimit, FloorTeam, HireAgent, HouseRules, Models, priceOf, ROLE_JOBS, thinks } from "./floors.tsx";
+import { AddFloor, AgentSettings, ChangeFloor, FIRST_FLOOR, CloseFloor, closeTitle, FloorLimit, FloorTeam, FloorVideos, HireAgent, HouseRules, Models, priceOf, ROLE_JOBS, thinks } from "./floors.tsx";
 import { Calendar } from "./Calendar.tsx";
 import { Channel, CHANNEL_PARTS } from "./Channel.tsx";
 import { Computer } from "./Computer.tsx";
@@ -60,6 +60,8 @@ const TITLES: Partial<Record<View["at"], string>> = {
   "new-topic": PLACES["topic new"].label,
   team: TEAM,
   hire: "Add an agent",
+  "change-floor": "Change this floor",
+  "floor-videos": "Videos for YouTube",
   "house-rules": "House rules",
   "floor-limit": "Most for one session",
   "add-floor": PLACES.floor.label,
@@ -107,7 +109,7 @@ export function titleOf(view: View, { state, floor }: OfficeTools): string {
     case "close-floor":
       return floor ? closeTitle(floor) : "";
     case "agent":
-      return calledOn(floor)(floor?.agents.find((a) => a.agent === view.agent)?.name ?? "");
+      return floor?.agents.find((a) => a.agent === view.agent)?.name ?? "";
     case "page":
       return view.title;
     case "limit":
@@ -117,9 +119,9 @@ export function titleOf(view: View, { state, floor }: OfficeTools): string {
     case "person":
     case "chat":
     case "call":
-      return calledOn(floor)(view.name);
+      return view.name;
     case "screen":
-      return `${calledOn(floor)(view.name)}'s computer`;
+      return `${view.name}'s computer`;
     case "build":
       return nameOf(view.name);
     case "build-speaks":
@@ -317,6 +319,10 @@ export function Panel({ view }: { view: View }) {
       return floor ? <AgentMedia floor={floor} agent={view.agent} kind={view.kind} /> : nowhere;
     case "hire":
       return floor ? <HireAgent floor={floor} as={view.as} /> : nowhere;
+    case "change-floor":
+      return floor ? <ChangeFloor floor={floor} /> : nowhere;
+    case "floor-videos":
+      return floor ? <FloorVideos floor={floor} /> : nowhere;
     case "house-rules":
       return floor ? <HouseRules floor={floor} /> : nowhere;
     case "floor-limit":
@@ -396,7 +402,7 @@ function PersonView({ name }: { name: string }) {
   const ring = useRing();
   const p = stage.people.find((x) => x.name === name);
   useEffect(() => void (floor && line.readVoices(floor.id).catch(() => {})), [floor?.id]);
-  if (!p) return <p>{calledOn(floor)(name)} is not here at this moment.</p>;
+  if (!p) return <p>{name} is not here at this moment.</p>;
   const mine = stage.history.filter((f) => f.who === name || f.to === name);
   const messages = mine.filter((f) => f.headline).toReversed();
   const steps = mine.filter((f) => f.step).slice(-15).toReversed();
@@ -482,14 +488,13 @@ function PersonView({ name }: { name: string }) {
 }
 
 function MessageList({ items, timeZone, onOpen }: { items: FeedItem[]; timeZone: string; onOpen(id: string): void }) {
-  const { floor } = useOffice();
   return (
     <ol className="messages">
       {items.map((f) => (
         <li key={f.id}>
           <button type="button" onClick={() => onOpen(f.id)}>
             <span>
-              <b>{fromTo(f, floor)}</b>
+              <b>{fromTo(f)}</b>
               <time>{clock(f.at, timeZone)}</time>
             </span>
             {f.headline}
@@ -501,12 +506,12 @@ function MessageList({ items, timeZone, onOpen }: { items: FeedItem[]; timeZone:
 }
 
 function Message({ item }: { item: FeedItem | undefined }) {
-  const { state, floor } = useOffice();
+  const { state } = useOffice();
   if (!item) return <p>This message is not here any more.</p>;
   return (
     <div className="said">
       <p className="from">
-        <b>{fromTo(item, floor)}</b> at {clock(item.at, state.timeZone)}
+        <b>{fromTo(item)}</b> at {clock(item.at, state.timeZone)}
       </p>
       <Prose>{item.text}</Prose>
     </div>
@@ -521,7 +526,7 @@ function Updates() {
 }
 
 function Log() {
-  const { stage, state, floor, session } = useOffice();
+  const { stage, state, session } = useOffice();
   const [count, setCount] = useState(200);
   const items = stage.history.slice(-count).toReversed();
   return (
@@ -538,7 +543,7 @@ function Log() {
           <li key={f.id} data-message={!f.step}>
             <time>{clock(f.at, state.timeZone)}</time>
             <span>
-              <b>{fromTo(f, floor)}</b> {f.text}
+              <b>{fromTo(f)}</b> {f.text}
             </span>
           </li>
         ))}

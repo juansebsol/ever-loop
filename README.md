@@ -73,7 +73,6 @@ These are the ready-made roles. You can change all of them, and describe your ow
 | Designer | 1 × Opus 5.6 | decide how it looks and reads, judge finished screens |
 | Tester | 1 × Sonnet 5.6 | try out what others built, as its user would; changes nothing |
 | Script Writer, Generative Artist, Video Editor | 1 each, on Production | write, make and cut videos |
-| Studio Manager | leads Production | look after the channel, hand in the videos |
 
 A research topic to look at is in [examples/](examples/topics/video-upscaling): efficient AI video
 upscaling on 4-8 GB consumer GPUs, for [RePixel](https://github.com/juansebsol/re-pixel).

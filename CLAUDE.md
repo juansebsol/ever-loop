@@ -282,10 +282,9 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   to set as your first floor or custom where you add employees as wanted"; "I want the building to be your own experience"):
   nothing of the owner's own is in the public repository any more. The presets are Websites, Research, Production and Custom.
 - Types of agents (same request, strictly): Researcher, Designer, Developer, Tester, Script Writer, Generative Artist, Video
-  Editor, Studio Manager, and Custom. The owner: "only list the ones we have, don't make new ones". Marketing and Reports with their agents
+  Editor, and Custom. The owner: "only list the ones we have, don't make new ones". Marketing and Reports with their agents
   were our invention and are gone; a floor that has them already keeps them. Never add a type or a preset without asking.
-  "Studio Manager" is also the name for what was "Social Media Manager". Where nobody does a kind of work, the button offers the
-  job that is missing ("Add a Studio Manager"), not the way to another floor.
+  Where nobody does a kind of work, the button offers the job that is missing ("Add a Script Writer"), not the way to another floor.
 - Backup (same request: "a real restore, not a fake one", for anybody on any computer): the setup goes to a private repository of its
   own, `ever-loop-backup`, one folder for each backup, named by date and time. Not `ever-loop-results`: agents can write to
   that one. Keys are never in it, only in a file that the owner downloads; a password for it is opt-in (the owner's choice).
@@ -295,16 +294,18 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   in `.everloop/` has to be sorted into one of the lists there; a test fails otherwise. A sign-in with `ant` cannot be in a file.
   Restoring an older backup can bring back an older agent version; `provision` then asks for the current one.
 - Production (December 2026, asked for by the owner: "Studio Manager, Script Writer, Editor, AI Generalist") is a ready-made
-  team for videos. The owner chose the name "Generative Artist"; "Video Editor", because "Editor" on Marketing checks texts. Its manager
-  has `name: Studio Manager` in the floor's file. That is only what is shown (`managerName()` in `floors.ts`, `calledOn()` in
-  `office/world/look.ts`): in the data, the chats and the voices the manager stays "Manager", the instructions do not change, and the
-  log of the live screen says "Manager". It makes clips with AI media, below, once that is connected.
-- One who leads (December 2026, the owner: "if i add a studio manager the manager gets removed and the studio manager replaces him, that way we
-  dont have 2 of the same"): until then a Studio Manager could also be hired as somebody who works under the Manager. Now that type has `leads`: `hireType()`
-  gives the manager of the floor that name and keeps the model, thinking level and skills, `removeAgent(…, "manager")` turns it back into a Manager,
-  and nobody else can be called that. Not on a floor for research, which makes no videos. A floor from before with both gets one who leads when it is read
-  (`oneLeader()`), unless the owner changed what the other one does or gave them AI media: then both stay until the owner adds a Studio Manager, and the
-  owner's words go into the house rules.
+  team for videos. The owner chose the name "Generative Artist"; "Video Editor", because "Editor" on Marketing checks texts.
+  It makes clips with AI media, below, once that is connected.
+- One Manager everywhere (December 2026, the owner: "the whole Studio manager vs manager is weird"; approved as a clickable draft). There was a Studio
+  Manager, first as somebody under the Manager, then as another name for the one who leads a floor for videos, and it stayed there when the floor became
+  something else. Do not bring it back. `withoutStudioManager()` in `floors.ts` takes it out of files from before: the name goes, one who worked
+  under a manager leaves their skills, and whoever got a job or AI media from the owner stays as an ordinary agent.
+- "Change this floor" (same draft, the owner: "your idea of change the floor is way better"): first line of the menu in "Team", the three dots, the live screen, and
+  `floor turn`. `changeKind()` changes the work, the team and whether it hands in videos; the manager, house rules, limit, name, jobs and
+  whoever the owner described stay. What a floor is for is never stored: `kindOf()` in `people.ts` reads it from its work and its people, so it is always true. So "Custom"
+  is not offered on a floor for videos, where it would change nothing. Research can neither become something else nor the other way round. Not while somebody
+  is at work there. "Undo" is only for the last one and while the server runs (`lastTurned`), and brings back whether it handed in videos too.
+  Whoever hires and lets go one by one is asked in "Team" (`outgrown()`); "Not now" is kept in the browser. An older job follows its floor, a stopped session keeps its team.
 - Skills (December 2026, asked for by the owner): `skills: [ids]` on an agent or the manager in the
   floor's file, absent when there are none, so agents without skills keep their fingerprint.
   `provision` uploads them before the agents, shared by all topics (`.everloop/skills.json`), and
@@ -451,7 +452,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   floors is at the top right (the owner's choice) and hidden while the panel is open:
   when it moved aside, the owner found that it looks weird.
 - Three dots on each floor (December 2026: the owner had added a floor by mistake and found no way to get rid of it; chosen out of five
-  drafts): Open, Rename, Team, House rules, Remove or Close (`ui/FloorMenu.tsx`), beside the building and in the menu of the floors. They only show while the
+  drafts): Open, Rename, Team, Change this floor, House rules, Remove or Close (`ui/FloorMenu.tsx`), beside the building and in the menu of the floors. They only show while the
   floor is pointed at (the owner's wish), so without a mouse there are none, and the same is at the end of "Team". It asks
   first, and "Undo" beside the message puts the floor back at its place (`undo-close`, only the last one, only while the server runs).
 - Lists whose entries need reading show the one under the cursor in full above the
@@ -659,7 +660,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   only when the channel is connected and the floor is chosen (`hands_in_videos`), so other instructions stay the same.
   The app is there for floors with a team for videos (`makesVideos()`, by the names of its agents) or that were chosen; on the others it
   says "Nobody here", and nothing about videos waits there (the owner, December 2026: "why can i open posts when there is no studio
-  manager?"). Only if no floor is for videos is it on all of them, for the owner's own.
+  manager?"). A floor for videos hands them in from the start, unless nobody asks before they go out; "Videos for YouTube" in "Team" is the switch. Only if no floor is for videos is it on all of them, for the owner's own.
   The owner approved a clickable draft first. Next, each only after the owner's yes: Buffer for TikTok and Instagram, and a
   video team that makes pictures, clips and voices with paid services, which needs a hard limit first.
 - The menu on the left (December 2026, the owner: with every new app "that menu is going to be huge", so "how on Mac you have the
@@ -682,7 +683,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 254 TypeScript and 45
+repository) and the live screen. `npm run check` runs 256 TypeScript and 45
 Python tests, `npm --prefix office run check` 125 more.
 
 The website (December 2026) was compared with the version for a computer, both with the same pretend services: 118 answers of the
@@ -694,6 +695,8 @@ and every push to `main` puts the website online (Vercel's production branch). `
 One team for each floor and the page for a job (December 2026) are tested with a pretend account only, also by clicking through them in Chrome, and with a
 workspace of the version before: its sessions go on with their own agents, its jobs keep their notes. Not known: whether a team that reads the job from its notes works as well as one that has it in its
 instructions; the owner's first job will tell. On the website, a job with files attached could not start before that (no `/tmp` on the disk in the browser).
+
+Changing a floor (December 2026) is tested with a pretend account only, also by clicking through it in Chrome.
 
 One click for YouTube and Colab is live and works with real accounts: the owner connected all seven accounts on the website on 2026-12-29, YouTube and Colab with one click each, both clients of the
 project at Google being theirs. Not known: whether Google approves the permission for YouTube (not asked yet), and how Anthropic's renewal of the sign-in for Colab goes in a real session. A headless

@@ -5,7 +5,6 @@ import type { Speaks } from "../../src/media/voices.ts";
 import { freeName, slugOf, titleFrom } from "../../src/names.ts";
 import type { Action } from "../server/actions.ts";
 import type { FloorInfo, Kind, NewWork, Ready } from "../server/types.ts";
-import { calledOn } from "../world/look.ts";
 import { addBuildFile, readList } from "./api.ts";
 import { Loaded, Menu, nameOf, Portrait, Prose, Sections, usd, usdShort, useLoaded } from "./bits.tsx";
 import { useOffice, type Seed } from "./context.ts";
@@ -41,7 +40,7 @@ export function Faces({ people, size = 38 }: { people: Array<Pick<Kind, "role" |
   );
 }
 
-/** "Studio Manager, Researcher and Developer" */
+/** "Manager, Researcher and Developer" */
 export const together = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? ""));
 
 /** Everything about a new job on one page: what to do and what it may cost. The rest has an answer already. */
@@ -151,7 +150,7 @@ function JobForm({ floor, from, work }: { floor: FloorInfo; from?: Seed; work: N
       <div className="goes">
         <Faces people={floor.agents} />
         <p>
-          <b>{together(floor.agents.map((a) => `${calledOn(floor)(a.name)}${a.count > 1 ? ` × ${a.count}` : ""}`))}</b>
+          <b>{together(floor.agents.map((a) => `${a.name}${a.count > 1 ? ` × ${a.count}` : ""}`))}</b>
           <small>Your team on this floor</small>
         </p>
       </div>

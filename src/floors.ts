@@ -3,12 +3,12 @@ import { join } from "node:path";
 import { parse, stringify } from "yaml";
 import { z } from "zod";
 import { AGENT_COLORS, agentsSchema, houseRules, managerSchema, RESERVED_IDS, WORK, type AgentSettings, type Work } from "./config/schema.ts";
-import { makesMedia, runsChannel } from "./desk/writer.ts";
+import { finishesVideos, makesMedia } from "./desk/writer.ts";
 import { servicesOn } from "./media/connection.ts";
 import { USUAL } from "./media/offers.ts";
 import { projectStateDir, type Paths } from "./paths.ts";
-import { changeChannel, readSettings } from "./posts/channel.ts";
-import { AGENT_TYPES, agentType, STUDIO_MANAGER, typesFor, type AgentTypeId } from "./people.ts";
+import { changeChannel, handsIn, hasChannel, readSettings } from "./posts/channel.ts";
+import { AGENT_TYPES, agentType, canBecome, changeOfTeam, kindOf, KINDS, outgrown, type AgentTypeId, type TeamKind } from "./people.ts";
 import { requireSkill } from "./skills.ts";
 
 /**
@@ -42,14 +42,10 @@ const floorSchema = z
     /** Since when it is closed. It keeps its team and its work, and starts nothing. */
     closed: z.string().optional(),
   })
-  .strict()
-  .refine((f) => !Object.values(f.agents).some((a) => a.name.toLowerCase() === f.manager.name?.toLowerCase()), { path: ["agents"], message: "somebody has the name of the manager already" });
+  .strict();
 
 export type FloorSettings = z.infer<typeof floorSchema>;
 export type Floor = FloorSettings & { id: string };
-
-/** What the manager of a floor is called. */
-export const managerName = (f: Pick<FloorSettings, "manager">): string => f.manager.name ?? "Manager";
 
 // ---------------------------------------------------------------------------
 // Ready-made teams
@@ -64,34 +60,12 @@ function one(id: AgentTypeId, more: Partial<AgentSettings> = {}): AgentSettings 
 
 const manager = { model: "claude-opus-5-6", effort: "high" } as const;
 
-export const TEAMS = {
-  software: {
-    title: "Websites",
-    about: "Plans, designs, builds and tests websites, apps and tools",
-    team: { work: "software", manager, agents: { researcher: one("researcher"), designer: one("designer"), developer: one("developer"), tester: one("tester") } },
-  },
-  research: {
-    title: "Research",
-    about: "Finds topics worth exploring, and tests ideas with experiments",
-    team: { work: "research", manager, agents: { researcher: one("researcher"), developer: one("developer") } },
-  },
-  production: {
-    title: "Production",
-    about: "Writes, makes and edits videos",
-    team: {
-      work: "anything",
-      manager: { name: STUDIO_MANAGER, ...manager },
-      agents: { "script-writer": one("script-writer"), "generative-artist": one("generative-artist"), "video-editor": one("video-editor") },
-    },
-  },
-  custom: {
-    title: "Custom",
-    about: "Only your manager. You add who you want",
-    team: { work: "anything", manager, agents: {} },
-  },
-} as const satisfies Record<string, { title: string; about: string; team: Team }>;
+const ready = (kind: TeamKind, work: Work): { title: string; about: string; team: Team } => {
+  const { title, about, people } = KINDS[kind];
+  return { title, about, team: { work, manager, agents: Object.fromEntries(people.map((id) => [id, one(id)])) } };
+};
 
-export type TeamKind = keyof typeof TEAMS;
+export const TEAMS = { software: ready("software", "software"), research: ready("research", "research"), production: ready("production", "anything"), custom: ready("custom", "anything") } satisfies Record<TeamKind, unknown>;
 
 /** The two floors that work belongs to when it names none, from before a floor was chosen for everything. */
 const HOMES: Record<string, { name: string; kind: TeamKind }> = { websites: { name: "Websites", kind: "software" }, research: { name: "Research", kind: "research" } };
@@ -99,7 +73,7 @@ export const RESEARCH_FLOOR = "research";
 
 /** What everybody starts with: a manager on a floor that is not saved yet. The first one that is added takes its place. */
 export const FIRST_FLOOR = "first-floor";
-const FIRST: FloorSettings = { name: "First floor", order: 1, budget: {}, ...structuredClone(TEAMS.custom.team) as Team };
+const FIRST: FloorSettings = { name: "First floor", order: 1, budget: {}, ...structuredClone(TEAMS.custom.team) };
 
 /** Whether no floor was chosen yet. */
 export const isNew = (p: Paths): boolean => !existsSync(p.floors);
@@ -121,30 +95,23 @@ function parseFloor(text: string, file: string): FloorSettings {
   } catch (e) {
     throw new FloorError(`${file}: invalid YAML: ${(e as Error).message}`);
   }
-  const r = floorSchema.safeParse(raw);
+  const r = floorSchema.safeParse(withoutStudioManager(raw));
   if (!r.success) throw new FloorError(`${file}: ${problems(r.error)}`);
-  return oneLeader(r.data);
+  return r.data;
 }
 
-/** What every Studio Manager was told who worked under a manager, which was possible until the end of December 2026. */
+/** What every Studio Manager was told who worked under a manager. Until the end of December 2026 there was one on a floor for videos, as an agent or as the name of its manager. */
 const FORMER_JOB = "Looks after the YouTube channel. Writes a title that says what the video shows, a short description, and a note for the owner. Checks every video before handing it in: nothing is cut off, picture and sound fit together, and the license of music, clips and voices allows it. Sends back what looks mass-produced or promises what it does not show.";
 
-const under = (f: FloorSettings) => Object.entries(f.agents).find(([, a]) => !a.like && a.name === STUDIO_MANAGER);
-
-/** A floor from then gets one who leads as well, unless the owner gave the other one something of their own to do. */
-function oneLeader(f: FloorSettings): FloorSettings {
-  const a = under(f)?.[1];
-  return a && a.job === FORMER_JOB && !a.media && !f.manager.name && f.work !== "research" ? takeOver(f) : f;
-}
-
-/** The Studio Manager leads from now on, with the settings of the manager who goes. */
-function takeOver(f: FloorSettings): FloorSettings {
-  const [id, a] = under(f) ?? [];
-  const agents = Object.fromEntries(Object.entries(f.agents).filter(([key]) => key !== id));
-  const skills = [...new Set([...(f.manager.skills ?? []), ...(a?.skills ?? [])])].sort();
-  // What the owner wrote for the one who worked here before must not get lost.
-  const house_rules = a?.job && a.job !== FORMER_JOB ? [f.house_rules, `For the ${STUDIO_MANAGER}: ${a.job}`].filter(Boolean).join("\n\n") : f.house_rules;
-  return { ...f, ...(house_rules ? { house_rules } : {}), manager: { ...f.manager, name: STUDIO_MANAGER, ...(skills.length ? { skills } : {}) }, agents };
+/** Every floor is led by a Manager now. Somebody the owner gave a job or AI media of their own stays, as any other agent. */
+function withoutStudioManager(raw: unknown): unknown {
+  const f = raw as { manager?: Record<string, unknown>; agents?: Record<string, { job?: string; media?: unknown; skills?: string[] }> } | null;
+  if (typeof f?.manager !== "object" || !f.manager) return raw;
+  const { name: _, ...manager } = f.manager;
+  const former = Object.entries(f.agents ?? {}).find(([, a]) => a?.job === FORMER_JOB && !a.media);
+  if (!former) return { ...f, manager };
+  const skills = [...new Set([...((manager.skills as string[] | undefined) ?? []), ...(former[1].skills ?? [])])].sort();
+  return { ...f, manager: { ...manager, ...(skills.length ? { skills } : {}) }, agents: Object.fromEntries(Object.entries(f.agents!).filter(([id]) => id !== former[0])) };
 }
 
 const problems = (e: z.ZodError) => e.issues.map((i) => (i.path.length && i.code !== "custom" ? `${i.path.join(".")}: ${i.message}` : i.message)).join("; ");
@@ -168,7 +135,7 @@ export function readFloor(p: Paths, id: string): Floor {
   if (existsSync(file)) return { id, ...parseFloor(readFileSync(file, "utf8"), file) };
   if (id === FIRST_FLOOR && isNew(p)) return allFloors(p)[0]!;
   const home = Object.hasOwn(HOMES, id) ? HOMES[id] : undefined;
-  if (home) return { id, name: home.name, order: 1, budget: {}, ...structuredClone(TEAMS[home.kind].team) as Team, closed: "deleted" };
+  if (home) return { id, name: home.name, order: 1, budget: {}, ...structuredClone(TEAMS[home.kind].team), closed: "deleted" };
   throw new FloorError(`there is no floor "${id}" (floors: ${allFloors(p).map((f) => f.id).join(", ")})`);
 }
 
@@ -232,13 +199,13 @@ export function addFloor(p: Paths, name: string, kind: TeamKind): Floor {
     throw new FloorError(`research has a floor already, ${f.name}${f.closed ? ". It is closed, and you can open it again" : ""}`);
   }
   if (all.length) nameTaken(p, name);
-  const team = structuredClone(TEAMS[kind].team) as Team;
+  const team = structuredClone(TEAMS[kind].team);
   for (const a of Object.values(team.agents)) getMedia(p, a);
   const home = Object.keys(HOMES).find((id) => HOMES[id]!.kind === kind && !existsSync(fileOf(p, id)));
   const id = home ?? idFor(name, [...all.map((f) => f.id), ...Object.keys(HOMES), ...COMMAND_WORDS], "floor");
   if (kind === "research") bringTopic(p, WITH_RESEARCH);
   const f = write(p, { id, name: name.trim(), order: Math.max(0, ...all.map((x) => x.order)) + 1, budget: {}, ...team });
-  if (runsChannel(f.manager)) handIn(p, id);
+  if (kind === "production") handIn(p, id, true);
   return f;
 }
 
@@ -247,14 +214,23 @@ function getMedia(p: Paths, a: AgentSettings): void {
   if (servicesOn(p).length && makesMedia(a)) a.media = { ...USUAL };
 }
 
-/** A Studio Manager is there to hand in videos, so their floor does. The owner still says yes to each one: with "Nobody asks" on, no floor joins by itself. */
-function handIn(p: Paths, floor: string): void {
+/** Whether the team hands in videos for the channel. The owner still says yes to each one: with "Nobody asks" on, no floor joins by itself. */
+function handIn(p: Paths, floor: string, on: boolean, chosen = false): void {
   try {
     const c = readSettings(p);
-    if (c.connected && !c.unasked && !c.floors.includes(floor)) changeChannel(p, { floors: [...c.floors, floor] });
+    if (c.connected && c.floors.includes(floor) !== on && !(on && c.unasked && !chosen)) changeChannel(p, { floors: on ? [...c.floors, floor] : c.floors.filter((id) => id !== floor) });
   } catch {
     // The page about the channel says what is wrong with it.
   }
+}
+
+/** The owner's own choice for one floor. */
+export function handInVideos(p: Paths, id: string, on: boolean): Floor {
+  const f = readFloor(p, id);
+  if (f.work === "research") throw new FloorError(`${f.name} only does research`);
+  if (!hasChannel(p)) throw new FloorError("connect YouTube first");
+  handIn(p, id, on, true);
+  return f;
 }
 
 /** Finding new topics is a topic itself, and every research floor starts with it. */
@@ -298,6 +274,48 @@ export function changeFloor(p: Paths, id: string, c: FloorChanges): Floor {
   if (c.houseRules !== undefined) f.house_rules = c.houseRules.trim() || undefined;
   if (c.sessionUsd !== undefined) f.budget.session_usd = c.sessionUsd ?? undefined;
   return write(p, f);
+}
+
+export interface NewKind {
+  /** Ids of those who would leave, but should not. */
+  keep?: string[];
+  /** Only the work changes, and everybody stays: the owner chose these people one by one. */
+  asIs?: boolean;
+}
+
+/** How a floor was, to undo a change of what it is for. */
+export interface Former {
+  floor: Floor;
+  handsIn: boolean;
+}
+
+/** Make a floor something else: its work, its team and whether it hands in videos. What was made there stays with it. */
+export function changeKind(p: Paths, id: string, to: TeamKind, { keep = [], asIs = false }: NewKind = {}): { floor: Floor; before: Former } {
+  const f = readFloor(p, id);
+  if (f.closed) throw new FloorError(`${f.name} is closed. Open it first`);
+  if (f.work === "research" || to === "research") throw new FloorError("research works with topics and experiments, so it has a floor of its own");
+  if (asIs && outgrown(f) !== to) throw new FloorError(`the team on ${f.name} is another one by now`);
+  if (!canBecome(f).includes(to)) throw new FloorError(`${f.name} is a ${TEAMS[kindOf(f)].title} floor already`);
+  const before = { floor: structuredClone(f), handsIn: handsIn(p, id) };
+  const { leave, join } = asIs ? { leave: [], join: [] } : changeOfTeam(f, to);
+  const stay = Object.fromEntries(Object.entries(f.agents).filter(([x]) => !leave.includes(x) || keep.includes(x)));
+  const joined: Record<string, AgentSettings> = {};
+  for (const type of join) {
+    const { id: x, color } = seat({ ...joined, ...stay }, agentType(type).name);
+    joined[x] = one(type, agentType(type).color ? { color } : {});
+    getMedia(p, joined[x]);
+  }
+  const floor = write(p, { ...f, work: TEAMS[to].team.work, agents: { ...joined, ...stay } });
+  if (to !== "custom") handIn(p, id, to === "production");
+  return { floor, before };
+}
+
+/** Put a floor back as it was before it became something else. */
+export function undoKind(p: Paths, { floor, handsIn }: Former): Floor {
+  readFloor(p, floor.id);
+  const f = write(p, floor);
+  handIn(p, floor.id, handsIn, true);
+  return f;
 }
 
 /** `used`: whether it ever had work. A floor without any is removed, because there is nothing to keep. */
@@ -348,7 +366,6 @@ export function changeAgent(p: Paths, floorId: string, id: string, c: AgentChang
   }
   const before = f.agents[id];
   if (!before) throw new FloorError(`there is no agent "${id}" on this floor (agents: ${["manager", ...Object.keys(f.agents)].join(", ")})`);
-  if (c.name !== undefined && c.name.trim() !== before.name) onlyLeads(c.name);
   const next = { ...before, ...Object.fromEntries(Object.entries(c).filter(([, v]) => v !== undefined)) };
   if (next.like) delete next.can; // its tools come with its role
   if (!next.job) delete next.job;
@@ -358,20 +375,19 @@ export function changeAgent(p: Paths, floorId: string, id: string, c: AgentChang
   return write(p, f);
 }
 
-/** Nobody works under a manager by that name, or there would be two who lead. */
-function onlyLeads(name: string): void {
-  if (name.trim().toLowerCase() === STUDIO_MANAGER.toLowerCase()) throw new FloorError(`a ${STUDIO_MANAGER} leads a floor. Choose it from the list of agents, and it takes the place of the Manager`);
-}
-
 export type NewAgent = Pick<AgentSettings, "name" | "model" | "effort"> & Partial<Pick<AgentSettings, "like" | "job" | "can" | "count" | "skills">>;
+
+/** An id and a color for somebody who comes to a team. */
+function seat(agents: Record<string, AgentSettings>, name: string): { id: string; color: AgentSettings["color"] } {
+  const used = Object.values(agents).map((x) => x.color);
+  const usual = AGENT_TYPES.find((t) => t.name === name)?.color;
+  const color = [...(usual ? [usual] : []), ...AGENT_COLORS].find((c) => !used.includes(c)) ?? AGENT_COLORS[used.length % AGENT_COLORS.length];
+  return { id: idFor(name, [...RESERVED_IDS, ...Object.keys(agents)], "agent"), color };
+}
 
 export function addAgent(p: Paths, floorId: string, a: NewAgent): { floor: Floor; id: string } {
   const f = readFloor(p, floorId);
-  onlyLeads(a.name);
-  const id = idFor(a.name, [...RESERVED_IDS, ...Object.keys(f.agents)], "agent");
-  const used = Object.values(f.agents).map((x) => x.color);
-  const usual = AGENT_TYPES.find((t) => t.name === a.name.trim())?.color;
-  const color = [...(usual ? [usual] : []), ...AGENT_COLORS].find((c) => !used.includes(c)) ?? AGENT_COLORS[used.length % AGENT_COLORS.length];
+  const { id, color } = seat(f.agents, a.name.trim());
   f.agents[id] = {
     name: a.name.trim(),
     ...(a.like ? { like: a.like } : {}),
@@ -384,33 +400,22 @@ export function addAgent(p: Paths, floorId: string, a: NewAgent): { floor: Floor
   };
   getMedia(p, f.agents[id]!);
   const floor = write(p, f);
-  if (f.work !== "research" && runsChannel(f.agents[id]!)) handIn(p, floorId);
+  if (f.work === "anything" && finishesVideos(f.agents[id]!)) handIn(p, floorId, true);
   return { floor, id };
 }
 
-/** Add one of the types. If somebody of it is there already, one more works beside them. Who leads takes the place of the manager. */
+/** Add one of the types. If somebody of it is there already, one more works beside them. */
 export function hireType(p: Paths, floorId: string, type: AgentTypeId, more: Partial<Pick<AgentSettings, "model" | "effort" | "count">> = {}): { floor: Floor; id: string } {
   const f = readFloor(p, floorId);
   const t = agentType(type);
-  if (!typesFor({ managerName: managerName(f), work: f.work }).some((x) => x.id === type)) throw new FloorError(f.work === "research" ? `${f.name} only does research, so it keeps its Manager` : `${f.name} has a ${t.name} already`);
-  if (t.leads) {
-    const next = takeOver(f);
-    const floor = write(p, { ...f, ...next, manager: { ...next.manager, ...(more.model ? { model: more.model } : {}), ...(more.effort ? { effort: more.effort } : {}) } });
-    handIn(p, floorId);
-    return { floor, id: "manager" };
-  }
   const here = Object.entries(f.agents).find(([, a]) => a.name === t.name);
   if (here) return { floor: changeAgent(p, floorId, here[0], { count: here[1].count + (more.count ?? 1) }), id: here[0] };
   return addAgent(p, floorId, { name: t.name, like: t.like, job: t.job, can: t.can, model: more.model ?? t.model, effort: more.effort ?? t.effort, count: more.count });
 }
 
-/** What it did stays in the notes and results. When a Studio Manager who leads goes, a Manager takes their place. */
+/** What it did stays in the notes and results. */
 export function removeAgent(p: Paths, floorId: string, id: string): Floor {
   const f = readFloor(p, floorId);
-  if (id === "manager" && f.manager.name === STUDIO_MANAGER) {
-    const { name: _, ...manager } = f.manager;
-    return write(p, { ...f, manager });
-  }
   if (id === "manager") throw new FloorError("every floor needs its manager. To get rid of the whole team, close the floor");
   if (!f.agents[id]) throw new FloorError(`there is no agent "${id}" on this floor`);
   delete f.agents[id];

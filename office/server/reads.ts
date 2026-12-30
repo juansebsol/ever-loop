@@ -78,7 +78,7 @@ const LISTS = {
   sessions: async (o: Office, q: Query) => o.rows(q.get("floor")),
 
   /** Ready-made teams for a new floor. */
-  teams: async (o: Office) => Object.entries(TEAMS).filter(([kind]) => canAdd(o.paths, kind as keyof typeof TEAMS)).map(([kind, t]) => ({ kind: kind as keyof typeof TEAMS, title: t.title, about: t.about, agents: [...("name" in t.team.manager ? [t.team.manager.name] : []), ...Object.values(t.team.agents).map((a) => a.name)] })),
+  teams: async (o: Office) => Object.entries(TEAMS).filter(([kind]) => canAdd(o.paths, kind as keyof typeof TEAMS)).map(([kind, t]) => ({ kind: kind as keyof typeof TEAMS, title: t.title, about: t.about, agents: Object.values(t.team.agents).map((a) => a.name) })),
 
   notes: async (o: Office, q: Query) => {
     const { config } = loadProject(o.paths, need(q, "topic"));

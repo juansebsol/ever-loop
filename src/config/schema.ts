@@ -83,7 +83,7 @@ export const mediaSchema = z.object({ clips: offer("clips"), pictures: offer("pi
 const personName = z.string().trim().min(1).max(32).regex(/^[\p{L}][\p{L}\d '&/-]*$/u, "use letters, digits and spaces, starting with a letter");
 
 /** `name`: only what the owner sees instead of "Manager". Nothing else goes by it. */
-export const managerSchema = z.object({ name: personName.optional(), ...thinks, skills }).strict();
+export const managerSchema = z.object({ ...thinks, skills }).strict();
 
 export const agentSchema = z
   .object({

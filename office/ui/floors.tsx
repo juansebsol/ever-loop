@@ -1,16 +1,16 @@
-import { BookMarked, Building2, CircleDollarSign, Clapperboard, DoorClosed, FlaskConical, History, PanelsTopLeft, Phone, Plus, SlidersHorizontal, Tags, Trash2, UserRoundPlus, type LucideIcon } from "lucide-react";
+import { ArrowRightLeft, BookMarked, Building2, CircleDollarSign, Clapperboard, DoorClosed, FlaskConical, History, MonitorPlay, PanelsTopLeft, Phone, Plus, SlidersHorizontal, Tags, Trash2, UserRoundPlus, type LucideIcon } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { EFFORT_NOTES, MODEL_NOTES, MODEL_PRICES, modelTitle } from "../../src/anthropic/pricing.ts";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
-import type { TeamKind } from "../../src/floors.ts";
-import { sameType, STUDIO_MANAGER, typesFor, type AgentType, type AgentTypeId } from "../../src/people.ts";
+import { AGENT_TYPES, agentType, canBecome, changeOfTeam, kindOf, KINDS, outgrown, sameType, type AgentType, type AgentTypeId, type TeamKind } from "../../src/people.ts";
 import type { Action } from "../server/actions.ts";
 import type { Ability, AgentInfo, BuildingInfo, FloorInfo, OfficeState, Role } from "../server/types.ts";
-import { calledOn } from "../world/look.ts";
 import { readList } from "./api.ts";
 import { Item, Loaded, Menu, Portrait, usd, usdShort, useLoaded } from "./bits.tsx";
+import { jobOn } from "./builds.tsx";
 import { useOffice } from "./context.ts";
 import { useLine } from "./line.ts";
+import { keepAsIs, keptAsIs } from "./looks.ts";
 import { FloorMenu } from "./FloorMenu.tsx";
 import { SkillsField } from "./skills.tsx";
 import { Choices, Confirm, dollars, Field, LEAST, SendButton, TextField } from "./forms.tsx";
@@ -391,7 +391,8 @@ export function FloorTeam({ floor }: { floor: FloorInfo }) {
   const voices = line.voices.get(floor.id);
   return (
     <>
-      {floor.work !== "research" && <p className="ready">Ready. This team does every job on this floor, and what you change here counts from the next job on.</p>}
+      {floor.work !== "research" && <p className="ready">Ready. This team does every {jobOn(floor).one} on this floor, and what you change here counts from the next one on.</p>}
+      <Outgrown floor={floor} />
       <PriceHead />
       <ul className="crew">
         {floor.agents.map((a) => (
@@ -400,7 +401,7 @@ export function FloorTeam({ floor }: { floor: FloorInfo }) {
               <Portrait name={a.name} kind={a} />
               <span>
                 <b>
-                  {calledOn(floor)(a.name)}
+                  {a.name}
                   {a.count > 1 && ` × ${a.count}`}
                 </b>
                 <small>
@@ -418,9 +419,11 @@ export function FloorTeam({ floor }: { floor: FloorInfo }) {
       </button>
       <Menu
         entries={[
+          mayChange(floor) && { label: "Change this floor", hint: KINDS[kindOf(teamOn(floor))].title, icon: ArrowRightLeft, onChoose: () => go({ at: "change-floor" }) },
           { label: "House rules", icon: BookMarked, onChoose: () => go({ at: "house-rules" }) },
           { label: "Most for one session", hint: state.building && usdShort(floor.sessionUsd ?? state.building.sessionUsd), icon: CircleDollarSign, onChoose: () => go({ at: "floor-limit" }) },
           { label: "Voices for calls", hint: voices && (voices.engine ? SOUND[voices.engine] : "Off"), icon: Phone, onChoose: () => go({ at: "voices" }) },
+          (floor.work === "anything" || floor.handsIn) && { label: "Videos for YouTube", hint: state.channel.connected ? (floor.handsIn ? "On" : "Off") : "Not connected", icon: MonitorPlay, onChoose: () => go({ at: state.channel.connected ? "floor-videos" : "channel" }) },
         ]}
       />
       <Menu entries={[!state.building?.fresh && { label: closeTitle(floor), icon: floor.used ? DoorClosed : Trash2, onChoose: () => go({ at: "close-floor" }) }]} />
@@ -493,9 +496,8 @@ const JOB_HINT = "What it is good at, what it must watch out for, what it never 
 
 /** Somebody new: one of the types, which come with everything, or one the owner describes. */
 export function HireAgent({ floor, as }: { floor: FloorInfo; as?: AgentTypeId }) {
-  const types = typesFor(floor);
-  const [kind, setKind] = useState<AgentTypeId | "custom">(as ?? types[0]!.id);
-  const type = types.find((t) => t.id === kind);
+  const [kind, setKind] = useState<AgentTypeId | "custom">(as ?? AGENT_TYPES[0]!.id);
+  const type = AGENT_TYPES.find((t) => t.id === kind);
   return (
     <>
       {!as && (
@@ -504,7 +506,7 @@ export function HireAgent({ floor, as }: { floor: FloorInfo; as?: AgentTypeId })
             label={`Who is needed on ${floor.name}?`}
             value={kind}
             onChange={setKind}
-            options={[...types.map((t) => ({ value: t.id, label: t.name, about: t.about })), { value: "custom", label: "Custom", about: "You describe the job" }]}
+            options={[...AGENT_TYPES.map((t) => ({ value: t.id, label: t.name, about: t.about })), { value: "custom", label: "Custom", about: "You describe the job" }]}
           />
         </div>
       )}
@@ -523,14 +525,10 @@ function HireType({ floor, type }: { floor: FloorInfo; type: AgentType }) {
       className="form"
       onSubmit={(e) => {
         e.preventDefault();
-        void act({ action: "hire-type", floor: floor.id, type: type.id, ...(here || type.leads ? {} : { model, effort }) }, "back");
+        void act({ action: "hire-type", floor: floor.id, type: type.id, ...(here ? {} : { model, effort }) }, "back");
       }}
     >
-      {type.leads ? (
-        <p>
-          The {type.name} plans the work, gives it to the team, checks it and hands in the finished videos. They take the place of the Manager on {floor.name}, with the same model and skills, because one is enough to lead.
-        </p>
-      ) : here ? (
+      {here ? (
         <p>
           {here.count > 1 ? `${here.count} of them are` : "One is"} here already. One more works beside {here.count > 1 ? "them" : "it"}, with the same settings.
         </p>
@@ -543,7 +541,7 @@ function HireType({ floor, type }: { floor: FloorInfo; type: AgentType }) {
         </>
       )}
       {floor.atWork.length > 0 && <p>{LATER}</p>}
-      <SendButton label={type.leads ? "Replace the Manager" : here ? `Add one more ${type.name}` : `Add the ${type.name}`} missing={null} />
+      <SendButton label={here ? `Add one more ${type.name}` : `Add the ${type.name}`} missing={null} />
     </form>
   );
 }
@@ -597,7 +595,6 @@ function ChangeAgent({ floor, agent: a }: { floor: FloorInfo; agent: AgentInfo }
   const [skills, setSkills] = useState(a.skills);
   const [leaving, setLeaving] = useState(false);
   const boss = a.role === "manager";
-  const studio = boss && floor.managerName === STUDIO_MANAGER;
   const changes = {
     ...(name.trim() !== a.name && { name }),
     ...(job.trim() !== (a.job ?? "") && { job }),
@@ -608,9 +605,6 @@ function ChangeAgent({ floor, agent: a }: { floor: FloorInfo; agent: AgentInfo }
     ...([...skills].sort().join() !== [...a.skills].sort().join() && { skills }),
   };
   const missing = !name.trim() ? "Give it a name first" : !a.role && job.trim().length < 10 ? "Describe its job first" : Object.keys(changes).length ? null : "Nothing changed yet";
-  if (leaving && studio) {
-    return <Confirm question={`Put a Manager in the place of the ${STUDIO_MANAGER} on ${floor.name}?`} about="The model and the skills stay." yes="Yes, replace them" onNo={() => setLeaving(false)} onYes={() => void act({ action: "dismiss", floor: floor.id, agent: a.agent })} />;
-  }
   if (leaving) {
     return <Confirm question={`Take ${a.name} off ${floor.name}? What it did is kept.`} yes="Yes, let it go" danger onNo={() => setLeaving(false)} onYes={() => void act({ action: "dismiss", floor: floor.id, agent: a.agent })} />;
   }
@@ -644,11 +638,6 @@ function ChangeAgent({ floor, agent: a }: { floor: FloorInfo; agent: AgentInfo }
           Let it go
         </button>
       )}
-      {studio && (
-        <button type="button" onClick={() => setLeaving(true)}>
-          Replace with a Manager
-        </button>
-      )}
     </form>
   );
 }
@@ -671,35 +660,173 @@ export function HouseRules({ floor }: { floor: FloorInfo }) {
   );
 }
 
+/** The same as in the floor's file, so that the same rules can be asked about it. */
+const teamOn = (f: FloorInfo) => ({ work: f.work, agents: Object.fromEntries(f.agents.flatMap(({ agent, role, name, can }) => (role === "manager" ? [] : [[agent, { name, like: role ?? undefined, can }]]))) });
+
+/** Research works with topics, so it stays what it is. */
+export const mayChange = (floor: FloorInfo): boolean => floor.work !== "research";
+
+const and = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? ""));
+
+/** For whoever hired and let go people one by one, until the floor has another kind of team than before. */
+function Outgrown({ floor }: { floor: FloorInfo }) {
+  const { act, busy } = useOffice();
+  const [kept, setKept] = useState(() => keptAsIs().includes(floor.id));
+  const to = outgrown(teamOn(floor));
+  if (!to || kept || floor.atWork.length) return null;
+  const { title } = KINDS[to];
+  return (
+    <div className="offer">
+      <p>
+        <b>This is a team for {to === "software" ? "websites" : "videos"} now</b>
+        Make {floor.name} a {title} floor, and you give {to === "software" ? "builds and can open previews" : "jobs instead of builds"}. Everybody stays.
+      </p>
+      <div>
+        <button type="button" className="primary" disabled={busy} onClick={() => void act({ action: "change-kind", floor: floor.id, kind: to, asIs: true }, "stay", { action: "undo-kind", floor: floor.id })}>
+          Make it a {title} floor
+        </button>
+        <button type="button" onClick={() => (keepAsIs(floor.id, true), setKept(true))}>
+          Not now
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** What a floor is for. Its team changes with it, and the owner sees first who leaves and who joins. */
+export function ChangeFloor({ floor }: { floor: FloorInfo }) {
+  const { act, state } = useOffice();
+  const team = teamOn(floor);
+  const now = kindOf(team);
+  const [to, setTo] = useState<TeamKind>(now);
+  const [keep, setKeep] = useState<string[]>([]);
+  if (!mayChange(floor)) return <p>Research works with topics and experiments, so it has a floor of its own.</p>;
+  if (floor.atWork.length) return <AtWork floor={floor} then="the floor can be changed" />;
+  const { leave, join } = changeOfTeam(team, to);
+  const going = floor.agents.filter((a) => leave.includes(a.agent) && !keep.includes(a.agent));
+  const staying = floor.agents.filter((a) => !going.includes(a));
+  const kinds = canBecome(team);
+  const gives = { software: "You give builds instead of jobs, and you can open a preview of the website.", custom: "You give jobs instead of builds, for whatever this team can do." };
+  const posts = state.channel.connected && !state.channel.unasked;
+  const videos = `${floor.work === "software" ? `You give jobs instead of builds${posts ? ", and finished" : "."}` : posts ? "Finished" : ""}${posts ? " videos wait for your yes in Posts." : ""}`;
+  return (
+    <form
+      className="form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (to === now || to === "research") return;
+        // A team for websites that gets jobs is what the owner wants here, so the page about the team does not ask.
+        keepAsIs(floor.id, to === "custom");
+        void act({ action: "change-kind", floor: floor.id, kind: to, keep }, "back", { action: "undo-kind", floor: floor.id });
+      }}
+    >
+      <Choices
+        label={`What should ${floor.name} be for?`}
+        value={to}
+        onChange={(kind) => (setTo(kind), setKeep([]))}
+        options={(["software", "production", "custom"] as const)
+          .filter((k) => k === now || kinds.includes(k))
+          .map((k) => ({ value: k, label: KINDS[k].title, about: k === "custom" ? "Everybody stays. You add and remove people yourself" : KINDS[k].about, tag: k === now ? "Now" : undefined }))}
+      />
+      {to === now ? (
+        <p>Research works with topics and experiments, so it has a floor of its own.</p>
+      ) : (
+        <>
+          {going.length > 0 && (
+            <section className="cluster">
+              <h3>Leaving</h3>
+              <ul>
+                {going.map((a) => (
+                  <li key={a.agent}>
+                    <Portrait name={a.name} kind={a} size={32} />
+                    <b>{a.name}</b>
+                    <button type="button" aria-label={`Keep the ${a.name}`} onClick={() => setKeep([...keep, a.agent])}>
+                      Keep
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          <Cluster title="Joining" people={join.map(agentType).map((t) => ({ name: t.name, role: t.like ?? null, color: t.like ? null : t.color! }))} />
+          <Cluster title="Staying" people={staying} />
+          <p>{[to === "production" ? videos : gives[to as "software" | "custom"], "What was made here before stays."].filter(Boolean).join(" ")}</p>
+          <SendButton label={`Change to ${KINDS[to].title}`} missing={null} />
+        </>
+      )}
+    </form>
+  );
+}
+
+function Cluster({ title, people }: { title: string; people: Array<Pick<AgentInfo, "name" | "role" | "color">> }) {
+  if (!people.length) return null;
+  return (
+    <section className="cluster">
+      <h3>{title}</h3>
+      <div>
+        <span className="faces">
+          {people.map((a, i) => (
+            <Portrait key={i} name={a.name} kind={a} size={32} />
+          ))}
+        </span>
+        <p>{and(people.map((a) => a.name))}</p>
+      </div>
+    </section>
+  );
+}
+
+/** Whether what a floor makes is meant for the channel. */
+export function FloorVideos({ floor }: { floor: FloorInfo }) {
+  const { act, state } = useOffice();
+  const [on, setOn] = useState(floor.handsIn);
+  return (
+    <form className="form" onSubmit={(e) => (e.preventDefault(), void (on !== floor.handsIn && act({ action: "floor-videos", floor: floor.id, on }, "back")))}>
+      <Choices
+        label="Does this floor make videos for your channel?"
+        value={on ? "yes" : "no"}
+        onChange={(v) => setOn(v === "yes")}
+        options={[
+          { value: "yes", label: "Yes", about: state.channel.unasked ? "Finished videos go out at your usual time, because you chose that nobody asks" : "Finished videos wait in Posts, and nothing goes out without your yes" },
+          { value: "no", label: "No", about: "Videos stay with the results of their job" },
+        ]}
+      />
+      <SendButton label="Save" missing={on === floor.handsIn ? "Nothing changed yet" : null} />
+    </form>
+  );
+}
+
+/** Nothing about a floor changes below the feet of a team at work. */
+function AtWork({ floor, then, onDone }: { floor: FloorInfo; then: string; onDone?(): void }) {
+  const { floor: here, open, visit } = useOffice();
+  const there = floor.id === here?.id;
+  return (
+    <div className="confirm">
+      <p>The team is at work</p>
+      <small>
+        Wrap up or stop {floor.atWork.length > 1 ? "its sessions" : "its session"} first, then {then}.
+      </small>
+      <button type="button" className="wide" onClick={() => (onDone?.(), there ? open({ at: "session" }) : visit(floor.id))}>
+        {there ? MENUS.session : `Go to ${floor.name}`}
+      </button>
+    </div>
+  );
+}
+
 /** One that never had work is gone afterwards. */
 export const closeTitle = (floor: FloorInfo) => `${floor.used ? "Close this floor" : "Remove this floor and its team"}`;
 
 /** `onDone`: also when the owner changed their mind. Without it, this is a page of the panel. */
 export function CloseFloor({ floor, onDone }: { floor: FloorInfo; onDone?(): void }) {
   const { stage, floor: here, act, back, open, visit } = useOffice();
-  const instead = (label: string, then: () => void) => (
-    <button type="button" className="wide" onClick={() => (onDone?.(), then())}>
-      {label}
-    </button>
-  );
-  if (floor.atWork.length) {
-    const there = floor.id === here?.id;
-    return (
-      <div className="confirm">
-        <p>The team is at work</p>
-        <small>
-          Wrap up or stop {floor.atWork.length > 1 ? "its sessions" : "its session"} first, then the floor can be closed.
-        </small>
-        {instead(there ? MENUS.session : `Go to ${floor.name}`, () => (there ? open({ at: "session" }) : visit(floor.id)))}
-      </div>
-    );
-  }
+  if (floor.atWork.length) return <AtWork floor={floor} then="the floor can be closed" onDone={onDone} />;
   if (stage.storeys.length === 1) {
     return (
       <div className="confirm">
         <p>This is your only floor</p>
         <small>A building needs one. Add another floor first, then this one can go.</small>
-        {instead(PLACES.floor.label, () => open({ at: "add-floor" }))}
+        <button type="button" className="wide" onClick={() => (onDone?.(), open({ at: "add-floor" }))}>
+          {PLACES.floor.label}
+        </button>
       </div>
     );
   }

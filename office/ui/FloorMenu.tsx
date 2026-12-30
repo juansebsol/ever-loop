@@ -1,14 +1,14 @@
-import { BookMarked, DoorClosed, Ellipsis, LogIn, Pencil, Trash2, Users } from "lucide-react";
+import { ArrowRightLeft, BookMarked, DoorClosed, Ellipsis, LogIn, Pencil, Trash2, Users } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import type { FloorInfo } from "../server/types.ts";
 import { TEAM } from "../world/places.ts";
 import { useOffice } from "./context.ts";
-import { closeTitle, CloseFloor } from "./floors.tsx";
+import { closeTitle, CloseFloor, mayChange } from "./floors.tsx";
 
 /** The widest the card gets, with the space beside it. */
 const WIDE = 334;
 /** Room for the whole menu below the button. */
-const HIGH = 270;
+const HIGH = 312;
 
 /** Below the button, or above it when there is no room. */
 function place(card: HTMLElement, button: DOMRect): void {
@@ -52,6 +52,7 @@ export function FloorMenu({ floor }: { floor: FloorInfo }) {
             {!here && <Entry icon={LogIn} label="Open" onChoose={leave(() => visit(floor.id))} />}
             <Entry icon={Pencil} label="Rename" onChoose={() => setPage("name")} />
             <Entry icon={Users} label={TEAM} onChoose={leave(team)} />
+            {mayChange(floor) && <Entry icon={ArrowRightLeft} label="Change this floor" onChoose={leave(() => (team(), go({ at: "change-floor" })))} />}
             <Entry icon={BookMarked} label="House rules" onChoose={leave(() => (team(), go({ at: "house-rules" })))} />
             <Entry icon={floor.used ? DoorClosed : Trash2} label={closeTitle(floor)} bad={!floor.used} onChoose={() => setPage("close")} />
           </ul>

@@ -9,7 +9,6 @@ import { phoneMoney } from "../../../src/building.ts";
 import { clean } from "../../../src/cli/live/text.ts";
 import type { Office } from "../office.ts";
 import type { Kind, PhoneInfo, PhoneMessage } from "../types.ts";
-import { calledOn } from "../../world/look.ts";
 import { teamOf } from "../../world/stage.ts";
 import { Chats } from "./chats.ts";
 import { notesFor, sinceThen, type Notes } from "./notes.ts";
@@ -195,7 +194,7 @@ export class Phone {
     const c: Conversation = {
       notes,
       system: [
-        { type: "text", text: renderTemplate(readFileSync(join(this.#o.paths.prompts, "phone.md"), "utf8"), { name: calledOn(this.#o.floorInfo(q.floor))(q.who) }) },
+        { type: "text", text: renderTemplate(readFileSync(join(this.#o.paths.prompts, "phone.md"), "utf8"), { name: q.who }) },
         { type: "text", text: notes.text, cache_control: { type: "ephemeral" } },
       ],
       turns: before(this.chats.of(q.floor).filter((m) => m.with === q.who)),

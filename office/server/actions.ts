@@ -16,12 +16,12 @@ import { checkResultsRepository } from "../../src/github.ts";
 import { DIRECTION_PATH } from "../../src/memory/layout.ts";
 import { projectStateDir } from "../../src/paths.ts";
 import { allowPhone } from "../../src/budget/phone.ts";
-import { changeLimits, closeFloorSafely, phoneMoney } from "../../src/building.ts";
+import { changeKindSafely, changeLimits, closeFloorSafely, phoneMoney } from "../../src/building.ts";
 import { ABILITIES, EFFORT_LEVELS, mediaSchema, MODEL_IDS, skillId, speaksSchema } from "../../src/config/schema.ts";
 import { addIdea, dropIdea, ideaMade } from "../../src/desk/ideas.ts";
 import { approvedText, listScripts, markScripts, readScript } from "../../src/desk/scripts.ts";
-import { addAgent, addFloor, bringBack, changeAgent, changeFloor, hireType, managerName, openFloor, readFloor, removeAgent, TEAMS, type TeamKind } from "../../src/floors.ts";
-import { AGENT_TYPES } from "../../src/people.ts";
+import { addAgent, addFloor, bringBack, changeAgent, changeFloor, handInVideos, hireType, openFloor, readFloor, removeAgent, TEAMS, undoKind } from "../../src/floors.ts";
+import { AGENT_TYPES, type TeamKind } from "../../src/people.ts";
 import { connectMedia, disconnectMedia, disconnectVoices, limitMedia, useMediaKey } from "../../src/media/connection.ts";
 import { chooseMediaPeople } from "../../src/media/people.ts";
 import { speaksText } from "../../src/media/voices.ts";
@@ -71,6 +71,10 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("answer"), build: name, kind: z.enum(["approve", "change", "more"]), note, /** The video or script that should change. */ post: z.string().optional(), script: z.string().optional(), /** The scripts that should be made. */ scripts: z.array(z.string()).max(50).optional(), mediaUsd, ...spend }),
   z.object({ action: z.literal("add-floor"), name: text(40).min(2, "give it a name first"), kind: z.enum(Object.keys(TEAMS) as [TeamKind, ...TeamKind[]]) }),
   z.object({ action: z.literal("change-floor"), floor: name, name: text(40).optional(), houseRules: text(8000).optional(), sessionUsd: limit }),
+  /** `keep`: who stays although the new team has no place for them. `asIs`: everybody stays, and only the work changes. */
+  z.object({ action: z.literal("change-kind"), floor: name, kind: z.enum(["software", "production", "custom"]), keep: z.array(agent).max(50).optional(), asIs: z.boolean().optional() }),
+  z.object({ action: z.literal("undo-kind"), floor: name }),
+  z.object({ action: z.literal("floor-videos"), floor: name, on: z.boolean() }),
   z.object({ action: z.literal("close-floor"), floor: name }),
   z.object({ action: z.literal("open-floor"), floor: name }),
   /** Right after closing or removing it. */
@@ -227,6 +231,24 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       return a.houseRules !== undefined ? `Saved. ${LATER}` : a.name !== undefined ? `It is called ${f.name} now.` : "Saved. It counts from the next start on.";
     }
 
+    case "change-kind": {
+      const { floor, before } = changeKindSafely(paths, a.floor, a.kind, { keep: a.keep, asIs: a.asIs }, o.sessions);
+      o.lastTurned = before;
+      return `${floor.name} is a ${TEAMS[a.kind].title} floor now.`;
+    }
+
+    case "undo-kind": {
+      if (o.lastTurned?.floor.id !== a.floor) throw new Error("that can't be undone any more");
+      const f = undoKind(paths, o.lastTurned);
+      o.lastTurned = null;
+      return `${f.name} is as it was.`;
+    }
+
+    case "floor-videos": {
+      const f = handInVideos(paths, a.floor, a.on);
+      return a.on ? `The team of ${f.name} hands in its videos. ${LATER}` : `The team of ${f.name} hands in no videos any more. ${LATER}`;
+    }
+
     case "close-floor": {
       const f = readFloor(paths, a.floor);
       const how = closeFloorSafely(paths, a.floor, o.sessions);
@@ -251,8 +273,7 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
 
     case "hire-type": {
       const { floor, id } = hireType(paths, a.floor, a.type, { model: a.model, effort: a.effort });
-      if (!floor.agents[id]) return `The ${managerName(floor)} leads ${floor.name} now, in place of the Manager. ${LATER}`;
-      const { name, count } = floor.agents[id];
+      const { name, count } = floor.agents[id]!;
       return `${count > 1 ? `Up to ${count} × ${name} work` : `${name} works`} on ${floor.name} now. ${LATER}`;
     }
 
@@ -262,8 +283,7 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
 
     case "dismiss": {
       const who = readFloor(paths, a.floor).agents[a.agent]?.name ?? a.agent;
-      const floor = removeAgent(paths, a.floor, a.agent);
-      if (a.agent === "manager") return `A Manager leads ${floor.name} now. ${LATER}`;
+      removeAgent(paths, a.floor, a.agent);
       return `${who} left. What it did is kept.`;
     }
 

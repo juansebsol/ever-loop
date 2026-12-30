@@ -18,10 +18,10 @@ import { changesSince, changeText } from "../anthropic/changes.ts";
 import { Seats } from "../anthropic/seats.ts";
 import { agentIds, displayName, member, modelOf, namesFor, redact, ROLES, runsPrograms, teamIds, type Role } from "../anthropic/resources.ts";
 import { findModel, MODEL_NOTES, MODEL_PRICES, modelTitle } from "../anthropic/pricing.ts";
-import { buildingStatus, changeLimits, closeFloorSafely, readLimits, type FloorStatus } from "../building.ts";
+import { buildingStatus, changeKindSafely, changeLimits, closeFloorSafely, readLimits, type FloorStatus } from "../building.ts";
 import { ABILITIES, EFFORT_LEVELS, type Ability, type AgentSettings } from "../config/schema.ts";
-import { addAgent, addFloor, changeAgent, changeFloor, hireType, managerName, openFloor, readFloor, removeAgent, TEAMS, whoHas, WORK_TEXT, type AgentChanges, type Floor, type TeamKind } from "../floors.ts";
-import { AGENT_TYPES } from "../people.ts";
+import { addAgent, addFloor, changeAgent, changeFloor, hireType, openFloor, readFloor, removeAgent, TEAMS, whoHas, WORK_TEXT, type AgentChanges, type Floor } from "../floors.ts";
+import { AGENT_TYPES, kindOf, type TeamKind } from "../people.ts";
 import { settle } from "../setup.ts";
 import { listSkills, readSkill, SKILL_GROUPS } from "../skills.ts";
 import { connectMedia, connectVoices, disconnectMedia, disconnectVoices, limitMedia, listVoices, mediaStep, readMedia, useMediaKey, voicesOn } from "../media/connection.ts";
@@ -638,6 +638,7 @@ export const FLOOR_USAGE = [
   "everloop floor <id>",
   `everloop floor new "NAME" [--team ${Object.keys(TEAMS).join("|")}]`,
   'everloop floor set <id> [--name "NAME"] [--cap USD|none] [--about "WHAT EVERYBODY THERE MUST KNOW"]',
+  "everloop floor turn <id> software|production|custom [--keep AGENTS]",
   "everloop floor close <id>",
   "everloop floor open <id>",
   `everloop floor hire <id> ${AGENT_TYPES.map((t) => t.id).join("|")} [--model MODEL] [--effort LEVEL] [--count N]`,
@@ -676,6 +677,7 @@ function agentFlags(ctx: Ctx): AgentChanges {
 function printFloor(f: Floor): void {
   heading(`${f.name}${f.closed ? c.yellow(" (closed)") : ""}`);
   kv([
+    ["team for", TEAMS[kindOf(f)].title],
     ["works on", WORK_TEXT[f.work]],
     ["one session", f.budget.session_usd ? `up to ${dollars(f.budget.session_usd)}` : "the limit of the building"],
     ...(f.house_rules ? ([["everybody knows", f.house_rules.replace(/\s+/g, " ")]] as Array<[string, string]>) : []),
@@ -685,7 +687,7 @@ function printFloor(f: Floor): void {
   table(
     ["AGENT", "NAME", "COUNT", "MODEL", "THINKING", "READ / WRITE", "WHAT"],
     [
-      ["manager", managerName(f), 1, modelTitle(f.manager.model), f.manager.effort, price(f.manager.model), "leads the team"],
+      ["manager", "Manager", 1, modelTitle(f.manager.model), f.manager.effort, price(f.manager.model), "leads the team"],
       ...Object.entries(f.agents).map(([id, a]) => [id, a.name, a.count, modelTitle(a.model), a.effort, price(a.model), a.job ?? `ready-made ${a.like}`]),
     ],
     { maxWidth: [16, 20, 5, 12, 8, 14, 60] },
@@ -701,7 +703,7 @@ export async function cmdFloor(ctx: Ctx): Promise<void> {
     if (!id || (n > 1 && !agent) || (n === 1 && agent) || rest.length) throw new UserError(`usage: ${FLOOR_USAGE.find((u) => u.startsWith(`everloop floor ${sub}`))}`);
   };
   const p = ctx.paths;
-  const later = () => out(c.dim("The team gets it with its next update, which is free and offered before its next session."));
+  const later = () => out(c.dim("It counts from the next session on."));
   const unused = (a: Pick<AgentSettings, "name" | "like" | "can" | "skills">) => {
     const idle = (a.skills ?? []).filter((s) => readSkill(p, s)?.programs);
     if (idle.length && !runsPrograms(a)) out(`${mark.warn()} ${idle.join(", ")} ${idle.length > 1 ? "bring" : "brings"} programs, and ${a.name} cannot run any`);
@@ -728,6 +730,21 @@ export async function cmdFloor(ctx: Ctx): Promise<void> {
       out(`${mark.ok()} saved`);
       return printFloor(readFloor(p, id!));
     }
+    case "turn": {
+      wants(2);
+      const keep = textFlag(ctx, "keep")?.split(/[\s,]+/).filter(Boolean) ?? [];
+      const team = readFloor(p, id!).agents;
+      const unknown = keep.find((x) => !team[x]);
+      if (unknown) throw new UserError(`there is no agent "${unknown}" on this floor (agents: ${Object.keys(team).join(", ") || "none"})`);
+      if (!Object.hasOwn(TEAMS, agent!)) throw new UserError(`usage: ${FLOOR_USAGE.find((u) => u.startsWith("everloop floor turn"))}`);
+      const { floor } = changeKindSafely(p, id!, agent as TeamKind, { keep }, await listLabSessions(client(), p));
+      const names = (list: string[]) => list.join(", ");
+      const [left, came] = [Object.keys(team).filter((x) => !floor.agents[x]), Object.keys(floor.agents).filter((x) => !team[x])];
+      out(`${mark.ok()} ${floor.name} is a ${TEAMS[agent as TeamKind].title} floor now`);
+      if (left.length) out(`  left:   ${names(left.map((x) => team[x]!.name))}`);
+      if (came.length) out(`  joined: ${names(came.map((x) => floor.agents[x]!.name))}`);
+      return later();
+    }
     case "close": {
       wants(1);
       const { name } = readFloor(p, id!);
@@ -744,9 +761,9 @@ export async function cmdFloor(ctx: Ctx): Promise<void> {
       if (type && flags.job) throw new UserError(`a ${type.name} has a job already. Change it afterwards: everloop floor change ${id} ${type.id} --job "TEXT"`);
       if (!type && !flags.job) throw new UserError(`say what it does with --job, or add one of these: ${AGENT_TYPES.map((t) => t.id).join(", ")}`);
       const { floor, id: added } = type ? hireType(p, id!, type.id, flags) : addAgent(p, id!, { model: "claude-sonnet-5-6", effort: "medium", ...flags, name: agent! });
-      const who = floor.agents[added];
-      out(who ? `${mark.ok()} ${who.name} works on ${floor.name} now` : `${mark.ok()} ${managerName(floor)} leads ${floor.name} now, in place of the manager`);
-      if (who) unused(who);
+      const who = floor.agents[added]!;
+      out(`${mark.ok()} ${who.name} works on ${floor.name} now`);
+      unused(who);
       return later();
     }
     case "change": {
@@ -758,8 +775,8 @@ export async function cmdFloor(ctx: Ctx): Promise<void> {
     }
     case "dismiss": {
       wants(2);
-      const left = removeAgent(p, id!, agent!);
-      out(agent === "manager" ? `${mark.ok()} a Manager leads ${left.name} now` : `${mark.ok()} ${agent} left. What it did is kept`);
+      removeAgent(p, id!, agent!);
+      out(`${mark.ok()} ${agent} left. What it did is kept`);
       return later();
     }
     default:

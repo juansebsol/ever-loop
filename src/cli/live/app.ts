@@ -13,7 +13,7 @@ import { CONTINUE_WITHIN_DAYS, listLabSessions, otherSpend, summarizeSpend, type
 import { moneyLeft, readLimits, type MoneyLeft } from "../../building.ts";
 import { approvalOf, changeSpeaks, codePlace, createBuild, filesDir, filesProblem, nameFor, pathFromInput } from "../../builds.ts";
 import { listBuilds, listProjects, listTopics, loadProject, readLab, type LoadedProject } from "../../config/load.ts";
-import { isNew, listFloors, managerName, type Floor } from "../../floors.ts";
+import { isNew, listFloors, type Floor } from "../../floors.ts";
 import { loadLedger } from "../../experiments/ledger.ts";
 import { RemoteMemoryBackend } from "../../memory/backend.ts";
 import { checkResultsRepository } from "../../github.ts";
@@ -1348,7 +1348,7 @@ export class LiveScreen {
     const floors = listFloors(this.#o.paths).filter((f) => f.work !== "research");
     if (!floors.length) throw new Error(`no floor takes such jobs. Add one under "${MENUS.settings} › ${MENUS.floors}"`);
     if (floors.length === 1) return floors[0]!;
-    const team = (f: Floor) => [managerName(f), ...Object.values(f.agents).map((a) => (a.count > 1 ? `${a.count} × ${a.name}` : a.name))].join(", ");
+    const team = (f: Floor) => ["Manager", ...Object.values(f.agents).map((a) => (a.count > 1 ? `${a.count} × ${a.name}` : a.name))].join(", ");
     const at = await this.#choose("Which floor should do it?", floors.map((f) => ({ label: f.name, hint: team(f) })));
     return at === null ? null : floors[at]!;
   }

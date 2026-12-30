@@ -418,9 +418,7 @@ test("someone new on the floor comes in through the door, and gets a desk", () =
   assert.ok([...s.world.actors.values()].every((a) => a === translator || a.x > DOOR.inside.x - 0.5), "the others are not sent out");
 });
 
-test("a floor can call its manager something else", () => {
-  const studio = { managerName: "Studio Manager" };
-  assert.equal(fromTo({ who: "Video Editor", to: "Manager" }, studio), "Video Editor to Studio Manager");
-  assert.equal(fromTo({ who: "Manager" }, studio), "Studio Manager");
-  assert.equal(fromTo({ who: "You", to: "Manager" }, null), "You to Manager");
+test("a message says who wrote it, and to whom", () => {
+  assert.equal(fromTo({ who: "Video Editor", to: "Manager" }), "Video Editor to Manager");
+  assert.equal(fromTo({ who: "Manager" }), "Manager");
 });

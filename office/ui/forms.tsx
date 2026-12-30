@@ -30,7 +30,7 @@ export function TextField({ label, hint, value, onChange, long, placeholder }: {
   );
 }
 
-export function Choices<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: Array<{ value: NoInfer<T>; label: string; about: string }>; onChange(value: NoInfer<T>): void }) {
+export function Choices<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: Array<{ value: NoInfer<T>; label: string; about: string; /** A word beside it. */ tag?: string }>; onChange(value: NoInfer<T>): void }) {
   const name = useId();
   return (
     <fieldset className="choices">
@@ -39,7 +39,10 @@ export function Choices<T extends string>({ label, value, options, onChange }: {
         <label key={o.value} data-checked={o.value === value}>
           <input type="radio" name={name} checked={o.value === value} onChange={() => onChange(o.value)} />
           <span>
-            <b>{o.label}</b>
+            <b>
+              {o.label}
+              {o.tag && <em>{o.tag}</em>}
+            </b>
             <small>{o.about}</small>
           </span>
         </label>
