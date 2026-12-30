@@ -660,15 +660,15 @@ memory, harness with EXP-0001 and offline demo, then the team version
 repository) and the live screen. `npm run check` runs 238 TypeScript and 45
 Python tests, `npm --prefix office run check` 121 more.
 
-The website (December 2026, branch `remote-build`) was compared with the version for a computer, both with the same pretend services: 118 answers of the
+The website (December 2026) was compared with the version for a computer, both with the same pretend services: 118 answers of the
 server, every request that was sent, 28 pages and their pictures, in Chrome; the main steps also in Safari's engine. What differed were
-random ids, times and what is listed above. Live since 2026-12-28 at https://ever-loop.vercel.app (Vercel project `ever-loop`,
-production branch `remote-build`, so each push goes online); start, saving, reloads and the relay were checked there. Not tried: real keys, Firefox, Windows. `main-lts` is a copy of `main` from before, which the owner wants to keep.
+random ids, times and what is listed above. Live since 2026-12-28 at https://everloop.sebastiansol.com and https://ever-loop.vercel.app (Vercel project `ever-loop`).
+It was built on a branch `remote-build`, and became `main` on 2026-12-29, when the owner had tried it and said that it works perfectly. So there is one version for both, a computer and the website,
+and every push to `main` puts the website online (Vercel's production branch). `main-lts` is `main` from before, a copy that the owner wants to keep: never change it. Not tried: Firefox, Windows.
 
-One click for YouTube and Colab (December 2026) is tested with a pretend Google and a pretend account only, also by clicking through it. The owner made the app and the client for YouTube on 2026-12-29,
-and the website offers it at https://everloop.sebastiansol.com. Colab and its permission are turned on in the same project since that day; the client `ever-loop-agents` is the owner's to make, and until then the website
-shows only the manual way for Colab. Not known: whether Google approves the permission for YouTube, whether Colab takes a sign-in of an app with many users, and how
-Anthropic's renewal goes with a real sign-in. A headless Chrome that is attached to the shared worker cannot reload the page; that is the tool, not the website.
+One click for YouTube and Colab is live and works with real accounts: the owner connected all seven accounts on the website on 2026-12-29, YouTube and Colab with one click each, both clients of the
+project at Google being theirs. Not known: whether Google approves the permission for YouTube (not asked yet), and how Anthropic's renewal of the sign-in for Colab goes in a real session. A headless
+Chrome that is attached to the shared worker cannot reload the page; that is the tool, not the website.
 
 Backup, the key file, going back, starting fresh and the new building (December 2026) are tested with a pretend GitHub and a
 pretend account, also by clicking through them in Chrome: every file came back the same. Nothing was sent to the real GitHub yet; not
@@ -682,8 +682,8 @@ Narrators (December 2026) are tested with a pretend Google, ElevenLabs and accou
 long a text Google's speech takes at once (the program stops at 4,000 letters), and how many credits a letter costs at ElevenLabs.
 
 Posts (December 2026) are tested with a pretend Google and a pretend account only: the owner reached
-Google's sign-in page with a real key on 2026-12-27, which refused their brand channel. The ordinary key for it is not tried yet, nothing
-was uploaded, and no team has handed in a video.
+Google's sign-in page with a real key on 2026-12-27, which refused their brand channel. With one click it worked on 2026-12-29. Nothing
+was uploaded yet, and no team has handed in a video.
 
 The menu with pins, scripts, ideas and the calendar (December 2026) are tested with a pretend account only: no real team has handed in a
 script or an idea yet.
@@ -698,11 +698,10 @@ existing agents are word for word the same as before (compared). The research an
 teams still wait for an update because of earlier changes to rules and prompts. No agent of
 the owner's own and no job has been through a real session yet.
 
-Accounts (December 2026) are tested with pretend services only: no real key was entered in the app, and the browser
-sign-in was not tried with the real `ant`.
+Accounts (December 2026) work with real keys on the website (2026-12-29). The browser sign-in with the real `ant` was not tried.
 
-GPU time (December 2026) is tested with a pretend Google and a pretend account only: nobody has
-signed in yet, and no agent has used a real machine. The first real try is "Try whether it works".
+GPU time (December 2026) is tested with a pretend Google and a pretend account only, except for
+signing in, which the owner did on 2026-12-29. No agent has used a real machine. The first real try is "Try whether it works".
 
 The video-upscaling team was provisioned on 2026-12-21 and read back to verify
 it (provision, status, memory and agents work live). The owner started the

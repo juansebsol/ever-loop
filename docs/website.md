@@ -20,9 +20,9 @@ do there stays in that browser.
 
 1. Import the repository at Vercel. Keep `./` as the root directory, and change "Application Preset" from "Services" to
    "Other". Do not import one of the folders it lists. There are no keys to enter, because everybody brings their own.
-2. Vercel builds `main` first. If the website is on another branch, that first build is of no use, or fails. Open the project's
-   "Settings", "Environments", "Production", enter the branch under "Branch Tracking", and save.
-3. The next push to that branch puts the website online. Use the address under "Domains", not the long one of a single build.
+2. Vercel builds `main` and puts it online, and does so again after every push. For another branch, open the project's
+   "Settings", "Environments", "Production", enter it under "Branch Tracking", and save.
+3. Use the address under "Domains", not the long one of a single build.
 
 [`vercel.json`](../vercel.json) says how it is built and what goes where.
 
