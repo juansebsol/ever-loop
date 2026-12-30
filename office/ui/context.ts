@@ -3,7 +3,8 @@ import type { Account } from "../../src/accounts.ts";
 import type { ConnectionId } from "../../src/connections.ts";
 import type { AgentTypeId, TeamKind } from "../../src/people.ts";
 import type { Action } from "../server/actions.ts";
-import type { FloorInfo, OfficeState, SessionInfo } from "../server/types.ts";
+import type { Look as Screen } from "../../src/results.ts";
+import type { FloorInfo, OfficeState, ResultFile, ResultHint, SessionInfo } from "../server/types.ts";
 import type { BoardId, DesignId, StyleId } from "../world/designs.ts";
 import type { Stage } from "../world/stage.ts";
 import type { MediaKind } from "../../src/media/offers.ts";
@@ -16,6 +17,13 @@ import type { ScriptTab } from "./Scripts.tsx";
 export type LimitOf = "day" | "month" | "session";
 /** What can look different. */
 export type Look = "building" | "team" | "board";
+
+/** A design of the team that the owner can have built. */
+export interface Design {
+  name: string;
+  session: string;
+  look: Screen<ResultFile>;
+}
 
 /** What is written into a form already. The owner can change every word. */
 export interface Seed {
@@ -73,7 +81,9 @@ export type View =
   | { at: "continue-one"; session: string }
   | { at: "notes" | "experiments" | "direction" | "schedule-on"; topic: string }
   | { at: "build" | "build-speaks" | "preview"; name: string }
-  | { at: "answer"; name: string; kind: "approve" | "change" | "more"; approved: boolean; /** The video or script that should change. */ post?: string; script?: string; /** The scripts that should be made. */ scripts?: string[] }
+  /** What a session made. `home`: the app where it is found again. */
+  | { at: "result"; session: string; title: string; home: ResultHint["home"] }
+  | { at: "answer"; name: string; kind: "approve" | "change" | "more" | "build"; approved: boolean; /** The one to build. */ design?: Design; /** The video or script that should change. */ post?: string; script?: string; /** The scripts that should be made. */ scripts?: string[] }
   | { at: "rules-of"; role: string }
   | { at: "page"; title: string; query: Record<string, string> };
 

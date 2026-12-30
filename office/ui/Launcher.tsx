@@ -58,7 +58,7 @@ const ALSO: Partial<Record<View["at"], AppId>> = { build: "work", "build-speaks"
 
 const iconOf = (app: AppId, floor: FloorInfo) => (app === "work" ? (jobOn(floor).one === "job" ? ClipboardList : Hammer) : ICONS[app]);
 const nameOf = (app: AppId, floor: FloorInfo) => (app === "work" ? jobOn(floor).many : NAMES[app]);
-export const appOf = (at: View["at"] | undefined): AppId | null => (at && ((Object.keys(VIEWS) as AppId[]).find((a) => VIEWS[a].at === at) ?? ALSO[at])) || null;
+const appOf = (at: View["at"] | undefined): AppId | null => (at && ((Object.keys(VIEWS) as AppId[]).find((a) => VIEWS[a].at === at) ?? ALSO[at])) || null;
 
 /** Jobs whose plan waits for an answer. One that came with a script is answered there. */
 export const plansOf = (floor: FloorInfo): string[] => floor.waiting.filter((job) => !floor.toRead.includes(job));
@@ -83,6 +83,8 @@ export interface Launcher {
   drop(app: AppId): void;
   reset(): void;
   waiting: Partial<Record<AppId, number>>;
+  /** Where something is that the team made and the owner did not look at yet. */
+  news: ReadonlySet<AppId>;
   /** The one that gets a place next, after a click on its pin. */
   choosing: AppId | null;
   choose(app: AppId | null): void;
@@ -184,6 +186,7 @@ export function useLauncher(floor: FloorInfo | null, videos: number, onShow: () 
     put,
     drop,
     reset: () => keep(null),
+    news: new Set(floor?.results.map((r) => r.home)),
     waiting: floor ? { work: plansOf(floor).length, scripts: floor.toRead.length, posts: videos } : {},
     choosing,
     choose,
@@ -213,16 +216,16 @@ function placeAt(menu: HTMLElement | null, x: number, y: number): number | null 
 
 const waitsText = (n: number) => `${n} waiting for your answer`;
 
-/** `at`: what is open. */
-export function AppMenu({ of: l, at }: { of: Launcher; at: View["at"] | undefined }) {
+/** `view`: the first page of what is open. */
+export function AppMenu({ of: l, view }: { of: Launcher; view: View | undefined }) {
   const { open } = useOffice();
   const { floor, held, pins } = l;
   if (!floor) return null;
-  const app = appOf(at);
+  const app = view?.at === "result" ? view.home : appOf(view?.at);
   // While something is held over it, the menu looks as it would after letting go.
   const list = held && held.over !== null ? pinAt(pins, held.app, held.over) : pins;
   const gaps = l.shown || held ? Array.from({ length: MOST - list.length }, (_, i) => list.length + i) : [];
-  const settings = at === "settings";
+  const settings = view?.at === "settings";
   return (
     <nav aria-label="Menu" ref={l.menu} data-held={held !== null} data-all={l.shown}>
       {list.map((a, i) => (
@@ -232,6 +235,7 @@ export function AppMenu({ of: l, at }: { of: Launcher; at: View["at"] | undefine
           label={nameOf(a, floor)}
           on={!l.shown && app === a}
           badge={l.waiting[a]}
+          news={l.news.has(a)}
           place={i}
           state={held?.app === a && held.over !== null ? "held" : l.fresh === a ? "fresh" : undefined}
           onPointerDown={l.hold(a, true)}
@@ -243,7 +247,7 @@ export function AppMenu({ of: l, at }: { of: Launcher; at: View["at"] | undefine
           Drag an app here
         </p>
       ))}
-      <Item icon={LayoutGrid} label={ALL_APPS} on={l.shown || (app !== null && !pins.includes(app))} badge={waitingElsewhere(pins, l.waiting)} id="all-apps" expanded={l.shown} onClick={() => l.show(!l.shown)} />
+      <Item icon={LayoutGrid} label={ALL_APPS} on={l.shown || (app !== null && !pins.includes(app))} badge={waitingElsewhere(pins, l.waiting)} news={[...l.news].some((a) => !pins.includes(a))} id="all-apps" expanded={l.shown} onClick={() => l.show(!l.shown)} />
       <Item icon={SlidersHorizontal} label={MENUS.settings} on={!l.shown && settings} onClick={() => open({ at: "settings" })} />
     </nav>
   );
@@ -333,6 +337,7 @@ export function AllApps({ of: l }: { of: Launcher }) {
                         {waits}
                       </b>
                     )}
+                    {!waits && l.news.has(app) && <em className="waits" role="img" aria-label="Something new" />}
                     <button type="button" className="tack" aria-pressed={on} aria-label={on ? `Unpin ${name}` : `Pin ${name}`} title={on ? "Unpin" : "Pin"} onClick={() => pin(app)}>
                       <Pin size={14} strokeWidth={1.8} aria-hidden />
                     </button>

@@ -138,9 +138,9 @@ const LISTS = {
       .sort((a, b) => newest(b).localeCompare(newest(a)))
       .map((name) => {
         try {
-          return { name, title: loadProject(o.paths, name).config.title, state: buildState(o, name) };
+          return { name, title: loadProject(o.paths, name).config.title, state: buildState(o, name), result: o.results.hintOf(name) };
         } catch (e) {
-          return { name, title: name, state: "its settings have a problem", problem: (e as Error).message };
+          return { name, title: name, state: "its settings have a problem", problem: (e as Error).message, result: null };
         }
       });
   },
@@ -166,6 +166,7 @@ const LISTS = {
       needsApproval: o.approval(name) === "needed",
       running: sessions.some(isActive),
       lastSession: sessions[0]?.id ?? null,
+      result: o.results.hintOf(name),
       ...(asksWhoSpeaks(o.paths, floor) ? { speaks: config.build!.speaks ?? null } : {}),
     };
   },
@@ -216,6 +217,9 @@ const LISTS = {
     return { ready: true };
   },
   preview: async (o: Office, q: Query) => o.preview(need(q, "name")),
+  result: async (o: Office, q: Query) => o.results.info(need(q, "session")),
+  /** Without a file it is the brief. */
+  "result-text": async (o: Office, q: Query) => ({ text: await o.results.text(need(q, "session"), q.get("file")) }),
   screen: async (o: Office, q: Query) => (await o.screens(need(q, "session"))).text(need(q, "id")),
 
   rules: async (o: Office) => ROLES.map((role) => ({ role, who: ROLE_PLURAL[role], rules: listRules(o.paths, role) })),

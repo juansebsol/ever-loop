@@ -40,7 +40,7 @@ scroll to get closer.
 The menu on the left has four apps of your choice. **All apps** opens the rest: drag one onto the menu,
 or click its pin. Every floor has its own four, and starts with those that suit its team. An app that nobody
 on a floor works with says "Nobody here", and shows where to go instead. An orange number is how many
-things wait for you.
+things wait for you. A dot without a number means that something is finished that you have not looked at yet.
 
 The building comes in four designs: Brick works, Timber house, Bronze tower and Stone
 hall. Choose one under "Settings", "Appearance"; floors and teams stay as
@@ -240,6 +240,24 @@ It needs nothing from you in between. If you would rather see the plan first,
 choose "Show me the plan first" (`--ask-first`): the team then stops after
 planning, and builds only after your yes, for the amount you choose then.
 
+### See the result
+
+When the team has stopped, the first button at the bottom of the office says what there is, such as
+"See the website" or "Read the scripts". It opens one page with the thing itself on top, what the
+manager says about it, and the next step:
+
+| You asked for | The page shows | Next step |
+|---|---|---|
+| A website | its pictures, for a computer and a phone | Open the website |
+| Only a design | the designs, side by side | Pick one and have it built, for an amount you choose |
+| Scripts | each script | Approve it, then have the video made |
+| A video | the video, also on the wall | Choose when to post it, or save it |
+| A report or a text | its beginning, and all of it beside the page | Ask for changes, save it as a file |
+| Anything, but the money ran out | what is there, and what is still open | Let the team go on |
+
+It depends on what you asked for, not on the floor. If you ask only for a design, nothing is built. Once you
+have looked at a result, you find it again where it always was: under Builds or Jobs, Scripts, Posts or Read.
+
 The code goes to `builds/<date>-<name>/` in the results repository, or to a
 repository of its own, which is better for work you hand over.
 
@@ -257,9 +275,10 @@ The same as commands: `npm run everloop -- build --help`.
 
 ### See the website
 
-"Website preview", in the menu of a build, puts the website on
-[Vercel](https://vercel.com) and gives you a link. It works as soon as the team has
-published a first part, also while it goes on building, and costs no credits.
+"Open the website", on the page of the result, puts the website on
+[Vercel](https://vercel.com) and gives you a link. While the team is at work, the same is
+"Website preview", in the menu of a build. It works as soon as the team has
+published a first part, and costs no credits.
 
 Anyone who has the link can open it, without an account. The website also gets a short
 address, `everloop-<build>.vercel.app`, which someone could guess. To close a preview to

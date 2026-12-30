@@ -126,6 +126,9 @@ export function mediaUse(p: Paths, sessions: SessionSpend[], timeZone: string, o
   return { used, reserved, limit, left: Math.max(0, limit - used - reserved), byKind, letters, by: [...by].map(([topic, usd]) => ({ topic, usd })).sort((a, b) => b.usd - a.usd) };
 }
 
+/** What a session made for, so far as it is known. */
+export const usedBy = (p: Paths, session: string): number => sum(readUses(p)[session]?.calls ?? []);
+
 export interface UseOptions {
   client: Anthropic;
   paths: Paths;

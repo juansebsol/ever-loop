@@ -274,7 +274,7 @@ export function renderInstructions(promptsDir: string, c: ProjectConfig, id: str
   if (template === "member" && role && role !== MANAGER) vars.member_job = SHORT_JOBS[role];
   const part = (name: string) => renderTemplate(read(name), vars).trim();
   if (role === MANAGER) {
-    Object.assign(vars, { protocol: part(`protocol-${c.work === "anything" ? "job" : c.mode}`), cost_rules: part("shared-cost"), money_rules: part("shared-money"), safety_rules: part("shared-safety") });
+    Object.assign(vars, { protocol: part(`protocol-${c.work === "anything" ? "job" : c.mode}`), cost_rules: part("shared-cost"), money_rules: part("shared-money"), safety_rules: part("shared-safety"), ...(c.mode === "build" ? { result_rules: part("shared-result") } : {}) });
   }
   // The owner's text is added afterwards, so that nothing in it is taken for a placeholder.
   return [renderTemplate(read(template), vars).trim(), ...mediaSection(c, id), ...speaksSection(c, id), ...gpuSection(c, id), ...videoSection(c, id), ...scriptSection(c, id), ...floorSections(c, id), ...skillSection(c, id, ctx.skills ?? {}), ...ownerRules(c, role, ctx.rules ?? {})].join("\n\n") + "\n";
@@ -584,12 +584,13 @@ function assignment(c: ProjectConfig, approval: Approval): string {
 }
 
 /** What the owner tells a session that had stopped, when it goes on with a build. */
-export function renderBuildAnswer(kind: "approve" | "change" | "more", opts: { usd: number; approval: Approval; note?: string; work?: ProjectConfig["work"] }): string {
+export function renderBuildAnswer(kind: "approve" | "change" | "more" | "build", opts: { usd: number; approval: Approval; note?: string; work?: ProjectConfig["work"] }): string {
   const job = opts.work === "anything";
   const note = opts.note?.trim();
   const planning = opts.approval === "needed";
   const said =
-    kind === "approve"
+    kind === "build" ? note
+    : kind === "approve"
       ? `I approve the plan. ${job ? "Go ahead with it" : "Build it"}. The checklist in \`plan.md\` counts exactly as it is now.${note ? ` I also want to say: ${note}` : " Go with your own suggestions for the open questions."}`
       : kind === "change"
         ? `${planning ? `I want changes to the plan. Change it, then stop again so that I can approve it. ${job ? "Do nothing else" : "Build nothing"} yet` : `I want changes. Have them made, ${job ? "checked" : "tested"} and published`}: ${note}`

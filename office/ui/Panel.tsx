@@ -34,6 +34,7 @@ import { Phone, useRing } from "./Phone.tsx";
 import { Picture } from "./Picture.tsx";
 import { ChangePost, LeavePost, Posts, PostView } from "./Posts.tsx";
 import { Preview } from "./Preview.tsx";
+import { ResultView } from "./Result.tsx";
 import { DropScript, Scripts, ScriptView } from "./Scripts.tsx";
 import { AccountPage, Accounts, AccountTeams, Appearance, Limit, limitTitle, Settings, Spending, Tools } from "./settings.tsx";
 import { ElevenLabsAccount, Voices } from "./Voices.tsx";
@@ -126,8 +127,11 @@ export function titleOf(view: View, { state, floor }: OfficeTools): string {
       return nameOf(view.name);
     case "build-speaks":
       return "Who speaks";
+    case "result":
+      return view.title;
     case "answer":
-      return view.post || view.script ? "Ask for changes" : view.scripts ? (view.scripts.length === 1 ? "Make the video" : "Make the videos") : nameOf(view.name);
+      if (view.scripts) return view.scripts.length === 1 ? "Make the video" : "Make the videos";
+      return view.design ? `Build ${view.design.name}` : view.kind === "change" ? "Ask for changes" : view.kind === "more" && view.approved ? "Let the team go on" : nameOf(view.name);
     case "post-change":
       return POST[view.what];
     case "post-leave":
@@ -207,7 +211,12 @@ export function Panel({ view }: { view: View }) {
               session && { label: PLACES.memory.label, icon: NotebookText, onChoose: () => go({ at: "notes", topic: session.topic }) },
             ]}
           />
-          <Menu entries={[{ label: "All sessions", icon: History, onChoose: () => go({ at: "sessions" }) }]} />
+          <Menu
+            entries={[
+              { label: "All sessions", icon: History, onChoose: () => go({ at: "sessions" }) },
+              state.canContinue && { label: PLACES.continue.label, icon: CirclePlay, onChoose: () => go({ at: "continue" }) },
+            ]}
+          />
         </>
       );
     case "updates":
@@ -253,7 +262,9 @@ export function Panel({ view }: { view: View }) {
     case "preview":
       return <Preview name={view.name} />;
     case "answer":
-      return <Answer name={view.name} kind={view.kind} approved={view.approved} post={view.post} script={view.script} scripts={view.scripts} />;
+      return <Answer {...view} />;
+    case "result":
+      return <ResultView session={view.session} />;
 
     // Scripts, ideas and dates
     case "calendar":

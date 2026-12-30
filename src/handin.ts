@@ -10,7 +10,25 @@ import { clean } from "./cli/live/text.ts";
  * it. What agents are told about it is in `anthropic/prompt.ts`.
  */
 
-const OUTPUTS_BETA = "managed-agents-2026-04-01" as const;
+export const OUTPUTS_BETA = "managed-agents-2026-04-01" as const;
+
+/** A file in the outputs of a session. */
+export interface Output {
+  id: string;
+  name: string;
+  size: number;
+  at: string;
+}
+
+/** The outputs of a session by their names. The same name again is a better version. */
+export async function newestOutputs(client: Anthropic, session: string): Promise<Map<string, Output>> {
+  const newest = new Map<string, Output>();
+  for await (const f of client.beta.files.list({ scope_id: session, betas: [OUTPUTS_BETA] })) {
+    const before = newest.get(f.filename);
+    if (!before || before.at < f.created_at) newest.set(f.filename, { id: f.id, name: f.filename, size: f.size_bytes, at: f.created_at });
+  }
+  return newest;
+}
 
 export interface HandedIn {
   session: string;
@@ -38,17 +56,12 @@ export interface Taker {
 
 /** Take in what a session handed in since the last time. `seen` keeps what was looked at already. */
 export async function collect(client: Anthropic, session: { id: string; topic: string }, seen: Set<string>, takers: Taker[]): Promise<void> {
-  const { files } = client.beta;
-  const newest = new Map<string, Awaited<ReturnType<typeof files.retrieveMetadata>>>();
-  for await (const f of files.list({ scope_id: session.id, betas: [OUTPUTS_BETA] })) {
-    const before = newest.get(f.filename);
-    if (!before || before.created_at < f.created_at) newest.set(f.filename, f);
-  }
+  const newest = await newestOutputs(client, session.id);
   const fetched = async (file: string, maxMb: number) => {
     const f = newest.get(basename(file));
     if (!f) throw new Error(`${basename(file)} is not there`);
-    if (f.size_bytes > maxMb * 1_000_000) throw new Error(`${f.filename} is too large`);
-    return files.download(f.id, { betas: [OUTPUTS_BETA] });
+    if (f.size > maxMb * 1_000_000) throw new Error(`${f.name} is too large`);
+    return client.beta.files.download(f.id, { betas: [OUTPUTS_BETA] });
   };
   for (const [name, { id }] of newest) {
     const taker = takers.find((t) => t.files.test(name));

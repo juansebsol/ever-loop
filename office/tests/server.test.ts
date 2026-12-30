@@ -27,7 +27,7 @@ import { handler } from "../server/http.ts";
 import { Office, type OfficeOptions } from "../server/office.ts";
 import type { Action } from "../server/actions.ts";
 import { freeName, slugOf, titleFrom } from "../../src/names.ts";
-import type { AccountRow, AccountTeamsInfo, BackupInfo, BackupList, BuildInfo, CalendarItem, ChannelInfo, FloorIdeas, GpuInfo, MediaInfo, NarratorInfo, NewWork, OfficeState, PostsInfo, Ready, ScriptsInfo } from "../server/types.ts";
+import type { AccountRow, AccountTeamsInfo, BackupInfo, BackupList, BuildInfo, CalendarItem, ChannelInfo, FloorIdeas, GpuInfo, MediaInfo, NarratorInfo, NewWork, OfficeState, PostsInfo, Ready, ResultInfo, ScriptsInfo } from "../server/types.ts";
 
 const MINE = { managed_by: "everloop", everloop_topic: "video-upscaling" };
 const now = () => new Date().toISOString();
@@ -697,6 +697,91 @@ test("scripts are read before anything is made, and making them needs an amount"
   await act({ action: "script-back", id: rolls!.id });
   await act({ action: "script-drop", id: rolls!.id });
   assert.deepEqual((await list()).map((s) => s.title), ["Bread in five steps"]);
+});
+
+test("a finished job shows what it made on one page, new until it was opened", async (t) => {
+  const { p, f, o, ask, act, state } = await office(t);
+  const word = { action: "new-build", floor: "websites", goal: "A small website for a bakery in Porto.", askFirst: false } as const;
+  await act({ ...word, name: "bakery-site", title: "Bakery site" });
+  await act({ ...word, name: "bakery-design", title: "Bakery design" });
+  await provision({ client: f.client, paths: p, project: loadProject(p, "bakery-design") });
+  const job = (id: string, topic: string, minutesAgo: number, cap = "2000") => {
+    const s = fakeSession({ id, metadata: { managed_by: "everloop", everloop_topic: topic }, status: "idle", created_at: new Date(Date.now() - minutesAgo * 60_000).toISOString(), budget: { max_list_cost: { amount: cap } }, usage: { list_cost: { amount: "680" }, active_seconds: 60 } });
+    f.sessions.push(s);
+    return s;
+  };
+  const file = (scope: string, id: string, filename: string, content = id) => f.files.push({ id, scope, filename, content, size_bytes: content.length, created_at: now(), downloadable: true });
+  const info = async (session: string) => (await ask(`/api/list?name=result&session=${session}`)).body as ResultInfo;
+  const websites = async () => (await state("?floor=websites")).building!.floors.find((x) => x.id === "websites")!;
+  const look = async () => (await o.reload(), await o.results.idle);
+
+  job("sesn_site", "bakery-site", 50);
+  f.history.push({ id: "m1", type: "agent.message", content: say("The bakery site is finished.\n\nOne photo is missing."), processed_at: now() }, { id: "m2", type: "session.status_idle", stop_reason: { type: "end_turn" }, processed_at: now() });
+  file("sesn_site", "p1", "screen-home-computer.png");
+  file("sesn_site", "p2", "screen-home-phone.png");
+  file("sesn_site", "z1", "code.zip");
+  await look();
+  assert.deepEqual((await state("?floor=websites")).result, { session: "sesn_site", topic: "bakery-site", title: "Bakery site", kind: "website", many: false, early: false, seen: false, home: "work" });
+  assert.deepEqual((await websites()).results, [{ topic: "bakery-site", home: "work" }]);
+
+  const site = await info("sesn_site");
+  assert.deepEqual([site.kind, site.note, site.said, site.costUsd, site.early, site.asked, site.published], ["website", null, "The bakery site is finished. One photo is missing.", 6.8, null, word.goal, false]);
+  assert.deepEqual(site.looks.map((l) => [l.name, l.wide?.id, l.tall?.id]), [["Home", "p1", "p2"]]);
+
+  // Pictures can be shown. Everything else is only saved, and only files of that session.
+  const made = (query: string) => ask(`/api/made?${query}`);
+  const picture = await made("session=sesn_site&file=p1");
+  assert.deepEqual([picture.status, picture.headers["content-type"], picture.body], [200, "image/png", "p1"]);
+  assert.equal((await made("session=sesn_site&file=z1")).status, 404);
+  const zip = await made("session=sesn_site&file=z1&save=");
+  assert.deepEqual([zip.headers["content-type"], zip.headers["content-disposition"]], ["application/octet-stream", "attachment; filename*=UTF-8''code.zip"]);
+  assert.equal((await made("session=sesn_site&file=../../../.env&save=")).status, 404);
+  assert.equal((await made("session=sesn_nobody&file=p1")).status, 400);
+
+  // The one that nobody opened yet comes first, and after that the newest.
+  job("sesn_design", "bakery-design", 40);
+  file("sesn_design", "d1", "tiles-computer.png");
+  file("sesn_design", "d2", "poster-computer.png");
+  file("sesn_design", "d3", "result.json", JSON.stringify({ kind: "design", note: "I would take Tiles.", choices: [{ name: "Tiles", files: ["tiles-computer.png"] }, { name: "Poster", files: ["poster-computer.png"] }] }));
+  await look();
+  assert.equal((await act({ action: "result-seen", session: "sesn_design" })).status, 200);
+  assert.deepEqual([(await state("?floor=websites")).result?.session, (await websites()).results.length], ["sesn_site", 1]);
+  await act({ action: "result-seen", session: "sesn_site" });
+  assert.deepEqual([(await state("?floor=websites")).result, (await websites()).results], [{ session: "sesn_design", topic: "bakery-design", title: "Bakery design", kind: "design", many: true, early: false, seen: true, home: "work" }, []]);
+  const builds = (await ask("/api/list?name=builds&floor=websites")).body as Array<{ name: string; result: { seen: boolean } | null }>;
+  assert.deepEqual(builds.map((b) => [b.name, b.result?.seen]), [["bakery-design", true], ["bakery-site", true]]);
+
+  // Building one of the designs needs an amount, and says which one.
+  const build = { action: "answer", build: "bakery-design", kind: "build", usd: 5, withoutPublishing: true } as const;
+  assert.match((await act(build)).body.error, /choose a design/i);
+  assert.match((await act({ ...build, design: "Marble" })).body.error, /not there any more/);
+  assert.notEqual((await act({ ...build, design: "Poster", usd: 90 })).status, 200);
+  assert.equal(f.calls.filter((c) => c.op.startsWith("events.send")).length, 0);
+  assert.match((await act({ ...build, design: "Poster" })).body.error, /daily|today/i, "the limits hold here too");
+  const started = await act({ ...build, design: "Poster", note: "With a map", overDaily: true });
+  assert.equal(started.status, 200, started.body.error);
+  // The old session has another team, so a new one starts. What was chosen is in its first message.
+  const sent = f.calls.find((c) => c.op === "sessions.create")!.params.initial_events[0].content[0].text as string;
+  assert.match(sent, /I choose the design "Poster" \(`poster-computer\.png`\)[\s\S]*With a map/);
+  assert.match(readFileSync(join(p.builds, "bakery-design", "direction.md"), "utf8"), /Poster/);
+});
+
+test("a job that was stopped shows how far it came, and one that left nothing shows what was there before", async (t) => {
+  const { p, f, o, ask, act } = await office(t);
+  await act({ action: "new-build", floor: "websites", name: "bakery-site", title: "Bakery site", goal: "A small website for a bakery in Porto.", askFirst: false });
+  await provision({ client: f.client, paths: p, project: loadProject(p, "bakery-site") });
+  await new RemoteMemoryBackend(f.client, readState(p, "bakery-site").memory_store_id!).write("/plan.md", "# Plan\n\n## Done means\n\n- [x] The menu\n- [ ] The form\n");
+  const job = (id: string, minutesAgo: number) => f.sessions.push(fakeSession({ id, metadata: { managed_by: "everloop", everloop_topic: "bakery-site" }, status: "idle", created_at: new Date(Date.now() - minutesAgo * 60_000).toISOString(), budget: { max_list_cost: { amount: "2000" } }, usage: { list_cost: { amount: "2010" }, active_seconds: 60 } }));
+  job("sesn_1", 90);
+  f.files.push({ id: "p1", scope: "sesn_1", filename: "screen-home-computer.png", content: "picture", size_bytes: 7, created_at: now(), downloadable: true });
+  f.history.push({ id: "m2", type: "session.status_idle", stop_reason: { type: "budget_reached" }, processed_at: now() });
+  job("sesn_2", 5);
+  await o.reload();
+  const r = (await ask("/api/list?name=result&session=sesn_2")).body as ResultInfo;
+  assert.deepEqual([r.kind, r.early, r.capUsd, r.looks[0]?.wide?.id, r.checklist], ["website", "cap", 20, "p1", { done: 1, of: 2, open: ["The form"] }]);
+  const picture = await ask("/api/made?session=sesn_2&file=p1");
+  assert.deepEqual([picture.status, picture.body], [200, "picture"], "the picture comes from the session before");
+  assert.match((await ask("/api/list?name=result-text&session=sesn_2")).body.text, /\w/, "without a text, there is the brief");
 });
 
 test("the calendar of the research floor has the sessions that start by themselves", async (t) => {

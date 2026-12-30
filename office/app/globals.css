@@ -1490,6 +1490,16 @@ button.link:hover {
   color: var(--ink);
 }
 
+/* Something new, which asks for nothing. */
+.side nav button em {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin: 0 5px 0 auto;
+  border-radius: 50%;
+  background: var(--lamp);
+}
+
 .side nav button b {
   margin-left: auto;
   min-width: 20px;
@@ -1738,6 +1748,14 @@ li[data-away="true"] .tile {
   line-height: 22px;
   text-align: center;
   pointer-events: none;
+}
+
+em.waits {
+  left: calc(50% + 25px);
+  min-width: 0;
+  width: 12px;
+  height: 12px;
+  padding: 0;
 }
 
 .apps > footer {
@@ -2048,6 +2066,13 @@ input[type="radio"]:checked::before {
   gap: 8px;
 }
 
+.starts > button:has(svg) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+}
+
 .starts:first-child {
   margin: 0;
 }
@@ -2323,6 +2348,12 @@ input[type="radio"]:checked::before {
   background: #3f9b63;
 }
 
+.menu i[data-lit="new"] {
+  color: var(--ink);
+  font-weight: 560;
+}
+
+.menu i[data-lit="new"]::before,
 .menu i[data-lit="bad"]::before,
 .account .state:not([data-state="works"])::before {
   background: var(--lamp);
@@ -5502,6 +5533,472 @@ em[data-kind="done"] {
   color: var(--ink);
 }
 
+/* ---- What a job made ---- */
+
+.done-line {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: -6px 0 -4px;
+  color: var(--soft);
+  font-size: 14.5px;
+  line-height: 1.4;
+}
+
+.done-line i {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #3f9b63;
+  color: #fff;
+}
+
+.done-line[data-stopped="true"] i {
+  background: var(--lamp);
+  color: var(--space);
+}
+
+/* A computer with a phone before it. A page can be very long, so only its beginning is shown. */
+.screens > button {
+  position: relative;
+  display: block;
+  width: 100%;
+  border-radius: 13px;
+}
+
+.screens[data-both="true"] > button {
+  padding-bottom: 24px;
+}
+
+.screens > button > img {
+  display: block;
+  object-fit: cover;
+  object-position: top;
+  background: var(--fill-more);
+}
+
+.screens .wide-one {
+  width: 100%;
+  max-height: 260px;
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px var(--line), 0 12px 30px -14px rgb(10 16 30 / 0.5);
+}
+
+.screens .tall-one {
+  width: 23%;
+  aspect-ratio: 9 / 18.5;
+  border: 3px solid #0d1118;
+  border-radius: 13px;
+  box-shadow: 0 14px 30px -10px rgb(10 16 30 / 0.6);
+}
+
+.screens .wide-one + .tall-one {
+  position: absolute;
+  right: 14px;
+  bottom: 0;
+}
+
+.screens .tall-one:first-child {
+  width: 38%;
+  margin: 0 auto;
+}
+
+:is(.screens > button, .leaf > button) > svg {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  box-sizing: content-box;
+  padding: 8px;
+  border-radius: 10px;
+  background: rgb(13 17 24 / 0.72);
+  color: #fff;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+:is(.screens > button, .leaf > button):is(:hover, :focus-visible) > svg {
+  opacity: 1;
+}
+
+.more-looks {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.more-looks .wide-one {
+  aspect-ratio: 4 / 3;
+  border-radius: 9px;
+}
+
+.more-looks .screens[data-both="true"] > button {
+  padding-bottom: 0;
+}
+
+.more-looks .wide-one + .tall-one {
+  display: none;
+}
+
+.more-looks .tall-one:first-child {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border: 0;
+  border-radius: 9px;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.pair > div {
+  padding: 8px 8px 0;
+  border-radius: 16px;
+  background: var(--fill);
+}
+
+.pair > div[data-on="true"] {
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+
+.pair .screens[data-both="true"] > button {
+  padding-bottom: 18px;
+}
+
+.pair .wide-one {
+  aspect-ratio: 8 / 5.6;
+  border-radius: 9px;
+}
+
+.pair .wide-one + .tall-one {
+  right: 7px;
+  width: 25%;
+  border-width: 2px;
+  border-radius: 8px;
+}
+
+.pair label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 4px 11px;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.pair b {
+  min-width: 0;
+  font-weight: 580;
+  overflow-wrap: anywhere;
+}
+
+.from-one {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.from-one .portrait {
+  flex: none;
+}
+
+.from-one p {
+  padding-top: 5px;
+  line-height: 1.48;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.act {
+  display: grid;
+  gap: 9px;
+}
+
+.act > p {
+  color: var(--soft);
+  font-size: 14px;
+  line-height: 1.45;
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.act > .wide {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 9px 17px 10px;
+  border-radius: 13px;
+  background: var(--fill-more);
+  font-weight: 560;
+  line-height: 1.25;
+  text-align: center;
+  text-decoration: none;
+}
+
+.act > .wide > svg {
+  flex: none;
+}
+
+.tabs.ticked button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.tabs.ticked svg {
+  color: #3f9b63;
+}
+
+.film-one {
+  display: block;
+  width: 100%;
+  max-height: 62vh;
+  border-radius: 14px;
+  background: #10141c;
+}
+
+/* A sheet of paper stays white at night. */
+.leaf,
+.large article {
+  --ink: #1b212b;
+  --soft: #4c5563;
+  --line: rgb(25 30 38 / 0.12);
+  --fill: rgb(25 30 38 / 0.05);
+  --fill-more: rgb(25 30 38 / 0.095);
+  color-scheme: light;
+  background: #fdfdfb;
+  color: var(--ink);
+}
+
+.leaf {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  height: 252px;
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px var(--line), 0 12px 30px -16px rgb(10 16 30 / 0.5);
+}
+
+.leaf > div {
+  padding: 22px 24px;
+}
+
+.leaf .prose {
+  gap: 8px;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.leaf .prose :is(h1, h2, h3, h4) {
+  margin-top: 8px;
+  font-size: 14.5px;
+}
+
+.leaf .prose > h1:first-child {
+  margin: 0;
+  font-size: 19px;
+}
+
+.leaf::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 80px;
+  background: linear-gradient(transparent, #fdfdfb);
+}
+
+.leaf > button {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  width: 100%;
+  border-radius: 12px;
+}
+
+.as-is {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.open {
+  display: grid;
+  gap: 9px;
+  padding: 15px 17px 16px;
+  border-radius: 16px;
+  background: var(--fill);
+}
+
+.open > b {
+  font-weight: 580;
+}
+
+.open .bar {
+  overflow: hidden;
+  height: 5px;
+  border-radius: 9px;
+  background: var(--fill-more);
+}
+
+.open .bar i {
+  display: block;
+  height: 100%;
+  border-radius: 9px;
+  background: #3f9b63;
+}
+
+.open h3 {
+  margin-top: 5px;
+  font-size: 14.5px;
+}
+
+.open ul {
+  display: grid;
+  gap: 6px;
+  font-size: 14.5px;
+  line-height: 1.4;
+  list-style: none;
+}
+
+.open li {
+  display: flex;
+  gap: 9px;
+  overflow-wrap: anywhere;
+}
+
+.open li svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--soft);
+}
+
+.open p {
+  color: var(--soft);
+  font-size: 14px;
+}
+
+.body > .then {
+  color: var(--soft);
+  font-size: 14.5px;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+/* Beside the page, on top of everything. The browser closes it with Escape or a click next to it. */
+.large {
+  inset: var(--gap) calc(430px + var(--gap) * 2) var(--gap) var(--gap);
+  flex-direction: column;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 20px;
+  background: var(--solid);
+  box-shadow: inset 0 0 0 0.5px var(--line), inset 0 1px 0 var(--rim), var(--shadow);
+  backdrop-filter: blur(28px) saturate(1.7);
+  color: var(--ink);
+}
+
+.large:popover-open {
+  display: flex;
+}
+
+.large > .plain {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  background: var(--solid);
+}
+
+/* Both scroll together, so that the same part of the page can be compared. */
+.large .sheets {
+  flex: 1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: safe center;
+  gap: 26px;
+  min-height: 0;
+  padding: 34px 66px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.large .sheets img {
+  min-width: 0;
+  flex: 0 1 auto;
+  max-width: 100%;
+  margin: auto 0;
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px var(--line), 0 24px 60px -24px rgb(10 16 30 / 0.6);
+}
+
+.large .sheets img:not(.tall):not(:only-child) {
+  width: 74%;
+}
+
+.large .sheets .tall {
+  max-width: min(390px, 100%);
+  border: 4px solid #0d1118;
+  border-radius: 22px;
+}
+
+.large .sheets .tall:not(:only-child) {
+  width: 21%;
+}
+
+.large footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 8px 16px 12px;
+  border-top: 1px solid var(--line);
+  color: var(--soft);
+  font-size: 14.5px;
+}
+
+.large footer b {
+  margin-right: 5px;
+  color: var(--ink);
+  font-weight: 580;
+}
+
+.large article {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  padding: 52px max(40px, calc(50% - 330px)) 70px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.large :is(article, .sheets):focus-visible {
+  outline-offset: -3px;
+}
+
+.large article .prose {
+  font-size: 16.5px;
+}
+
+.large article .prose > h1:first-child {
+  font-size: 29px;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.large article .prose h2 {
+  margin-top: 20px;
+  font-size: 19px;
+}
+
 /* ---- Buttons and forms ---- */
 
 .starts > button,
@@ -6694,10 +7191,42 @@ div.models .price-head {
     text-align: center;
   }
 
-  .side nav button b {
+  .side nav button :is(b, em) {
     position: absolute;
     top: 0;
     right: 22%;
+    margin: 0;
+  }
+
+  .side nav button em {
+    top: 5px;
+    right: 28%;
+  }
+
+  .large {
+    inset: 8px;
+  }
+
+  /* Below each other, first the one made for a window like this. */
+  .large .sheets {
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 20px;
+    padding: 58px 14px 24px;
+  }
+
+  .large .sheets .tall:not(:only-child) {
+    order: -1;
+    width: 82%;
+  }
+
+  .large .sheets img:not(.tall):not(:only-child) {
+    width: 100%;
+  }
+
+  .large article {
+    padding: 58px 22px 50px;
   }
 
   .side nav .gap {

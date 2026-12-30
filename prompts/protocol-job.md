@@ -50,6 +50,6 @@ Do this after each accepted part, before the next one: commit and push as descri
 ## 6. Finish (you)
 
 - Read everything that is published once from beginning to end, as the owner would. Have what does not fit together fixed.
-- Copy the finished pieces to `/mnt/session/outputs/`, so that the owner can open them without the repository.
+- Copy the finished pieces to `/mnt/session/outputs/`, so that the owner can open them without the repository. Then bring `result.json` to its final form.
 - Bring the brief to its final form: what the owner can use now and how, what you decided for them, which checklist items are open and why, and what is needed from them.
 - Copy the brief to `/mnt/session/outputs/session-report.md`.

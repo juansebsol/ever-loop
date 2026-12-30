@@ -182,7 +182,7 @@ function Still({ post: p, onShape }: { post: PostInfo; onShape(shape: Shape): vo
 // One video
 
 /** `children` gets the video, also when it changed meanwhile. */
-function WithPost({ id, children }: { id: string; children(post: PostInfo, info: PostsInfo, refresh: () => Promise<void>): ReactNode }) {
+export function WithPost({ id, children }: { id: string; children(post: PostInfo, info: PostsInfo, refresh: () => Promise<void>): ReactNode }) {
   const { value, loaded, refresh } = usePosts();
   if (!value) return <Loaded from={loaded}>{() => null}</Loaded>;
   const post = value.posts.find((p) => p.id === id);
@@ -323,7 +323,7 @@ export function From({ by, note, floor: id }: { by: string; note: string; floor:
 }
 
 /** Plays the video here and on the wall. */
-function Player({ id, cover }: { id: string; cover: boolean }) {
+export function Player({ id, cover }: { id: string; cover: boolean }) {
   const [playing, setPlaying] = useState(false);
   const [at, setAt] = useState({ now: 0, long: 0 });
   const [tall, setTall] = useState(false);

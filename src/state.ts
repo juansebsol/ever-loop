@@ -31,6 +31,8 @@ export const projectStateSchema = z
     schedule: z.object({ cron: z.string(), timezone: z.string(), session_usd: z.number() }).optional(),
     /** Local pause flag: blocks `everloop run` and is mirrored to the deployment. */
     paused: z.boolean().default(false),
+    /** The result that the owner looked at last: its session, and how often that had gone on by then. */
+    seen_result: z.string().optional(),
     /** Fingerprints of the configuration last pushed to each resource, to detect drift. */
     pushed: z.record(z.string(), z.string()).default({}),
     updated_at: z.string().optional(),

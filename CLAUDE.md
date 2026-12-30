@@ -57,7 +57,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   `floors.ts` (floors, their agents, the ready-made `TEAMS`), `people.ts` (the types of agents that can be added), `setup.ts`
   (`settle()`: the folder `building/`, new or moved from the old places), `building.ts` (limits and
   spend of all floors, `moneyLeft`), `topics.ts` (active topic, direction, ideas), `teams.ts` (which team does a job: `teamOf()`), `names.ts` (a job's name from the owner's words), `builds.ts` (new builds, their
-  files, `approvalOf`), `rules.ts` (the owner's rules), `skills.ts` (skills of single agents), `github.ts` (repo check),
+  files, `approvalOf`), `results.ts` (what a session made: `whatIsIt()` from its files and `result.json`, `readEnding()`, copies of files, what was looked at), `rules.ts` (the owner's rules), `skills.ts` (skills of single agents), `github.ts` (repo check),
   `previews.ts` (a build's website on Vercel), `accounts.ts` (the owner's accounts: try, keep and remove a key,
   sign in), `connections.ts` (all seven accounts with their names, groups and order, also for the browser), `env.ts` (reading and changing `.env`).
   Modules: `config` (schema, YAML loading, cron math), `budget` (policy,
@@ -83,7 +83,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   that has an amount for it, and writes `media-use.json` into the outputs.
 - `prompts/`: `manager.md`, `researcher.md`, `developer.md` (system prompts),
   `protocol-{research,explore}.md` (rendered into the manager's), and
-  `kickoff-{research,explore}.md` (first message of a session). Builds have
+  `kickoff-{research,explore}.md` (first message of a session). `shared-result.md` says what `result.json` is, for builds and jobs. Builds have
   their own set (`*-build.md`, also designer and tester), and so do jobs (`*-job.md`).
   `member.md` surrounds the job of an agent the owner described. `shared-{cost,money,safety}.md`
   are part of both managers' instructions.
@@ -130,6 +130,8 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 - The menu, in the office only: `world/apps.ts` has the apps and the rules for pins (tested), `ui/Launcher.tsx` the menu on the left,
   "All apps", dragging and the page of an app nobody works with. `server/inbox.ts` looks for what teams handed in (videos, scripts,
   ideas), `server/desk.ts` makes the lists of `ui/Scripts.tsx`, `ui/Ideas.tsx` and `ui/Calendar.tsx`.
+- The page of a result, in the office only: `server/results.ts` finds what the last session of each job made, `ui/Result.tsx` is the page,
+  `world/result.ts` the words of its button. `GET /api/made` shows pictures and videos of a session, everything else it only saves.
 - Backup, in the office only: `server/backup.ts` answers, `ui/Backup.tsx` has the pages, `ui/looks.ts` what is kept in the browser,
   `Guide.tsx` is what a new building begins with, `FirstFloor` in `ui/floors.tsx` the same choice for those who closed it. `tests/fake-github.ts` stands in for GitHub.
 - Posts, in the office only: `server/posts.ts` uploads and answers, `ui/Posts.tsx` has the videos,
@@ -306,6 +308,15 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   is not offered on a floor for videos, where it would change nothing. Research can neither become something else nor the other way round. Not while somebody
   is at work there. "Undo" is only for the last one and while the server runs (`lastTurned`), and brings back whether it handed in videos too.
   Whoever hires and lets go one by one is asked in "Team" (`outgrown()`); "Not now" is kept in the browser. An older job follows its floor, a stopped session keeps its team.
+- The result of a job (December 2026, the owner: "what opens should be based on what is asked"; approved as a clickable draft): when a team has stopped, the
+  first button at the bottom of the office says what there is ("See the website", "Read the scripts") and opens one page for all kinds, with the
+  thing itself on top and the next step below. What it is depends on what was asked for and delivered, never on the floor. Builds, Scripts and Posts
+  stay as they are; that is where a result is found again later. The manager writes `result.json` (kind, one note, files) into the outputs; its word counts only if
+  there is something to show for it, and without it, as in all sessions from before, the names of the files decide (`whatIsIt()`). No model call. Research always
+  shows its brief. The kinds in `shared-result.md` and `RESULT_KINDS` have to be the same (tested). Whoever asks only for a design gets nothing built: they pick
+  one, and `answer` with the kind `build` has it built for an amount, and adds that to the direction, because later sessions read there that only a design was asked.
+  An amber dot, without a number, marks what was not opened yet (`seen_result` in `state.json`, so a backup has it). "Continue a session" is not at the bottom while there is a
+  result, but under "Read"; "Let the team go on" is on the page. What is older than 7 days counts as seen.
 - Skills (December 2026, asked for by the owner): `skills: [ids]` on an agent or the manager in the
   floor's file, absent when there are none, so agents without skills keep their fingerprint.
   `provision` uploads them before the agents, shared by all topics (`.everloop/skills.json`), and
@@ -683,8 +694,8 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 256 TypeScript and 45
-Python tests, `npm --prefix office run check` 125 more.
+repository) and the live screen. `npm run check` runs 264 TypeScript and 45
+Python tests, `npm --prefix office run check` 129 more.
 
 The website (December 2026) was compared with the version for a computer, both with the same pretend services: 118 answers of the
 server, every request that was sent, 28 pages and their pictures, in Chrome; the main steps also in Safari's engine. What differed were
@@ -695,6 +706,9 @@ and every push to `main` puts the website online (Vercel's production branch). `
 One team for each floor and the page for a job (December 2026) are tested with a pretend account only, also by clicking through them in Chrome, and with a
 workspace of the version before: its sessions go on with their own agents, its jobs keep their notes. Not known: whether a team that reads the job from its notes works as well as one that has it in its
 instructions; the owner's first job will tell. On the website, a job with files attached could not start before that (no `/tmp` on the disk in the browser).
+
+The page of a result (December 2026) is tested with a pretend account only, also by clicking through all its kinds in Chrome, on a computer and on the website. No real manager has
+written a `result.json` yet.
 
 Changing a floor (December 2026) is tested with a pretend account only, also by clicking through it in Chrome.
 

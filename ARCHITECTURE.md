@@ -238,6 +238,7 @@ src/
   teams.ts                       which team does a job: that of the floor, or one of its own
   topics.ts                      active topic, direction, ideas, new topics
   builds.ts                      new builds, their files, how far the team may go
+  results.ts                     what a session made, from the files it left, and how it ended
   names.ts                       the name of a job, from what the owner wrote
   previews.ts                    a build's website on Vercel, to look at
   rules.ts                       the owner's rules for each role

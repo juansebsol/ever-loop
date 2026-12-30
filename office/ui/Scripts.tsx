@@ -12,7 +12,7 @@ import { From } from "./Posts.tsx";
 
 /** Scripts for videos: the team hands them in, and the owner reads them before anything is made. */
 
-const useScripts = (floor: FloorInfo) => useWatched(() => readList("scripts", { floor: floor.id }), `scripts ${floor.id}`);
+export const useScripts = (floor: FloorInfo) => useWatched(() => readList("scripts", { floor: floor.id }), `scripts ${floor.id}`);
 
 export type ScriptTab = "read" | "approved";
 const TABS: Array<{ id: ScriptTab; label: string; states: Array<ScriptInfo["state"]> }> = [
@@ -101,7 +101,8 @@ function WithScript({ floor, id, children }: { floor: FloorInfo; id: string; chi
   return <>{children(script, refresh, value.scripts)}</>;
 }
 
-export function ScriptView({ floor, id }: { floor: FloorInfo; id: string }) {
+/** `inside`: on the page of the job it belongs to. */
+export function ScriptView({ floor, id, inside }: { floor: FloorInfo; id: string; inside?: true }) {
   return (
     <WithScript floor={floor} id={id}>
       {(s, refresh, all) => (
@@ -110,7 +111,7 @@ export function ScriptView({ floor, id }: { floor: FloorInfo; id: string }) {
             <h3>{s.title}</h3>
             <p>{factsOf(s)}</p>
           </div>
-          <Deciding script={s} refresh={refresh} together={all.filter((x) => x.job === s.job && x.state === "approved")} />
+          <Deciding script={s} inside={inside} refresh={refresh} together={all.filter((x) => x.job === s.job && x.state === "approved")} />
           {s.note && <From by={s.by} note={s.note} floor={floor.id} />}
           <ol className="shots">
             {s.shots.map((x, i) => (
@@ -129,7 +130,7 @@ export function ScriptView({ floor, id }: { floor: FloorInfo; id: string }) {
   );
 }
 
-function Deciding({ script: s, refresh, together }: { script: ScriptInfo; refresh(): Promise<void>; /** The approved ones of the same job. */ together: ScriptInfo[] }) {
+function Deciding({ script: s, inside, refresh, together }: { script: ScriptInfo; inside?: true; refresh(): Promise<void>; /** The approved ones of the same job. */ together: ScriptInfo[] }) {
   const { go, act, busy } = useOffice();
   const [asking, setAsking] = useState(false);
   const [text, setText] = useState("");
@@ -141,7 +142,7 @@ function Deciding({ script: s, refresh, together }: { script: ScriptInfo; refres
     onChoose: () => (s.running ? setAsking(true) : go({ at: "answer", name: s.job!, kind: "change", approved: !s.planning, script: id })),
   };
   const drop = { label: "Do not make it", icon: X, onChoose: () => go({ at: "script-drop", id }) };
-  const job = s.job !== null && { label: "The job it belongs to", hint: nameOf(s.job), icon: ClipboardList, onChoose: () => go({ at: "build", name: s.job! }) };
+  const job = s.job !== null && !inside && { label: "The job it belongs to", hint: nameOf(s.job), icon: ClipboardList, onChoose: () => go({ at: "build", name: s.job! }) };
   if (asking) {
     return (
       <form

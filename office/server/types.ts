@@ -14,8 +14,9 @@ import type { MediaUse } from "../../src/media/use.ts";
 import type { Speaks, Voice, VoiceOption, VoiceService } from "../../src/media/voices.ts";
 import type { ChannelStep } from "../../src/posts/channel.ts";
 import type { Privacy } from "../../src/posts/youtube.ts";
+import type { Look, ResultKind } from "../../src/results.ts";
 
-export type { Ability, Role, Work };
+export type { Ability, ResultKind, Role, Work };
 export type Mode = "research" | "explore" | "build";
 export type AgentColor = NonNullable<AgentSettings["color"]>;
 
@@ -172,6 +173,8 @@ export interface FloorInfo {
   speaks: boolean;
   /** The jobs of the scripts that the owner has not read yet, once for each script. */
   toRead: string[];
+  /** What its jobs made and the owner did not look at yet, and the app where it is. */
+  results: Array<{ topic: string; home: ResultHint["home"] }>;
   /** Whether it ever had work. A floor without any is removed when it is closed. */
   used: boolean;
 }
@@ -226,6 +229,61 @@ export interface BuildingInfo {
   leftMonthUsd: number;
 }
 
+/** What a job made, in as few words as a button needs. */
+export interface ResultHint {
+  session: string;
+  topic: string;
+  title: string;
+  /** Null: there is only the brief, or it is not known. */
+  kind: ResultKind | null;
+  /** There are several, such as three scripts. */
+  many: boolean;
+  /** The team was stopped before it was done. */
+  early: boolean;
+  seen: boolean;
+  /** The app where it is found again. */
+  home: "work" | "scripts" | "posts" | "read";
+}
+
+export interface ResultFile {
+  id: string;
+  name: string;
+  size: number;
+}
+
+/** What the page of a result shows. */
+export interface ResultInfo extends Pick<ResultHint, "session" | "topic" | "title" | "kind" | "home"> {
+  mode: Mode;
+  running: boolean;
+  early: "owner" | "cap" | "platform" | null;
+  endedAt: string | null;
+  costUsd: number | null;
+  capUsd: number | null;
+  /** What it spent on clips, pictures and music besides. */
+  mediaUsd: number;
+  /** What the manager wrote for this page, and what they said last. */
+  note: string | null;
+  said: string | null;
+  looks: Array<Look<ResultFile>>;
+  designs: Array<{ name: string; looks: Array<Look<ResultFile>> }>;
+  texts: ResultFile[];
+  videos: ResultFile[];
+  files: ResultFile[];
+  /** The ids of what the team handed in. */
+  scripts: string[];
+  posts: string[];
+  /** Null when there is no plan with one. */
+  checklist: { done: number; of: number; open: string[] } | null;
+  /** In the owner's words. Null for research. */
+  asked: string | null;
+  /** Nothing is made yet: the scripts belong to a plan that waits for a yes. */
+  planning: boolean;
+  /** Its code is in a repository, so Vercel can build it. */
+  published: boolean;
+  /** The session can go on. */
+  canContinue: boolean;
+}
+
 export interface OfficeState {
   timeZone: string;
   /** Whether the teams can use the GPU time of the owner's Google plan. */
@@ -254,6 +312,8 @@ export interface OfficeState {
   /** Something the owner should know or do. */
   attention: string | null;
   canContinue: boolean;
+  /** What was made on this floor last, or what the owner did not look at yet. */
+  result: ResultHint | null;
   /** Whether a results repository is connected. */
   publishes: boolean;
   /** Why the numbers may be old, such as no connection. */
@@ -300,6 +360,7 @@ export interface BuildRow {
   title: string;
   state: string;
   problem?: string;
+  result: ResultHint | null;
 }
 
 export interface BuildInfo {
@@ -312,6 +373,7 @@ export interface BuildInfo {
   needsApproval: boolean;
   running: boolean;
   lastSession: string | null;
+  result: ResultHint | null;
   /** Who speaks in its videos. Undefined: it makes none. Null: nobody chose, so the team decides. */
   speaks?: Speaks | null;
 }

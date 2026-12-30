@@ -86,6 +86,14 @@ export class Activity {
     this.#seats = seats;
   }
 
+  /** What stopped the team before it was done. Null while it works, and when it finished on its own. */
+  get cutOff(): "owner" | "cap" | "platform" | null {
+    if (this.stopReason === null) return null;
+    if (this.stopReason === "budget_reached") return "cap";
+    if (this.stopReason !== "end_turn") return "platform";
+    return this.log.findLast((e) => !e.step && e.who !== "Session")?.text === "stopped the team" ? "owner" : null;
+  }
+
   /** "Developer", or "Developer 2" for the second one. `at`: who it was at that moment. */
   name(threadId: string, agentName?: string | null, at?: string): string {
     return label(this.#seats.of(threadId, agentName, at));

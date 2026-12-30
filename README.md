@@ -68,8 +68,8 @@ These are the ready-made roles. You can change all of them, and describe your ow
 | Role | On a new floor | Can |
 |---|---|---|
 | Manager | 1 × Opus 5.6 | everything below, give out tasks, publish |
-| Researcher | 2 × Sonnet 5.6 | search and read the web, write briefs; cannot run code |
-| Developer | 2 × Opus 5.6 | write and run code, fetch documentation |
+| Researcher | 1 × Sonnet 5.6 | search and read the web, write briefs; cannot run code |
+| Developer | 1 × Opus 5.6 | write and run code, fetch documentation |
 | Designer | 1 × Opus 5.6 | decide how it looks and reads, judge finished screens |
 | Tester | 1 × Sonnet 5.6 | try out what others built, as its user would; changes nothing |
 | Script Writer, Generative Artist, Video Editor | 1 each, on Production | write, make and cut videos |
@@ -106,7 +106,8 @@ Python 3.10 or newer: `npm run setup:python`, then `npm run everloop -- demo`.
 **The office** is your team in 3D, in the browser. Agents walk over to each other to talk,
 the lamp is lit where someone works, and a click on a computer opens it: a small desktop with
 the pictures, files, commands and pages of that agent. You can write to the team, start work
-and change the limits from there.
+and change the limits from there. When they are finished, one button opens
+[what they made](docs/guide.md#see-the-result).
 
 ![Walkthrough of the office: the EverLoop sign opens into the room, the building shows its floors, the tester walks to the manager to report, pictures on the designer's computer are opened and put side by side, a model is chosen, and a message goes to the team](docs/images/walkthrough.gif)
 

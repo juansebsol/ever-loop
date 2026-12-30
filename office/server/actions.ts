@@ -68,7 +68,7 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("stop"), session: z.string() }),
   z.object({ action: z.literal("start"), topic: name, note, mediaUsd, ...spend }),
   z.object({ action: z.literal("continue"), session: z.string(), wrapUp: z.boolean(), note, usd: spend.usd, overDaily: spend.overDaily }),
-  z.object({ action: z.literal("answer"), build: name, kind: z.enum(["approve", "change", "more"]), note, /** The video or script that should change. */ post: z.string().optional(), script: z.string().optional(), /** The scripts that should be made. */ scripts: z.array(z.string()).max(50).optional(), mediaUsd, ...spend }),
+  z.object({ action: z.literal("answer"), build: name, kind: z.enum(["approve", "change", "more", "build"]), note, /** The one that should be built. */ design: text(60).optional(), /** The video or script that should change. */ post: z.string().optional(), script: z.string().optional(), /** The scripts that should be made. */ scripts: z.array(z.string()).max(50).optional(), mediaUsd, ...spend }),
   z.object({ action: z.literal("add-floor"), name: text(40).min(2, "give it a name first"), kind: z.enum(Object.keys(TEAMS) as [TeamKind, ...TeamKind[]]) }),
   z.object({ action: z.literal("change-floor"), floor: name, name: text(40).optional(), houseRules: text(8000).optional(), sessionUsd: limit }),
   /** `keep`: who stays although the new team has no place for them. `asIs`: everybody stays, and only the work changes. */
@@ -136,6 +136,7 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("voice-free") }),
   z.object({ action: z.literal("voice-choose"), floor: name, who: text(80), voice: text(100) }),
   z.object({ action: z.literal("open-results"), topic: name }),
+  z.object({ action: z.literal("result-seen"), session: z.string() }),
   z.object({ action: z.literal("schedule-on"), topic: name }),
   z.object({ action: z.literal("pause"), topic: name, paused: z.boolean() }),
   z.object({ action: z.literal("sync"), topic: name }),
@@ -195,12 +196,16 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
     case "answer": {
       const project = await getReady(o, a.build, a.withoutPublishing);
       if (a.kind === "change" && !a.note) throw new Error("say what should change");
+      if (a.kind === "build" && !a.design) throw new Error("choose a design first");
+      const pictures = a.kind === "build" ? await o.results.design(a.build, a.design!) : [];
       const video = a.post ? readPost(paths, a.post) : null;
       const script = a.script ? readScript(paths, a.script) : null;
       const approved = scriptsFor(o, a.build, a.scripts ?? []);
-      const about = video?.from ? aboutThe("video", video.title, video.from.name) : script ? aboutThe("script", script.title, script.from.name) : approved.length ? `${approvedText(approved, o.timeZone)}\n\n` : "";
+      const about = video?.from ? aboutThe("video", video.title, video.from.name) : script ? aboutThe("script", script.title, script.from.name) : approved.length ? `${approvedText(approved, o.timeZone)}\n\n` : a.kind === "build" ? `${theDesign(a.design!, pictures)}\n\n` : "";
       const note = `${about}${a.note ?? ""}`.trim();
       await answerBuild({ client, paths, project, fetcher: o.colab.fetcher, kind: a.kind, note: note || undefined, usd: a.usd, mediaUsd: a.mediaUsd, resultsToken: resultsToken(project), ignoreDaily: a.overDaily });
+      // The message is only in this session. A later one has to know it, too.
+      if (a.kind === "build") await steer(o, a.build, `I chose the design "${a.design}" (${named(pictures)}) and want it built. That takes the place of what I said about making only the design.`, extendDirection);
       if (video) askedForChanges(paths, video.id);
       if (script) markScripts(paths, [script.id], "changing");
       // A yes to the whole plan is one to the scripts that came with it.
@@ -536,6 +541,10 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       }
       return "The team has not made any pictures or files yet.";
 
+    case "result-seen":
+      o.results.seen(a.session);
+      return "";
+
     case "schedule-on":
       if (!requireTopic(a.topic, paths).config.schedule.enabled) {
         throw new Error(`automatic sessions are switched off in building/topics/${a.topic}/everloop.yaml. To allow them, set enabled to true under schedule in that file`);
@@ -577,6 +586,12 @@ async function steer(o: Office, topic: string, text: string, write = addDirectio
   const direction = write(requireTopic(topic, o.paths).dir, text);
   if (readState(o.paths, topic).memory_store_id) await o.memory(topic).write(DIRECTION_PATH, direction);
 }
+
+const named = (files: string[]) => files.map((f) => `\`${f}\``).join(", ");
+
+/** What the team is told about the design that the owner chose. */
+const theDesign = (name: string, pictures: string[]) =>
+  `I choose the design "${name}" (${named(pictures)}). Build it now, the way the pictures show it. First put what it has to do onto the checklist in \`plan.md\`. This takes the place of what I said about making only the design.`;
 
 /** The page may show a session that has ended meanwhile, or another one. */
 function running(o: Office, id: string) {

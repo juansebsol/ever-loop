@@ -6,9 +6,8 @@ import { readList, send } from "./api.ts";
 import { clock, day, Loaded, useLoaded } from "./bits.tsx";
 import { useOffice } from "./context.ts";
 
-/** A build's website on Vercel, as far as the team has published it. */
-export function Preview({ name }: { name: string }) {
-  const { state } = useOffice();
+/** What is known of a build's website at Vercel, and what can be done with it. */
+export function usePreview(name: string) {
   const preview = useLoaded(() => readList("preview", { of: name }), name);
   const [sending, setSending] = useState(false);
   const [opening, setOpening] = useState(false);
@@ -34,9 +33,17 @@ export function Preview({ name }: { name: string }) {
     again();
     busy(false);
   };
-  const make = () => ask({ action: "preview", build: name }, setSending);
+  const make = () => void ask({ action: "preview", build: name }, setSending);
+  const letIn = () => void ask({ action: "open-preview", build: name }, setOpening);
+  return { preview, works, sending, opening, problem, make, letIn };
+}
+
+/** A build's website on Vercel, as far as the team has published it. */
+export function Preview({ name }: { name: string }) {
+  const { state } = useOffice();
+  const { preview, works, sending, opening, problem, make, letIn } = usePreview(name);
   const button = (label: string, main = true) => (
-    <button type="button" className={main ? "primary wide" : "wide"} disabled={works} onClick={() => void make()}>
+    <button type="button" className={main ? "primary wide" : "wide"} disabled={works} onClick={make}>
       {label}
     </button>
   );
@@ -62,7 +69,7 @@ export function Preview({ name }: { name: string }) {
                   {info.open === null ? "" : info.open ? "Anyone who has the link can open it." : "Only you can open it, signed in to the Vercel account of your key."}
                 </p>
                 {info.open === false && (
-                  <button type="button" className="wide" disabled={opening} onClick={() => void ask({ action: "open-preview", build: name }, setOpening)}>
+                  <button type="button" className="wide" disabled={opening} onClick={letIn}>
                     {opening ? "One moment" : "Let anyone with the link open it"}
                   </button>
                 )}

@@ -81,6 +81,8 @@ The session can be cut off at its cap at any moment, without warning, so the bri
 - Write for the person who asked for this. Use plain words, and explain a technical term when you need one.
 - Keep it to about 40 lines, under these headings: `In short` (three to five sentences: what was done, what works, what the owner should do next), `What you can use now` (and how to start it), `What does not work yet` (including everything unfinished, unchecked or left out) and `What I need from you` (texts, pictures, accounts, decisions).
 
+{{result_rules}}
+
 # Publishing
 
 {{results_section}}

@@ -47,6 +47,7 @@ import { Backups } from "./backup.ts";
 import { scriptsOn, toRead } from "./desk.ts";
 import { Inbox } from "./inbox.ts";
 import { Posts } from "./posts.ts";
+import { Results } from "./results.ts";
 import { Screens } from "./screens.ts";
 import type { AccountRow, AccountTeamsInfo, AgentInfo, BuildingInfo, FeedItem, FloorInfo, GpuInfo, Kind, MediaInfo, NarratorInfo, Money, NewWork, OfficeState, Person, PreviewInfo, Ready, SessionInfo, SessionRow, Story, TeamRow } from "./types.ts";
 
@@ -206,7 +207,7 @@ class Recording {
   get ending(): string {
     switch (this.activity.stopReason) {
       case "end_turn":
-        return this.activity.log.findLast((e) => !e.step && e.who !== "Session")?.text === "stopped the team" ? "stopped by you" : "finished on its own";
+        return this.activity.cutOff === "owner" ? "stopped by you" : "finished on its own";
       case "budget_reached":
         return "cut off at its spending cap";
       case "terminated":
@@ -225,6 +226,7 @@ export class Office {
   readonly voices: Voices;
   posts: Posts;
   inbox: Inbox;
+  results: Results;
   readonly backups: Backups;
   readonly #o: OfficeOptions;
   sessions: SessionSpend[] = [];
@@ -271,6 +273,7 @@ export class Office {
     this.voices = new Voices(options.paths, options.fetcher);
     this.posts = new Posts(this, options.fetcher);
     this.inbox = new Inbox(this);
+    this.results = new Results(this);
     this.backups = new Backups(this, options.fetcher);
     this.#oneClick = offersOneClick({ fetcher: options.fetcher }, COLAB_PERMISSION);
   }
@@ -322,7 +325,8 @@ export class Office {
       screens: ready ? shown!.screens.items.slice(same ? q.after.screens : 0) : [],
       money: floor && this.#overviewAt ? this.#money(floor, project, spend && isActive(spend) ? spend.id : undefined) : null,
       attention: floor ? this.#attention(floor, project, Boolean(spend && isActive(spend))) : `There is no topic yet. Create one under "${MENUS.research}".`,
-      canContinue: floor !== undefined && sessionsOn(this.paths, this.sessions, floor.floor.id).some((s) => this.#mayContinue(s)),
+      canContinue: floor !== undefined && sessionsOn(this.paths, this.sessions, floor.floor.id).some((s) => this.mayContinue(s)),
+      result: floor ? this.results.on(floor.projects) : null,
       publishes: Boolean(this.any?.config.results_repository),
       problem,
     };
@@ -376,6 +380,7 @@ export class Office {
     if (worthWatching(paths, this.sessions)) void this.#watchMachines();
     void this.#countMedia(MACHINES_EVERY_MS).catch(() => {}); // its own page says what is wrong
     void this.look();
+    void this.results.look();
   }
 
   get works(): boolean {
@@ -708,6 +713,10 @@ export class Office {
       videos: hands || (!research && makesVideos(floor)),
       speaks: asksWhoSpeaks(this.paths, floor),
       toRead: writes ? toRead(this.paths, floor.id) : [],
+      results: projects.flatMap((name) => {
+        const r = this.results.hintOf(name);
+        return r && !r.seen ? [{ topic: name, home: r.home }] : [];
+      }),
       used,
     };
   }
@@ -997,7 +1006,7 @@ export class Office {
     return new RemoteMemoryBackend(this.client, store);
   }
 
-  #mayContinue(s: SessionSpend): boolean {
+  mayContinue(s: SessionSpend): boolean {
     return s.topic !== null && listProjects(this.paths).includes(s.topic) && canContinue(s) && !this.runningOn(s.topic);
   }
 
@@ -1009,7 +1018,7 @@ export class Office {
       .map((s) => {
         const file = join(projectStateDir(this.paths, s.topic!), "sessions", s.id, "brief.md");
         const summary = existsSync(file) ? inShort(readFileSync(file, "utf8")) : null;
-        return { id: s.id, topic: s.topic!, floor: known.get(s.topic!) ?? null, createdAt: s.createdAt, running: isActive(s), costUsd: s.listCostUsd, summary: summary && firstLine(summary), canContinue: this.#mayContinue(s) };
+        return { id: s.id, topic: s.topic!, floor: known.get(s.topic!) ?? null, createdAt: s.createdAt, running: isActive(s), costUsd: s.listCostUsd, summary: summary && firstLine(summary), canContinue: this.mayContinue(s) };
       });
   }
 

@@ -134,8 +134,8 @@ export function fakeClient() {
           retrieve: async (id: string) => note(id),
         },
       },
-      /** A file can have its `content`. Without it, its text is its id. */
-      files: { upload: async () => ({ id: "file_1" }), list: () => each(files), download: async (id: string) => new Response(files.find((x) => x.id === id)?.content ?? id) },
+      /** A file can have its `content`. Without it, its text is its id. One with a `scope` belongs to that session, any other to all. */
+      files: { upload: async () => ({ id: "file_1" }), list: (q: any = {}) => each(files.filter((x) => !x.scope || x.scope === q.scope_id)), download: async (id: string) => new Response(files.find((x) => x.id === id)?.content ?? id) },
       agents: {
         create: async (p: any) => {
           log("agents.create", p);
@@ -178,7 +178,7 @@ export function fakeClient() {
         },
         events: {
           send: async (id: string, p: any) => log(`events.send ${id}`, p),
-          list: () => each([...history]),
+          list: (_id: string, q: any = {}) => each(q.order === "desc" ? history.toReversed() : [...history]),
           stream: async () => {
             const events = streams.shift() ?? [];
             return Object.assign(

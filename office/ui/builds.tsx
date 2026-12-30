@@ -7,9 +7,11 @@ import type { Action } from "../server/actions.ts";
 import type { FloorInfo, Kind, NewWork, Ready } from "../server/types.ts";
 import { addBuildFile, readList } from "./api.ts";
 import { Loaded, Menu, nameOf, Portrait, Prose, Sections, usd, usdShort, useLoaded } from "./bits.tsx";
-import { useOffice, type Seed } from "./context.ts";
+import { useOffice, type Seed, type View } from "./context.ts";
 import { Choices, Spend, TextField } from "./forms.tsx";
 import { WhoSpeaks } from "./Narrator.tsx";
+import { RESULT_ICONS, resultView, Screens } from "./Result.tsx";
+import { seeText } from "../world/result.ts";
 
 /** Builds, and starting sessions of any kind. */
 
@@ -22,7 +24,7 @@ export function Builds({ floor }: { floor: FloorInfo }) {
   return (
     <>
       <Menu entries={[{ label: jobOn(floor).start, icon: Plus, main: true, onChoose: () => go({ at: "new-build" }) }]} />
-      <Loaded from={builds}>{(list) => <Menu entries={list.map((b) => ({ label: b.title, hint: b.state, about: b.problem ?? undefined, onChoose: () => go({ at: "build", name: b.name }) }))} />}</Loaded>
+      <Loaded from={builds}>{(list) => <Menu entries={list.map(({ name, title, state, problem, result: r }) => ({ label: title, ...(r && !r.seen ? { hint: r.early ? "Stopped" : "New", lit: "new" as const } : { hint: state }), about: problem, onChoose: () => go(r ? resultView(r) : { at: "build", name }) }))} />}</Loaded>
     </>
   );
 }
@@ -213,6 +215,7 @@ export function BuildView({ name }: { name: string }) {
             )}
             <Menu
               entries={[
+                b.result !== null && { label: seeText(b.result), icon: RESULT_ICONS[b.result.kind ?? "report"], onChoose: () => go(resultView(b.result!)) },
                 b.lastSession !== null && word === "build" && { label: PLACES.preview.label, icon: MonitorPlay, onChoose: () => go({ at: "preview", name }) },
                 b.lastSession !== null && { label: "Open its pictures and files", icon: FolderOpen, onChoose: () => void act({ action: "open-results", topic: name }, "stay") },
                 b.lastSession !== null && { label: PLACES.brief.label, icon: FileText, onChoose: () => go({ at: "page", title: "Brief", query: { name: "brief", session: b.lastSession! } }) },
@@ -280,8 +283,8 @@ export function StartOn({ topic }: { topic: string }) {
   );
 }
 
-/** `post` or `script`: it is about this one. `scripts`: the videos to make. */
-export function Answer({ name, kind, approved, post, script, scripts }: { name: string; kind: "approve" | "change" | "more"; approved: boolean; post?: string; script?: string; scripts?: string[] }) {
+/** `post` or `script`: it is about this one. `scripts`: the videos to make. `design`: the one to build. */
+export function Answer({ name, kind, approved, design, post, script, scripts }: Omit<Extract<View, { at: "answer" }>, "at">) {
   const { act, back } = useOffice();
   const [note, setNote] = useState("");
   const videos = scripts?.length === 1 ? "this video" : `these ${scripts?.length} videos`;
@@ -289,17 +292,18 @@ export function Answer({ name, kind, approved, post, script, scripts }: { name: 
   const ask = make ?? {
     approve: { label: "Anything to add, or answers to its questions?", hint: "Leave it empty to go with the plan and what it suggests.", question: (n: number, more: string) => `Approve the plan and let the team make "${nameOf(name)}" for up to ${usd(n)}${more}?`, yes: "Yes, go ahead", button: "Approve the plan", suggested: undefined },
     change: { label: post || script ? "What should be different?" : approved ? "What should change?" : "What should change in the plan?", hint: "Name everything at once. The team reads this as it is.", question: (n: number, more: string) => `Let the team ${script ? "change the script" : approved ? "make these changes" : "change the plan"} for up to ${usd(n)}${more}?`, yes: "Yes, go on", button: "Ask for the changes", suggested: approved && !script ? 5 : 2 },
-    more: { label: "Anything it should do first?", hint: "Leave it empty to let it go on where it stopped.", question: (n: number, more: string) => `Let the team ${approved ? "go on" : "go on planning"} for up to ${usd(n)}${more}?`, yes: "Yes, go on", button: approved ? "Go on" : "Go on planning", suggested: approved ? 5 : 2 },
+    more: { label: "Anything it should do first?", hint: "Leave it empty to let it go on where it stopped.", question: (n: number, more: string) => `Let the team ${approved ? "go on" : "go on planning"} for up to ${usd(n)}${more}?`, yes: "Yes, go on", button: approved ? "Go on" : "Go on planning", suggested: approved ? 10 : 2 },
+    build: { label: "Anything to add?", hint: "The team builds it the way the pictures show it. Leave it empty if that is all.", question: (n: number, more: string) => `Let the team build "${design?.name}" for up to ${usd(n)}${more}?`, yes: "Yes, build it", button: "Build it", suggested: undefined },
   }[kind];
   // While the team plans, or only writes, it makes nothing yet.
-  const whole = kind === "approve" || make !== undefined;
+  const whole = kind === "approve" || kind === "build" || make !== undefined;
   const makes = whole || (approved && !script);
   return (
     <WhenReady topic={name}>
       {(ready) => (
         <Spend
           money={ready.money}
-          label={kind === "approve" || make ? "How much may the work cost at most?" : "How much may that cost at most?"}
+          label={whole ? "How much may the work cost at most?" : "How much may that cost at most?"}
           suggested={ask.suggested}
           media={makes ? ready.media && { ...ready.media, suggested: whole ? 10 : 0 } : null}
           question={ask.question}
@@ -307,8 +311,9 @@ export function Answer({ name, kind, approved, post, script, scripts }: { name: 
           button={ask.button}
           missing={kind === "change" && !note.trim() ? "Say what should change first" : null}
           warning={without(ready)}
-          onSpend={(amount, overDaily, mediaUsd) => void act({ action: "answer", build: name, kind, note: note || undefined, post, script, scripts, usd: amount, mediaUsd, overDaily, withoutPublishing: ready.publishing !== null }).then((ok) => ok || back())}
+          onSpend={(amount, overDaily, mediaUsd) => void act({ action: "answer", build: name, kind, design: design?.name, note: note || undefined, post, script, scripts, usd: amount, mediaUsd, overDaily, withoutPublishing: ready.publishing !== null }).then((ok) => ok || back())}
         >
+          {design && <Screens look={design.look} session={design.session} />}
           <TextField label={ask.label} hint={ask.hint} long={5} value={note} onChange={setNote} />
         </Spend>
       )}

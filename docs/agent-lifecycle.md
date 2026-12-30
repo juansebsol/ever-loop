@@ -141,7 +141,7 @@ npm run everloop -- continue --add 10      # up to $10 more to go on with the re
 ```
 
 This raises the cap of the latest session, which then picks up where it
-stopped, with its conversation and files. For an earlier session, name it:
+stopped, with its conversation and files. In the office, "Let the team go on" on the page of the result does the same. For an earlier session, name it:
 `npm run everloop -- continue video-upscaling sesn_... --add 10`. In the live
 screen, "Continue a session" lists every session that can still go on, of all
 topics, also after you explored or worked on something else. It works for 7

@@ -346,7 +346,8 @@ async function mediaToGoOn({ client, paths, project, mediaUsd, wrapUp, fetcher }
 /** A session has the keys of the day it began. */
 const lateFor = (paths: Paths, voice: Voice, s: SessionSpend): boolean => voice.service === "elevenlabs" && (readMedia(paths).elevenlabs?.since ?? "") > s.createdAt;
 
-export type BuildAnswer = "approve" | "change" | "more";
+/** `build`: the owner chose one of several designs, and the note says which. */
+export type BuildAnswer = "approve" | "change" | "more" | "build";
 
 /**
  * Record the owner's answer to a build and let the team go on. That happens in its last session

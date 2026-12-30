@@ -142,6 +142,13 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
         if (!file) return send(res, 404, { error: "This video is not there any more" });
         return sendFile(req, res, file);
       }
+      /** Something that a session made. `save`: to keep it on this computer. */
+      case "/api/made": {
+        const save = q.has("save");
+        const file = await office.results.file(q.get("session") ?? "", q.get("file") ?? "", !save);
+        if (!file) return send(res, 404, { error: "This file is not there any more" });
+        return sendFile(req, res, file.path, save ? file.name : undefined);
+      }
       /** The picture that the owner tried the service with. */
       case "/api/media/try": {
         const file = tryFile(office.paths);
@@ -190,7 +197,7 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
 }
 
 /** They have nothing to do with sessions, so they wait for nobody, and nobody waits for them. */
-const ON_THEIR_OWN: ReadonlySet<string> = new Set(["account-key", "account-forget", "account-sign-in", "backup-key", "backup-forget", "backup-make", "phone-money", "voice-key", "voice-forget", "voice-free", "voice-choose"]);
+const ON_THEIR_OWN: ReadonlySet<string> = new Set(["account-key", "account-forget", "account-sign-in", "backup-key", "backup-forget", "backup-make", "phone-money", "result-seen", "voice-key", "voice-forget", "voice-free", "voice-choose"]);
 
 const floor = z.string().max(60);
 const who = z.string().max(80);
@@ -212,16 +219,16 @@ function send(res: ServerResponse, status: number, value: unknown): void {
 }
 
 /** Browsers play MOV files too, as long as they are called MP4. */
-const TYPES: Record<string, string> = { mp4: "video/mp4", mov: "video/mp4", webm: "video/webm", jpg: "image/jpeg", png: "image/png" };
+const TYPES: Record<string, string> = { mp4: "video/mp4", mov: "video/mp4", webm: "video/webm", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif", webp: "image/webp" };
 
-/** A file, or the part of it the browser asks for: to jump in a video, it reads from the middle. */
-async function sendFile(req: IncomingMessage, res: ServerResponse, file: string): Promise<void> {
+/** A file, or the part of it the browser asks for: to jump in a video, it reads from the middle. `as`: it is saved under this name, and not opened. */
+async function sendFile(req: IncomingMessage, res: ServerResponse, file: string, as?: string): Promise<void> {
   const { size } = statSync(file);
   const asked = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "");
   const last = asked?.[1] === "";
   const from = asked ? (last ? Math.max(0, size - Number(asked[2])) : Number(asked[1])) : 0;
   const to = asked && !last && asked[2] ? Math.min(size - 1, Number(asked[2])) : size - 1;
-  const about = { "Content-Type": TYPES[file.split(".").at(-1)!]!, "Accept-Ranges": "bytes", "Cache-Control": "private, no-cache" };
+  const about = { ...(as === undefined ? { "Content-Type": TYPES[file.split(".").at(-1)!]! } : { "Content-Type": "application/octet-stream", "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(as).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}` }), "Accept-Ranges": "bytes", "Cache-Control": "private, no-cache" };
   if (from > to) return void res.writeHead(416, { "Content-Range": `bytes */${size}` }).end();
   res.writeHead(asked ? 206 : 200, { ...about, "Content-Length": to - from + 1, ...(asked ? { "Content-Range": `bytes ${from}-${to}/${size}` } : {}) });
   // Browsers break off all the time, such as when somebody jumps.

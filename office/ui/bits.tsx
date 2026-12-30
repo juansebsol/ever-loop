@@ -54,12 +54,13 @@ export function Portrait({ name, kind: { role, color }, state, size = 36 }: { na
 }
 
 /** One line of the menu on the left. Those with a `place` can be dragged. */
-export function Item({ icon: Icon, label, on, badge, place, state, id, expanded, onPointerDown, onClick }: { icon: LucideIcon; label: string; on: boolean; badge?: number; place?: number; state?: "held" | "fresh"; id?: string; expanded?: boolean; onPointerDown?(e: PointerEvent): void; onClick(): void }) {
+/** `news`: something new is there, which asks for nothing. */
+export function Item({ icon: Icon, label, on, badge, news, place, state, id, expanded, onPointerDown, onClick }: { icon: LucideIcon; label: string; on: boolean; badge?: number; news?: boolean; place?: number; state?: "held" | "fresh"; id?: string; expanded?: boolean; onPointerDown?(e: PointerEvent): void; onClick(): void }) {
   return (
     <button type="button" id={id} aria-pressed={on} aria-expanded={expanded} data-place={place} data-state={state} onPointerDown={onPointerDown} onClick={onClick}>
       <Icon size={18} strokeWidth={1.7} aria-hidden />
       <span>{label}</span>
-      {badge ? <b aria-label={`${badge} waiting for your answer`}>{badge}</b> : null}
+      {badge ? <b aria-label={`${badge} waiting for your answer`}>{badge}</b> : news ? <em role="img" aria-label="Something new" title="Something new" /> : null}
     </button>
   );
 }
@@ -68,8 +69,8 @@ export interface MenuEntry {
   label: string;
   /** What it is set to, or how far it is. */
   hint?: string | null;
-  /** The hint says that something is connected and works, or that it does not. */
-  lit?: "good" | "bad";
+  /** The hint says that something is connected and works, that it does not, or that something new is there. */
+  lit?: "good" | "bad" | "new";
   /** Only where the label is not enough. What a page is for stands on that page. */
   about?: string;
   icon?: LucideIcon;

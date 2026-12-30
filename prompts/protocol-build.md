@@ -35,6 +35,8 @@ The checklist is what the result is measured against. Once building has begun, d
 
 When looks matter, have the designer write `design.md` in memory from the chosen direction before screens are built.
 
+If the owner asked only for how something should look, build nothing. The designer makes each design as finished screens with real words at phone and computer width, and those pictures are the result. A yes to a plan does not change that. Save them in the folder of this build too, so that one of them can be built later.
+
 Follow the order of work. The first part is a skeleton that starts with one command, with its `README.md`, `.gitignore` and tests. For each part, give the developer: what it must do and for whom, the checklist items it has to meet, the paths of the design, the briefs and the owner's files to use, the files they may change, how to check it, and a time limit.
 
 ## 4. Have every part tested (testers, then you)
@@ -55,6 +57,7 @@ Do this after each accepted part, before the next one: commit and push as descri
 ## 6. Finish (a tester, then you)
 
 - Have a tester copy what is published to a new empty folder and follow its `README.md` from the first line, as someone who never saw it. Have what is missing fixed.
-- For something with screens, final pictures go to `/mnt/session/outputs/`: `screen-<name>-phone.png` and `screen-<name>-computer.png`.
+- For something with screens, final pictures go to `/mnt/session/outputs/`: `screen-<name>-phone.png` and `screen-<name>-computer.png`. Take them after the last change, and look at them.
+- Bring `result.json` to its final form.
 - Bring the brief to its final form: what the owner can use now and how to start it, what you decided for them, which checklist items are open and why, and what is needed from them, such as real texts, accounts or a place to put it online.
 - Copy the brief to `/mnt/session/outputs/session-report.md`.

@@ -35,6 +35,16 @@ export const pictureAt = (session: string, id: string) => `/api/picture?${new UR
 /** Where a video for the channel is, and the picture that belongs to it. */
 export const videoAt = (id: string) => `/api/post/video?${new URLSearchParams({ id })}`;
 export const coverAt = (id: string) => `/api/post/cover?${new URLSearchParams({ id })}`;
+/** Where something is that a session made. A page shows pictures and videos, everything else can only be saved. */
+export const madeAt = (session: string, file: string, save?: true) => `/api/made?${new URLSearchParams({ session, file, ...(save && { save: "" }) })}`;
+/** Puts it into the owner's downloads. */
+export async function saveMade(session: string, { id, name }: { id: string; name: string }): Promise<void> {
+  const r = await reach(madeAt(session, id, true));
+  if (!r.ok) return answer(r);
+  const url = URL.createObjectURL(await r.blob());
+  Object.assign(document.createElement("a"), { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
 /** Hand in a video of the owner's own. Resolves to its id. */
 export const addVideo = async (file: File) => (await answer<{ id: string }>(await reach(`/api/post/add?${new URLSearchParams({ name: file.name })}`, { method: "POST", headers: { "Content-Type": "application/octet-stream", ...own }, body: file }))).id;
 /** Give the team a file for a build that was saved. */

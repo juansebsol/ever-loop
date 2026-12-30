@@ -11,19 +11,21 @@ import type { BuildingInfo, FeedItem, FloorInfo, OfficeState, SessionInfo } from
 import { boardOf, designOf, styleOf, type BoardId, type DesignId, type StyleId } from "../world/designs.ts";
 import { DAY_OUTSIDE, hourIn, isDark, lightAt, MIDNIGHT, NOON } from "../world/light.ts";
 import { fromTo } from "../world/look.ts";
+import { seeText } from "../world/result.ts";
 import { Stage, teamOf, type Replay, type Seen } from "../world/stage.ts";
 import { readList, readState, readStory, send } from "./api.ts";
 import { clock, day, minutes, Portrait, usd, usdShort } from "./bits.tsx";
 import { jobOn } from "./builds.tsx";
 import { OfficeProvider, useOffice, type OfficeTools, type View } from "./context.ts";
 import { BuildingSide, Elevator, FIRST_FLOOR, reached, Sign, Storey, waitsOn } from "./floors.tsx";
-import { putAway } from "./film.ts";
+import { putAway, useFilm } from "./film.ts";
 import { FloorMenu } from "./FloorMenu.tsx";
 import { Guide, Reminder } from "./Guide.tsx";
 import { saidBefore } from "./looks.ts";
 import { AllApps, AppMenu, plansOf, useLauncher } from "./Launcher.tsx";
 import { Opening } from "./Opening.tsx";
 import { Panel, titleOf } from "./Panel.tsx";
+import { RESULT_ICONS, resultView } from "./Result.tsx";
 import { ACCOUNT_VIEWS } from "./settings.tsx";
 import { useLine } from "./line.ts";
 import { CallBar } from "./Phone.tsx";
@@ -264,10 +266,12 @@ export function Office() {
 
   const view = views.at(-1) ?? null;
   /** A video is open, or something about it. Then it is on the screen on the wall, too. */
-  const filming = views.some((v) => v.at === "post");
+  const film = useFilm();
+  const films = views.some((v) => v.at === "post" || v.at === "result");
+  const filming = films && film !== null;
   useEffect(() => {
-    if (!filming) putAway();
-  }, [filming]);
+    if (!films) putAway();
+  }, [films]);
   const { call } = useLine();
   const [dock, setDock] = useState(130);
   const [top, setTop] = useState(180);
@@ -316,6 +320,9 @@ export function Office() {
   const here = floor !== null && state.floor === floor.id && !state.loading;
   const session = here ? state.session : null;
   const running = session?.running ?? false;
+  /** What the team made last, or what the owner did not look at yet. */
+  const result = here ? state.result : null;
+  const See = RESULT_ICONS[result?.kind ?? "report"];
   const research = floor?.work === "research";
   const jobs = jobOn(floor);
   const begin: { label: string; view: View } = fresh ? { label: FIRST_FLOOR, view: { at: "add-floor" } } : research ? { label: MENUS.start, view: { at: "start" } } : { label: jobs.start, view: { at: "new-build" } };
@@ -430,7 +437,7 @@ export function Office() {
                 {accountsLeft}
                 <Attention broken={broken} onRepair={(id) => open(ACCOUNT_VIEWS[id])} waiting={floor ? plansOf(floor) : []} scripts={floor?.toRead.length ?? 0} attention={here ? state.attention : null} limit={limitReached(state.building)} videos={videos} replay={stage.replay} onVideos={() => open({ at: "posts", tab: "check" })} onScripts={() => open({ at: "scripts", tab: "read" })} onAnswer={(name) => open({ at: "build", name })} onLimit={(of) => open({ at: "limit", of })} />
                 <Team floor={floor} people={here ? stage.people : resting(floor)} chosen={chosen} onChoose={(name) => open({ at: "person", name })} />
-                <AppMenu of={apps} at={views[0]?.at} />
+                <AppMenu of={apps} view={views[0]} />
                 {floor && <Money building={state.building} floor={floor} session={session} watched={stage.replay?.session ?? null} onOpen={() => open({ at: "spending" })} />}
               </>
             )}
@@ -457,10 +464,16 @@ export function Office() {
                 <Composer key={session!.id} field={composer} onSession={() => open({ at: "session" })} />
               ) : (
                 <div className="starts">
-                  <button type="button" className="primary" disabled={!here} onClick={beginNow}>
+                  {result && (
+                    <button type="button" className={result.seen ? undefined : "primary"} onClick={() => open(resultView(result))}>
+                      <See size={17} strokeWidth={1.8} aria-hidden />
+                      {seeText(result)}
+                    </button>
+                  )}
+                  <button type="button" className={result && !result.seen ? undefined : "primary"} disabled={!here} onClick={beginNow}>
                     {begin.label}
                   </button>
-                  {here && state.canContinue && (
+                  {here && !result && state.canContinue && (
                     <button type="button" onClick={() => open({ at: "continue" })}>
                       {PLACES.continue.label}
                     </button>
