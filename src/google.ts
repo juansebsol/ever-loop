@@ -10,14 +10,14 @@ import { returnTo, siteOf } from "./site.ts";
 /**
  * Signing in at Google with a key the owner made there. GPU time (`colab/`)
  * and the channel (`posts/`) each ask for their own permission, and each
- * keep their own sign-in. On the website, the channel can also be connected
- * with one key for all visitors.
+ * keep their own sign-in. On the website, both can also be connected with
+ * keys that are there for all visitors.
  *
  * https://developers.google.com/identity/protocols/oauth2/native-app
  */
 
 const SIGN_IN = "https://accounts.google.com/o/oauth2/v2/auth";
-export const TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
+const TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 const REVOKE = "https://oauth2.googleapis.com/revoke";
 
 /** Where the owner turns on a service of Google for their key. */
@@ -27,6 +27,8 @@ export const servicePage = (service: string, project: string) => `https://consol
 export interface Permission {
   scope: string;
   missing: string;
+  /** Where the website adds the secret half of its key for this. Not below `/api/`, which is the office in the browser. */
+  oneClick: string;
 }
 
 /** `off`: the service is not turned on for the key. `unreachable`: trying again later may help. */
@@ -51,13 +53,13 @@ export const keySchema = z.object({
 });
 export type Key = z.infer<typeof keySchema>;
 
-/** The key that whoever runs the website made for all its visitors. Its secret half stays there (`api/youtube.ts`). */
+/** The key that whoever runs the website made for all its visitors. Its secret half stays there (`api/sign-in.ts`). */
 export const sharedKeySchema = z.object({ id: z.string(), shared: z.literal(true) });
 export type SharedKey = z.infer<typeof sharedKeySchema>;
-/** Where the website adds it. Not below `/api/`, which is the office in the browser. */
-const SHARED = "/sign-in/youtube";
 const CLIENT_ID = /^[\w.-]+\.apps\.googleusercontent\.com$/;
-const isShared = (key: Key | SharedKey): key is SharedKey => "shared" in key;
+export const isShared = (key: Key | SharedKey): key is SharedKey => "shared" in key;
+/** The key the owner made at Google, if they connect manually. */
+export const ownKey = ({ key }: { key?: Key | SharedKey }): Key | null => (key && !isShared(key) ? key : null);
 
 /** Read the file Google offers for download. Addresses in it are not used. */
 export function parseKey(text: string): Key {
@@ -104,19 +106,33 @@ export interface Tokens {
 }
 
 /** The key for all visitors, or null if there is none here. */
-export async function readSharedKey(net: Net): Promise<SharedKey | null> {
+export async function readSharedKey(net: Net, { oneClick }: Permission): Promise<SharedKey | null> {
   const site = siteOf();
   if (!site) return null;
-  const said = await json(await reach(net, site + SHARED, {}, 5_000));
+  const said = await json(await reach(net, site + oneClick, {}, 5_000));
   return typeof said?.id === "string" && CLIENT_ID.test(said.id) ? { id: said.id, shared: true } : null;
 }
 
-const ELSEWHERE = "This channel was connected on the website. Disconnect it, and connect it here with a key of your own";
+/** Whether there is one. It is asked until the website answers, which does not change while somebody has it open. */
+export function offersOneClick(net: Net, permission: Permission): () => Promise<boolean> {
+  let known: Promise<boolean> | null = null;
+  return () => (known ??= readSharedKey(net, permission).then(Boolean, () => ((known = null), false)));
+}
 
-async function token(net: Net, { scope, missing }: Permission, key: Key | SharedKey, form: Record<string, string>): Promise<Tokens> {
-  if (isShared(key) && !siteOf()) throw new GoogleError(ELSEWHERE, "signed-out");
-  const [to, all] = isShared(key) ? [siteOf() + SHARED, form] : [TOKEN_ENDPOINT, { ...form, client_id: key.id, client_secret: key.secret }];
-  const res = await reach(net, to, { method: "POST", body: new URLSearchParams(all) });
+const ELSEWHERE = "This was connected on the website. Disconnect it, and connect it here with a key of your own";
+
+/** Where a sign-in with this key is renewed, and the secret half of the key, if that is not already there. */
+export function renewalOf(key: Key | SharedKey, { oneClick }: Permission): { endpoint: string; secret: string | null } {
+  if (!isShared(key)) return { endpoint: TOKEN_ENDPOINT, secret: key.secret };
+  const site = siteOf();
+  if (!site) throw new GoogleError(ELSEWHERE, "signed-out");
+  return { endpoint: site + oneClick, secret: null };
+}
+
+async function token(net: Net, permission: Permission, key: Key | SharedKey, form: Record<string, string>): Promise<Tokens> {
+  const { scope, missing } = permission;
+  const { endpoint, secret } = renewalOf(key, permission);
+  const res = await reach(net, endpoint, { method: "POST", body: new URLSearchParams(secret === null ? form : { ...form, client_id: key.id, client_secret: secret }) });
   if (res.status >= 500) throw new GoogleError("Google does not answer right now. Try again in a moment", "unreachable");
   const said = await json(res);
   if (!res.ok || typeof said?.access_token !== "string") {
@@ -153,13 +169,16 @@ export async function passFor(net: Net, permission: Permission, key: Key | Share
 /** Where each connection keeps its key and its sign-in, in `.everloop/`. */
 export const CONNECTIONS = { colab: "google.json", youtube: "youtube.json" } as const;
 
-/** Whether the other connection is signed in with the same key. Google ends all sign-ins of a key at once. */
+/** Google ends everything at once that somebody allowed one project, whatever key they signed in with. The website has both of its keys in one. */
+const sameProject = (a: Key | SharedKey, b: Key | SharedKey): boolean => a.id === b.id || (isShared(a) ? isShared(b) : !isShared(b) && a.project === b.project);
+
+/** Whether the other connection would end too if Google forgot the sign-in with this key. */
 export function keyInUse(p: Paths, key: Key | SharedKey, by: keyof typeof CONNECTIONS): boolean {
   const file = join(p.state, CONNECTIONS[by]);
   if (!existsSync(file)) return false;
   try {
-    const other = JSON.parse(readFileSync(file, "utf8")) as { key?: Key; refresh?: string };
-    return other.key?.id === key.id && Boolean(other.refresh);
+    const other = JSON.parse(readFileSync(file, "utf8")) as { key?: Key | SharedKey; refresh?: string };
+    return Boolean(other.key && other.refresh) && sameProject(other.key!, key);
   } catch {
     return false; // its own page says what is wrong
   }

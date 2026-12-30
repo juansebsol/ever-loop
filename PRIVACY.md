@@ -37,11 +37,12 @@ take that way, together with your Anthropic key. The relay passes them on and st
 
 ### One click for YouTube
 
-On the website, you can connect your YouTube channel with one click. Then you do not make a key at Google, but use the one of
+On the website, you can connect your YouTube channel and Google Colab with one click each. Then you do not make a key at Google, but use one of
 the website. A part of that key is secret and must not be in your browser. So when you sign in, and about once an hour while
-EverLoop uses YouTube, your browser asks Google for access through the website's own address. A small program there adds the secret part,
-passes the question and Google's answer on, and stores neither of them. Your sign-in stays in your browser, and in your key file
-if you make one. Your videos, and everything else that EverLoop reads or changes on YouTube, go directly between your browser and Google.
+EverLoop uses YouTube or Colab, your browser asks Google for access through the website's own address. A small program there adds the secret part,
+passes the question and Google's answer on, and stores neither of them. For Colab, Anthropic asks the same way while your team works, also when
+the website is closed. Your sign-in stays in your browser, and in your key file
+if you make one; the one for Colab is also in [your Anthropic account](#graphics-cards-from-google). Your videos, and everything else that EverLoop reads or changes on YouTube, go directly between your browser and Google.
 
 ## Who gets what
 
@@ -88,15 +89,17 @@ If you connect a channel, EverLoop uses YouTube API Services. You then also agre
   [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the
   Limited Use requirements. Nothing from YouTube is sold, used for ads, or used to train AI models.
 - **How to end it:** choose "Disconnect" in the office, under "Posts" and your channel. That deletes the
-  sign-in and what came from YouTube on your computer at once, and tells Google to end the access, unless GPU time uses
-  the same key. You can always end it yourself in
+  sign-in and what came from YouTube on your computer at once, and tells Google to end the access, unless Google Colab
+  is connected through the same app at Google and would end with it. You can always end it yourself in
   [Google's security settings](https://security.google.com/settings/security/permissions). Your videos
   stay on YouTube until you delete them there.
 
 ## Graphics cards from Google
 
 If you connect Google Colab, the sign-in is also kept in a vault of your own Anthropic account, because your
-team works there. "Disconnect Google" deletes it in both places.
+team works there. "Disconnect Google" deletes it in both places, and tells Google to end the access, unless your YouTube channel
+is connected through the same app at Google and would end with it. You can always end it yourself in
+[Google's security settings](https://security.google.com/settings/security/permissions).
 
 ## Clips, pictures and music from Google
 

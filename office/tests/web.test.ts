@@ -225,8 +225,8 @@ test("the one-click sign-in and the pages for Google are at their addresses", as
     const r = routes.find((x) => x.handle || (!x.continue && new RegExp(`^${x.src}$`).test(path)))!;
     return r.handle ?? path.replace(new RegExp(`^${r.src}$`), r.dest!);
   };
-  assert.deepEqual(["/sign-in/youtube", "/about", "/privacy", "/", "/sign-in/other", "/aboutx"].map(at), ["/api/youtube", "/about.html", "/privacy.html", "filesystem", "filesystem", "filesystem"]);
-  assert.deepEqual(realFs.readdirSync(join(root, "api")), ["youtube.ts"], "everything in this folder becomes a program at Vercel");
+  assert.deepEqual(["/sign-in/youtube", "/sign-in/colab", "/about", "/privacy", "/", "/sign-in/other", "/aboutx"].map(at), ["/api/sign-in", "/api/sign-in", "/about.html", "/privacy.html", "filesystem", "filesystem", "filesystem"]);
+  assert.deepEqual(realFs.readdirSync(join(root, "api")), ["sign-in.ts"], "everything in this folder becomes a program at Vercel");
 
   const privacy = privacyPage(realFs.readFileSync(join(root, "PRIVACY.md"), "utf8"));
   for (const [, id] of privacy.matchAll(/href="#([^"]+)"/g)) assert.ok(privacy.includes(`id="${id}"`), id);

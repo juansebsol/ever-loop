@@ -4,7 +4,7 @@ import { z } from "zod";
 import { ACCOUNTS } from "../../src/accounts.ts";
 import { answerBuild, continueSession, downloadOutputs, isActive, messageSession, raiseCap, startSession, stopSession, wrapUpRunning, WRAP_UP_USD } from "../../src/anthropic/sessions.ts";
 import { looksSchema } from "../../src/backup/backup.ts";
-import { choosePlan, chooseFloors, saveKey } from "../../src/colab/connection.ts";
+import { choosePlan, chooseFloors } from "../../src/colab/connection.ts";
 import { stopAll } from "../../src/colab/machines.ts";
 import { PLAN_IDS, type PlanId } from "../../src/colab/plans.ts";
 import { changeSpeaks, createBuild, filesDir, nameProblem } from "../../src/builds.ts";
@@ -395,7 +395,7 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       return "Disconnected. The key is forgotten here and at Anthropic. You can delete it at Google too.";
 
     case "gpu-key":
-      saveKey(paths, a.file);
+      o.takeColabKey(a.file);
       return "The key is saved on this computer.";
 
     case "gpu-plan":
@@ -414,8 +414,7 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       return (await stopAll(o.colab)) ? "Stopped." : "No machine of the team is running.";
 
     case "gpu-disconnect":
-      await o.disconnectGoogle();
-      return "Disconnected. Google and Anthropic have forgotten the sign-in.";
+      return `Disconnected. ${(await o.disconnectGoogle()) ? "Google and Anthropic have forgotten the sign-in." : "Anthropic has forgotten the sign-in. Google still has it, because YouTube would end with it."}`;
 
     case "channel-key":
       o.posts.takeKey(a.file);
@@ -424,17 +423,18 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
     case "channel-connect":
       for (const id of a.floors) readFloor(paths, id);
       connect(paths, { a_day: a.aDay, floors: a.floors });
+      o.recount();
       void o.look();
       return "YouTube is connected.";
 
     case "channel-change":
       for (const id of a.floors ?? []) readFloor(paths, id);
       changeChannel(paths, Object.fromEntries(Object.entries({ a_day: a.aDay, time: a.time, kids: a.kids, unasked: a.unasked, floors: a.floors }).filter(([, v]) => v !== undefined)));
+      o.recount();
       return a.floors ? `Saved. ${LATER}` : "Saved.";
 
     case "channel-disconnect":
-      await o.posts.disconnect();
-      return "Disconnected. Google has forgotten the sign-in.";
+      return `Disconnected. ${(await o.posts.disconnect()) ? "Google has forgotten the sign-in." : "EverLoop has forgotten the sign-in. Google still has it, because Colab would end with it."}`;
 
     case "post-change": {
       const { action: _, id, ...patch } = a;

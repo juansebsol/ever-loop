@@ -148,7 +148,7 @@ export function fakeGoogle(): FakeGoogle {
     if (url.hostname === "oauth2.googleapis.com") {
       if (path === "/revoke") return ((g.account.signedIn = false), say({}));
       const form = new URLSearchParams(String(init.body));
-      if (form.get("client_secret") !== "secret-of-the-key") return say({ error: "invalid_client" }, 401);
+      if (!["secret-of-the-key", "secret-for-agents"].includes(form.get("client_secret")!)) return say({ error: "invalid_client" }, 401);
       if (form.get("grant_type") === "authorization_code") {
         g.account.signedIn = true;
         return say({ access_token: "pass-1", expires_in: 3600, refresh_token: `lasting-${g.calls.length}`, scope: SCOPE });

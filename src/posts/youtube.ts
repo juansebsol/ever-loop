@@ -15,6 +15,7 @@ const COVER = "https://youtube.googleapis.com/upload/youtube/v3/thumbnails/set";
 export const YOUTUBE_PERMISSION: Permission = {
   scope: "https://www.googleapis.com/auth/youtube",
   missing: "Google was not allowed to manage your channel. Sign in again, and leave the box for YouTube ticked",
+  oneClick: "/sign-in/youtube",
 };
 
 /** What is off for a new key until its owner turns it on. */

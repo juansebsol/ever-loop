@@ -1,4 +1,4 @@
-import { Check, Copy, ExternalLink, FileDown } from "lucide-react";
+import { Check, Copy, ExternalLink, FileDown, KeyRound, MousePointerClick } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { RETURN_TO } from "./site.ts";
 
@@ -45,6 +45,49 @@ export function Outside({ href, main = true, onOpen, children }: { href: string;
       {children}
       <ExternalLink size={17} strokeWidth={1.9} aria-hidden />
     </a>
+  );
+}
+
+/** Between one click and a key of the owner's own. Small on purpose: most people never need it. */
+export const OtherWay = ({ to, onChoose }: { to: "manual" | "one-click"; onChoose(): void }) => {
+  const Icon = to === "manual" ? KeyRound : MousePointerClick;
+  return (
+    <button type="button" className="other-way" onClick={onChoose}>
+      <Icon size={15} strokeWidth={1.9} aria-hidden />
+      {to === "manual" ? "Connect manually, with your own key" : "Connect with one click instead"}
+    </button>
+  );
+};
+
+/**
+ * Signing in with the key that this website has for everybody. `kept`: where the sign-in goes.
+ * Without `onManual`, it was connected before, and only the sign-in is missing.
+ */
+export function OneClick({ href, label, signingIn, kept, onManual, children }: { href: string; label: string; signingIn: boolean; kept: string; onManual?(): void; children: ReactNode }) {
+  return (
+    <>
+      <p>Google opens in a new tab. {children}</p>
+      <Outside href={href} main={!signingIn}>
+        {signingIn ? "Open Google's page again" : onManual ? label : "Sign in at Google"}
+      </Outside>
+      {signingIn && (
+        <>
+          <Waiting>Waiting for you on Google's page. This goes on by itself.</Waiting>
+          <dl className="snags">
+            <dt>It says that the app is not verified?</dt>
+            <dd>Then Google is still checking EverLoop. Choose "Advanced" there, and go on to EverLoop.</dd>
+            {onManual && (
+              <>
+                <dt>Google does not let you go on?</dt>
+                <dd>Then connect manually instead, with a key of your own.</dd>
+              </>
+            )}
+          </dl>
+        </>
+      )}
+      <p className="facts">{kept} The agents never get it, and your password stays with Google.</p>
+      {onManual && <OtherWay to="manual" onChoose={onManual} />}
+    </>
   );
 }
 

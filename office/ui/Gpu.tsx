@@ -5,29 +5,39 @@ import type { Action } from "../server/actions.ts";
 import type { GpuInfo } from "../server/types.ts";
 import { readList, send } from "./api.ts";
 import { Loaded, minutes, nameOf, useWatched } from "./bits.tsx";
-import { useRecheck } from "./context.ts";
+import { useOffice, useRecheck } from "./context.ts";
 import { Choices, Confirm } from "./forms.tsx";
-import { GetKey, Outside, ReturnTo, Stages, Waiting } from "./google.tsx";
+import { GetKey, OneClick, OtherWay, Outside, ReturnTo, Stages, Waiting } from "./google.tsx";
 import { SITE } from "./site.ts";
 
 const COLAB = "https://colab.research.google.com";
+const SIGN_IN = "/api/google";
 
 type Do = (action: Action) => Promise<boolean>;
 
-/** The owner's Google plan: connecting it in four steps, and then what is left of it. `onReady`: the last step is done. */
+/**
+ * The owner's Google plan: connecting it, and then what is left of it. On a
+ * website with a key for everybody that takes one click and the choice of the
+ * plan. Everywhere, it also works manually, in four steps and with a key of
+ * the owner's own. `onReady`: the last step is done.
+ */
 export function Gpu({ onReady }: { onReady?(): void }) {
   const { value: info, loaded, refresh } = useWatched(() => readList("gpu"), "gpu");
   useRecheck(info ? `${info.step} ${info.ended}` : undefined);
   useEffect(() => {
     if (info?.step === "ready") onReady?.();
   }, [info?.step]);
+  const office = useOffice();
   const [problem, setProblem] = useState<string | null>(null);
+  /** The owner would rather make a key than use the one of this website. */
+  const [wanted, setWanted] = useState(false);
 
   // Not through `act`: the rest of the office can be used meanwhile, such as to stop a team.
   const ask: Do = async (action) => {
     setProblem(null);
     try {
       await send(action);
+      await office.refresh(); // so that no page shows what was true before
       await refresh();
       return true;
     } catch (e) {
@@ -37,16 +47,24 @@ export function Gpu({ onReady }: { onReady?(): void }) {
   };
 
   if (!info) return <Loaded from={loaded}>{() => null}</Loaded>;
-  const wrong = problem ?? info.problem ?? loaded.error;
+  const again = info.ended && info.limit !== null;
+  // Whoever has signed in with one click meanwhile goes on with that.
+  const manual = info.way === "manual" || (wanted && info.step === "sign-in" && !again);
+  const wrong = problem ?? (manual && info.way === "one-click" ? null : info.problem) ?? loaded.error;
+  const step = manual && !info.project ? "key" : info.step;
+  const change = (to: boolean) => {
+    setProblem(null);
+    setWanted(to);
+  };
   return (
     <div className="google">
-      <GraphicsCard step={info.step} busy={info.running.length > 0} />
+      <GraphicsCard step={!manual && !again && step === "sign-in" ? "key" : step} busy={info.running.length > 0} />
       {wrong && (
         <p className="note" role="alert">
           {wrong}
         </p>
       )}
-      {info.step === "ready" ? <Connected info={info} ask={ask} /> : info.ended && info.limit !== null ? <SignInAgain info={info} ask={ask} /> : <Connect info={info} ask={ask} />}
+      {info.step === "ready" ? <Connected info={info} ask={ask} /> : again ? <SignInAgain info={info} ask={ask} /> : <Connect info={info} ask={ask} step={step} manual={manual} onManual={change} />}
     </div>
   );
 }
@@ -94,22 +112,34 @@ function Fan({ x }: { x: number }) {
   );
 }
 
-function Connect({ info, ask }: { info: GpuInfo; ask: Do }) {
+function Connect({ info, ask, step, manual, onManual }: { info: GpuInfo; ask: Do; step: GpuInfo["step"]; manual: boolean; onManual(to: boolean): void }) {
   const another = (
     <button type="button" className="link" onClick={() => void ask({ action: "gpu-disconnect" })}>
       Use another one
     </button>
   );
+  const plan = { step: "plan", title: "Say what the team may use", body: <PlanForm info={info} ask={ask} button="Connect" /> } as const;
+  const about = <p>Google's AI plans include hours on graphics cards. Connect yours, and your team can use them for experiments. When they are used up, Google stops. It does not bill you.</p>;
+  if (!manual) {
+    return (
+      <>
+        {about}
+        <Stages key="one-click" now={step} steps={[{ step: "sign-in", title: "Sign in at Google", done: "Signed in", body: <ChooseAccount info={info} onManual={() => onManual(true)} /> }, plan]} />
+      </>
+    );
+  }
   return (
     <>
-      <p>Google's AI plans include hours on graphics cards. Connect yours, and your team can use them for experiments. When they are used up, Google stops. It does not bill you.</p>
+      {about}
+      {info.oneClick && <OtherWay to="one-click" onChoose={() => (onManual(false), info.project && void ask({ action: "gpu-disconnect" }))} />}
       <Stages
-        now={info.step}
+        key="manual"
+        now={step}
         steps={[
           { step: "key", title: "Get a key from Google", done: <>The key of {info.project}. {another}</>, body: <GetKey {...(SITE ? ON_SITE : { page: KEY_PAGE, steps: KEY_STEPS })} onFile={(file) => ask({ action: "gpu-key", file })} /> },
           { step: "sign-in", title: "Sign in at Google", done: "Signed in", body: <SignIn info={info} /> },
           { step: "colab", title: "Turn on Colab", done: "It is on", body: <TurnOn info={info} /> },
-          { step: "plan", title: "Say what the team may use", body: <PlanForm info={info} ask={ask} button="Connect" /> },
+          plan,
         ]}
       />
     </>
@@ -127,12 +157,18 @@ const ON_SITE = {
   ],
 };
 
+const ChooseAccount = ({ info, onManual }: { info: GpuInfo; onManual?(): void }) => (
+  <OneClick href={SIGN_IN} label="Connect Google Colab" signingIn={info.signingIn} kept="The sign-in stays in this browser, and in a vault of your own Anthropic account, because your team works there." onManual={onManual}>
+    Choose <b>the account that has your plan</b>, and allow EverLoop to use Colab. It asks for nothing else: not your mail, files or photos.
+  </OneClick>
+);
+
 function SignIn({ info }: { info: GpuInfo }) {
   return (
     <>
       <p>Choose the account that made the key. Google asks whether EverLoop may use Colab, and nothing else: not your mail, files or photos. Your password stays with Google.</p>
       <p className="facts">The key and the sign-in are kept on this computer, and in a vault of your own Anthropic account, because your team works there. The agents never see them.</p>
-      <Outside href="/api/google" main={!info.signingIn}>
+      <Outside href={SIGN_IN} main={!info.signingIn}>
         {info.signingIn ? "Open Google's page again" : "Sign in at Google"}
       </Outside>
       {info.signingIn && <Waiting>Waiting for you on Google's page. This goes on by itself.</Waiting>}
@@ -187,7 +223,7 @@ function PlanForm({ info, ask, button, onDone }: { info: GpuInfo; ask: Do; butto
   if (info.tier === "free" && !all) {
     return (
       <>
-        <p>Google says that this account has no plan. If yours is on another Google account, make a key with that one. A key works only for the account that made it.</p>
+        <p>Google says that this account has no plan. If yours is on another Google account, {info.way === "manual" ? "make a key with that one. A key works only for the account that made it." : "sign in with that one."}</p>
         <button type="button" className="primary wide" onClick={() => void ask({ action: "gpu-disconnect" })}>
           Use another account
         </button>
@@ -277,7 +313,7 @@ function SignInAgain({ info, ask }: { info: GpuInfo; ask: Do }) {
     <>
       <h3>Google has ended the sign-in</h3>
       <p>That happens after half a year without use, or when you remove EverLoop from your Google account. Your team works without graphics cards until you sign in again. Your plan and your limit are still here.</p>
-      <SignIn info={info} />
+      {info.way === "manual" ? <SignIn info={info} /> : <ChooseAccount info={info} />}
       <button type="button" className="link" onClick={() => setLeaving(true)}>
         Disconnect Google
       </button>
@@ -408,5 +444,5 @@ function Connected({ info, ask }: { info: GpuInfo; ask: Do }) {
 }
 
 const Leave = ({ ask, onBack }: { ask: Do; onBack(): void }) => (
-  <Confirm question="Disconnect Google? Your team can use no graphics cards then. EverLoop, Google and Anthropic forget the sign-in." yes="Yes, disconnect" danger onNo={onBack} onYes={() => void ask({ action: "gpu-disconnect" }).then(onBack)} />
+  <Confirm question="Disconnect Google? Your team can use no graphics cards then. EverLoop and Anthropic forget the sign-in." yes="Yes, disconnect" danger onNo={onBack} onYes={() => void ask({ action: "gpu-disconnect" }).then(onBack)} />
 );

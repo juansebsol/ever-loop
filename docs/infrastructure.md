@@ -47,6 +47,8 @@ The agents reach Colab through Google's own MCP server
 in the [guide](guide.md#gpu-time). It is tested with a pretend Google so far, not with a real
 session.
 
+- **Who renews the sign-in:** Anthropic, from the vault. It asks Google, or the website if Colab was connected
+  there with one click, because the secret half of that key is only there (`api/sign-in.ts`).
 - **Which plan:** the Colab API (`v1beta`) names a tier (free, Pro, Pro+), the cards an account may
   use and the machines that exist. It gives neither the exact plan nor a balance.
 - **How fast units are used up:** Google publishes no fixed rates. EverLoop uses measured ones: 1.15 an hour

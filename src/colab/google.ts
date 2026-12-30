@@ -14,6 +14,7 @@ export const COLAB_MCP = `${COLAB}/mcp`;
 export const COLAB_PERMISSION: Permission = {
   scope: "https://www.googleapis.com/auth/colaboratory",
   missing: "Google was not allowed to share Colab. Sign in again, and leave the box for Colab ticked",
+  oneClick: "/sign-in/colab",
 };
 
 /** Where the owner turns Colab on for their key. */

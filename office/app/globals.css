@@ -4746,6 +4746,37 @@ img[data-known="false"] {
   margin-top: -14px;
 }
 
+/* Offered once, right after something else of Google was connected. */
+.too {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 13px;
+  padding: 15px 16px 16px;
+  border-radius: 14px;
+  background: var(--fill);
+}
+
+.too > svg {
+  margin-top: 1px;
+}
+
+.too h3 {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.too p {
+  margin-top: 3px;
+  color: var(--soft);
+  font-size: 14.5px;
+  line-height: 1.45;
+}
+
+.too .buttons {
+  margin-top: 14px;
+}
+
 .google h3 + .menu {
   margin-top: -6px;
 }

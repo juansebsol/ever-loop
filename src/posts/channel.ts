@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { CONNECTIONS, forgetPass, GoogleError, keepPass, keyInUse, keySchema, parseKey, passFor, readSharedKey, sharedKeySchema, signIn, signOut, type Net, type SigningIn } from "../google.ts";
+import { CONNECTIONS, forgetPass, GoogleError, keepPass, keyInUse, keySchema, ownKey, parseKey, passFor, readSharedKey, sharedKeySchema, signIn, signOut, type Net, type SigningIn } from "../google.ts";
 import type { Paths } from "../paths.ts";
 import { readChannel, YOUTUBE_PERMISSION } from "./youtube.ts";
 
@@ -76,9 +76,6 @@ export function stepOf(c: ChannelSettings): ChannelStep {
   return c.connected ? "ready" : "limit";
 }
 
-/** The key the owner made at Google, if they connect manually. */
-export const ownKey = ({ key }: ChannelSettings) => (key && !("shared" in key) ? key : null);
-
 /** Whether videos can go out now. */
 export function isReady(p: Paths): boolean {
   try {
@@ -135,7 +132,7 @@ export async function access(o: PostOptions): Promise<string> {
 export async function startSignIn(o: PostOptions): Promise<SigningIn> {
   const saved = readSettings(o.paths);
   const own = ownKey(saved);
-  const key = own ?? (await readSharedKey(o)) ?? saved.key;
+  const key = own ?? (await readSharedKey(o, YOUTUBE_PERMISSION)) ?? saved.key;
   if (!key) throw new GoogleError("There is no key from Google yet");
   const way = await signIn(o, YOUTUBE_PERMISSION, key);
   const done = way.done.then(async (t) => {
@@ -174,13 +171,14 @@ export function changeChannel(p: Paths, choice: ChannelChoice): ChannelSettings 
   return save(p, schema.parse({ ...readSettings(p), ...choice }));
 }
 
-/** Google forgets the sign-in at once, and so does this computer. */
-export async function disconnect(o: PostOptions): Promise<void> {
+/** Google forgets the sign-in at once, and so does this computer. False if Google has to keep it, because GPU time would end with it. */
+export async function disconnect(o: PostOptions): Promise<boolean> {
   const { key, refresh } = readSettings(o.paths);
+  const shared = Boolean(refresh) && keyInUse(o.paths, key!, "colab");
   if (refresh) {
-    // Google would end the sign-in for GPU time too.
-    if (!keyInUse(o.paths, key!, "colab")) await signOut(o, refresh).catch(() => {}); // Google's own page can end it too
+    if (!shared) await signOut(o, refresh).catch(() => {}); // Google's own page can end it too
     forgetPass(refresh);
   }
   rmSync(fileOf(o.paths), { force: true });
+  return !shared;
 }

@@ -7,7 +7,7 @@ import { calledOn } from "../world/look.ts";
 import { capital, dayName, nextDays, whenShort, whenText } from "../world/when.ts";
 import { addVideo, coverAt, readList, videoAt } from "./api.ts";
 import { Loaded, Menu, Portrait, useWatched } from "./bits.tsx";
-import { ConnectChannel } from "./Channel.tsx";
+import { ColabToo, ConnectChannel } from "./Channel.tsx";
 import { useOffice } from "./context.ts";
 import { filmOf } from "./film.ts";
 import { Choices, Confirm, SendButton, TextField } from "./forms.tsx";
@@ -39,6 +39,7 @@ export function Posts({ tab }: { tab: PostTab }) {
   const apart = floor && !floor.handsIn && floor;
   return (
     <>
+      <ColabToo />
       <div className="tabs">
         {TABS.map((t) => {
           const count = of(t.id === "check" ? ["check"] : t.states).length;

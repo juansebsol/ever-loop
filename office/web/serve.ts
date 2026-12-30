@@ -65,7 +65,7 @@ const server = createServer((req, res) => {
     if (/^https:/.test(dest)) {
       return void pass(req, res, (upstream ? dest.replace("https://api.anthropic.com", upstream) : dest) + search, route).catch(() => void (res.headersSent ? res.destroy() : res.writeHead(502).end()));
     }
-    if (/^\/api\/\w+$/.test(dest)) return void run(req, res, dest.slice(1), headers).catch(() => void res.writeHead(500).end());
+    if (/^\/api\/[\w-]+$/.test(dest)) return void run(req, res, dest.slice(1), headers).catch(() => void res.writeHead(500).end());
     const file = fileOf(dest)!;
     res.writeHead(route.status ?? 200, { "content-type": TYPES[extname(file)]!, ...headers });
     return void createReadStream(file).pipe(res);

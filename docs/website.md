@@ -26,8 +26,8 @@ do there stays in that browser.
 
 [`vercel.json`](../vercel.json) says how it is built and what goes where.
 
-4. If you want people to connect YouTube with one click, make one key at Google for everybody. It takes two settings at
-   Vercel and a domain of your own: [One click for YouTube](youtube-sign-in.md). Without it, everybody makes a key of their own.
+4. If you want people to connect YouTube and Google Colab with one click, make a key at Google for each, for everybody. It takes two settings
+   each at Vercel and a domain of your own: [One click for Google](google-sign-in.md). Without it, everybody makes keys of their own.
 
 Choose the address before you use it for real. A browser keeps everything for one address, so a
 new address starts empty. A backup brings everything over.
@@ -40,14 +40,14 @@ new address starts empty. A backup brings everything over.
 - **The team** works at Anthropic, as always. It goes on when the browser is closed.
 - **Two small parts run at Vercel,** and keep nothing. One is a relay to Anthropic, which does not let websites start
   sessions directly, so these requests go through the website's own address. The other one is for the one-click
-  sign-in for YouTube: it adds the secret half of the website's key, which must not be in a browser. Everything else, such as GitHub, Google, ElevenLabs and calls, goes there directly.
+  sign-ins at Google: it adds the secret half of the website's key, which must not be in a browser. Everything else, such as GitHub, Google, ElevenLabs and calls, goes there directly.
 
 ## What is different
 
 | On your computer | On the website |
 |---|---|
 | Sign in to Anthropic with your browser, or use a key | A key |
-| YouTube needs a key that you make at Google | One click, if the website has a key for everybody. The manual way is there too |
+| YouTube and Google Colab each need a key that you make at Google | One click each, if the website has keys for everybody. The manual way is there too |
 | The key from Google is for a "Desktop app" | It is for a "Web application", with one address that the page shows you |
 | Files open in Finder and in your text editor | They open in a new tab, where you can also change them |
 | The office works while its program runs | It works while one tab is open. An upload or a download stops with the last one |

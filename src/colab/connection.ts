@@ -4,7 +4,7 @@ import { NotFoundError } from "@anthropic-ai/sdk";
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import type { Paths } from "../paths.ts";
-import { CONNECTIONS, forgetPass, GoogleError, keepPass, keyInUse, keySchema, parseKey, passFor, signIn, signOut, TOKEN_ENDPOINT, type Net, type SigningIn } from "../google.ts";
+import { CONNECTIONS, forgetPass, GoogleError, keepPass, keyInUse, keySchema, ownKey, parseKey, passFor, readSharedKey, renewalOf, sharedKeySchema, signIn, signOut, type Net, type SigningIn } from "../google.ts";
 import { COLAB_MCP, COLAB_PERMISSION, readAccount } from "./google.ts";
 import { PLAN_IDS, PLANS, type PlanId } from "./plans.ts";
 
@@ -16,12 +16,14 @@ import { PLAN_IDS, PLANS, type PlanId } from "./plans.ts";
  * Agents use Colab through Google's own endpoint. The sign-in for it lies in a
  * vault of the owner's Anthropic account: Anthropic adds it to their calls
  * outside the sandbox, so no agent ever sees it, and it works while this
- * computer is off.
+ * computer is off. Anthropic also renews it: at Google, or through the website
+ * if it was made there with the key for all visitors.
  */
 
 const schema = z
   .object({
-    key: keySchema.optional(),
+    /** One the owner made, or the one of the website for all its visitors. */
+    key: z.union([sharedKeySchema, keySchema]).optional(),
     /** The lasting sign-in. */
     refresh: z.string().optional(),
     /** Google does not accept it any more. */
@@ -140,18 +142,26 @@ async function currentPass(o: Pick<ColabOptions, "paths" | "fetcher">) {
   }
 }
 
-/** Open the way to Google's sign-in page. Once the owner has signed in there, everything Google tells is read. */
+const isOff = (e: unknown) => e instanceof GoogleError && e.problem === "off";
+
+/** Open the way to Google's sign-in page: with the owner's key, or else with the one of the website. Once the owner has signed in there, everything Google tells is read. */
 export async function startSignIn(o: ColabOptions): Promise<SigningIn> {
-  const { key } = readConnection(o.paths);
+  const saved = readConnection(o.paths);
+  const own = ownKey(saved);
+  const key = own ?? (await readSharedKey(o, COLAB_PERMISSION)) ?? saved.key;
   if (!key) throw new GoogleError("There is no key from Google yet");
   const way = await signIn(o, COLAB_PERMISSION, key);
   const done = way.done.then(async (t) => {
+    // Nobody but whoever runs the website can turn Colab on for its key, so without that nothing is kept.
+    const account = own ? null : await readAccount(o, t.access).catch((e: unknown) => {
+      throw isOff(e) ? new GoogleError("The one-click sign-in of this website is not ready: Colab is still off for its key. Until whoever runs it turns that on, connect manually") : e;
+    });
     keepPass(t);
-    const c = change(o.paths, { refresh: t.refresh, ended: undefined, read_at: undefined });
+    const c = change(o.paths, { key, refresh: t.refresh, ended: undefined, read_at: undefined, ...(account && told(account)) });
     if (c.vault_id) await putIntoVault(o);
-    // Colab may still be off for this key. That is the next step then, not a failed sign-in.
-    await readPlan(o).catch((e: unknown) => {
-      if (!(e instanceof GoogleError && e.problem === "off")) throw e;
+    // Colab may still be off for the owner's key. That is the next step then, not a failed sign-in.
+    if (own) await readPlan(o).catch((e: unknown) => {
+      if (!isOff(e)) throw e;
     });
     return t;
   });
@@ -159,10 +169,11 @@ export async function startSignIn(o: ColabOptions): Promise<SigningIn> {
   return { ...way, done };
 }
 
+const told = ({ tier, cards }: Awaited<ReturnType<typeof readAccount>>) => ({ tier, cards, read_at: new Date().toISOString() });
+
 /** Ask Google which plan and which cards the account has. */
 export async function readPlan(o: Pick<ColabOptions, "paths" | "fetcher">): Promise<Connection> {
-  const { tier, cards } = await readAccount(o, await access(o));
-  return change(o.paths, { tier, cards, read_at: new Date().toISOString() });
+  return change(o.paths, told(await readAccount(o, await access(o))));
 }
 
 export interface PlanChoice {
@@ -191,6 +202,7 @@ async function putIntoVault(o: ColabOptions): Promise<Connection> {
   const pass = await currentPass(o);
   const c = readConnection(o.paths);
   const { key, refresh } = c;
+  const { endpoint, secret } = renewalOf(key!, COLAB_PERMISSION);
   let vault = c.vault_id;
   if (vault && c.credential_id) {
     // Its key can never be changed, so a new sign-in takes the place of the old one.
@@ -206,7 +218,7 @@ async function putIntoVault(o: ColabOptions): Promise<Connection> {
         mcp_server_url: COLAB_MCP,
         access_token: pass.access,
         expires_at: pass.expiresAt,
-        refresh: { client_id: key!.id, refresh_token: refresh!, token_endpoint: TOKEN_ENDPOINT, token_endpoint_auth: { type: "client_secret_post", client_secret: key!.secret } },
+        refresh: { client_id: key!.id, refresh_token: refresh!, token_endpoint: endpoint, token_endpoint_auth: secret === null ? { type: "none" } : { type: "client_secret_post", client_secret: secret } },
       },
     });
   const make = async () => {
@@ -224,20 +236,21 @@ async function putIntoVault(o: ColabOptions): Promise<Connection> {
   return change(o.paths, { credential_id: credential.id });
 }
 
-/** Take the sign-in out of the vault, tell Google to forget it, and forget everything here. */
-export async function disconnect(o: ColabOptions): Promise<void> {
+/** Take the sign-in out of the vault, tell Google to forget it, and forget everything here. False if Google has to keep it, because the channel would end with it. */
+export async function disconnect(o: ColabOptions): Promise<boolean> {
   const c = readConnection(o.paths);
   if (c.vault_id) {
     await o.client.beta.vaults.delete(c.vault_id).catch((e: unknown) => {
       if (!(e instanceof NotFoundError)) throw e;
     });
   }
+  const shared = Boolean(c.refresh) && keyInUse(o.paths, c.key!, "youtube");
   if (c.refresh) {
-    // Google would end the sign-in for the channel too.
-    if (!keyInUse(o.paths, c.key!, "youtube")) await signOut(o, c.refresh).catch(() => {}); // Google's own page can end it too
+    if (!shared) await signOut(o, c.refresh).catch(() => {}); // Google's own page can end it too
     forgetPass(c.refresh);
   }
   rmSync(fileOf(o.paths), { force: true });
+  return !shared;
 }
 
 export const planTitle = (c: Connection): string => (c.plan ? PLANS[c.plan].title : "");

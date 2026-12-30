@@ -94,7 +94,7 @@ export const aboutPage = () =>
 <div class="more">
 <section>
 <h2>Your team at work</h2>
-<p>Describe a job, and a manager puts the team on it: research, a website, a video. You watch them at their desks, call them if you like, and check what they finish.</p>
+<p>Describe a job, and a manager puts the team on it: research, a website, a video. You watch them at their desks, call them if you like, and check what they finish. If you connect Google Colab, they can run experiments on the graphics cards of your own plan.</p>
 </section>
 <section>
 <h2>Your YouTube channel, if you connect one</h2>

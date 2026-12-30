@@ -10,9 +10,9 @@ import { canContinue, downloadOutputs, isActive } from "../../src/anthropic/sess
 import { listLabSessions, sessionsOn, type SessionSpend } from "../../src/budget/ledger.ts";
 import { buildingStatus, moneyLeft, type BuildingStatus, type FloorStatus } from "../../src/building.ts";
 import { approvalOf } from "../../src/builds.ts";
-import { disconnect, hasEnded, isReady, readConnection, readPlan, startSignIn, stepOf, type ColabOptions } from "../../src/colab/connection.ts";
-import { colabPage } from "../../src/colab/google.ts";
-import { GoogleError, type SigningIn } from "../../src/google.ts";
+import { disconnect, hasEnded, isReady, readConnection, readPlan, saveKey, startSignIn, stepOf, type ColabOptions } from "../../src/colab/connection.ts";
+import { COLAB_PERMISSION, colabPage } from "../../src/colab/google.ts";
+import { GoogleError, offersOneClick, ownKey, type SigningIn } from "../../src/google.ts";
 import { allowance, cardsOf, runningNow, SessionReader, tryOut, watchMachines, worthWatching } from "../../src/colab/machines.ts";
 import { connectVoices, listVoices, mediaStep, readMedia, servicesOn, usualSpeaks, voicesOn } from "../../src/media/connection.ts";
 import { asksWhoSpeaks, mediaPeople } from "../../src/media/people.ts";
@@ -238,6 +238,8 @@ export class Office {
   /** The way to Google's sign-in page that is open, and what went wrong on it or after it. */
   #signingIn: SigningIn | null = null;
   #gpuProblem: string | null = null;
+  /** Whether this website has a key for Colab for everybody. */
+  readonly #oneClick: () => Promise<boolean>;
   #trying: Promise<unknown> | null = null;
   #tried: string | null = null;
   /** Anthropic's page for signing in is open in the owner's browser. */
@@ -265,6 +267,7 @@ export class Office {
     this.posts = new Posts(this, options.fetcher);
     this.inbox = new Inbox(this);
     this.backups = new Backups(this, options.fetcher);
+    this.#oneClick = offersOneClick({ fetcher: options.fetcher }, COLAB_PERMISSION);
   }
 
   // -------------------------------------------------------------------------
@@ -506,11 +509,15 @@ export class Office {
     }
     const step = stepOf(g);
     if (step === "ready") void this.#watchMachines(15_000); // somebody is looking
+    const own = ownKey(g);
+    const oneClick = step !== "ready" && (await this.#oneClick());
     return {
-      step,
+      step: step === "key" && oneClick ? "sign-in" : step,
+      way: own || (!g.key && !oneClick) ? "manual" : "one-click",
+      oneClick,
       ended: Boolean(g.ended),
-      project: g.key?.project ?? null,
-      colabPage: g.key ? colabPage(g.key.project) : null,
+      project: own?.project ?? null,
+      colabPage: own && colabPage(own.project),
       signingIn: this.#signingIn !== null,
       problem: this.#gpuProblem,
       tier: g.tier ?? null,
@@ -553,10 +560,18 @@ export class Office {
     }
   }
 
-  async disconnectGoogle(): Promise<void> {
+  /** The owner connects Colab manually, with a key of their own. */
+  takeColabKey(file: string): void {
     this.#cancelSignIn();
-    await disconnect(this.colab);
+    saveKey(this.paths, file);
+  }
+
+  /** False if Google has to keep the sign-in. */
+  async disconnectGoogle(): Promise<boolean> {
+    this.#cancelSignIn();
+    const gone = await disconnect(this.colab);
     this.#tried = null;
+    return gone;
   }
 
   /** What becomes of the old way does not matter any more. */

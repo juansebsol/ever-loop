@@ -388,9 +388,13 @@ export interface MediaInfo {
 export interface GpuInfo {
   /** What the owner has to do next. */
   step: Step;
+  /** "one-click": with the key that this website has for everybody. "manual": with one the owner makes at Google. */
+  way: "one-click" | "manual";
+  /** Whether there is such a key. Never on a computer. */
+  oneClick: boolean;
   /** Connected before, but Google has ended the sign-in. */
   ended: boolean;
-  /** The project at Google that the key belongs to. */
+  /** The project at Google that the owner's own key belongs to. */
   project: string | null;
   /** Where to turn on Colab for that key. */
   colabPage: string | null;

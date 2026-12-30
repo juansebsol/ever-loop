@@ -894,3 +894,39 @@ test("on a website with a key for everybody a channel takes one click, and the m
   offered = "no";
   assert.deepEqual(await look(await office(t, { fetcher })), manual, "a website without the two settings");
 });
+
+test("on a website with a key for everybody Colab takes one click too, and the manual way stays", async (t) => {
+  const g = fakeGoogle();
+  const ID = "456-def.apps.googleusercontent.com";
+  let offered = true;
+  const fetcher = (async (url: string, init?: RequestInit) => (url === "https://everloop.example/sign-in/colab" ? Response.json({ id: offered ? ID : null }) : g.fetcher(url, init))) as typeof fetch;
+  const look = async (o: Awaited<ReturnType<typeof office>>) => {
+    const { step, way, oneClick, project, colabPage } = (await o.ask("/api/list?name=gpu")).body as GpuInfo;
+    return { step, way, oneClick, project, colabPage };
+  };
+  const manual = { step: "key", way: "manual", oneClick: false, project: null, colabPage: null };
+  const one = { step: "sign-in", way: "one-click", oneClick: true, project: null, colabPage: null };
+
+  assert.deepEqual(await look(await office(t, { fetcher })), manual, "never on a computer");
+  process.env.EVERLOOP_SITE = "https://everloop.example";
+  t.after(() => delete process.env.EVERLOOP_SITE);
+  const a = await office(t, { fetcher });
+  assert.deepEqual(await look(a), one);
+  const way = await a.ask("/api/google", { headers: { "Sec-Fetch-Site": "same-origin" } });
+  assert.equal(new URL(way.headers.location as string).searchParams.get("client_id"), ID);
+
+  // Somebody would rather use a key of their own. That ends the sign-in they had begun, and they can change their mind.
+  const own = JSON.stringify({ web: { ...JSON.parse(KEY_FILE).installed, client_id: "9-own.apps.googleusercontent.com", redirect_uris: ["https://everloop.example/google"] } });
+  const waiting = async () => ((await a.ask("/api/list?name=gpu")).body as GpuInfo).signingIn;
+  assert.equal(await waiting(), true);
+  assert.equal((await a.act({ action: "gpu-key", file: own })).status, 200);
+  assert.equal(await waiting(), false);
+  const { colabPage, ...rest } = await look(a);
+  assert.deepEqual(rest, { step: "sign-in", way: "manual", oneClick: true, project: JSON.parse(KEY_FILE).installed.project_id });
+  assert.match(colabPage!, /colaboratory/);
+  await a.act({ action: "gpu-disconnect" });
+  assert.deepEqual(await look(a), one);
+
+  offered = false;
+  assert.deepEqual(await look(await office(t, { fetcher })), manual, "a website without the two settings");
+});

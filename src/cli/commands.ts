@@ -30,7 +30,7 @@ import { ELEVENLABS, LETTERS_PER_START, SPEECH, speaksText, voiceKey, type Speak
 import { approvalOf, changeSpeaks, codePlace, createBuild, pathFromInput } from "../builds.ts";
 import { choosePlan, chooseFloors, disconnect, isReady, planTitle, readConnection, readPlan, saveKey, startSignIn, stepOf } from "../colab/connection.ts";
 import { colabPage } from "../colab/google.ts";
-import { GoogleError } from "../google.ts";
+import { GoogleError, ownKey } from "../google.ts";
 import { allowance, cardsOf, runningNow, stopAll, tryOut, watchMachines, type WatchOptions } from "../colab/machines.ts";
 import { CARDS, COLAB_API, hoursOn, hoursText, KEY_PAGE, KEY_STEPS, PLAN_IDS, PLANS, plansFor, TIER_TEXT, unitsText, type PlanId } from "../colab/plans.ts";
 import { checkResultsRepository } from "../github.ts";
@@ -859,8 +859,8 @@ export async function cmdGpu(ctx: Ctx): Promise<void> {
     }
     case "disconnect":
       if (!ctx.flags.yes && !(await confirm("Disconnect Google? The team can use no graphics cards then."))) throw new UserError("cancelled; nothing changed");
-      await disconnect({ client: client(), paths });
-      return out(`${mark.ok()} disconnected. Google and Anthropic have forgotten the sign-in. The key itself is still at Google; you can delete it there.`);
+      const gone = await disconnect({ client: client(), paths });
+      return out(`${mark.ok()} disconnected. ${gone ? "Google and Anthropic have forgotten the sign-in. The key itself is still at Google; you can delete it there." : "Anthropic has forgotten the sign-in. Google still has it, because YouTube would end with it."}`);
     default:
       throw new UserError(`usage: everloop ${GPU_USAGE}`);
   }
@@ -891,7 +891,7 @@ async function connectGoogle({ paths }: Ctx): Promise<void> {
     } catch (e) {
       if (!(e instanceof GoogleError) || e.problem !== "off") throw e;
       out(`One switch is left at Google. Open this page, make sure it says ${COLAB_API}, and choose Enable:`);
-      out(`  ${colabPage(readConnection(paths).key!.project)}`);
+      out(`  ${colabPage(ownKey(readConnection(paths))!.project)}`);
       out("Then: everloop gpu connect");
       return;
     }

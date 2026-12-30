@@ -2,6 +2,7 @@ import { choosePlan, chooseFloors, disconnect, planTitle, readConnection, readPl
 import { colabPage } from "../../colab/google.ts";
 import { allowance, cardsOf, runningNow, stopAll, tryOut } from "../../colab/machines.ts";
 import { CARDS, COLAB_API, hoursOn, hoursText, KEY_PAGE, KEY_STEPS, PLANS, plansFor, TIER_TEXT, unitsText } from "../../colab/plans.ts";
+import { ownKey } from "../../google.ts";
 import { pathFromInput } from "../../builds.ts";
 import { readLimits } from "../../building.ts";
 import { allFloors } from "../../floors.ts";
@@ -76,7 +77,7 @@ function entries(s: AskingGoogle): Entry[] {
       return [{ id: "sign-in", label: "Sign in to Google", run: () => signIn(s) }, gone];
     case "colab":
       return [
-        { id: "page", label: "Open the page", run: () => s.open(colabPage(g.key!.project)) },
+        { id: "page", label: "Open the page", run: () => s.open(colabPage(ownKey(g)!.project)) },
         { id: "on", label: "It is on now", run: () => s.send("Asking Google", () => readPlan(s.colab)).then(() => {}) },
         gone,
       ];

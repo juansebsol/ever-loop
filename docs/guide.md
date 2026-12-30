@@ -315,7 +315,9 @@ to add one.
 
 Anthropic's cloud has no graphics cards. Google's AI plans and Colab plans include time on
 them, and a team can use yours for experiments. You connect it once, in the office or the live
-screen: "Settings", "Accounts", "Google Colab". It goes through four steps:
+screen: "Settings", "Accounts", "Google Colab". On a website that has a key for everybody, that is one click: choose the
+account with your plan at Google, then say what the team may use. "Connect manually" is below the button. That is
+also the way on your own computer, in four steps:
 
 1. **Get a key from Google.** It is free and takes about two minutes on
    [Google's page](https://console.cloud.google.com/auth/overview/personal). Use the Google
@@ -350,7 +352,8 @@ If your plan has another number of units, enter it.
 - **Automatic sessions** get no graphics cards, because nobody checks the limit before they start.
 - **The sign-in** is kept in `.everloop/google.json` on your computer, and in a vault of your own
   Anthropic account, which adds it to the calls of your team. The agents never see it.
-  "Disconnect Google" removes it in both places and at Google.
+  "Disconnect Google" removes it in both places and at Google. If your YouTube channel is connected through the same
+  app at Google, Google keeps it until you disconnect that too, because both would end together.
 - The machines are open to the internet, so the team is told to put nothing confidential there.
 
 As commands:

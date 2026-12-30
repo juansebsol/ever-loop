@@ -4,13 +4,13 @@ import { describeApiError } from "../../src/anthropic/client.ts";
 import { clean } from "../../src/cli/live/text.ts";
 import { floorIdOf } from "../../src/config/load.ts";
 import { allFloors } from "../../src/floors.ts";
-import { GoogleError, readSharedKey, type SigningIn } from "../../src/google.ts";
+import { GoogleError, offersOneClick, ownKey, type SigningIn } from "../../src/google.ts";
 import type { Taker } from "../../src/handin.ts";
 import { isBuild, type Paths } from "../../src/paths.ts";
-import { access, disconnect, findChannel, handsIn, isReady, ownKey, readSettings, saveKey, startSignIn, stepOf } from "../../src/posts/channel.ts";
+import { access, disconnect, findChannel, handsIn, isReady, readSettings, saveKey, startSignIn, stepOf } from "../../src/posts/channel.ts";
 import { takeVideos, type Collected } from "../../src/posts/handin.ts";
 import { addPost, approvePost, forgetSent, isLive, listPosts, sendPost, timeFor, timesFor, type Post, type PostContext } from "../../src/posts/posts.ts";
-import { readVideos, textProblem, youtubePage, type VideoFacts } from "../../src/posts/youtube.ts";
+import { readVideos, textProblem, YOUTUBE_PERMISSION, youtubePage, type VideoFacts } from "../../src/posts/youtube.ts";
 import type { ChannelInfo, PostInfo, PostsInfo } from "./types.ts";
 
 /**
@@ -35,12 +35,12 @@ export interface PostsOffice {
 export class Posts {
   readonly #o: PostsOffice;
   readonly #fetcher: typeof fetch | undefined;
+  /** Whether this website has a key for everybody. */
+  readonly #oneClick: () => Promise<boolean>;
   /** Google's page for signing in that is open, and what went wrong on it or after it. */
   #signingIn: SigningIn | null = null;
   #problem: string | null = null;
   #askedAt = 0;
-  /** Whether this website has a key for everybody. */
-  #oneClick: Promise<boolean> | null = null;
   #sending: Promise<void> | null = null;
   #unusable: string[] = [];
   /** What YouTube said about the videos. Only in memory, because it may not be kept for long. */
@@ -50,6 +50,7 @@ export class Posts {
   constructor(o: PostsOffice, fetcher?: typeof fetch) {
     this.#o = o;
     this.#fetcher = fetcher;
+    this.#oneClick = offersOneClick({ fetcher }, YOUTUBE_PERMISSION);
   }
 
   get context(): PostContext {
@@ -79,8 +80,7 @@ export class Posts {
     }
     const step = stepOf(c);
     const own = ownKey(c);
-    // Asked until the website answers, which does not change while somebody has it open.
-    const oneClick = step !== "ready" && (await (this.#oneClick ??= readSharedKey(this.context).then(Boolean, () => ((this.#oneClick = null), false))));
+    const oneClick = step !== "ready" && (await this.#oneClick());
     return {
       step: step === "key" && oneClick ? "sign-in" : step,
       way: own || (!c.key && !oneClick) ? "manual" : "one-click",
@@ -133,12 +133,14 @@ export class Posts {
     this.#cancelSignIn();
   }
 
-  async disconnect(): Promise<void> {
+  /** False if Google has to keep the sign-in. */
+  async disconnect(): Promise<boolean> {
     this.#cancelSignIn();
-    await disconnect(this.context);
+    const gone = await disconnect(this.context);
     forgetSent(this.#o.paths);
     this.#facts.clear();
     this.#factsAt = 0;
+    return gone;
   }
 
   // -------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-import { Baby, Building2, Clock, Hand, KeyRound, ListOrdered, MousePointerClick, Unplug, type LucideIcon } from "lucide-react";
+import { Baby, Building2, Clock, Cpu, Hand, ListOrdered, Unplug } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import type { Action } from "../server/actions.ts";
 import type { ChannelInfo } from "../server/types.ts";
@@ -6,7 +6,7 @@ import { readList, send } from "./api.ts";
 import { Loaded, Menu, useWatched } from "./bits.tsx";
 import { useOffice, useRecheck } from "./context.ts";
 import { Choices, Confirm, SendButton } from "./forms.tsx";
-import { GetKey, Name, Outside, ReturnTo, Stages, Waiting } from "./google.tsx";
+import { GetKey, Name, OneClick, OtherWay, Outside, ReturnTo, Stages, Waiting } from "./google.tsx";
 import { SITE } from "./site.ts";
 import { ChannelName, Chips, timeText } from "./Posts.tsx";
 
@@ -33,6 +33,7 @@ function useChannel() {
 /** `onReady`: the last step is done. */
 export function ConnectChannel({ onReady }: { onReady(): void }) {
   const { value: info, loaded, refresh } = useChannel();
+  const office = useOffice();
   const [problem, setProblem] = useState<string | null>(null);
   const [whose, setWhose] = useState<Whose>("own");
   /** The owner would rather make a key than use the one of this website. */
@@ -45,6 +46,7 @@ export function ConnectChannel({ onReady }: { onReady(): void }) {
     setProblem(null);
     try {
       await send(action);
+      await office.refresh(); // so that no page shows what was true before
       await refresh();
       return true;
     } catch (e) {
@@ -79,11 +81,7 @@ export function ConnectChannel({ onReady }: { onReady(): void }) {
       <p>Connect your YouTube channel, and the team hands in its videos here. You watch each one, and nothing goes out before your yes.</p>
       {manual ? (
         <>
-          {info.oneClick && (
-            <OtherWay icon={MousePointerClick} onChoose={() => (change(false), info.project && void ask({ action: "channel-disconnect" }))}>
-              Connect with one click instead
-            </OtherWay>
-          )}
+          {info.oneClick && <OtherWay to="one-click" onChoose={() => (change(false), info.project && void ask({ action: "channel-disconnect" }))} />}
           <Stages
             key="manual"
             now={step}
@@ -100,7 +98,7 @@ export function ConnectChannel({ onReady }: { onReady(): void }) {
           key="one-click"
           now={step}
           steps={[
-            { step: "sign-in", title: "Choose your channel", done: "Signed in at Google", body: <OneClick info={info} onManual={() => change(true)} /> },
+            { step: "sign-in", title: "Choose your channel", done: "Signed in at Google", body: <ChooseChannel info={info} onManual={() => change(true)} /> },
             ...(step === "youtube" ? [{ step, title: "Create a channel", body: <TurnOn info={info} /> }] : []),
             limit,
           ]}
@@ -111,46 +109,41 @@ export function ConnectChannel({ onReady }: { onReady(): void }) {
   );
 }
 
-/** Small on purpose: most people never need it. */
-const OtherWay = ({ icon: Icon, onChoose, children }: { icon: LucideIcon; onChoose(): void; children: ReactNode }) => (
-  <button type="button" className="other-way" onClick={onChoose}>
-    <Icon size={15} strokeWidth={1.9} aria-hidden />
-    {children}
-  </button>
+const ChooseChannel = ({ info, onManual }: { info: ChannelInfo; onManual?(): void }) => (
+  <OneClick href={SIGN_IN} label="Connect YouTube" signingIn={info.signingIn} kept="The sign-in stays in this browser." onManual={onManual}>
+    Choose <b>the channel</b> there, your own or a brand channel, and allow EverLoop to manage it.
+  </OneClick>
 );
 
-/** Without `onManual`, the channel was connected before, and only the sign-in is missing. */
-function OneClick({ info, onManual }: { info: ChannelInfo; onManual?(): void }) {
+/** Set by the last step of connecting, and forgotten with the page. */
+let justConnected = false;
+
+/** Whoever signed in at Google a moment ago can do the same for Colab. It is offered once, and only where it takes one click too. */
+export function ColabToo() {
+  const [on, show] = useState(justConnected);
+  return on && <OfferColab onDone={() => ((justConnected = false), show(false))} />;
+}
+
+function OfferColab({ onDone }: { onDone(): void }) {
+  const { go } = useOffice();
+  const { value: info } = useWatched(() => readList("gpu"), "gpu");
+  if (!info?.oneClick) return null;
   return (
-    <>
-      <p>
-        Google opens in a new tab. Choose <b>the channel</b> there, your own or a brand channel, and allow EverLoop to manage it.
-      </p>
-      <Outside href={SIGN_IN} main={!info.signingIn}>
-        {info.signingIn ? "Open Google's page again" : onManual ? "Connect YouTube" : "Sign in at Google"}
-      </Outside>
-      {info.signingIn && (
-        <>
-          <Waiting>Waiting for you on Google's page. This goes on by itself.</Waiting>
-          <dl className="snags">
-            <dt>It says that the app is not verified?</dt>
-            <dd>Then Google is still checking EverLoop. Choose "Advanced" there, and go on to EverLoop.</dd>
-            {onManual && (
-              <>
-                <dt>Google does not let you go on?</dt>
-                <dd>Then connect manually instead, with a key of your own.</dd>
-              </>
-            )}
-          </dl>
-        </>
-      )}
-      <p className="facts">The sign-in stays in this browser. The agents never get it, and your password stays with Google.</p>
-      {onManual && (
-        <OtherWay icon={KeyRound} onChoose={onManual}>
-          Connect manually, with your own key
-        </OtherWay>
-      )}
-    </>
+    <section className="too">
+      <Cpu size={20} strokeWidth={1.7} aria-hidden />
+      <div>
+        <h3>Connect Google Colab too?</h3>
+        <p>Google's AI plans include hours on graphics cards. Your team can use yours for experiments.</p>
+        <div className="buttons">
+          <button type="button" onClick={onDone}>
+            Not now
+          </button>
+          <button type="button" className="primary" onClick={() => (onDone(), go({ at: "gpu" }))}>
+            Connect Colab
+          </button>
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -338,7 +331,8 @@ function FirstLimit({ info, ask }: { info: ChannelInfo; ask: Do }) {
         e.preventDefault();
         if (saving) return;
         setSaving(true);
-        void ask({ action: "channel-connect", aDay: most, floors }).then((ok) => ok || setSaving(false));
+        justConnected = true; // the next page may be there before the answer is
+        void ask({ action: "channel-connect", aDay: most, floors }).then((ok) => ok || ((justConnected = false), setSaving(false)));
       }}
     >
       <div>
@@ -407,13 +401,14 @@ export function Channel({ part }: { part?: ChannelPart }) {
   const on = info.floors.filter((f) => f.on);
   return (
     <>
+      <ColabToo />
       <ChannelName title={info.title!} />
       {info.step !== "ready" && (
         <div className="google">
           <h3>Google has ended the sign-in</h3>
           <p>That happens after half a year without use, {info.way === "manual" && "after 7 days if your app at Google is not published, "}or when you remove EverLoop from your Google account. What is planned on YouTube still goes out.</p>
           {info.problem && <p className="note">{info.problem}</p>}
-          {info.way === "manual" ? <SignIn info={info} /> : <OneClick info={info} />}
+          {info.way === "manual" ? <SignIn info={info} /> : <ChooseChannel info={info} />}
         </div>
       )}
       <Menu

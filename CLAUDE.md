@@ -121,7 +121,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   `fetch` for `/api/` and `/files/`, `sw.ts` does it for pictures, videos and links, `way.ts` is how an answer gets from one to the other, `folder.ts` stands in for Finder and the text
   editor, `voices.ts` and `models.ts` are the free voices, `node/` is what stands in for Node (`fs.ts` is the disk, kept in IndexedDB). `serve.ts` tries it on this computer with
   the rules of `vercel.json`. `src/site.ts` and `office/ui/site.ts` say whether it is a website. `papers.ts` makes the pages `/about` and `/privacy` (from `PRIVACY.md`).
-- `api/youtube.ts` the one program that runs at Vercel (`docs/youtube-sign-in.md`), at `/sign-in/youtube`. Every file in `api/` becomes a public address there, so put nothing else into it.
+- `api/sign-in.ts` the one program that runs at Vercel (`docs/google-sign-in.md`), at `/sign-in/youtube` and `/sign-in/colab`. Every file in `api/` becomes a public address there, so put nothing else into it.
 - The phone, in the office only: `prompts/phone.md` is what the one who answers is told, `server/phone/`
   has the notes they read (`notes.ts`), the answers and their cost (`phone.ts`), the chats and the voices
   (`free.ts`, `voices.ts` chooses). In the browser, `ui/call.ts` is one call, `ui/line.ts`
@@ -133,7 +133,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 - Backup, in the office only: `server/backup.ts` answers, `ui/Backup.tsx` has the pages, `ui/looks.ts` what is kept in the browser,
   `Guide.tsx` is what a new building begins with, `FirstFloor` in `ui/floors.tsx` the same choice for those who closed it. `tests/fake-github.ts` stands in for GitHub.
 - Posts, in the office only: `server/posts.ts` uploads and answers, `ui/Posts.tsx` has the videos,
-  `ui/Channel.tsx` connecting and settings, `ui/google.tsx` the steps shared with GPU time, `ui/film.ts` the one
+  `ui/Channel.tsx` connecting and settings, `ui/google.tsx` the steps and the one click shared with GPU time, `ui/film.ts` the one
   `<video>` that the panel shows and `scene/boards.tsx` puts on the wall screen, `world/when.ts` how times are said.
 - `README.md` is short, for visitors; how to use each part is in `docs/guide.md`. `docs/images/` has
   the logo and the pictures, `docs/video/everloop.mp4` the film (73 seconds, 1080p, for Product Hunt and the like).
@@ -549,19 +549,24 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 - EverLoop as a website (December 2026, asked for by the owner: "exactly the same. The only difference is I can run it in Vercel", no demo, nothing
   left for later). So there is no second version of anything: the same page, `src/` and `server/` run in the visitor's browser, on stand-ins for Node, and
   a change to the app is one for both. Keep it so: ask `siteOf()` or `SITE` only where a browser cannot do it. That is the case for the sign-in
-  with `ant`, the key from Google ("Web application" with `<site>/google`), whether a preview is open, and three lines of `doctor`. No database, no accounts, and no keys at Vercel except the one for YouTube, below.
+  with `ant`, the key from Google ("Web application" with `<site>/google`), whether a preview is open, and three lines of `doctor`. No database, no accounts, and no keys at Vercel except those for one click at Google, below.
   Anthropic answers browsers only for `/v1/messages` and `/v1/models` (checked in December 2026), so agents, environments, sessions, memory stores,
   deployments, vaults, files and skills go through the relay in `vercel.json`, which passes on the key and drops cookies, origin and referrer. The owner knows that Vercel's
   rules do not allow proxies, and wants to ask them before many people use it.
   A new import from `node:` needs its stand-in in `office/web/node/`; `npm --prefix office run web` fails without it. `tests/web.test.ts` compares the stand-ins with the real ones.
   `sherpa-onnx` for browsers uses one processor only (1.9 seconds for a short sentence), so `models.ts` does the same with ONNX Runtime: about 1.3 seconds, natively 0.6. Its threads need the two
   `cross-origin` headers. A private window of Safari keeps no Blob, so files are plain bytes there.
-- One click for YouTube (December 2026, asked for by the owner, who found the manual way "crazy long", above all for brand channels): whoever runs the website makes one key at
-  Google for all visitors, as two settings at Vercel (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`). The owner wants no server to run, and rejected a posting service in between (Zernio).
-  Google wants the secret kept out of browsers, so `api/youtube.ts` adds it; it stores nothing, and answers only at the production domain, where Google brings people back. The
-  sign-in stays in the visitor's browser, marked `shared` in `youtube.json`. The manual way stays, as a quiet line below the button (the owner: "very classy"), and is the only one on a
-  computer or without the settings. Only YouTube has it: agents use the sign-in for Colab, so that key stays everybody's own. The app at Google is called `EverLoop`, its client `ever-loop-website`.
-  Until Google has checked the app it lets in 100 people in total, ever. Google wants a domain of one's own for it, not `vercel.app`. The text for the check says exactly
+- One click for YouTube and Colab (December 2026, asked for by the owner, who found the manual way "crazy long", above all for brand channels): whoever runs the website makes
+  a key at Google for all visitors, as settings at Vercel. The owner wants no server to run, and rejected a posting service in between (Zernio).
+  Google wants the secret kept out of browsers, so `api/sign-in.ts` adds it; it stores nothing, and answers only at the production domain, where Google brings people back. The
+  sign-in stays in the visitor's browser, marked `shared` in `youtube.json` and `google.json`. The manual way stays, as a quiet line below the button (the owner: "very classy"), and is the only one on a
+  computer or without the settings. They are two connections, because a brand channel is an account of its own while the GPU hours belong to the person; Colab is offered once, right after YouTube (`ColabToo`).
+  They are also two clients in one project, because Google says one for the app and another one for agents: `ever-loop-website` (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`) and `ever-loop-agents`
+  (`GOOGLE_AGENT_CLIENT_ID`, `GOOGLE_AGENT_CLIENT_SECRET`, with the box for AI agents). The app is called `EverLoop`, its project `everloop-519222`. Google ends everything of one project at once, so
+  disconnecting one leaves the sign-in at Google while the other is connected (`keyInUse`).
+  Anthropic renews the one for Colab while no page is open, through `<site>/sign-in/colab`: a vault credential with `token_endpoint_auth: none`. Checked with made-up tokens on 2026-12-29: it reaches that
+  address and sends a form. So only there, and only for a renewal, a request without `sec-fetch-site` is let in. The address and the client id of a credential can never be changed, so keep that address.
+  Until Google has checked the app it lets in 100 people in total for YouTube, ever; the permission for Colab is not sensitive and needs no check. Google wants a domain of one's own for it, not `vercel.app`. The text for the check says exactly
   what `src/posts/youtube.ts` asks YouTube for: change it, `/about` and `PRIVACY.md` together with that file, and ask for no further permission without a new check.
 - Budget ceilings and the one-schedule rule apply across all floors.
 - Polling instead of webhooks (no public endpoint).
@@ -578,7 +583,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   app, so nothing is about the owner's plan (Google AI Pro): the app reads the tier from Google and asks
   for the exact plan, because Google does not name it. One place in the office and one in the live
   screen, "Google Colab" under "Accounts", for the whole building, in four steps that go on by themselves. Everybody makes
-  a key of their own at Google; one of EverLoop's own would need Google's review. It is allowed although it is
+  a key of their own at Google, or uses the one of the website (one click, above). It is allowed although it is
   no `gpu_monthly_usd`, because Google stops when the units are used up. The owner's monthly limit is softer:
   `watchMachines()` checks it before a session and once a minute while something is open (every 15
   seconds on its page), stops machines of ended sessions and tells the team once. So automatic
@@ -652,16 +657,18 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 235 TypeScript and 45
-Python tests, `npm --prefix office run check` 120 more.
+repository) and the live screen. `npm run check` runs 238 TypeScript and 45
+Python tests, `npm --prefix office run check` 121 more.
 
 The website (December 2026, branch `remote-build`) was compared with the version for a computer, both with the same pretend services: 118 answers of the
 server, every request that was sent, 28 pages and their pictures, in Chrome; the main steps also in Safari's engine. What differed were
 random ids, times and what is listed above. Live since 2026-12-28 at https://ever-loop.vercel.app (Vercel project `ever-loop`,
 production branch `remote-build`, so each push goes online); start, saving, reloads and the relay were checked there. Not tried: real keys, Firefox, Windows. `main-lts` is a copy of `main` from before, which the owner wants to keep.
 
-The one-click sign-in for YouTube (December 2026) is tested with a pretend Google only, also by clicking through it, and `vercel build` makes the program for it. The owner has not made the key,
-and has no domain for it yet. Not known: whether Google approves it.
+One click for YouTube and Colab (December 2026) is tested with a pretend Google and a pretend account only, also by clicking through it. The owner made the app and the client for YouTube on 2026-12-29,
+and the website offers it at https://everloop.sebastiansol.com. Colab and its permission are turned on in the same project since that day; the client `ever-loop-agents` is the owner's to make, and until then the website
+shows only the manual way for Colab. Not known: whether Google approves the permission for YouTube, whether Colab takes a sign-in of an app with many users, and how
+Anthropic's renewal goes with a real sign-in. A headless Chrome that is attached to the shared worker cannot reload the page; that is the tool, not the website.
 
 Backup, the key file, going back, starting fresh and the new building (December 2026) are tested with a pretend GitHub and a
 pretend account, also by clicking through them in Chrome: every file came back the same. Nothing was sent to the real GitHub yet; not

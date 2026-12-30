@@ -29,7 +29,7 @@
       "continue": true
     },
     { "src": "/_next/static/.*", "headers": { "cache-control": "public, max-age=31536000, immutable" }, "continue": true },
-    { "src": "/sign-in/youtube", "dest": "/api/youtube" },
+    { "src": "/sign-in/(?:youtube|colab)", "dest": "/api/sign-in" },
     { "src": "/(about|privacy)", "dest": "/$1.html" },
     { "handle": "filesystem" },
     { "src": "/.*", "dest": "/404.html", "status": 404 }

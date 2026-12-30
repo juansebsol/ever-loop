@@ -1,11 +1,12 @@
-# One click for YouTube on your website
+# One click for YouTube and Google Colab on your website
 
-On the website, people can connect their YouTube channel with one click. For that, whoever runs the
-website makes **one key at Google for everybody**, once. Without it nothing is broken: the page then
-shows only the manual way, where everybody makes a key of their own.
+On the website, people can connect their YouTube channel and Google Colab with one click each. For that, whoever runs the
+website makes **two keys at Google for everybody**, once: one for YouTube and one for Colab. Google wants them
+[apart](https://support.google.com/cloud/answer/15549257), because agents use Colab, and only EverLoop itself uses YouTube. You can make just one of them.
+Without a key nothing is broken: the page then shows only the manual way, where everybody makes a key of their own.
 
-There is no server to run. The key is two settings at Vercel, and a small program
-([`api/youtube.ts`](../api/youtube.ts)) uses it when somebody signs in. It keeps nothing.
+There is no server to run. Each key is two settings at Vercel, and a small program
+([`api/sign-in.ts`](../api/sign-in.ts)) uses it when somebody signs in, and when a sign-in is renewed. It keeps nothing.
 
 The steps are in this order for a reason. Take about half an hour, then wait for Google.
 
@@ -27,7 +28,8 @@ Use the Google account that should own this for good, and stay in it for all ste
 
 1. [Create a project](https://console.cloud.google.com/projectcreate). The name is `EverLoop`. Do not use the
    project of a key you made for yourself.
-2. [Turn on "YouTube Data API v3"](https://console.cloud.google.com/apis/library/youtube.googleapis.com) for it.
+2. Turn on ["YouTube Data API v3"](https://console.cloud.google.com/apis/library/youtube.googleapis.com) and the
+   ["Colab API"](https://console.cloud.google.com/apis/library/colaboratory.googleapis.com) for it.
 3. [Set up the app](https://console.cloud.google.com/auth/overview): the name is `EverLoop`, the audience is "External".
 4. ["Branding"](https://console.cloud.google.com/auth/branding): add the logo if you like, and enter
 
@@ -38,28 +40,36 @@ Use the Google account that should own this for good, and stay in it for all ste
    | Authorized domains | your domain without the part in front, such as `example.com` |
 
 5. ["Data Access"](https://console.cloud.google.com/auth/scopes): "Add or remove scopes", and add
-   `https://www.googleapis.com/auth/youtube`. Nothing else.
+   `https://www.googleapis.com/auth/youtube` and `https://www.googleapis.com/auth/colaboratory`. Nothing else.
 6. ["Audience"](https://console.cloud.google.com/auth/audience): "Publish app". Otherwise every sign-in ends after 7 days.
-7. ["Clients"](https://console.cloud.google.com/auth/clients/create): the type is "Web application", the name `ever-loop-website`. Leave a
-   box for AI agents empty. Under "Authorized redirect URIs" add `https://YOUR-DOMAIN/google`.
+7. ["Clients"](https://console.cloud.google.com/auth/clients/create): make two. The type of both is "Web application", and under
+   "Authorized redirect URIs" both have `https://YOUR-DOMAIN/google`.
 
-Google shows the client ID and the client secret. The secret is shown only once.
+   | Name | For | "Use this client for an AI-powered agent" |
+   |---|---|---|
+   | `ever-loop-website` | YouTube | leave it empty |
+   | `ever-loop-agents` | Colab | tick it |
 
-## 3. Two settings at Vercel
+Google shows the client ID and the client secret of each. The secret is shown only once.
 
-In your project at Vercel, open "Settings", "Environment Variables", and add both for "Production". Mark the
-second one as "Sensitive".
+## 3. The settings at Vercel
+
+In your project at Vercel, open "Settings", "Environment Variables", and add these for "Production". Mark the
+secrets as "Sensitive".
 
 | Name | Value |
 |---|---|
-| `GOOGLE_CLIENT_ID` | the client ID, which ends in `.apps.googleusercontent.com` |
-| `GOOGLE_CLIENT_SECRET` | the client secret |
+| `GOOGLE_CLIENT_ID` | the client ID of `ever-loop-website`, which ends in `.apps.googleusercontent.com` |
+| `GOOGLE_CLIENT_SECRET` | its client secret |
+| `GOOGLE_AGENT_CLIENT_ID` | the client ID of `ever-loop-agents` |
+| `GOOGLE_AGENT_CLIENT_SECRET` | its client secret |
 
 They count from the next deployment on, so choose "Redeploy" for the newest one. Open the office, "Settings",
-"Accounts", "YouTube": there is now one button, and the manual way below it. Connect your own channel to try it.
+"Accounts", and "YouTube" or "Google Colab": there is now one button, and the manual way below it. Connect your own to try it.
 
-Until Google has checked the app, it warns that the app is not verified, and lets in **100 people in total**. That
-number never starts again, so do not share the website widely before.
+Until Google has checked the app, it warns that the app is not verified, and lets in **100 people in total** for YouTube. That
+number never starts again, so do not share the website widely before. Google does not count the permission for Colab
+as sensitive, so that one needs no check.
 
 ## 4. Google's check
 
@@ -102,11 +112,13 @@ Record the screen in one go, in English, with the address bar in view. Upload it
 
 ## Good to know
 
+- **Anthropic renews the sign-in for Colab** through your website, about once an hour while a team works, because the
+  secret is only there. If the website is gone, teams go on without graphics cards.
 - **Everybody shares one allowance.** YouTube counts per project: 100 uploads a day, for all visitors together, unless Google
   raises it. Whoever connects manually has an allowance of their own.
 - **It works only at your domain.** Previews and the old `vercel.app` address show the manual way, because Google
   brings nobody back there.
 - **If the secret gets out,** make a new one for the same client, put it into Vercel and redeploy. Nobody has to sign in again.
   With a new client, everybody has to.
-- **To turn it off,** remove the two settings and redeploy. Channels that were connected with one click then
-  stop posting until their owners connect manually. What is planned on YouTube still goes out.
+- **To turn it off,** remove the settings and redeploy. Channels that were connected with one click then
+  stop posting until their owners connect manually, and teams have no graphics cards. What is planned on YouTube still goes out.
