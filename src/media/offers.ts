@@ -88,6 +88,8 @@ export type MediaChoice = Partial<Record<MediaKind, OfferId>>;
 
 /** How long a clip can be. */
 export const CLIP_SECONDS = { least: 3, most: 15 };
+/** By how many seconds a finished one can go on at a time, and how long it can get. */
+export const GOES_ON = { least: 3, most: 10, together: 30 };
 /** A picture to see whether it works: the cheapest there is. Nothing here is free, so only something paid shows that the credits work. */
 export const TRY = { offer: "banana-1k", prompt: "A small paper boat on a puddle in a sunny street. Soft light, no people, no text." } as const;
 export const TRY_USD = OFFERS[TRY.offer].usd;

@@ -6,7 +6,7 @@ import { isWriter } from "../desk/writer.ts";
 import { ROLE_PLURAL } from "../rules.ts";
 import { MACHINE_PREFIX } from "../colab/google.ts";
 import { SPEAKS_HEADING } from "../memory/layout.ts";
-import { CLIP_SECONDS, CLIPS_A_DAY, KIND_TEXT, KINDS, offerOf, onlyPictures, priceText, SERVICE_TEXT, type MediaChoice, type MediaKind } from "../media/offers.ts";
+import { CLIP_SECONDS, CLIPS_A_DAY, GOES_ON, KIND_TEXT, KINDS, offerOf, onlyPictures, priceText, SERVICE_TEXT, type MediaChoice, type MediaKind } from "../media/offers.ts";
 import { colabTools, displayName, FILES_PATH, jobWord, MANAGER, MEDIA_MOUNT, mediaOf, mediaOffers, member, roleOf, skillsOf, teamIds, toolsOf, type Role } from "./resources.ts";
 import { filmSection } from "./film.ts";
 import { firstOf, pickedText, siteSection, type Picked } from "./site.ts";
@@ -345,8 +345,9 @@ What to know:
 - \`state/session-context.md\` in memory says whether there is money for it in this session. The program knows the amount and stops there. Your task may name a smaller share; then stay within it.${without.length && !draws ? `\n- You have no service for ${list(without.map((k) => KIND_TEXT[k].title.toLowerCase()))}. Make that with code, or use what is free for commercial work.` : ""}${
       mine.clips
         ? `
-- A clip has ${CLIP_SECONDS.least} to ${CLIP_SECONDS.most} seconds and shows one shot. Say what is seen, what moves, how the camera moves, the light, the style, and what is heard. Leave out all lettering: titles and captions are added afterwards.${mine.pictures ? "\n- A picture costs less than a second of a clip. So get the first frame of a shot right as a picture, and begin the clip with it: `--first frames/03.jpg`." : ""}
-- For a person or thing that comes back in several shots, show the same pictures each time with \`--like\`. \`--first\` and \`--like\` do not go together.
+- A clip has ${CLIP_SECONDS.least} to ${CLIP_SECONDS.most} seconds and shows one shot without a cut. Only with \`--cuts\` it has several, and then you say what happens in which seconds, such as \`[0-3s] ... [3-6s] ...\`. Say what is seen, what moves, how the camera moves, the light, the style, and what is heard. Leave out all lettering: titles and captions are added afterwards.${mine.pictures ? "\n- A picture costs less than a second of a clip. So get the first frame of a shot right as a picture, and begin the clip with it: `--first frames/03.jpg`." : ""}
+- For a person or thing that comes back in several shots, show the same pictures each time with \`--like\`. \`--first\` and \`--like\` do not go together. \`--last\` beside \`--first\` is the picture a clip ends with, for ${GOES_ON.most} seconds at most.
+- A clip can go on: \`clip --with ${mine.clips} --go-on shots/03.mp4 --seconds 6 --out shots/03b.mp4 "What happens next"\` adds ${GOES_ON.least} to ${GOES_ON.most} seconds, up to ${GOES_ON.together} all together. It works with the file exactly as the program wrote it, in the same session. The service looks only at the last 10 seconds, so describe again whoever has to come back. The seconds from before may be paid once more, so the program sets them aside and then counts what came back. It also says whether the new file has all of it or only the new part.
 - A clip can take some minutes, and a bash call ends after about five. So start it in the background, \`nohup ${program} clip ... > shots/03.log 2>&1 &\`, up to four at once, and look at the logs every minute or two: a sandbox in which nothing happens stops what runs there. One that is not finished yet is never started again: both would be paid.
 - Look at several single frames of every clip before you use it: hands, faces, things that change shape. Check with \`ffprobe\` whether it has sound.
 - After three tries that did not work, change the shot instead of trying again. A new account may make only ${CLIPS_A_DAY} clips a day.`

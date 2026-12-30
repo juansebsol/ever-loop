@@ -3,6 +3,7 @@
 
     python3 media.py left
     python3 media.py clip --with omni-720p --seconds 6 --shape 9:16 --out shots/03.mp4 "What is seen and heard"
+    python3 media.py clip --with omni-720p --seconds 6 --go-on shots/03.mp4 --out shots/03b.mp4 "What happens next"
     python3 media.py picture --with banana-1k --shape 9:16 --out frames/03.jpg "What is on it"
     python3 media.py picture --with banana-4k --shape 1:4 --like logo.png --out ideas/market.jpg - < request.txt
     python3 media.py song --with lyria-4 --out music.mp3 "How it sounds, and how long it is"
@@ -23,10 +24,12 @@ import contextlib
 import datetime
 import fcntl
 import glob
+import hashlib
 import io
 import json
 import os
 import re
+import struct
 import sys
 import tempfile
 import time
@@ -47,6 +50,10 @@ PICTURES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".
 # The service takes up to 20 MB in one request, and pictures get a third larger on the way.
 MOST_BYTES = 14_000_000
 WAIT = (15, 45, 90)
+# A clip can go on by so many seconds at a time, and have so many all together.
+GO_ON, LONGEST = range(3, 11), 30
+# The model likes to make several shots out of one description. These are the words that Google gives for one.
+ONE_SHOT = "In a single continuous shot, no scene cuts."
 # In one go. Longer texts are for several files anyway.
 MOST_LETTERS = 4000
 # Nobody reads more slowly than so many letters a second. Before a call, that says what it can cost at most.
@@ -165,17 +172,27 @@ def picture_part(path):
         return {"type": "image", "data": base64.b64encode(f.read()).decode(), "mime_type": kind}
 
 
-def google_request(what, offer, a):
-    """The body of the request."""
+def google_request(what, offer, a, before=None):
+    """The body of the request. `before`: the call that made the clip that goes on."""
     pictures = [p for p in ([getattr(a, "first", None), getattr(a, "last", None)] + list(getattr(a, "like", None) or [])) if p]
     if sum(os.path.getsize(p) for p in pictures) > MOST_BYTES:
         raise Refused("The pictures are too large together. Make them smaller, 1920 pixels are plenty.")
     parts = [picture_part(p) for p in pictures]
-    text = {"type": "text", "text": a.text}
+    words = a.text if what != "clip" or a.cuts else f"{a.text.strip()}\n\n{ONE_SHOT}"
+    text = {"type": "text", "text": words}
+    if before:
+        # Without the task it could take this for a change to the clip. The shape stays what it was.
+        return {
+            "model": offer["model"],
+            "previous_interaction_id": before["made"],
+            "input": words,
+            "response_format": {"type": "video", "duration": f"{a.seconds}s", "resolution": offer["size"], "delivery": "uri"},
+            "generation_config": {"video_config": {"task": "extend"}},
+        }
     if what == "clip":
         body = {
             "model": offer["model"],
-            "input": [*parts, text] if parts else a.text,
+            "input": [*parts, text] if parts else words,
             "response_format": {"type": "video", "duration": f"{a.seconds}s", "aspect_ratio": a.shape, "resolution": offer["size"], "delivery": "uri"},
         }
         if parts:
@@ -194,22 +211,22 @@ def google_made(said, wanted):
     return parts, next((c for c in parts if c.get("type") == wanted), None)
 
 
-def google_make(what, offer, a, base, wait):
-    """Returns what was made, as bytes."""
+def google_make(what, offer, a, base, wait, before=None):
+    """Returns what was made, as bytes, and what Google calls it."""
     headers = {"x-goog-api-key": key_for("google", "Google")}
-    body = google_request(what, offer, a)
+    body = google_request(what, offer, a, before)
     said = ask_google(f"{base}/interactions", {**headers, "Content-Type": "application/json"}, body, 900, wait)
     wanted = {"clip": "video", "picture": "image", "song": "audio"}[what]
     parts, made = google_made(said, wanted)
     if made and made.get("data"):
-        return base64.b64decode(made["data"])
+        return base64.b64decode(made["data"]), said.get("id")
     file = re.search(r"/files/([\w-]+)", (made or {}).get("uri") or "")
     if not file:
         words = " ".join(c.get("text", "") for c in parts if c.get("type") == "text")[:500]
         raise Refused(f"Google made nothing. It may not allow what you described. {words}".strip(), billed=True)
     # Only the id is taken from the answer, so that the key goes nowhere else.
     try:
-        return download(f"{base}/files/{file[1]}", headers, wait)
+        return download(f"{base}/files/{file[1]}", headers, wait), said.get("id")
     except (Refused, urllib.error.URLError, TimeoutError, ConnectionError) as e:
         raise Refused(f"It was made, but could not be fetched. {e}", billed=True) from e
 
@@ -233,6 +250,26 @@ def download(address, headers, wait):
             raise Refused(why(e)) from e
         with ask(elsewhere, {}, seconds=300) as response:
             return response.read()
+
+
+def mp4_seconds(data):
+    """How long a clip is, by what its file says at the beginning of its index, or None."""
+    at, end = 0, len(data)
+    while at + 8 <= end:
+        size, kind = struct.unpack_from(">I4s", data, at)
+        head = 8
+        if size == 1 and at + 16 <= end:
+            size, head = struct.unpack_from(">Q", data, at + 8)[0], 16
+        if kind == b"moov":
+            at += head
+            continue
+        if kind == b"mvhd" and at + 40 <= end:
+            each, long = struct.unpack_from(">IQ", data, at + 28) if data[at + 8] else struct.unpack_from(">II", data, at + 20)
+            return long / each if each else None
+        if size < head:
+            return None
+        at += size
+    return None
 
 
 # --------------------------------------------------------------------------
@@ -314,6 +351,8 @@ def arguments(argv):
             c.add_argument("--seconds", type=int, required=True, choices=range(3, 16), metavar="3-15")
             c.add_argument("--first", help="a picture that the clip begins with")
             c.add_argument("--last", help="a picture that it ends with; needs --first, and 10 seconds at most")
+            c.add_argument("--go-on", metavar="CLIP", help=f"a clip from this session that goes on, by {GO_ON[0]} to {GO_ON[-1]} seconds, up to {LONGEST} all together")
+            c.add_argument("--cuts", action="store_true", help="the text describes several shots with their seconds; without this it is one shot")
         if what != "song":
             c.add_argument("--shape", default="16:9", choices=("16:9", "9:16") if what == "clip" else ("16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3", "4:5", "21:9", "1:4"))
             c.add_argument("--like", action="append", help="a picture of a person, thing or style to keep; up to 6 times")
@@ -335,9 +374,13 @@ def arguments(argv):
             p.error("--last needs --first, and 10 seconds at most")
         if a.first and a.like:
             p.error("use --first or --like, not both")
+        if a.go_on and (a.first or a.like):
+            p.error("a clip that goes on begins where it ended, without --first, --last and --like")
+        if a.go_on and a.seconds not in GO_ON:
+            p.error(f"a clip goes on by {GO_ON[0]} to {GO_ON[-1]} seconds")
     if len(getattr(a, "like", None) or []) > 6:
         p.error("--like works for up to 6 pictures")
-    for path in [getattr(a, "first", None), getattr(a, "last", None), *(getattr(a, "like", None) or [])]:
+    for path in [getattr(a, "first", None), getattr(a, "last", None), getattr(a, "go_on", None), *(getattr(a, "like", None) or [])]:
         if path and not os.path.isfile(path):
             p.error(f"there is no file {path}")
     return a
@@ -401,6 +444,24 @@ def left_text(allowance, calls):
     return f"${left_of(allowance, calls):.2f} of ${allowance['usd']:.2f} left." + ("" if letters is None else f" The narrator may read {letters} more letters.")
 
 
+def sum_of(data):
+    return hashlib.sha256(data).hexdigest()[:24]
+
+
+def one_before(a, calls):
+    """The call that made the clip that goes on. The service knows it by its number, so the file has to be the very same."""
+    with open(a.go_on, "rb") as f:
+        which = sum_of(f.read())
+    before = next((c for c in reversed(calls) if c.get("sum") == which and c.get("made")), None)
+    if not before:
+        raise Refused(f"{a.go_on} cannot go on: it was not made in this session, or was changed since. Take the file that this program wrote.")
+    if before["with"] != a.offer:
+        raise Refused(f"{a.go_on} was made with {before['with']}. Go on with the same.")
+    if before["long"] + a.seconds > LONGEST:
+        raise Refused(f"{a.go_on} is at {before['long']:g} of {LONGEST} seconds, so it can go on by {max(0, LONGEST - before['long']):g} at most. Make a new shot, and cut.")
+    return before
+
+
 def make(a, bases, allowance_at, ledger_at, wait):
     allowance = read_allowance(allowance_at)
     if a.what == "left":
@@ -414,6 +475,12 @@ def make(a, bases, allowance_at, ledger_at, wait):
         names = ", ".join(k for k, v in allowance.get("offers", {}).items() if v["kind"] == KINDS[a.what])
         raise Refused(f"There is no {a.offer} for this. {f'There is: {names}.' if names else 'Nobody on this team uses a service for it.'}")
     seconds = a.seconds if a.what == "clip" else None
+    before = None
+    if getattr(a, "go_on", None):
+        with ledger(ledger_at) as calls:
+            before = one_before(a, calls)
+        # Google does not say whether the seconds from before are paid again. So they are set aside, until it is known what came back.
+        seconds += before["long"]
     price = round(offer["usd"] * (seconds or 1), 4)
     call = {
         "id": uuid.uuid4().hex[:12],
@@ -428,18 +495,31 @@ def make(a, bases, allowance_at, ledger_at, wait):
     with ledger(ledger_at) as calls:
         left = left_of(allowance, calls)
         if price > left + 1e-9:
-            raise Refused(f"That costs ${price:.2f}, and ${left:.2f} of ${allowance['usd']:.2f} is left. Go on with what you have.")
+            can = "can cost" if before else "costs"
+            why_so = " Google may count the seconds from before again." if before else ""
+            raise Refused(f"That {can} ${price:.2f}, and ${left:.2f} of ${allowance['usd']:.2f} is left.{why_so} Go on with what you have.")
         calls.append(call)
     try:
-        data = {"google": google_make}[offer["service"]](a.what, offer, a, bases[offer["service"]], wait)
+        data, made = {"google": google_make}[offer["service"]](a.what, offer, a, bases[offer["service"]], wait, before)
     except Exception as e:
         if not getattr(e, "billed", True):
             change(ledger_at, call, usd=0)
         raise
     write(a.out, data)
+    what = ""
+    if before:
+        came = mp4_seconds(data)
+        if came:
+            seconds = round(min(came, seconds), 1)
+            price = round(offer["usd"] * seconds, 4)
+            what = f" It has all of it, from the beginning of {a.go_on}." if came > a.seconds + 1.5 else f" It is only the new part, and belongs right after {a.go_on}."
+        else:
+            what = f" It could not be measured, so look whether it begins like {a.go_on} or after it."
+    if a.what == "clip":
+        change(ledger_at, call, seconds=seconds, usd=price, long=a.seconds + (before["long"] if before else 0), sum=sum_of(data), **({"made": made} if made else {}))
     with ledger(ledger_at) as calls:
         left = left_of(allowance, calls)
-    print(f"{a.out}: {f'{seconds} seconds, ' if seconds else ''}{len(data) / 1e6:.1f} MB, ${price:.2f}. ${left:.2f} of ${allowance['usd']:.2f} left.")
+    print(f"{a.out}: {f'{seconds:g} seconds, ' if seconds else ''}{len(data) / 1e6:.1f} MB, ${price:.2f}.{what} ${left:.2f} of ${allowance['usd']:.2f} left.")
 
 
 def main(argv=None, base=GOOGLE, allowance_at=ALLOWANCE, ledger_at=LEDGER, wait=WAIT, voices=ELEVENLABS):

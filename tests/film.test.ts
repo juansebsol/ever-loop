@@ -42,6 +42,9 @@ test("a team for videos works in eight steps, and every one is told only its own
   const parts = { "script-writer": /# How a script for a video is written/, "generative-artist": /# From the script to the clips/, "video-editor": /# The cut/ };
   for (const id of Object.keys(parts)) for (const [whose, part] of Object.entries(parts)) assert.equal(part.test(told(p, "bread-video", id)), whose === id, `${whose} for ${id}`);
   assert.doesNotMatch(told(p, "letters", "manager"), new RegExp(`${FILM_HEADING}|check_video`));
+  assert.match(told(p, "bread-video", "script-writer"), /Plan every cut where you say what is seen/);
+  assert.match(told(p, "bread-video", "video-editor"), /check_video\.py --clips[\s\S]*Sound crosses the cuts/);
+  assert.doesNotMatch(told(p, "bread-video", "generative-artist"), /--like|--go-on|--clips/, "without a service there is nothing to continue");
   hireType(p, plain, "video-editor");
   assert.match(told(p, "letters", "manager"), new RegExp(FILM_HEADING));
 });
@@ -182,4 +185,39 @@ test("the program finds what is wrong with a video, and says what somebody has t
   assert.equal(silent.code, 0, silent.said);
   assert.deepEqual([note.code, none.code], [2, 2]);
   assert.match(none.said, /no such file/);
+});
+
+test("the program says where a clip can be used, and where a cut or a join shows", { skip }, async () => {
+  const dir = tempDir();
+  const make = (name: string, picture: string, filter: string, ...more: string[]) => execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", picture, "-vf", filter, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "16", "-pix_fmt", "yuv420p", ...more, join(dir, name)]);
+  // A picture that a camera moves over. `x` is where it is at the second `t`.
+  const pan = (name: string, seconds: number, x: string, ...more: string[]) => make(name, `mandelbrot=s=1600x360:r=24:end_scale=0.3:end_pts=1000000,trim=end_frame=1,loop=-1:1,setpts=N/24/TB,trim=duration=${seconds}`, `crop=640:360:x='${x}':y=0`, ...more);
+  const check = (...args: string[]) => {
+    const r = spawnSync(PYTHON, ["-I", join(ROOT, "tools", "check_video.py"), ...args], { cwd: dir, encoding: "utf8" });
+    return { code: r.status, said: r.stdout + r.stderr };
+  };
+  pan("dies.mp4", 5, "400+if(lt(t,3.5),t*150,525+25*(1-exp(-(t-3.5)*6)))");
+  pan("moves.mp4", 4, "300+t*150");
+  pan("rests.mp4", 6, "250+if(lt(t,3),t*120,if(lt(t,3.5),360,360+(t-3.5)*120))");
+  pan("still.mp4", 2, "100");
+  execFileSync("ffmpeg", ["-v", "error", "-i", join(dir, "dies.mp4"), "-i", join(dir, "moves.mp4"), "-filter_complex", "[1:v]negate[b];[0:v][b]concat=n=2", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", join(dir, "film.mp4")]);
+  execFileSync("ffmpeg", ["-v", "error", "-i", join(dir, "moves.mp4"), "-r", "30", "-c:v", "libx264", "-preset", "ultrafast", join(dir, "stutters.mp4")]);
+
+  const clips = check("--clips", "dies.mp4", "moves.mp4", "still.mp4", "film.mp4", "none.mp4");
+  assert.equal(clips.code, 2, "one of them is not there");
+  const about = Object.fromEntries(clips.said.split(/^(?=\S)/m).map((part) => [part.split("\n")[0], part]));
+  assert.match(about["dies.mp4"]!, /5\.0 seconds, 24 pictures a second\n +use it from 0\.0 to 3\.\d: after 3\.\d the movement dies away\n +begins with y=\d+ u=\d+ v=\d+, ends with y=\d+/);
+  assert.match(about["moves.mp4"]!, /something moves from the beginning to the end/);
+  assert.match(about["still.mp4"]!, /nearly nothing moves/);
+  assert.match(about["film.mp4"]!, /cuts by itself at 0:05\.0, so it has 2 shots/);
+  assert.match(about["none.mp4"]!, /no such file/);
+
+  const film = check("film.mp4", "--silent", "--sheet", "look/film");
+  assert.match(film.said, /^look: .*already stopped before the cut at 0:0(4\.9|5\.0)/m, film.said);
+  assert.match(film.said, /film-cuts-01\.jpg: .* at 0:05\.0/);
+  assert.ok(readdirSync(join(dir, "look")).includes("film-cuts-01.jpg"));
+  assert.match(check("rests.mp4", "--silent").said, /^look: .*halts for a moment at 0:03\.\d/m);
+  assert.match(check("stutters.mp4", "--silent").said, /^look: .*many single pictures come twice/m);
+  assert.doesNotMatch(check("moves.mp4", "--silent").said, /halts|twice|already stopped/);
+  assert.equal(check("film.mp4", "moves.mp4").code, 2, "a finished video is measured alone");
 });

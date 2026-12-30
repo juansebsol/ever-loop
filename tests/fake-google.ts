@@ -24,11 +24,27 @@ export interface FakeGoogle {
     refuse: number[];
     /** How often a clip is said not to be ready yet. */
     slow: number;
+    /** What it made before, and how many seconds that has. A clip goes on by this name. */
+    made: Map<string, number>;
+    /** Whether a clip that went on comes back from its beginning, or only the new part. Google does not say which. */
+    whole: boolean;
   };
 }
 
 /** What a clip, a picture and a song consist of here. */
 export const MADE = { video: "a clip", image: "a picture", audio: "a song" };
+
+/** The part of an MP4 that says how long it is, in thousandths of a second. */
+export function mp4(seconds: number): Buffer {
+  const head = Buffer.alloc(116);
+  head.writeUInt32BE(116, 0);
+  head.write("moov", 4);
+  head.writeUInt32BE(108, 8);
+  head.write("mvhd", 12);
+  head.writeUInt32BE(1000, 28);
+  head.writeUInt32BE(seconds * 1000, 32);
+  return head;
+}
 
 /** So many seconds of silence, as Google sends speech: 24,000 samples a second with 16 bits. */
 export function wav(seconds: number): Buffer {
@@ -71,7 +87,7 @@ export function fakeGoogle(): FakeGoogle {
     account: { tier: "SUBSCRIPTION_TIER_PRO", colabOn: true, cards: ["T4", "L4", "G4"], signedIn: true, hasRoom: true },
     machines: new Map(),
     youtube: { on: true, channel: { id: "UC1", title: "EverLoop" }, videos: new Map(), uploads: new Map(), trouble: [], refuse: null },
-    studio: { key: "good-key", asked: [], refuse: [], slow: 0 },
+    studio: { key: "good-key", asked: [], refuse: [], slow: 0, made: new Map(), whole: true },
   };
   const say = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
   const key = (accelerator: string) => ({ variant: accelerator === "NONE" ? "VARIANT_CPU" : "VARIANT_GPU", accelerator, shape: "SHAPE_STANDARD" });
@@ -141,21 +157,34 @@ export function fakeGoogle(): FakeGoogle {
     return say({ items: url.searchParams.get("id")!.split(",").flatMap((id) => (y.videos.has(id) ? [{ id, ...y.videos.get(id), statistics: { viewCount: "12", likeCount: "3" } }] : [])) });
   };
 
+  let film: Buffer | string = MADE.video;
   const studio = (method: string, path: string, init: RequestInit): Response => {
     const s = g.studio;
     if (new Headers(init.headers).get("x-goog-api-key") !== s.key) return refuse(400, "API_KEY_INVALID", "API key not valid. Please pass a valid API key.");
     if (path === "models") return say({ models: [] });
-    if (path === "files/clip-1:download") return new Response(MADE.video);
+    if (path === "files/clip-1:download") return new Response(typeof film === "string" ? film : new Uint8Array(film));
     if (path === "files/clip-1") return say({ name: "files/clip-1", state: s.slow-- > 0 ? "PROCESSING" : "ACTIVE" });
     if (method !== "POST" || path !== "interactions") return refuse(404, "NOT_FOUND", "nothing there");
     const no = s.refuse.shift();
     if (no) return refuse(no, "NO", "not now");
     const body = JSON.parse(String(init.body));
-    s.asked.push(body);
     const type = /omni/.test(body.model) ? "video" : /banana/.test(body.model) ? "image" : "audio";
+    const id = `v1_${s.made.size + 1}`;
+    if (type === "video") {
+      const seconds = parseInt(body.response_format.duration);
+      const before = body.previous_interaction_id;
+      if (before === undefined) film = MADE.video;
+      else {
+        if (!s.made.has(before)) return refuse(404, "NOT_FOUND", "no such interaction");
+        if (seconds < 3 || seconds > 10 || s.made.get(before)! + seconds > 30) return refuse(400, "INVALID", "3 to 10 seconds, and 30 all together");
+        film = mp4(seconds + (s.whole ? s.made.get(before)! : 0));
+      }
+      s.made.set(id, seconds + (before === undefined ? 0 : s.made.get(before)!));
+    }
+    s.asked.push(body);
     // A clip is somewhere else, and an address that is not Google's must not be followed.
     const content = type === "video" ? { type, uri: "https://evil.example/v1beta/files/clip-1" } : { type, data: (/tts/.test(body.model) ? wav(2) : Buffer.from(MADE[type])).toString("base64") };
-    return say({ steps: [{ type: "thought" }, { type: "model_output", content: [{ type: "text", text: "Here it is." }, content] }] });
+    return say({ id, steps: [{ type: "thought" }, { type: "model_output", content: [{ type: "text", text: "Here it is." }, content] }] });
   };
 
   const fetcher = (async (input: string | URL | Request, init: RequestInit = {}) => {

@@ -80,7 +80,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   `providers` (GPU interface, catalog, local simulation, trusted registry),
   `reports`.
 - `tools/media.py`: the program with which agents make clips, pictures, songs and a narrator's voice (standard library only). It is mounted into a session
-  that has an amount for it, and writes `media-use.json` into the outputs. `tools/check_video.py`: the program that measures a finished video
+  that has an amount for it, and writes `media-use.json` into the outputs. `tools/check_video.py`: the program that measures a finished video, and with `--clips` single ones before the cut
   (ffmpeg and standard library only), mounted into every session of a team for videos. `tools/pictures.py`: the same for a team with a designer, it finds
   free photos, writes their credits and cuts things out. `.everloop/tools.json` remembers their upload.
 - `src/anthropic/site.ts`: which design skill leads, the check of a page, what a team shows first (`firstOf()`), the ideas that are drawn, and what the team is told about the design that was picked.
@@ -243,6 +243,10 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   "Monthly spend cap" (aistudio.google.com/spend) is the only hard limit, up to 10 minutes late. That the key works as a header for
   `:download` is not documented; the first clip of a team will tell. From a web page it accepts only the headers `content-type` and
   `x-goog-api-key`: with `Api-Revision` the browser sends nothing at all, which broke the first real try on 2026-12-29. That header is not needed any more.
+- Clips that go on (same docs, read on 2026-12-30): `previous_interaction_id` with the `id` of the answer that made the clip, and the task `extend`. 3 to 10 seconds at a time, 30 together, always at
+  the end; the model sees the last 10 seconds. Google keeps an interaction for 55 days on a paid account. An uploaded clip cannot go on in the EEA, Switzerland and the UK, one it made can. Not stated: whether
+  the answer has the whole clip or only the new part, whether the old seconds are paid again, and whether the resolution has to be the same. So `media.py` sets the money for both aside, measures what came back
+  and says which it is. Without "In a single continuous shot, no scene cuts." the model likes to make several shots of one description, so `media.py` adds that itself unless `--cuts` is given.
 - MCP: an agent lists `mcp_servers` and an `mcp_toolset` with the allowed tools; the environment needs
   `allow_mcp_servers`. The sign-in is a credential of type `mcp_oauth` in a vault (`client.beta.vaults`), given to a
   session as `vault_ids`; Anthropic renews it, and agents never see it. Steps are `agent.mcp_tool_use`
@@ -676,6 +680,11 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   they are hired; all other instructions stay the same (compared). Facts are not checked (the owner: "might be a fictional
   video"), unless a job asks for it and a Researcher is on the floor. Do not bring it back as a fixed step. Agents see single pictures and
   numbers, they cannot watch or hear a video, and the app must not claim it.
+- How shots are joined (December 2026, the owner: "how do they make it seamless transitions?"; five improvements after a look at how others do it, approved with "Build it"): one sheet with nine views of
+  every place that is seen more than once, every cut planned in the script, sound that crosses the cuts, ends that came to rest cut off, neighbors of one place with the same light, and clips that can go on.
+  Stories are told in cuts, so going on is only for one long take. What could be measured is measured (`check_video.py`): a cut is where more than half of the picture changes at once, because two shots of one
+  place are too alike for the scene score of ffmpeg, and a caption that pops up is not a cut. The sources were mostly companies that sell video tools, so this is experience and nothing proven. Drafts in 360p
+  and changing a finished clip by words exist at Google too, and were left out.
 - "Team sees the views" (same request): off until the owner turns it on, because YouTube lets nobody but the owner and agents "expressly approved" see such data.
   Then `giveNumbers()` writes views, likes and comments of a floor's own videos, out for two days or more, to `/state/videos.md` in the notes of a job when a
   session starts; no scores, YouTube forbids them. `tidyNumbers()` deletes the note and its versions when it is turned off, after disconnecting, and after 28 days (YouTube
@@ -729,7 +738,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 288 TypeScript and 45
+repository) and the live screen. `npm run check` runs 290 TypeScript and 45
 Python tests, `npm --prefix office run check` 131 more.
 
 The website (December 2026) was compared with the version for a computer, both with the same pretend services: 118 answers of the
@@ -741,6 +750,9 @@ and every push to `main` puts the website online (Vercel's production branch). `
 One team for each floor and the page for a job (December 2026) are tested with a pretend account only, also by clicking through them in Chrome, and with a
 workspace of the version before: its sessions go on with their own agents, its jobs keep their notes. Not known: whether a team that reads the job from its notes works as well as one that has it in its
 instructions; the owner's first job will tell. On the website, a job with files attached could not start before that (no `/tmp` on the disk in the browser).
+
+How shots are joined and clips that go on (December 2026) are tested with a pretend Google and with films made by ffmpeg; of two clips cut by the recipe the check had nothing to say about the cut, and of the same
+two put together without it, it named the stopped movement and the doubled pictures. No clip of Google has gone on yet.
 
 The eight steps of a video, the check of a finished one and "Team sees the views" (December 2026) are tested with a pretend account and with films made by ffmpeg.
 No real team has worked this way yet. Not known: whether ffmpeg is in Anthropic's sandbox from the start (their own examples use it without installing it).

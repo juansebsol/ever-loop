@@ -463,9 +463,42 @@ test("the program makes all three kinds, and writes down what they cost", { skip
   assert.match(clip.said, /6 seconds, .* \$0\.42\. \$1\.55 of \$2\.00 left/);
   assert.equal((await s.run("song", "--with", "lyria-4", "--out", "music.mp3", "Calm piano")).code, 0);
   const [, asked] = s.g.studio.asked;
-  assert.deepEqual([asked.model, asked.generation_config.video_config.task, asked.input[0].type, asked.input[1].text], ["gemini-omni-1.2-flash", "image_to_video", "image", "The lamp goes on"]);
+  assert.deepEqual([asked.model, asked.generation_config.video_config.task, asked.input[0].type, asked.input[1].text], ["gemini-omni-1.2-flash", "image_to_video", "image", "The lamp goes on\n\nIn a single continuous shot, no scene cuts."]);
   assert.deepEqual(s.calls().map((c) => [c.with, c.usd]), [["banana-1k", 0.0336], ["omni-720p", 0.417], ["lyria-4", 0.1]]);
   assert.doesNotMatch(s.file("out/media-use.json"), /good-key|quiet office/);
+});
+
+test("a clip goes on by its number at Google, and counts for as many seconds as came back", { skip }, async (t) => {
+  const s = await sandbox(t, 6);
+  const clip = (out: string, seconds: number, ...more: string[]) => s.run("clip", "--with", "omni-720p", "--seconds", String(seconds), "--out", out, ...more);
+  await clip("shots/01.mp4", 8, "--cuts", "[0-4s] A door. [4-8s] A hand on it.");
+  assert.equal(s.g.studio.asked[0].input, "[0-4s] A door. [4-8s] A hand on it.", "with --cuts nobody asks for one shot");
+
+  const whole = await clip("shots/01b.mp4", 6, "--go-on", "shots/01.mp4", "The door opens");
+  assert.match(whole.said, /^shots\/01b\.mp4: 14 seconds, .* \$0\.97\. It has all of it, from the beginning of shots\/01\.mp4\./, whole.said);
+  assert.deepEqual(s.g.studio.asked[1], {
+    model: "gemini-omni-1.2-flash",
+    previous_interaction_id: "v1_1",
+    input: "The door opens\n\nIn a single continuous shot, no scene cuts.",
+    response_format: { type: "video", duration: "6s", resolution: "720p", delivery: "uri" },
+    generation_config: { video_config: { task: "extend" } },
+  });
+  s.g.studio.whole = false;
+  assert.match((await clip("shots/01c.mp4", 10, "--go-on", "shots/01b.mp4", "Light falls in")).said, /10 seconds, .* \$0\.69\. It is only the new part, and belongs right after shots\/01b\.mp4\./);
+  assert.deepEqual(s.calls().map((c) => [c.seconds, c.usd]), [[8, 0.556], [14, 0.973], [10, 0.695]]);
+
+  // What cannot go on is not asked for, and costs nothing.
+  assert.match((await clip("x.mp4", 7, "--go-on", "shots/01c.mp4", "More")).said, /at 24 of 30 seconds, so it can go on by 6 at most/);
+  writeFileSync(join(s.dir, "shots/01.mp4"), "cut shorter");
+  assert.match((await clip("x.mp4", 3, "--go-on", "shots/01.mp4", "More")).said, /was not made in this session, or was changed since/);
+  assert.match((await clip("x.mp4", 12, "--go-on", "shots/01c.mp4", "More")).said, /goes on by 3 to 10 seconds/);
+  assert.match((await clip("x.mp4", 3, "--go-on", "shots/01c.mp4", "--like", "shots/01.mp4", "More")).said, /begins where it ended/);
+  assert.equal(s.g.studio.asked.length, 3);
+
+  // The seconds from before may cost again, so there has to be money for them too.
+  const poor = await sandbox(t, 1);
+  await poor.run("clip", "--with", "omni-720p", "--seconds", "8", "--out", "a.mp4", "A wave");
+  assert.match((await poor.run("clip", "--with", "omni-720p", "--seconds", "3", "--go-on", "a.mp4", "--out", "b.mp4", "It breaks")).said, /can cost \$0\.76, and \$0\.44 of \$1\.00 is left\. Google may count/);
 });
 
 test("the program stops at the amount, and what is refused costs nothing", { skip }, async (t) => {

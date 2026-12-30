@@ -491,14 +491,17 @@ A floor with somebody for videos, such as Production, makes every video in eight
 than the one before, so nothing goes on before its step has passed:
 
 1. **Idea.** The Manager looks for one idea that not everybody else has.
-2. **Script.** What is said, and a list of all shots. The first two seconds have to work without sound.
+2. **Script.** What is said, and a list of all shots: how near each one is, and how it goes over into the next.
+   The first two seconds have to work without sound.
 3. **Sound.** The narrator, if there is one, and the music come first. Their length decides how long each shot is.
-4. **Pictures.** The style is written down once and used for every shot. Then every shot is a still picture, the
-   most important ones in two versions, and somebody else checks them side by side.
+4. **Pictures.** The style is written down once and used for every shot. A place that is seen more than once is drawn
+   from nine sides first, so that it stays the same place. Then every shot is a still picture, the most important
+   ones in two versions, and somebody else checks them side by side.
 5. **Clips.** Only approved pictures are set in motion. A few tries for a shot, and the best one stays.
-6. **Cut.** To the voice and the music, with sound under every shot, captions and a little film grain.
+6. **Cut.** To the voice and the music, from one movement into the next, with sound that runs on over the cuts,
+   the same light in the same place, captions and a little film grain.
 7. **Two checks** by two who did not make it. A program measures the finished file: is it broken, too quiet, too
-   short, black or frozen somewhere. And a fresh agent that knows neither the idea nor the script looks at it and says at which second it would
+   short, black or frozen somewhere, and does the movement stop before a cut. And a fresh agent that knows neither the idea nor the script looks at it and says at which second it would
    stop watching. Weak parts go back, twice at most.
 8. **You** watch it and decide.
 
@@ -508,6 +511,9 @@ Good to know:
   ask for it in the job.
 - **Agents cannot watch or hear a video.** They look at single pictures and measure the rest, so your eyes and ears
   are the last check.
+- **One long take.** A finished clip can go on by 3 to 10 seconds at a time, up to 30 together. The team uses it only
+  for a moment that needs it, because good videos are told in cuts. Google does not say whether the seconds
+  from before are paid again, so EverLoop sets that money aside first and then counts what came back.
 - What you write in the job counts more than these steps. If you ask only for a script, the team stops there.
 - Steps 1 to 7 run at Anthropic, also while the office is closed. Uploading needs it open.
 
