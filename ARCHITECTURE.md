@@ -260,6 +260,7 @@ src/
                                  trusted benchmark registry
   reports/                       topic report and session brief
 tools/media.py                   the program with which agents make clips, pictures, music and voices
+tools/check_video.py             the program with which a team for videos measures a finished one
 office/                          the building in 3D in a browser
 office/web/                      the same as a website, with everything in the visitor's browser
 prompts/                         instructions per role, session protocols, kickoff messages

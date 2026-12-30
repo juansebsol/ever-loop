@@ -28,6 +28,8 @@ export function attachmentMount(c: Pick<ProjectConfig, "mode">): string {
 export const FILES_PATH = `/mnt/session/uploads${attachmentMount({ mode: "build" })}`;
 /** Below `/mnt/session/uploads` as well. */
 export const MEDIA_MOUNT = "/media.py";
+/** `tools/check_video.py`, which measures a finished video. */
+export const CHECK_MOUNT = "/check_video.py";
 export const RESULTS_MOUNT = "/workspace/results";
 
 export const METADATA_KEYS = { topic: "everloop_topic", floor: "everloop_floor", role: "everloop_role", managedBy: "managed_by" } as const;
@@ -364,6 +366,8 @@ export interface SessionInputs {
   gpuVaultId?: string;
   /** For clips, pictures and music: where the owner's key is, and the program that uses it. */
   media?: SessionMedia;
+  /** The program that measures a finished video, for teams that make some. */
+  checkId?: string;
   /** Overrides budget.session_usd for one session. */
   capUsd?: number;
   kickoff: string;
@@ -371,7 +375,7 @@ export interface SessionInputs {
   trigger: "manual" | "scheduled";
 }
 
-export function buildResources(c: ProjectConfig, s: Pick<SessionInputs, "memoryStoreId" | "attachmentId" | "resultsToken" | "media">): NonNullable<SessionCreate["resources"]> {
+export function buildResources(c: ProjectConfig, s: Pick<SessionInputs, "memoryStoreId" | "attachmentId" | "resultsToken" | "media" | "checkId">): NonNullable<SessionCreate["resources"]> {
   const resources: NonNullable<SessionCreate["resources"]> = [
     {
       type: "memory_store",
@@ -386,6 +390,7 @@ export function buildResources(c: ProjectConfig, s: Pick<SessionInputs, "memoryS
     resources.push({ type: "file", file_id: s.attachmentId, mount_path: attachmentMount(c) });
   }
   if (s.media) resources.push({ type: "file", file_id: s.media.toolId, mount_path: MEDIA_MOUNT });
+  if (s.checkId) resources.push({ type: "file", file_id: s.checkId, mount_path: CHECK_MOUNT });
   if (c.results_repository && s.resultsToken) {
     resources.push({
       type: "github_repository",
@@ -413,7 +418,7 @@ export function buildSessionParams(c: ProjectConfig, s: SessionInputs): SessionC
   };
 }
 
-export function buildDeploymentParams(c: ProjectConfig, s: Omit<SessionInputs, "title" | "trigger" | "capUsd" | "gpuVaultId" | "media">): DeploymentCreate {
+export function buildDeploymentParams(c: ProjectConfig, s: Omit<SessionInputs, "title" | "trigger" | "capUsd" | "gpuVaultId" | "media" | "checkId">): DeploymentCreate {
   return {
     name: `${resourceName(c)}-schedule`,
     description: `Scheduled research sessions for ${c.name}. Each run is capped at $${c.budget.session_usd}.`,

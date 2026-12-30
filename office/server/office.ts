@@ -38,6 +38,7 @@ import { isBuild, projectStateDir, type Paths } from "../../src/paths.ts";
 import { makePreview, openToAnyone, readPreview } from "../../src/previews.ts";
 import { handsIn, hasChannel, readSettings } from "../../src/posts/channel.ts";
 import { ACCOUNTS, forgetKey, hasAccount, howConnected, signIn, useKey, type Account, type AccountOptions, type SignInOptions } from "../../src/accounts.ts";
+import { numbersGiven, takeNumbers } from "../../src/posts/numbers.ts";
 import { readState } from "../../src/state.ts";
 import { floorTeam } from "../../src/teams.ts";
 import { activeTopic, EXPLORATION_TOPIC } from "../../src/topics.ts";
@@ -334,10 +335,10 @@ export class Office {
 
   get #channel(): OfficeState["channel"] {
     try {
-      const { connected, unasked } = readSettings(this.paths);
-      return { connected, unasked, waiting: this.posts.waiting };
+      const { connected, unasked, numbers } = readSettings(this.paths);
+      return { connected, unasked, numbers: numbers === true, waiting: this.posts.waiting };
     } catch {
-      return { connected: false, unasked: false, waiting: 0 }; // its own page says what is wrong
+      return { connected: false, unasked: false, numbers: false, waiting: 0 }; // its own page says what is wrong
     }
   }
 
@@ -458,10 +459,16 @@ export class Office {
     if (this.#replacing) throw new Error("the building is being replaced already");
     // What runs beside would write into the new one.
     const quiet = Promise.allSettled([this.#refreshing, this.inbox.idle, this.#commands]);
+    const { client } = this;
+    const given = numbersGiven(this.paths);
     const replacing = quiet.then(replace);
     this.#replacing = replacing;
     try {
-      return await replacing;
+      const done = await replacing;
+      // Numbers from YouTube in notes that nobody here knows about any more.
+      const known = new Set(numbersGiven(this.paths).map((g) => g.store));
+      for (const g of given) if (!known.has(g.store)) void takeNumbers(client, g.store).catch(() => {});
+      return done;
     } finally {
       this.#cancelSignIn();
       this.posts.leave();

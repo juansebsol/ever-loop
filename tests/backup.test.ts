@@ -319,7 +319,7 @@ test("every file EverLoop remembers something in is either in a backup, in the k
   // A name in the code that is in neither list is something new that was forgotten.
   const source = ["src", "office/server"].flatMap((dir) => readdirSync(join(import.meta.dirname, "..", dir), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts")).map((f) => readFileSync(join(import.meta.dirname, "..", dir, f), "utf8"))).join("\n");
   const names = [...source.matchAll(/(?:p|paths)\.state, "([\w.-]+)"/g)].map((m) => m[1]!);
-  const known = ["topics", "teams", "skills.json", "active-topic", "posts", "queue", "gpu-use.json", "media.json", "media-use.json", "media-try.jpg", "voice-samples", "phone", "voices", "voices.json", "restoring", "state"];
+  const known = ["topics", "teams", "skills.json", "tools.json", "active-topic", "posts", "queue", "gpu-use.json", "media.json", "media-use.json", "media-try.jpg", "voice-samples", "phone", "voices", "voices.json", "restoring", "state"];
   assert.deepEqual([...new Set(names)].filter((n) => !known.includes(n)), [], "decide in src/backup/files.ts where it belongs");
 });
 

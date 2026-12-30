@@ -35,7 +35,7 @@ export const AGENT_TYPES: AgentType[] = [
     id: "script-writer",
     name: "Script Writer",
     about: "Turns an idea into a script with shots",
-    job: "Turns an idea into a script that keeps people watching: the opening line, what is said, and a list of shots with their length and what is seen. Decides first whom it is for and what they get out of it. Writes the way people talk, never invents facts, and names the source of every claim.",
+    job: "Turns an idea into a script that keeps people watching: the opening line, what is said, and a list of shots with their length and what is seen. Decides first whom it is for and what they get out of it. Writes the way people talk. Can make up a story, but never passes off what is made up as a fact.",
     can: ["web", "files"],
     color: "pink",
     model: OPUS,

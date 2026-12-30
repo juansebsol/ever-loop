@@ -9,6 +9,7 @@ import type { Taker } from "../../src/handin.ts";
 import { isBuild, type Paths } from "../../src/paths.ts";
 import { access, disconnect, findChannel, handsIn, isReady, readSettings, saveKey, startSignIn, stepOf } from "../../src/posts/channel.ts";
 import { takeVideos, type Collected } from "../../src/posts/handin.ts";
+import { tidyNumbers } from "../../src/posts/numbers.ts";
 import { addPost, approvePost, forgetSent, isLive, listPosts, sendPost, timeFor, timesFor, type Post, type PostContext } from "../../src/posts/posts.ts";
 import { readVideos, textProblem, YOUTUBE_PERMISSION, youtubePage, type VideoFacts } from "../../src/posts/youtube.ts";
 import type { ChannelInfo, PostInfo, PostsInfo } from "./types.ts";
@@ -23,6 +24,8 @@ import type { ChannelInfo, PostInfo, PostsInfo } from "./types.ts";
 const AGAIN_MS = 30_000;
 /** How often to ask how the videos are doing, while somebody looks. */
 const FACTS_EVERY_MS = 60_000;
+/** How often to look whether a team has numbers that have to go. */
+const TIDY_EVERY_MS = 3_600_000;
 
 export interface PostsOffice {
   readonly client: Anthropic;
@@ -46,6 +49,7 @@ export class Posts {
   /** What YouTube said about the videos. Only in memory, because it may not be kept for long. */
   #facts = new Map<string, VideoFacts>();
   #factsAt = 0;
+  #tidiedAt = 0;
 
   constructor(o: PostsOffice, fetcher?: typeof fetch) {
     this.#o = o;
@@ -96,6 +100,7 @@ export class Posts {
       time: c.time,
       kids: c.kids,
       unasked: c.unasked,
+      numbers: c.numbers === true,
       floors: allFloors(paths).filter((f) => !f.closed && f.work !== "research").map((f) => ({ id: f.id, name: f.name, on: c.floors.includes(f.id) })),
     };
   }
@@ -140,7 +145,15 @@ export class Posts {
     forgetSent(this.#o.paths);
     this.#facts.clear();
     this.#factsAt = 0;
+    await this.tidy(true);
     return gone;
+  }
+
+  /** Deletes what the teams were told about the videos, once they may not have it any more. */
+  async tidy(now = false): Promise<void> {
+    if (!now && Date.now() - this.#tidiedAt < TIDY_EVERY_MS) return;
+    this.#tidiedAt = Date.now();
+    await tidyNumbers(this.#o);
   }
 
   // -------------------------------------------------------------------------

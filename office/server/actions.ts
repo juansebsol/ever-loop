@@ -113,7 +113,7 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("gpu-disconnect") }),
   z.object({ action: z.literal("channel-key"), file: z.string().max(20_000, "that is not the file from Google") }),
   z.object({ action: z.literal("channel-connect"), aDay, floors: z.array(name).max(50) }),
-  z.object({ action: z.literal("channel-change"), aDay: aDay.optional(), time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "that is not a time").optional(), kids: z.boolean().optional(), unasked: z.boolean().optional(), floors: z.array(name).max(50).optional() }),
+  z.object({ action: z.literal("channel-change"), aDay: aDay.optional(), time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "that is not a time").optional(), kids: z.boolean().optional(), unasked: z.boolean().optional(), numbers: z.boolean().optional(), floors: z.array(name).max(50).optional() }),
   z.object({ action: z.literal("channel-disconnect") }),
   z.object({ action: z.literal("post-change"), id: z.string(), title: text(300).optional(), description: text(10_000).optional(), privacy: z.enum(["public", "unlisted", "private"]).optional(), ai: z.boolean().optional(), when: time.optional() }),
   z.object({ action: z.literal("post-yes"), id: z.string(), when: time }),
@@ -466,8 +466,9 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
 
     case "channel-change":
       for (const id of a.floors ?? []) readFloor(paths, id);
-      changeChannel(paths, Object.fromEntries(Object.entries({ a_day: a.aDay, time: a.time, kids: a.kids, unasked: a.unasked, floors: a.floors }).filter(([, v]) => v !== undefined)));
+      changeChannel(paths, Object.fromEntries(Object.entries({ a_day: a.aDay, time: a.time, kids: a.kids, unasked: a.unasked, numbers: a.numbers, floors: a.floors }).filter(([, v]) => v !== undefined)));
       o.recount();
+      if (a.numbers !== undefined) await o.posts.tidy(true);
       return a.floors ? `Saved. ${LATER}` : "Saved.";
 
     case "channel-disconnect":

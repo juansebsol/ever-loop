@@ -80,7 +80,9 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   `providers` (GPU interface, catalog, local simulation, trusted registry),
   `reports`.
 - `tools/media.py`: the program with which agents make clips, pictures, songs and a narrator's voice (standard library only). It is mounted into a session
-  that has an amount for it, and writes `media-use.json` into the outputs.
+  that has an amount for it, and writes `media-use.json` into the outputs. `tools/check_video.py`: the program that measures a finished video
+  (ffmpeg and standard library only), mounted into every session of a team for videos. `.everloop/tools.json` remembers its upload.
+- `src/anthropic/film.ts`: how a video is made, in eight steps, and who is told which part (`makesFilms()`). `src/posts/numbers.ts`: the views in a job's notes.
 - `prompts/`: `manager.md`, `researcher.md`, `developer.md` (system prompts),
   `protocol-{research,explore}.md` (rendered into the manager's), and
   `kickoff-{research,explore}.md` (first message of a session). `shared-result.md` says what `result.json` is, for builds and jobs. Builds have
@@ -179,7 +181,8 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   stays as it was when the page opened.
 - Tests: `npm run check` (tsc, node:test, pytest). The TS suite also runs
   the Python harness and validates its records against the zod schema.
-  `tests/fake-client.ts` stands in for the API; it does not validate requests. `tests/fake-google.ts`
+  `tests/fake-client.ts` stands in for the API; it does not validate requests. An `Office` in a test needs `connect` too: without it, it makes a
+  connection of its own after a key or a backup, and that was one to the real account until 2026-12-29 (it only read the list of sessions). `tests/fake-google.ts`
   refuses what the real one refuses: a wrong form of a machine, and headers that Google does not accept from a web page (`HEADERS`). It
   stands in for Google; everything that asks Google takes a `fetcher` for it.
 
@@ -645,6 +648,17 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   voice itself stands in the allowance, not in the instructions, so another voice needs no update of the team. The narrator is made
   before the clips, because the length of a sentence decides the length of a shot. Clips cannot keep a voice from one to the
   next, and Google has no switch to turn their sound off, only words in the description. Jobs without an answer are told nothing about it.
+- How a video is made (December 2026, the owner wants "AAA" videos where people do not notice the AI; approved as a list): idea, script, sound, pictures of
+  every shot, clips, cut, two checks, the owner. Every step is cheaper than the next one, and nobody checks their own work: pictures are
+  looked at by somebody else before any clip is made, the finished file is measured, and a fresh agent that knows nothing of the plan says where it would stop watching. Weak parts
+  go back twice at most. It is written by code for floors with somebody for videos, because the job texts of agents are copied into a floor's file when
+  they are hired; all other instructions stay the same (compared). Facts are not checked (the owner: "might be a fictional
+  video"), unless a job asks for it and a Researcher is on the floor. Do not bring it back as a fixed step. Agents see single pictures and
+  numbers, they cannot watch or hear a video, and the app must not claim it.
+- "Team sees the views" (same request): off until the owner turns it on, because YouTube lets nobody but the owner and agents "expressly approved" see such data.
+  Then `giveNumbers()` writes views, likes and comments of a floor's own videos, out for two days or more, to `/state/videos.md` in the notes of a job when a
+  session starts; no scores, YouTube forbids them. `tidyNumbers()` deletes the note and its versions when it is turned off, after disconnecting, and after 28 days (YouTube
+  wants such data renewed every 30), while the office is open. It needs no new permission at Google, but `PRIVACY.md`, `/about` and the text for the check name it.
 - The phone (December 2026, asked for by the owner: "call in like live chat with my office"). Only the manager of a session can be written to, so a second Claude (Sonnet 5.6,
   low effort, through the Messages API) answers for the person from their notes. It has no tools. It may
   propose a text for the manager (`<pass_on>`), and only the owner's click sends it: `messageSession()`
@@ -694,7 +708,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 264 TypeScript and 45
+repository) and the live screen. `npm run check` runs 270 TypeScript and 45
 Python tests, `npm --prefix office run check` 129 more.
 
 The website (December 2026) was compared with the version for a computer, both with the same pretend services: 118 answers of the
@@ -706,6 +720,9 @@ and every push to `main` puts the website online (Vercel's production branch). `
 One team for each floor and the page for a job (December 2026) are tested with a pretend account only, also by clicking through them in Chrome, and with a
 workspace of the version before: its sessions go on with their own agents, its jobs keep their notes. Not known: whether a team that reads the job from its notes works as well as one that has it in its
 instructions; the owner's first job will tell. On the website, a job with files attached could not start before that (no `/tmp` on the disk in the browser).
+
+The eight steps of a video, the check of a finished one and "Team sees the views" (December 2026) are tested with a pretend account and with films made by ffmpeg.
+No real team has worked this way yet. Not known: whether ffmpeg is in Anthropic's sandbox from the start (their own examples use it without installing it).
 
 The page of a result (December 2026) is tested with a pretend account only, also by clicking through all its kinds in Chrome, on a computer and on the website. No real manager has
 written a `result.json` yet.

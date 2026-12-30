@@ -7,6 +7,7 @@ import { toFile } from "@anthropic-ai/sdk";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { LoadedProject } from "../config/load.ts";
 import type { Paths } from "../paths.ts";
+import { readToolUploads, writeToolUploads } from "../state.ts";
 
 /**
  * A folder attached to every session as a read-only tarball, so that each fresh
@@ -82,6 +83,17 @@ export function contentHash(a: Pick<Attachment, "dir" | "excludes">): string {
     h.update("\0");
   }
   return h.digest("hex");
+}
+
+/** A program of `tools/` as a file in the owner's account, sent again only when it changed. */
+export async function uploadTool(client: Anthropic, paths: Paths, name: string): Promise<string> {
+  const text = readFileSync(join(paths.root, "tools", name));
+  const sha256 = createHash("sha256").update(text).digest("hex");
+  const known = readToolUploads(paths)[name];
+  if (known?.sha256 === sha256) return known.file_id;
+  const file = await client.files.upload({ file: await toFile(text, name, { type: "text/x-python" }) });
+  writeToolUploads(paths, { ...readToolUploads(paths), [name]: { file_id: file.id, sha256 } });
+  return file.id;
 }
 
 export async function upload(client: Anthropic, a: Attachment, packed: Packed): Promise<string> {

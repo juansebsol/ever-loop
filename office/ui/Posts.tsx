@@ -1,4 +1,4 @@
-import { Check, Clapperboard, Clock, ExternalLink, Eye, Infinity as Endless, Maximize, MessageCircle, MonitorPlay, Play, Plus, Sparkles, Type, Undo2, UserCheck, X } from "lucide-react";
+import { ChartNoAxesColumn, Check, Clapperboard, Clock, ExternalLink, Eye, Infinity as Endless, Maximize, MessageCircle, MonitorPlay, Play, Plus, Sparkles, Type, Undo2, UserCheck, X } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { instantOf, localDate, localTime } from "../../src/budget/dates.ts";
 import type { PostInfo, PostsInfo } from "../server/types.ts";
@@ -293,7 +293,7 @@ function Deciding({ post: p, refresh }: { post: PostInfo; refresh(): Promise<voi
               {(["views", "likes", "comments"] as const).map((what) => p.facts![what] !== null && <Count key={what} what={what} n={p.facts![what]!} />)}
             </dl>
           )}
-          <Menu entries={[link, words]} />
+          <Menu entries={[link, words, p.by !== null && !state.channel.numbers && { label: "Let the team learn from it", icon: ChartNoAxesColumn, onChoose: () => go({ at: "channel", part: "numbers" }) }]} />
         </>
       );
   }

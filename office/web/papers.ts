@@ -98,7 +98,7 @@ export const aboutPage = () =>
 </section>
 <section>
 <h2>Your YouTube channel, if you connect one</h2>
-<p>The videos your team makes wait in the office until you have watched them. After your yes, EverLoop uploads them to your channel, with the title, text and time you chose. It shows you how many views, likes and comments they get, and it changes a video or takes it back when you ask. That is all it uses your YouTube account for. The AI agents never get your sign-in, and you can disconnect at any time.</p>
+<p>The videos your team makes wait in the office until you have watched them. After your yes, EverLoop uploads them to your channel, with the title, text and time you chose. It shows you how many views, likes and comments they get, and it changes a video or takes it back when you ask. If you turn on "Team sees the views", your team also reads these numbers before it makes the next video. That is all it uses your YouTube account for. The AI agents never get your sign-in, and you can disconnect at any time.</p>
 <p>What happens with your data is in the <a href="/privacy">privacy policy</a>.</p>
 </section>
 </div>

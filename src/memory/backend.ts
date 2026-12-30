@@ -156,6 +156,17 @@ export class RemoteMemoryBackend implements MemoryBackend {
     });
     return "updated";
   }
+
+  /** Delete a file together with its earlier versions, which would stay for 30 days otherwise. */
+  async erase(path: string): Promise<void> {
+    const found = await this.findByPath(normalizeMemoryPath(path));
+    if (!found) return;
+    const { memories, memoryVersions } = this.client.beta.memoryStores;
+    await memories.delete(found.id, { memory_store_id: this.storeId });
+    for await (const v of memoryVersions.list(this.storeId, { memory_id: found.id })) {
+      if (v.operation !== "deleted" && !v.redacted_at) await memoryVersions.redact(v.id, { memory_store_id: this.storeId });
+    }
+  }
 }
 
 /** Copy every memory from one backend to another (used by `everloop sync`). */

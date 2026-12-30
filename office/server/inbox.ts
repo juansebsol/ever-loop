@@ -57,6 +57,7 @@ export class Inbox {
   async #look(): Promise<void> {
     const { client, sessions, posts } = this.#o;
     posts.send();
+    void posts.tidy();
     const since = Date.now() - CONTINUE_WITHIN_DAYS * 86_400_000;
     for (const s of sessions) {
       if (!s.topic || Date.parse(s.createdAt) < since) continue;

@@ -13,6 +13,9 @@ const runsChannel = (a: Pick<AgentSettings, "name" | "like">): boolean => !a.lik
 /** Somebody whose work ends in a video that can be posted. */
 export const finishesVideos = (a: Pick<AgentSettings, "name" | "like">): boolean => runsChannel(a) || (!a.like && /\bvideo/i.test(a.name));
 
+/** Somebody who cuts them, and so can also measure them. */
+export const cutsVideos = (a: Pick<AgentSettings, "name" | "like" | "can">): boolean => !a.like && /\bvideo/i.test(a.name) && (a.can ?? []).includes("programs");
+
 /** Whether a team is there for videos: it writes, makes or posts them. */
 export const makesVideos = (team: { agents: Record<string, Pick<AgentSettings, "name" | "like" | "can">> }): boolean =>
   writesScripts(team.agents) || Object.values(team.agents).some(finishesVideos);

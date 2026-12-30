@@ -293,7 +293,7 @@ export interface OfficeState {
   /** The accounts that are connected, whether or not they still work. */
   accounts: ConnectionId[];
   /** The channel for videos: whether it is connected, whether videos go out without a yes, and how many wait for one. */
-  channel: { connected: boolean; unasked: boolean; waiting: number };
+  channel: { connected: boolean; unasked: boolean; /** The teams may see how their videos do. */ numbers: boolean; waiting: number };
   /** Null when the settings of the building cannot be read; `problem` says why. */
   building: BuildingInfo | null;
   /** The id of the floor shown. */
@@ -506,6 +506,8 @@ export interface ChannelInfo {
   time: string;
   kids: boolean;
   unasked: boolean;
+  /** The teams may see how their videos do. */
+  numbers: boolean;
   floors: Array<{ id: string; name: string; on: boolean }>;
 }
 

@@ -50,7 +50,7 @@ EverLoop sends data only to services that you connect yourself, and only what th
 
 | Service | What it gets |
 |---|---|
-| Anthropic | your jobs, messages and files for the team, and what the team works on |
+| Anthropic | your jobs, messages and files for the team, and what the team works on; if you turn it on, how many views, likes and comments the videos of your team have |
 | GitHub | finished work, in your own repository; and your backups, in a private one, if you turn them on |
 | Vercel | a website that you want to preview |
 | ElevenLabs | what is said in a call, and the script of a video, if you use its voices for them |
@@ -79,12 +79,15 @@ If you connect a channel, EverLoop uses YouTube API Services. You then also agre
   their texts and settings, whether YouTube accepted them, and their views, likes and comments as numbers.
 - **What it does with that:** it uploads the videos you said yes to, changes them or takes them back
   when you ask for it, and shows you how they are doing. If you choose "Nobody asks", it also uploads
-  what your team hands in.
+  what your team hands in. If you turn on "Team sees the views", which is off at first, your team can read the numbers of
+  its own videos before it makes the next one.
 - **What it keeps:** the sign-in, the name and id of the channel, and which videos it uploaded and when, in
   `.everloop/` on your computer. Which videos it uploaded and when is also in your backups, and the sign-in with
-  the channel is in your key file, if you use them. The numbers are not saved. They are gone when you close the office.
-- **Who else gets it:** nobody. The AI agents never get your sign-in or anything that EverLoop reads from
-  YouTube. They only make the videos and hand them in.
+  the channel is in your key file, if you use them. The numbers are not saved on your computer. They are gone when you close the office.
+- **Who else gets it:** nobody, unless you turn on "Team sees the views". Then EverLoop writes the views, likes and comments of the videos that
+  a team made into the notes of its next job, which are in your own Anthropic account. It deletes them there when you turn this off
+  or disconnect, or else after four weeks; if the office is closed then, as soon as you open it again. What an agent has read also stays in the record of
+  that session in your Anthropic account until you delete the session there. The agents never get your sign-in.
 - **Google's rules for it:** EverLoop's use and transfer of information received from Google APIs follows the
   [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the
   Limited Use requirements. Nothing from YouTube is sold, used for ads, or used to train AI models.

@@ -132,6 +132,16 @@ export function fakeClient() {
           create: async (store: string, p: any) => void notes(store).set(p.path, { id: `mem_${++n}`, path: p.path, content: p.content }),
           update: async (id: string, p: any) => void (note(id).content = p.content),
           retrieve: async (id: string) => note(id),
+          delete: async (id: string, p: any) => {
+            log(`memories.delete ${id}`, p);
+            const all = notes(p.memory_store_id);
+            for (const [path, m] of all) if (m.id === id) all.delete(path);
+          },
+        },
+        /** Two of each: the last one, and the note that it was deleted. */
+        memoryVersions: {
+          list: (_store: string, q: any) => each([{ id: `${q.memory_id}_deleted`, operation: "deleted" }, { id: `${q.memory_id}_v1`, operation: "created", redacted_at: null }]),
+          redact: async (id: string, p: any) => log(`memoryVersions.redact ${id}`, p),
         },
       },
       /** A file can have its `content`. Without it, its text is its id. One with a `scope` belongs to that session, any other to all. */
@@ -195,5 +205,5 @@ export function fakeClient() {
       },
     },
   };
-  return { client: client as unknown as Anthropic, snapshot, answers, versions, calls, sessions, memories, notes, agents, archived, deployments, history, streams, files, threads, threadEvents, ops: () => calls.map((c) => c.op) };
+  return { client: client as unknown as Anthropic, snapshot, answers, versions, calls, sessions, memories, stores, notes, agents, archived, deployments, history, streams, files, threads, threadEvents, ops: () => calls.map((c) => c.op) };
 }

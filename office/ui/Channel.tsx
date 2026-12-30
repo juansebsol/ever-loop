@@ -1,4 +1,4 @@
-import { Baby, Building2, Clock, Cpu, Hand, ListOrdered, Unplug } from "lucide-react";
+import { Baby, Building2, ChartNoAxesColumn, Clock, Cpu, Hand, ListOrdered, Unplug } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import type { Action } from "../server/actions.ts";
 import type { ChannelInfo } from "../server/types.ts";
@@ -379,7 +379,7 @@ const Floors = ({ info, value, onChange }: { info: ChannelInfo; value: string[];
 // ---------------------------------------------------------------------------
 // Once it is connected
 
-export type ChannelPart = "unasked" | "most" | "time" | "kids" | "floors" | "leave";
+export type ChannelPart = "unasked" | "numbers" | "most" | "time" | "kids" | "floors" | "leave";
 
 export const CHANNEL_PARTS: Record<ChannelPart, string> = {
   unasked: "Before something goes out",
@@ -387,6 +387,7 @@ export const CHANNEL_PARTS: Record<ChannelPart, string> = {
   time: "Usual time",
   kids: "Made for children",
   floors: "Floors that hand in videos",
+  numbers: "Team sees the views",
   leave: "Disconnect YouTube",
 };
 
@@ -418,6 +419,7 @@ export function Channel({ part }: { part?: ChannelPart }) {
           { label: CHANNEL_PARTS.time, hint: timeText(info.time), icon: Clock, onChoose: to("time") },
           { label: CHANNEL_PARTS.kids, hint: info.kids ? "Yes" : "No", icon: Baby, onChoose: to("kids") },
           { label: CHANNEL_PARTS.floors, hint: on.length === 1 ? on[0]!.name : on.length ? String(on.length) : "None", icon: Building2, onChoose: to("floors") },
+          { label: CHANNEL_PARTS.numbers, hint: info.numbers ? "Yes" : "No", icon: ChartNoAxesColumn, onChoose: to("numbers") },
         ]}
       />
       <Menu entries={[{ label: "Disconnect", icon: Unplug, onChoose: to("leave") }]} />
@@ -432,6 +434,7 @@ function ChangeChannel({ info, part }: { info: ChannelInfo; part: ChannelPart })
   const [most, setMost] = useState(info.aDay);
   const [time, setTime] = useState(info.time);
   const [kids, setKids] = useState(info.kids);
+  const [numbers, setNumbers] = useState(info.numbers);
   const [floors, setFloors] = useState(info.floors.filter((f) => f.on).map((f) => f.id));
   const [asking, setAsking] = useState(false);
   const save = (patch: Omit<Extract<Action, { action: "channel-change" }>, "action">) => void act({ action: "channel-change", ...patch }, "back");
@@ -456,7 +459,7 @@ function ChangeChannel({ info, part }: { info: ChannelInfo; part: ChannelPart })
       onSubmit={(e) => {
         e.preventDefault();
         if (part === "unasked") return unasked && !info.unasked ? setAsking(true) : save({ unasked });
-        save(part === "most" ? { aDay: most } : part === "time" ? { time } : part === "kids" ? { kids } : { floors });
+        save(part === "most" ? { aDay: most } : part === "time" ? { time } : part === "kids" ? { kids } : part === "numbers" ? { numbers } : { floors });
       }}
     >
       {part === "unasked" && (
@@ -491,6 +494,23 @@ function ChangeChannel({ info, part }: { info: ChannelInfo; part: ChannelPart })
             { value: "yes", label: "Yes", about: "YouTube then turns off comments and personal ads" },
           ]}
         />
+      )}
+      {part === "numbers" && (
+        <>
+          <Choices
+            label={CHANNEL_PARTS.numbers}
+            value={numbers ? "yes" : "no"}
+            onChange={(v) => setNumbers(v === "yes")}
+            options={[
+              { value: "no", label: "No", about: "Only you see how the videos do" },
+              { value: "yes", label: "Yes", about: "Before a new video, the team reads how its earlier ones did, to make the next one better" },
+            ]}
+          />
+          <p className="facts">
+            It gets the views, likes and comments of its own videos as numbers, two days after they went out. They are in the notes of the job, in your Anthropic account, and are deleted there when you
+            turn this off or disconnect, or else after four weeks.
+          </p>
+        </>
       )}
       {part === "floors" && <Floors info={info} value={floors} onChange={setFloors} />}
       <SendButton label="Save" missing={null} />

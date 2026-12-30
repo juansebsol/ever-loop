@@ -8,6 +8,7 @@ import { MACHINE_PREFIX } from "../colab/google.ts";
 import { SPEAKS_HEADING } from "../memory/layout.ts";
 import { CLIP_SECONDS, CLIPS_A_DAY, KIND_TEXT, KINDS, offerOf, priceText, SERVICE_TEXT, type MediaChoice, type MediaKind } from "../media/offers.ts";
 import { colabTools, displayName, FILES_PATH, jobWord, MANAGER, MEDIA_MOUNT, mediaOf, mediaOffers, member, roleOf, skillsOf, teamIds, toolsOf, type Role } from "./resources.ts";
+import { filmSection } from "./film.ts";
 import { rosterNotes, teamTable, writersTable, type SkillTexts } from "./roster.ts";
 
 /**
@@ -277,7 +278,7 @@ export function renderInstructions(promptsDir: string, c: ProjectConfig, id: str
     Object.assign(vars, { protocol: part(`protocol-${c.work === "anything" ? "job" : c.mode}`), cost_rules: part("shared-cost"), money_rules: part("shared-money"), safety_rules: part("shared-safety"), ...(c.mode === "build" ? { result_rules: part("shared-result") } : {}) });
   }
   // The owner's text is added afterwards, so that nothing in it is taken for a placeholder.
-  return [renderTemplate(read(template), vars).trim(), ...mediaSection(c, id), ...speaksSection(c, id), ...gpuSection(c, id), ...videoSection(c, id), ...scriptSection(c, id), ...floorSections(c, id), ...skillSection(c, id, ctx.skills ?? {}), ...ownerRules(c, role, ctx.rules ?? {})].join("\n\n") + "\n";
+  return [renderTemplate(read(template), vars).trim(), ...mediaSection(c, id), ...speaksSection(c, id), ...gpuSection(c, id), ...filmSection(c, id), ...videoSection(c, id), ...scriptSection(c, id), ...floorSections(c, id), ...skillSection(c, id, ctx.skills ?? {}), ...ownerRules(c, role, ctx.rules ?? {})].join("\n\n") + "\n";
 }
 
 export const MEDIA_HEADING = "AI clips, pictures and music";

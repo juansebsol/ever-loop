@@ -30,6 +30,8 @@ const schema = z
     kids: z.boolean().default(false),
     /** Post what the team hands in without asking the owner. */
     unasked: z.boolean().default(false),
+    /** The teams may see how their videos do. Off until the owner turns it on. */
+    numbers: z.boolean().optional(),
     /** The floors whose teams hand in videos. */
     floors: z.array(z.string()).default([]),
   })
@@ -159,7 +161,7 @@ export async function findChannel(o: PostOptions): Promise<ChannelSettings> {
 }
 
 /** What the owner can set about the channel. */
-export type ChannelChoice = Partial<Pick<ChannelSettings, "a_day" | "time" | "kids" | "unasked" | "floors">>;
+export type ChannelChoice = Partial<Pick<ChannelSettings, "a_day" | "time" | "kids" | "unasked" | "numbers" | "floors">>;
 
 export function connect(p: Paths, choice: ChannelChoice): ChannelSettings {
   if (stepOf(readSettings(p)) !== "limit") throw new GoogleError("Sign in to Google first");

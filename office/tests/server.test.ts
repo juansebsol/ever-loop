@@ -40,6 +40,7 @@ interface Answer {
 }
 
 /** The office of a copied workspace, with a team in a pretend account. The limits are $10 a session and $10 a day. */
+/** `connect`: the office makes a new connection by itself, such as after a backup. Without this it would be one to the real account. */
 async function office(t: TestContext, more: Partial<OfficeOptions> = {}) {
   const p = paths(copyWorkspace({ harness: false }));
   const f = fakeClient();
@@ -48,7 +49,7 @@ async function office(t: TestContext, more: Partial<OfficeOptions> = {}) {
   f.calls.length = 0;
   const commands: string[][] = [];
   const g = fakeGoogle();
-  const o = new Office({ client: f.client, paths: p, command: async (argv) => void commands.push(argv), openPath: () => {}, fetcher: g.fetcher, works: true, ...more });
+  const o = new Office({ client: f.client, paths: p, connect: () => f.client, command: async (argv) => void commands.push(argv), openPath: () => {}, fetcher: g.fetcher, works: true, ...more });
   const server = createServer();
   const port = () => (server.address() as AddressInfo).port;
   server.on("request", handler({ office: o, port, page: (_, res) => res.end("the page") }));
@@ -579,7 +580,7 @@ test("a video goes from the team to the channel, and nothing goes out without a 
   await o.look();
   const [post] = (await posts()).posts;
   assert.deepEqual([post!.state, post!.title, post!.by, post!.job], ["check", "Bread in five steps", "Social media manager", "bread-video"]);
-  assert.deepEqual((await state()).channel, { connected: true, unasked: false, waiting: 1 });
+  assert.deepEqual((await state()).channel, { connected: true, unasked: false, numbers: false, waiting: 1 });
   assert.deepEqual((await state()).building!.floors.filter((x) => x.videos).map((x) => x.id), [studio], "Posts is for the floors that hand in videos");
   assert.equal(g.youtube.uploads.size, 0);
 

@@ -33,6 +33,8 @@ export const projectStateSchema = z
     paused: z.boolean().default(false),
     /** The result that the owner looked at last: its session, and how often that had gone on by then. */
     seen_result: z.string().optional(),
+    /** When its notes got numbers from YouTube, which have to be deleted there again. */
+    numbers_at: z.string().optional(),
     /** Fingerprints of the configuration last pushed to each resource, to detect drift. */
     pushed: z.record(z.string(), z.string()).default({}),
     updated_at: z.string().optional(),
@@ -104,6 +106,22 @@ export function writeSkillUploads(p: Paths, uploads: SkillUploads): void {
   const tmp = `${uploadsPath(p)}.tmp`;
   writeFileSync(tmp, JSON.stringify(uploads, null, 2) + "\n");
   renameSync(tmp, uploadsPath(p));
+}
+
+const toolsSchema = z.record(z.string(), z.object({ file_id: z.string(), sha256: z.string() }));
+
+const toolsPath = (p: Paths) => join(p.state, "tools.json");
+
+/** The programs of `tools/` in the owner's account, by their name. All teams share them. */
+export function readToolUploads(p: Paths): z.infer<typeof toolsSchema> {
+  return existsSync(toolsPath(p)) ? toolsSchema.parse(JSON.parse(readFileSync(toolsPath(p), "utf8"))) : {};
+}
+
+export function writeToolUploads(p: Paths, tools: z.infer<typeof toolsSchema>): void {
+  mkdirSync(p.state, { recursive: true });
+  const tmp = `${toolsPath(p)}.tmp`;
+  writeFileSync(tmp, JSON.stringify(tools, null, 2) + "\n");
+  renameSync(tmp, toolsPath(p));
 }
 
 /** State of every topic that has any, including topics whose folder was removed. */

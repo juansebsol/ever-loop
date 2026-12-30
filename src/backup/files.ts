@@ -11,7 +11,7 @@ import type { Paths } from "../paths.ts";
  * and what can be loaded again is left out too.
  */
 
-const REMEMBERED = ["active-topic", "skills.json", "gpu-use.json", "media-use.json", "scripts.json", "ideas.json", "phone", "posts", "queue", "teams", "topics"];
+const REMEMBERED = ["active-topic", "skills.json", "tools.json", "gpu-use.json", "media-use.json", "scripts.json", "ideas.json", "phone", "posts", "queue", "teams", "topics"];
 /** In the folder of a topic: copies of results, of the notes at Anthropic, and the offline demo. */
 const COPIES = /^topics\/[^/]+\/(sessions|memory-mirror|demo-[^/]*)$/;
 const JUNK = /^(\.DS_Store|Thumbs\.db|.*\.tmp)$/;
@@ -23,7 +23,7 @@ const JUNK = /^(\.DS_Store|Thumbs\.db|.*\.tmp)$/;
  */
 export const CONNECTED: Record<string, string[]> = {
   [CONNECTIONS.colab]: ["ended", "read_at", "tier", "cards", "plan", "units", "limit", "floors", "vault_id", "credential_id"],
-  [CONNECTIONS.youtube]: ["ended", "connected", "a_day", "time", "kids", "unasked", "floors"],
+  [CONNECTIONS.youtube]: ["ended", "connected", "a_day", "time", "kids", "unasked", "numbers", "floors"],
   "media.json": ["google.limit", "google.credential_id", "elevenlabs.credential_id", "elevenlabs.since", "speaks", "vault_id", "tool"],
   "voices.json": ["chosen"],
 };

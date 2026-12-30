@@ -6,7 +6,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import Anthropic from "@anthropic-ai/sdk";
 import { loadProject, type LoadedProject } from "../config/load.ts";
 import { projectStateDir, type Paths } from "../paths.ts";
-import { readAllStates, readState } from "../state.ts";
+import { giveNumbers } from "../posts/numbers.ts";
+import { readAllStates, readState, readToolUploads } from "../state.ts";
 import { readTeam } from "../teams.ts";
 import { preflight, usdToCents, type PreflightResult } from "../budget/policy.ts";
 import { remainingFires } from "../config/cron.ts";
@@ -22,7 +23,8 @@ import { SPEECH, type Voice } from "../media/voices.ts";
 import { APPROVAL_PATH, DIRECTION_PATH, OBJECTIVE_PATH, renderObjective, renderSessionContext } from "../memory/layout.ts";
 import { approvalOf, approvePlan, readApproval } from "../builds.ts";
 import { directedSince, otherTopics, readDirection } from "../topics.ts";
-import { attachmentOf } from "./attachment.ts";
+import { attachmentOf, uploadTool } from "./attachment.ts";
+import { makesFilms } from "./film.ts";
 import { renderBuildAnswer, renderKickoff, renderWrapUp } from "./prompt.ts";
 import { readyTeam, staleResources, type Step } from "./provision.ts";
 import { buildSessionParams, mediaOffers, narratorOf, redact, trustedGpu } from "./resources.ts";
@@ -170,8 +172,10 @@ export async function startSession(opts: StartOptions): Promise<StartResult> {
   const noGpu = gpu ? gpu.problem : c.compute.colab ? gpuProblem(paths, timeZone) : null;
   const known = wantsMedia ? readMedia(paths) : null;
   const media = !known ? undefined : client && pf.allowed && !opts.dryRun ? await mediaForSession({ client, paths, fetcher: opts.fetcher }) : { vaultId: known.vault_id!, toolId: known.tool?.file_id ?? "<program for AI clips, after the start>" };
+  const checkId = !makesFilms(c) ? undefined : client && pf.allowed && !opts.dryRun ? await uploadTool(client, paths, "check_video.py") : (readToolUploads(paths)["check_video.py"]?.file_id ?? "<program that measures videos, after the start>");
   const request = buildSessionParams(c, {
     media,
+    checkId,
     gpuVaultId: gpu ? (gpu.vaultId ?? undefined) : c.compute.colab && !noGpu ? readConnection(paths).vault_id : undefined,
     agentId: team.agent_id ?? "<agent id, after provision>",
     agentVersion: team.agent_version,
@@ -210,6 +214,7 @@ export async function startSession(opts: StartOptions): Promise<StartResult> {
     }),
   );
 
+  if (makesFilms(c)) await giveNumbers({ client, paths, fetcher: opts.fetcher, timeZone }, c.name, c.floor);
   if (offers.length) await memory.write(ALLOWANCE_PATH, renderAllowance(allowance, offers));
 
   const session = await client.beta.sessions.create(request);

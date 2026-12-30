@@ -89,7 +89,10 @@ as sensitive, so that one needs no check.
 > 2. upload a video, with the title, description, thumbnail, visibility and publishing time that they approved
 >    (videos.insert, thumbnails.set);
 > 3. change or delete a video that was uploaded through EverLoop, when they ask for it (videos.update, videos.delete);
-> 4. show whether YouTube accepted these videos, and how many views, likes and comments they have (videos.list).
+> 4. show whether YouTube accepted these videos, and how many views, likes and comments they have (videos.list);
+> 5. if the person turns on "Team sees the views", which is off at first: put these numbers into the notes that their
+>    own AI team reads before it makes the next video, in the person's own account at Anthropic. EverLoop deletes them there when the
+>    person turns this off or disconnects, or else after four weeks.
 >
 > Every upload needs the person's approval, unless they turn that off for their own team. Narrower scopes are not enough:
 > youtube.upload does not allow reading the channel or changing and deleting a video, and youtube.readonly does not
@@ -108,7 +111,8 @@ Record the screen in one go, in English, with the address bar in view. Upload it
 5. "Posts": "Add a video of your own", change the title, and choose a time. Say yes to it.
 6. The video in YouTube Studio, planned for that time.
 7. Back in the office: change its title, then take it back. Show in YouTube Studio that it is gone.
-8. "Disconnect".
+8. "Posts", the channel, "Team sees the views": turn it on, and off again.
+9. "Disconnect".
 
 ## Good to know
 

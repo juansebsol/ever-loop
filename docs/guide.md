@@ -467,6 +467,32 @@ npm run everloop -- build voice my-video Kore    # a narrator with this voice
 npm run everloop -- build voice my-video clips   # no narrator
 ```
 
+## How a video is made
+
+A floor with somebody for videos, such as Production, makes every video in eight steps. Each one costs more
+than the one before, so nothing goes on before its step has passed:
+
+1. **Idea.** The Manager looks for one idea that not everybody else has.
+2. **Script.** What is said, and a list of all shots. The first two seconds have to work without sound.
+3. **Sound.** The narrator, if there is one, and the music come first. Their length decides how long each shot is.
+4. **Pictures.** The style is written down once and used for every shot. Then every shot is a still picture, the
+   most important ones in two versions, and somebody else checks them side by side.
+5. **Clips.** Only approved pictures are set in motion. A few tries for a shot, and the best one stays.
+6. **Cut.** To the voice and the music, with sound under every shot, captions and a little film grain.
+7. **Two checks** by two who did not make it. A program measures the finished file: is it broken, too quiet, too
+   short, black or frozen somewhere. And a fresh agent that knows neither the idea nor the script looks at it and says at which second it would
+   stop watching. Weak parts go back, twice at most.
+8. **You** watch it and decide.
+
+Good to know:
+
+- **Stories are fine.** Nobody checks whether a video is true. If you want that, add a Researcher to the floor and
+  ask for it in the job.
+- **Agents cannot watch or hear a video.** They look at single pictures and measure the rest, so your eyes and ears
+  are the last check.
+- What you write in the job counts more than these steps. If you ask only for a script, the team stops there.
+- Steps 1 to 7 run at Anthropic, also while the office is closed. Uploading needs it open.
+
 ## Scripts, ideas and the calendar
 
 Three apps of the office, on every floor under "All apps". They cost nothing themselves.
@@ -536,6 +562,10 @@ manager of the floor hands them in and writes the texts.
 - **Without asking you.** Under "Posts", your channel, "Before something goes out", you can choose
   "Nobody asks". What the team finishes is then planned by itself, within the limit for a day. Uploads
   happen only while the office is open.
+- **Learning from the views.** Under "Posts", your channel, "Team sees the views", you can let the team read how its
+  earlier videos did before it makes the next one: views, likes and comments, two days after they went out. It is
+  off until you turn it on. The numbers are in the notes of the job, in your Anthropic account. EverLoop
+  deletes them there when you turn it off or disconnect, or else after four weeks, while the office is open.
 - **What the team can make.** Screen recordings, animations, cuts and captions, with free tools in
   its sandbox. With [AI media](#ai-media) also clips, pictures, music and a narrator. Nobody on it can watch
   or hear a video, so do that yourself.
