@@ -208,12 +208,12 @@ export function personMedia(s: Asking, floorId: string, id: string): Entry[] {
 }
 
 /** Asked beside the cap of a session. `suggested`: "needed" where the work begins with pictures. Null: cancelled. */
-export async function askMediaUsd(s: Asking, left: number, suggested: "usual" | "needed" | 0, offers: Parameters<typeof reach>[1], narrator: Voice | null): Promise<number | null> {
+export async function askMediaUsd(s: Asking, left: number, suggested: "usual" | "needed" | number, offers: Parameters<typeof reach>[1], narrator: Voice | null): Promise<number | null> {
   const { amounts: all, usual } = forOneJob(offers);
   const amounts = all.filter((a) => a <= left);
   const what = madeText(offers);
   const none = suggested === "needed" ? [] : [{ label: "Nothing", hint: narrator?.service === "google" ? "It works without them, and without the narrator" : "It works without them" }];
-  const at = await s.choose(`And how much for ${what}, from your credits at ${GOOGLE}? Left this month: ${priceText(left)}`, [...none, ...amounts.map((a) => ({ label: `$${a}`, hint: reach(a, offers) })), ...(left >= 1 ? [{ label: "Another amount" }] : [])], suggested ? amounts.findLastIndex((a) => a <= usual) + none.length : 0);
+  const at = await s.choose(`And how much for ${what}, from your credits at ${GOOGLE}? Left this month: ${priceText(left)}`, [...none, ...amounts.map((a) => ({ label: `$${a}`, hint: reach(a, offers) })), ...(left >= 1 ? [{ label: "Another amount" }] : [])], amounts.findLastIndex((a) => a <= (typeof suggested === "number" ? suggested : usual)) + none.length);
   if (at === null || at < none.length) return at;
   return amounts[at - none.length] ?? s.askUsd(`How much for ${what}?`, { suggested: Math.floor(Math.min(left, usual)), max: Math.floor(left), amounts: [] });
 }

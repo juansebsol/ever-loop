@@ -1045,7 +1045,7 @@ test("a new building has a manager, and the first floor takes its place", async 
   assert.deepEqual([first.building!.fresh, first.building!.works, first.building!.floors.length], [true, false, 1]);
   assert.ok(!f.ops().includes("sessions.list"), "without an account, nobody is asked");
   const teams = (await ask("/api/list?name=teams")).body as Array<{ title: string; agents: string[] }>;
-  assert.deepEqual(teams.map((x) => x.title), ["Websites", "Research", "Production", "Custom"]);
+  assert.deepEqual(teams.map((x) => x.title), ["Websites", "Games", "Research", "Production", "Custom"]);
 
   await act({ action: "add-floor", name: "First floor", kind: "custom" });
   const own = (await state()).building!;

@@ -72,7 +72,7 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("add-floor"), name: text(40).min(2, "give it a name first"), kind: z.enum(Object.keys(TEAMS) as [TeamKind, ...TeamKind[]]) }),
   z.object({ action: z.literal("change-floor"), floor: name, name: text(40).optional(), houseRules: text(8000).optional(), sessionUsd: limit }),
   /** `keep`: who stays although the new team has no place for them. `asIs`: everybody stays, and only the work changes. */
-  z.object({ action: z.literal("change-kind"), floor: name, kind: z.enum(["software", "production", "custom"]), keep: z.array(agent).max(50).optional(), asIs: z.boolean().optional() }),
+  z.object({ action: z.literal("change-kind"), floor: name, kind: z.enum(["software", "games", "production", "custom"]), keep: z.array(agent).max(50).optional(), asIs: z.boolean().optional() }),
   z.object({ action: z.literal("undo-kind"), floor: name }),
   z.object({ action: z.literal("floor-videos"), floor: name, on: z.boolean() }),
   z.object({ action: z.literal("close-floor"), floor: name }),

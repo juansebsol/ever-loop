@@ -2,13 +2,14 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ProjectConfig, ReadyMade } from "../config/schema.ts";
 import type { Approval } from "../builds.ts";
-import { isWriter } from "../desk/writer.ts";
+import { isWriter, makesVideos } from "../desk/writer.ts";
 import { ROLE_PLURAL } from "../rules.ts";
 import { MACHINE_PREFIX } from "../colab/google.ts";
 import { SPEAKS_HEADING } from "../memory/layout.ts";
 import { CLIP_SECONDS, CLIPS_A_DAY, GOES_ON, KIND_TEXT, KINDS, offerOf, onlyPictures, priceText, SERVICE_TEXT, type MediaChoice, type MediaKind } from "../media/offers.ts";
 import { colabTools, displayName, FILES_PATH, jobWord, MANAGER, MEDIA_MOUNT, mediaOf, mediaOffers, member, roleOf, skillsOf, teamIds, toolsOf, type Role } from "./resources.ts";
 import { filmSection } from "./film.ts";
+import { drawsForGames, forGames, gameSection, hasGames } from "./game.ts";
 import { firstOf, pickedText, siteSection, type Picked } from "./site.ts";
 import { rosterNotes, teamTable, writersTable, type SkillTexts } from "./roster.ts";
 
@@ -279,7 +280,7 @@ export function renderInstructions(promptsDir: string, c: ProjectConfig, id: str
     Object.assign(vars, { protocol: part(`protocol-${c.work === "anything" ? "job" : c.mode}`), cost_rules: part("shared-cost"), money_rules: part("shared-money"), safety_rules: part("shared-safety"), ...(c.mode === "build" ? { result_rules: part("shared-result") } : {}) });
   }
   // The owner's text is added afterwards, so that nothing in it is taken for a placeholder.
-  return [renderTemplate(read(template), vars).trim(), ...mediaSection(c, id), ...speaksSection(c, id), ...gpuSection(c, id), ...filmSection(c, id), ...videoSection(c, id), ...scriptSection(c, id), ...floorSections(c, id), ...skillSection(c, id, ctx.skills ?? {}), ...siteSection(c, id), ...ownerRules(c, role, ctx.rules ?? {})].join("\n\n") + "\n";
+  return [renderTemplate(read(template), vars).trim(), ...mediaSection(c, id), ...speaksSection(c, id), ...gpuSection(c, id), ...filmSection(c, id), ...gameSection(c, id), ...videoSection(c, id), ...scriptSection(c, id), ...floorSections(c, id), ...skillSection(c, id, ctx.skills ?? {}), ...siteSection(c, id), ...ownerRules(c, role, ctx.rules ?? {})].join("\n\n") + "\n";
 }
 
 export const MEDIA_HEADING = "AI clips, pictures and music";
@@ -297,6 +298,7 @@ function mediaSection(c: ProjectConfig, id: string): string[] {
   const list = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words.join());
   const kindsOf = (m: MediaChoice) => KINDS.filter((k) => m[k]);
   const draws = onlyDraws(c);
+  const game = drawsForGames(c);
   const price = (m: MediaChoice, k: MediaKind) => {
     const { title, detail, usd } = offerOf(m[k]!);
     return `${title} (${detail}), ${priceText(usd)} ${KIND_TEXT[k].one}`;
@@ -310,12 +312,12 @@ function mediaSection(c: ProjectConfig, id: string): string[] {
     return [
       `# ${MEDIA_HEADING}
 
-The owner has an account at ${SERVICE_TEXT.google.title} that makes ${draws ? "pictures" : "them"}. It costs the owner money of its own, besides the cap of this session:
+The owner has an account at ${SERVICE_TEXT.google.title} that makes ${draws ? "pictures" : game ? "pictures and music" : "them"}. It costs the owner money of its own, besides the cap of this session:
 
 ${who.join("\n")}
 
 - \`state/session-context.md\` in memory says how much this session may spend there. If it says nothing, plan without it.${
-        draws
+        draws || game
           ? ""
           : `
 - Before anything is made, there is a list of shots: how long each one is, and whether it needs an AI clip at all. A still picture that moves, an animation made with code or free footage is often enough, and costs little or nothing.
@@ -323,13 +325,13 @@ ${who.join("\n")}
       }
 - Give every task its share in dollars. A program counts what the whole session has spent, and stops there.
 - Every report says what was spent, and what was thrown away. The brief says the total.
-- When the money is used up, finish with what is there. Do not look for another way to such ${draws ? "pictures" : "clips"}.`,
+- When the money is used up, finish with what is there. Do not look for another way to such ${draws ? "pictures" : game ? "pictures or music" : "clips"}.`,
     ];
   }
   const mine = mediaOf(c, id);
   if (!mine) return [];
   const program = `python3 /mnt/session/uploads${MEDIA_MOUNT}`;
-  const without = KINDS.filter((k) => !mine[k]);
+  const without = KINDS.filter((k) => !mine[k] && !(game && k === "clips"));
   return [
     `# ${MEDIA_HEADING}
 
@@ -337,7 +339,7 @@ You can make ${list(kindsOf(mine).map((k) => KIND_TEXT[k].title.toLowerCase()))}
 
 You use it through one program, \`${program}\`, and in no other way:
 
-${kindsOf(mine).map((k) => `- ${KIND_TEXT[k].title}: ${price(mine, k)}. \`${draws ? `picture --with ${mine[k]} --shape 3:2 --out photos/oven.jpg "..."` : MEDIA_COMMANDS[k](mine[k]!)}\``).join("\n")}
+${kindsOf(mine).map((k) => `- ${KIND_TEXT[k].title}: ${price(mine, k)}. \`${draws ? `picture --with ${mine[k]} --shape 3:2 --out photos/oven.jpg "..."` : game && k === "pictures" ? `picture --with ${mine[k]} --shape 1:1 --out art/hero.jpg "..."` : MEDIA_COMMANDS[k](mine[k]!)}\``).join("\n")}
 - \`left\` prints what is left. Add \`--help\` for everything else.
 
 What to know:
@@ -365,7 +367,7 @@ What to know:
  * choice needs no new team.
  */
 function speaksSection(c: ProjectConfig, id: string): string[] {
-  if (c.mode !== "build" || !mediaOffers(c).length || onlyDraws(c)) return [];
+  if (c.mode !== "build" || !mediaOffers(c).length || onlyDraws(c) || (hasGames(c) && !makesVideos(c.team))) return [];
   const makers = teamIds(c).filter((x) => mediaOf(c, x)).map((x) => displayName(c, x));
   const program = `python3 /mnt/session/uploads${MEDIA_MOUNT}`;
   return [
@@ -589,20 +591,20 @@ function assignment(c: ProjectConfig, approval: Approval): string {
   const job = c.work === "anything";
   return {
     left: `You are in charge of ${what}, from start to finish. The owner is away and does not want to be asked. If there is no plan yet, write it first. Then ${job ? "give out the work, have it checked" : "give out the work, have it built and tested"}, publish it and report. \`state/current.md\` says how far it is.`,
-    needed: `Plan ${what}. This session ends with a plan for the owner to approve. ${job ? "Make nothing yet except short samples" : `Build nothing except the ${firstOf(c) === "ideas" ? "ideas or " : ""}first screens to choose from`}.`,
+    needed: `Plan ${what}. This session ends with a plan for the owner to approve. ${job ? "Make nothing yet except short samples" : forGames(c) ? `Build nothing${firstOf(c) === "looks" ? " except the looks to choose from" : ""}` : `Build nothing except the ${firstOf(c) === "ideas" ? "ideas or " : ""}first screens to choose from`}.`,
     given: `Work on ${what}. The owner approved the plan, so go on with ${job ? "the work" : "building it"}. \`approval.md\` holds the checklist it is measured against, and \`state/current.md\` says how far it is.`,
   }[approval];
 }
 
 /** What the owner tells a session that had stopped, when it goes on with a build. */
-export function renderBuildAnswer(kind: "approve" | "change" | "more" | "build", opts: { usd: number; approval: Approval; note?: string; work?: ProjectConfig["work"]; picked?: Picked; /** False: the team stopped before it wrote its plan. */ planned?: boolean }): string {
+export function renderBuildAnswer(kind: "approve" | "change" | "more" | "build", opts: { usd: number; approval: Approval; note?: string; work?: ProjectConfig["work"]; /** The team makes games. */ game?: boolean; picked?: Picked; /** False: the team stopped before it wrote its plan. */ planned?: boolean }): string {
   const job = opts.work === "anything";
   const note = opts.note?.trim();
   const planning = opts.approval === "needed";
   const said =
     kind === "build" ? note
     : kind === "approve"
-      ? `${opts.planned === false ? "" : "I approve the plan. "}${opts.picked ? `${pickedText(opts.picked, opts.work ?? "software")} ` : ""}${job ? "Go ahead with it" : "Build it"}. ${opts.planned === false ? "There is no plan yet: write `plan.md` with its checklist first, and do not wait for another yes." : "The checklist in `plan.md` counts exactly as it is now."}${note ? ` I also want to say: ${note}` : " Go with your own suggestions for the open questions."}`
+      ? `${opts.planned === false ? "" : "I approve the plan. "}${opts.picked ? `${pickedText(opts.picked, opts.work ?? "software", opts.game)} ` : ""}${job ? "Go ahead with it" : "Build it"}. ${opts.planned === false ? "There is no plan yet: write `plan.md` with its checklist first, and do not wait for another yes." : "The checklist in `plan.md` counts exactly as it is now."}${note ? ` I also want to say: ${note}` : " Go with your own suggestions for the open questions."}`
       : kind === "change"
         ? `${planning ? `I want changes to the plan. Change it, then stop again so that I can approve it. ${job ? "Do nothing else" : "Build nothing"} yet` : `I want changes. Have them made, ${job ? "checked" : "tested"} and published`}: ${note}`
         : `${planning ? "Finish the plan, then stop so that I can approve it" : "Go on where you stopped, until everything on the checklist is done"}.${note ? ` ${note}` : ""}`;

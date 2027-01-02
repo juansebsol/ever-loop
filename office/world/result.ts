@@ -14,6 +14,7 @@ const SEE: Record<NonNullable<ResultHint["kind"]>, [one: string, several: string
   text: ["Read the text", "Read the text"],
   pictures: ["See the pictures", "See the pictures"],
   files: ["See the files", "See the files"],
+  game: ["Play the game", "Play the game"],
 };
 
 /** The button that leads to it. */

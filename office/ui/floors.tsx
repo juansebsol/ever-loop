@@ -1,4 +1,4 @@
-import { ArrowRightLeft, BookMarked, Building2, CircleDollarSign, Clapperboard, DoorClosed, FlaskConical, History, MonitorPlay, PanelsTopLeft, Phone, Plus, SlidersHorizontal, Tags, Trash2, UserRoundPlus, type LucideIcon } from "lucide-react";
+import { ArrowRightLeft, BookMarked, Building2, CircleDollarSign, Clapperboard, DoorClosed, FlaskConical, Gamepad2, History, MonitorPlay, PanelsTopLeft, Phone, Plus, SlidersHorizontal, Tags, Trash2, UserRoundPlus, type LucideIcon } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { EFFORT_NOTES, MODEL_NOTES, MODEL_PRICES, modelTitle } from "../../src/anthropic/pricing.ts";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
@@ -202,7 +202,7 @@ export function BuildingSide({ building: b, header, reminder, on }: { building: 
 const aboutTeam = (t: { about: string; agents: string[] }) => `${t.about}${t.agents.length ? `. With ${t.agents.join(", ")}` : ""}`;
 
 export const FIRST_FLOOR = "Choose your first floor";
-export const TEAM_ICONS: Record<TeamKind, LucideIcon> = { software: PanelsTopLeft, research: FlaskConical, production: Clapperboard, custom: UserRoundPlus };
+export const TEAM_ICONS: Record<TeamKind, LucideIcon> = { software: PanelsTopLeft, games: Gamepad2, research: FlaskConical, production: Clapperboard, custom: UserRoundPlus };
 
 /** One click furnishes the first floor, and the owner is there. Resolves to false when it failed. */
 export function useFirstFloor() {
@@ -678,8 +678,8 @@ function Outgrown({ floor }: { floor: FloorInfo }) {
   return (
     <div className="offer">
       <p>
-        <b>This is a team for {to === "software" ? "websites" : "videos"} now</b>
-        Make {floor.name} a {title} floor, and you give {to === "software" ? "builds and can open previews" : "jobs instead of builds"}. Everybody stays.
+        <b>This is a team for {{ software: "websites", games: "games", production: "videos" }[to]} now</b>
+        Make {floor.name} a {title} floor, and you give {{ software: "builds and can open previews", games: "builds and can play them", production: "jobs instead of builds" }[to]}. Everybody stays.
       </p>
       <div>
         <button type="button" className="primary" disabled={busy} onClick={() => void act({ action: "change-kind", floor: floor.id, kind: to, asIs: true }, "stay", { action: "undo-kind", floor: floor.id })}>
@@ -706,7 +706,7 @@ export function ChangeFloor({ floor }: { floor: FloorInfo }) {
   const going = floor.agents.filter((a) => leave.includes(a.agent) && !keep.includes(a.agent));
   const staying = floor.agents.filter((a) => !going.includes(a));
   const kinds = canBecome(team);
-  const gives = { software: "You give builds instead of jobs, and you can open a preview of the website.", custom: "You give jobs instead of builds, for whatever this team can do." };
+  const gives = { software: floor.work === "software" ? "You can open a preview of every website." : "You give builds instead of jobs, and you can open a preview of the website.", games: floor.work === "software" ? "You play every game in your browser." : "You give builds instead of jobs, and you play them in your browser.", custom: "You give jobs instead of builds, for whatever this team can do." };
   const posts = state.channel.connected && !state.channel.unasked;
   const videos = `${floor.work === "software" ? `You give jobs instead of builds${posts ? ", and finished" : "."}` : posts ? "Finished" : ""}${posts ? " videos wait for your yes in Posts." : ""}`;
   return (
@@ -724,7 +724,7 @@ export function ChangeFloor({ floor }: { floor: FloorInfo }) {
         label={`What should ${floor.name} be for?`}
         value={to}
         onChange={(kind) => (setTo(kind), setKeep([]))}
-        options={(["software", "production", "custom"] as const)
+        options={(["software", "games", "production", "custom"] as const)
           .filter((k) => k === now || kinds.includes(k))
           .map((k) => ({ value: k, label: KINDS[k].title, about: k === "custom" ? "Everybody stays. You add and remove people yourself" : KINDS[k].about, tag: k === now ? "Now" : undefined }))}
       />
@@ -750,7 +750,7 @@ export function ChangeFloor({ floor }: { floor: FloorInfo }) {
           )}
           <Cluster title="Joining" people={join.map(agentType).map((t) => ({ name: t.name, role: t.like ?? null, color: t.like ? null : t.color! }))} />
           <Cluster title="Staying" people={staying} />
-          <p>{[to === "production" ? videos : gives[to as "software" | "custom"], "What was made here before stays."].filter(Boolean).join(" ")}</p>
+          <p>{[to === "production" ? videos : gives[to as keyof typeof gives], "What was made here before stays."].filter(Boolean).join(" ")}</p>
           <SendButton label={`Change to ${KINDS[to].title}`} missing={null} />
         </>
       )}

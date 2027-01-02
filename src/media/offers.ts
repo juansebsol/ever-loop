@@ -83,6 +83,9 @@ export const offersFor = (kind: MediaKind): OfferId[] => OFFER_IDS.filter((id) =
 /** What somebody uses who just got the use of it. */
 export const USUAL = { clips: "omni-720p", pictures: "banana-1k", music: "lyria-4" } as const satisfies Record<MediaKind, OfferId>;
 
+/** The same for a team whose work has no clips in it, such as a game. */
+export const STILLS = { pictures: USUAL.pictures, music: USUAL.music } as const;
+
 /** Which offer somebody uses for what. Without one, they do that part without a service. */
 export type MediaChoice = Partial<Record<MediaKind, OfferId>>;
 
@@ -110,10 +113,13 @@ export const PER_JOB = [5, 10, 20];
 
 export const onlyPictures = (offers: readonly OfferId[]): boolean => offers.length > 0 && offers.every((o) => OFFERS[o].kind === "pictures");
 
+/** Pictures and music cost cents, also many of them. */
+export const noClips = (offers: readonly OfferId[]): boolean => offers.length > 0 && offers.every((o) => OFFERS[o].kind !== "clips");
+
 /** What the owner can choose for one job, and what is suggested. Pictures cost cents where clips cost dollars. */
-export const forOneJob = (offers: readonly OfferId[]): { amounts: number[]; usual: number } => (onlyPictures(offers) ? { amounts: [1, 3, 5], usual: 3 } : { amounts: PER_JOB, usual: 10 });
+export const forOneJob = (offers: readonly OfferId[]): { amounts: number[]; usual: number } => (onlyPictures(offers) ? { amounts: [1, 3, 5], usual: 3 } : noClips(offers) ? { amounts: [3, 5, 10], usual: 5 } : { amounts: PER_JOB, usual: 10 });
 
 /** What a team makes with it, in words. */
-export const madeText = (offers: readonly OfferId[]): string => (onlyPictures(offers) ? "pictures" : "clips, pictures and music");
+export const madeText = (offers: readonly OfferId[]): string => (onlyPictures(offers) ? "pictures" : noClips(offers) ? "pictures and music" : "clips, pictures and music");
 /** A new account cannot make more in a day: https://aistudio.google.com/docs/rate-limits */
 export const CLIPS_A_DAY = 40;

@@ -1,9 +1,9 @@
 import { AudioLines, ChevronDown, FileText, FolderOpen, FolderPlus, MonitorPlay, NotebookText, Plus, ScrollText, X } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
-import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
+import { MENUS, PLACES, PLAY } from "../../src/cli/live/menu.ts";
 import type { Speaks } from "../../src/media/voices.ts";
 import { freeName, slugOf, titleFrom } from "../../src/names.ts";
-import { FIRST_USD } from "../../src/people.ts";
+import { FIRST_LOOKS_USD, FIRST_USD } from "../../src/people.ts";
 import type { Action } from "../server/actions.ts";
 import type { FloorInfo, Kind, NewWork, Ready } from "../server/types.ts";
 import { addBuildFile, readList } from "./api.ts";
@@ -19,15 +19,19 @@ import { seeText } from "../world/result.ts";
 /** A floor for websites and apps builds things. Every other one does jobs. */
 export const jobOn = (floor: FloorInfo | null) => (floor?.work === "anything" ? { one: "job", many: "Jobs", start: "Give the team a job" } : { one: "build", many: MENUS.builds as string, start: PLACES["build new"].label as string });
 
+/** What the link to try a build is called. */
+export const previewOn = (floor: FloorInfo | null): string => (floor?.games ? PLAY : PLACES.preview.label);
+
 /** What a team shows before it makes the rest, if the owner wants to decide in between. */
 const FIRST = {
   ideas: { usd: FIRST_USD.ideas, short: "Four ideas first", option: "Show me four ideas first", about: "The team draws four, then stops until you pick one", cost: "How much may the ideas cost at most? You decide about the rest when you have picked one.", ask: "draw four ideas for", note: "The team draws four ideas of the whole page and writes a plan. It builds nothing before you pick one.", button: "Start with four ideas" },
   screens: { usd: FIRST_USD.screens, short: "Three first screens", option: "Show me three first screens", about: "The team designs three, then stops until you pick one", cost: "How much may the first screens cost at most? You decide about the rest when you have picked one.", ask: "design three first screens for", note: "The team designs three first screens and writes a plan. It builds nothing before you pick one.", button: "Start with three first screens" },
+  looks: { usd: FIRST_USD.looks, short: "Four looks first", option: "Show me four looks first", about: "The team draws four, then stops until you pick one", cost: "How much may the looks cost at most? You decide about the rest when you have picked one.", ask: "draw four looks for", note: "The team draws four ways the game could look and writes a plan. It builds nothing before you pick one.", button: "Start with four looks" },
   script: { usd: FIRST_USD.plan, short: "Script first", option: "Show me the script first", about: "The team writes and plans, then stops until you say yes", cost: "How much may the script cost at most? You decide about the rest when you have it.", ask: "plan", note: "The team makes nothing before you say yes to the script.", button: "Start with the script" },
   plan: { usd: FIRST_USD.plan, short: "Plan first", option: "Show me the plan first", about: "The team plans, then stops until you say yes", cost: "How much may the plan cost at most? You decide about the rest when you have it.", ask: "plan", note: "The team makes nothing before you say yes to the plan.", button: "Start with the plan" },
 } as const;
-/** Four ideas are drawn, and that costs money at the service. Nothing else that comes first does. */
-const forFirst = (first: keyof typeof FIRST, media: Ready["media"]) => (first === "ideas" && media ? { ...media, needed: true } : null);
+/** Four ideas are drawn, and that costs money at the service. Looks for a game can be drawn with code, too. Nothing else that comes first costs any. */
+const forFirst = (first: keyof typeof FIRST, media: Ready["media"]) => (!media ? null : first === "ideas" ? { ...media, needed: true } : first === "looks" ? { ...media, suggested: FIRST_LOOKS_USD } : null);
 
 export function Builds({ floor }: { floor: FloorInfo }) {
   const { go } = useOffice();
@@ -165,7 +169,7 @@ function JobForm({ floor, from, work }: { floor: FloorInfo; from?: Seed; work: N
           <small>Your team on this floor</small>
         </p>
       </div>
-      <TextField label={word === "job" ? "What should they do?" : "What should they build?"} placeholder={word === "job" ? "What you need, and what it is for" : "What it is, and who it is for"} long={7} value={goal} onChange={setGoal} />
+      <TextField label={word === "job" ? "What should they do?" : "What should they build?"} placeholder={word === "job" ? "What you need, and what it is for" : floor.games ? "What the player does, and how one wins or loses" : "What it is, and who it is for"} long={7} value={goal} onChange={setGoal} />
       {asks && <WhoSpeaks value={speaks} onChange={setSpeaks} onConnect={keep} />}
     </Spend>
   );
@@ -226,7 +230,7 @@ export function BuildView({ name }: { name: string }) {
             <Menu
               entries={[
                 b.result !== null && !(b.result.pick && b.plan !== null) && { label: seeText(b.result), icon: RESULT_ICONS[b.result.kind ?? "report"], onChoose: () => go(resultView(b.result!)) },
-                b.lastSession !== null && word === "build" && { label: PLACES.preview.label, icon: MonitorPlay, onChoose: () => go({ at: "preview", name }) },
+                b.lastSession !== null && word === "build" && { label: previewOn(floor), icon: MonitorPlay, onChoose: () => go({ at: "preview", name }) },
                 b.lastSession !== null && { label: "Open its pictures and files", icon: FolderOpen, onChoose: () => void act({ action: "open-results", topic: name }, "stay") },
                 b.lastSession !== null && { label: PLACES.brief.label, icon: FileText, onChoose: () => go({ at: "page", title: "Brief", query: { name: "brief", session: b.lastSession! } }) },
                 b.lastSession !== null && { label: "The team's notes", icon: NotebookText, onChoose: () => go({ at: "notes", topic: name }) },

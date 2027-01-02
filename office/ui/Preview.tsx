@@ -1,5 +1,6 @@
 import { ExternalLink } from "lucide-react";
 import { useEffect, useState } from "react";
+import { PLAY } from "../../src/cli/live/menu.ts";
 import type { Action } from "../server/actions.ts";
 import type { PreviewInfo } from "../server/types.ts";
 import { readList, send } from "./api.ts";
@@ -40,7 +41,7 @@ export function usePreview(name: string) {
 
 /** A build's website on Vercel, as far as the team has published it. */
 export function Preview({ name }: { name: string }) {
-  const { state } = useOffice();
+  const { state, floor } = useOffice();
   const { preview, works, sending, opening, problem, make, letIn } = usePreview(name);
   const button = (label: string, main = true) => (
     <button type="button" className={main ? "primary wide" : "wide"} disabled={works} onClick={make}>
@@ -61,7 +62,7 @@ export function Preview({ name }: { name: string }) {
             ) : info.url ? (
               <>
                 <a className="primary wide" href={info.url} target="_blank" rel="noreferrer noopener">
-                  Open the preview
+                  {floor?.games ? PLAY : "Open the preview"}
                   <ExternalLink size={17} strokeWidth={1.9} aria-hidden />
                 </a>
                 <p>
@@ -94,8 +95,8 @@ export function Preview({ name }: { name: string }) {
               </>
             ) : (
               <>
-                <p>Vercel builds the website from what the team has published so far, and you get a link that anyone who has it can open. It costs no credits, and works while the team is still building.</p>
-                {button("Make the preview")}
+                <p>{floor?.games ? "Vercel puts online what the team has published so far, and you get a link to play it in your browser." : "Vercel builds the website from what the team has published so far, and you get a link."} Anyone who has the link can open it. It costs no credits, and works while the team is still building.</p>
+                {button(floor?.games ? "Make the link" : "Make the preview")}
               </>
             )}
             {problem && (

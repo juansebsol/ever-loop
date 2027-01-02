@@ -1,6 +1,7 @@
 import type { ProjectConfig } from "../config/schema.ts";
 import { offerOf, priceText } from "../media/offers.ts";
 import { TASTE, type First } from "../people.ts";
+import { drawsGames, forGames } from "./game.ts";
 import { displayName, MANAGER, MEDIA_MOUNT, mediaOf, PICTURES_MOUNT, roleOf, skillsOf, teamIds } from "./resources.ts";
 
 /**
@@ -25,8 +26,8 @@ export const hasDesigner = (c: ProjectConfig): boolean => c.mode === "build" && 
 /** Who draws whole pages with a service. */
 const draws = (c: ProjectConfig, id: string): boolean => c.work === "software" && isDesigner(c, id) && mediaOf(c, id)?.pictures !== undefined;
 
-/** What this team shows before it builds. `left`: for pictures this month. A session without money for them builds three screens instead. */
-export const firstOf = (c: ProjectConfig, left = Infinity): First => (c.work !== "software" || !hasDesigner(c) ? "plan" : left >= 1 && teamIds(c).some((id) => draws(c, id)) ? "ideas" : "screens");
+/** What this team shows before it builds. `left`: for pictures this month. A session without money for them builds three screens instead, and looks for a game can be drawn with code. */
+export const firstOf = (c: ProjectConfig, left = Infinity): First => (forGames(c) ? (drawsGames(c) ? "looks" : "plan") : c.work !== "software" || !hasDesigner(c) ? "plan" : left >= 1 && teamIds(c).some((id) => draws(c, id)) ? "ideas" : "screens");
 
 /** One of the designs that the owner could choose from, with the names of its pictures. */
 export interface Picked {
@@ -37,8 +38,9 @@ export interface Picked {
 }
 
 /** What the team is told when the owner approves a plan and picks one of the designs that came with it. */
-export function pickedText({ name, pictures, drawn }: Picked, work: ProjectConfig["work"]): string {
+export function pickedText({ name, pictures, drawn }: Picked, work: ProjectConfig["work"], game = false): string {
   const shown = pictures.length ? ` (${pictures.map((f) => `\`${f}\``).join(", ")})` : "";
+  if (game) return `I choose the look "${name}"${shown}. Everything that is drawn for the game belongs to it. How the game plays stays as the plan says. Leave the other ones out.`;
   if (drawn) return `I choose the idea "${name}"${shown}. Make it real: first the pictures it needs, then the page, until the two look the same side by side. Leave the other ones out.`;
   return work === "software"
     ? `I choose the first screen "${name}"${shown}. The product grows out of it: go on from its files in \`first-screens/\`, and leave the other ones out.`
@@ -46,7 +48,8 @@ export function pickedText({ name, pictures, drawn }: Picked, work: ProjectConfi
 }
 
 export function siteSection(c: ProjectConfig, id: string): string[] {
-  if (c.mode !== "build") return [];
+  // A game is no page: its look is chosen in the way of `game.ts`.
+  if (c.mode !== "build" || forGames(c)) return [];
   const checks = (who: string) => isDesigner(c, who) && skillsOf(c, who).includes(TASTE);
   if (id === MANAGER) {
     const names = (is: (who: string) => boolean) => teamIds(c).filter(is).map((d) => displayName(c, d)).join(" or ");

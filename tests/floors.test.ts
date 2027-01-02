@@ -69,13 +69,13 @@ test("a new building has only a manager, and the first floor that is chosen take
 });
 
 test("the types of agents are the ones that were agreed on, and one more of a kind works beside the first", () => {
-  assert.deepEqual(AGENT_TYPES.map((t) => t.name), ["Researcher", "Designer", "Developer", "Tester", "Script Writer", "Generative Artist", "Video Editor"]);
+  assert.deepEqual(AGENT_TYPES.map((t) => t.name), ["Researcher", "Designer", "Developer", "Tester", "Script Writer", "Generative Artist", "Video Editor", "Game Developer", "Beta Tester"]);
   const p = workspace();
   const { id } = addFloor(p, "Everybody", "custom");
   for (const t of AGENT_TYPES) hireType(p, id, t.id);
   const f = readFloor(p, id);
   assert.deepEqual(Object.values(f.agents).map((a) => a.name), AGENT_TYPES.map((t) => t.name));
-  assert.equal(new Set(Object.values(f.agents).flatMap((a) => a.color ?? [])).size, 3, "each has a color of its own");
+  assert.equal(new Set(Object.values(f.agents).flatMap((a) => a.color ?? [])).size, 5, "each has a color of its own");
   assert.equal(hireType(p, id, "developer").floor.agents.developer!.count, 2);
   const project = job(p, "everything", id);
   for (const a of Object.keys(f.agents)) assert.doesNotMatch(renderAgentPrompt(p, project, a), /\{\{|undefined|\[object/, a);
@@ -182,7 +182,7 @@ test("a floor can become something else, and everything but its team stays", () 
   changeFloor(p, id, { houseRules: "Short sentences.", sessionUsd: 7 });
   job(p, "first-video", id);
   const before = readFloor(p, id);
-  assert.deepEqual([kindOf(before), canBecome(before), loadProject(p, "first-video").config.work], ["production", ["software"], "anything"], "with people for videos, Custom would change nothing");
+  assert.deepEqual([kindOf(before), canBecome(before), loadProject(p, "first-video").config.work], ["production", ["software", "games"], "anything"], "with people for videos, Custom would change nothing");
   assert.deepEqual(changeOfTeam(before, "software"), { leave: ["script-writer", "generative-artist", "video-editor"], join: ["designer", "developer", "tester"] });
 
   const { floor, before: former } = changeKind(p, id, "software", { keep: ["video-editor"] });
@@ -199,7 +199,7 @@ test("a floor can become something else, and everything but its team stays", () 
   assert.deepEqual(readFloor(p, id), before);
 
   // Custom keeps everybody, and only the work changes.
-  assert.deepEqual(canBecome(readFloor(p, "websites")), ["production", "custom"]);
+  assert.deepEqual(canBecome(readFloor(p, "websites")), ["games", "production", "custom"]);
   const site = readFloor(p, "websites");
   const own = changeKind(p, "websites", "custom").floor;
   assert.deepEqual([own.work, own.agents, kindOf(own)], ["anything", site.agents, "custom"]);

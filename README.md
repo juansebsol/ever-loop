@@ -37,6 +37,7 @@ for the next session. It is open source, and every session has a hard spending c
 - **Research:** reads papers, runs experiments, and keeps only what holds up. What failed is written down too.
 - **Exploring:** goes through hundreds of recent papers and proposes what is worth trying. You pick.
 - **Building:** a website, an app or a tool from your description. You pick one of the ideas it shows you first, and an agent that did not build it tests the result.
+- **Games:** a small game you play in your browser. An artist draws four looks and you pick one, a developer builds it in Godot, and a beta tester plays it with real keys.
 - **Your own building:** it starts with just a manager. Pick a team for the first floor, or add agents one by one: ready-made ones, or your own.
 - **A model for each agent:** from Haiku 5.5 to Fable 5.2, with the prices beside the choice.
 - **A phone:** text or call anyone on the team, and pass on what you decide. With your ElevenLabs voices, or free ones on your computer.
@@ -73,6 +74,7 @@ These are the ready-made roles. You can change all of them, and describe your ow
 | Designer | 1 × Opus 5.6 | decide how it looks and reads, judge finished screens |
 | Tester | 1 × Sonnet 5.6 | try out what others built, as its user would; changes nothing |
 | Script Writer, Generative Artist, Video Editor | 1 each, on Production | write, make and cut videos |
+| Generative Artist, Game Developer, Beta Tester | 1 each, on Games | draw, build and play small games |
 
 A research topic to look at is in [examples/](examples/topics/video-upscaling): efficient AI video
 upscaling on 4-8 GB consumer GPUs, for [RePixel](https://github.com/juansebsol/re-pixel).
@@ -94,7 +96,7 @@ connect an account.
 
 1. **Connect Anthropic** under "Settings", "Accounts". All other [accounts](docs/guide.md#your-accounts) are there too, such as
    GitHub, which keeps finished work in [a repository of yours](docs/guide.md#results-repository).
-2. **Choose your first floor:** Websites, Research, Production, or Custom with only your manager.
+2. **Choose your first floor:** Websites, Games, Research, Production, or Custom with only your manager.
 3. **Give the team something to do.** You choose what it may cost, and nothing is spent before your yes.
 
 If you used EverLoop before, [bring back your backup](docs/guide.md#backup) instead. An example of an

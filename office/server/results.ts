@@ -1,4 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import { forGames } from "../../src/anthropic/game.ts";
 import type { Picked } from "../../src/anthropic/site.ts";
 import { CONTINUE_WITHIN_DAYS, isActive, type SessionSpend } from "../../src/budget/ledger.ts";
 import { doneMeans } from "../../src/builds.ts";
@@ -109,13 +110,15 @@ export class Results {
 
   async #readNow(s: SessionSpend): Promise<Known> {
     const { client, sessions } = this.#o;
-    const work = this.#project(s.topic!)?.floor.work ?? "anything";
+    const project = this.#project(s.topic!);
+    const work = project?.floor.work ?? "anything";
+    const games = project !== null && forGames(project.config);
     const ending = await readEnding(client, s.id);
     let from = s.id;
-    let found = await readMade(client, s.id, work);
+    let found = await readMade(client, s.id, work, games);
     if (!found.made.kind) {
       for (const older of sessions.filter((x) => x.topic === s.topic && x.createdAt < s.createdAt).slice(0, BACK)) {
-        const other = await readMade(client, older.id, work);
+        const other = await readMade(client, older.id, work, games);
         if (!other.made.kind) continue;
         found = other;
         from = older.id;

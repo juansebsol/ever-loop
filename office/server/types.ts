@@ -170,6 +170,8 @@ export interface FloorInfo {
   writes: boolean;
   /** Its team is there for videos, so the channel is looked after here. */
   videos: boolean;
+  /** Its team makes games, and nothing else. */
+  games: boolean;
   /** A new job here is asked who speaks in the video. */
   speaks: boolean;
   /** Jobs that wait until the owner picks one of the designs that came with the plan. */

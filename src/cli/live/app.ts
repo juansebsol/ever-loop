@@ -30,14 +30,15 @@ import { Activity, agentName, SESSION_EVENTS, THREAD_EVENTS } from "./activity.t
 import { SessionReader, watchMachines, worthWatching } from "../../colab/machines.ts";
 import { floorsMenu, limitsMenu, type Asking } from "./floors.ts";
 import { asksWhoSpeaks } from "../../media/people.ts";
-import { FIRST_USD, type First } from "../../people.ts";
+import { FIRST_LOOKS_USD, FIRST_USD, type First } from "../../people.ts";
 import { designsToPick } from "../../results.ts";
+import { forGames } from "../../anthropic/game.ts";
 import { firstOf, type Picked } from "../../anthropic/site.ts";
 import { floorTeam } from "../../teams.ts";
 import { mediaUse, readMediaUse, worthReading } from "../../media/use.ts";
 import { alsoAt, speaksText } from "../../media/voices.ts";
 import { askMediaUsd, askSpeaks } from "./media.ts";
-import { inMenu, MENUS, PLACES, type Command } from "./menu.ts";
+import { inMenu, MENUS, PLACES, PLAY, type Command } from "./menu.ts";
 import type { Key, Terminal } from "./terminal.ts";
 import { clean, firstLine, fold, markdown, wrap } from "./text.ts";
 import { clock, logLines, pageRoom, renderDetail, renderHome, renderPage, when, type Detail, type AgentRow, type HomeView, type ListItem, type Notice, type PanelView } from "./view.ts";
@@ -1338,7 +1339,7 @@ export class LiveScreen {
     const whole = { label: "From start to finish", hint: "The manager decides and delivers. Nobody asks you anything" };
     const first = this.#first(floorTeam(paths, floor));
     const ways = first !== "plan"
-      ? [first === "ideas" ? { label: "Show me four ideas first", hint: "The team draws four, then stops until you pick one" } : { label: "Show me three first screens", hint: "The team designs three, then stops until you pick one" }, whole]
+      ? [first === "ideas" || first === "looks" ? { label: `Show me four ${first} first`, hint: "The team draws four, then stops until you pick one" } : { label: "Show me three first screens", hint: "The team designs three, then stops until you pick one" }, whole]
       : [whole, { label: "Show me the plan first", hint: "The team plans, then stops until you say yes" }];
     const way = await this.#choose("How should the team work?", ways);
     if (way === null) return;
@@ -1395,13 +1396,13 @@ export class LiveScreen {
     if (token === null) return;
     const planning = approvalOf(project) === "needed";
     const first = this.#first(project.config);
-    const firstCost = { ideas: "How much may the ideas cost at most? You decide about building when you have picked one.", screens: "How much may the first screens cost at most? You decide about building when you have picked one.", plan: "How much may planning cost at most? You decide about building when you have the plan." }[first];
+    const firstCost = { ideas: "How much may the ideas cost at most? You decide about building when you have picked one.", screens: "How much may the first screens cost at most? You decide about building when you have picked one.", looks: "How much may the looks cost at most? You decide about building when you have picked one.", plan: "How much may planning cost at most? You decide about building when you have the plan." }[first];
     const cap = await this.#askCap(project, planning ? firstCost : "How much may the whole job cost at most?", planning ? FIRST_USD[first] : undefined);
     if (cap === null) return;
-    const mediaUsd = !planning ? await this.#askMedia(project, "usual") : first === "ideas" ? await this.#askMedia(project, "needed") : undefined;
+    const mediaUsd = !planning ? await this.#askMedia(project, "usual") : first === "ideas" ? await this.#askMedia(project, "needed") : first === "looks" ? await this.#askMedia(project, FIRST_LOOKS_USD) : undefined;
     if (mediaUsd === null) return;
     const question = planning
-      ? `Let the team ${{ ideas: `draw four ideas for ${name}`, screens: `design three first screens for ${name}`, plan: `plan ${name}` }[first]} for up to $${cap.toFixed(2)}${alsoAt(mediaUsd, null)}? It builds nothing before you ${first === "plan" ? "say yes to the plan" : "pick one"}.`
+      ? `Let the team ${{ ideas: `draw four ideas for ${name}`, screens: `design three first screens for ${name}`, looks: `draw four looks for ${name}`, plan: `plan ${name}` }[first]} for up to $${cap.toFixed(2)}${alsoAt(mediaUsd, null)}? It builds nothing before you ${first === "plan" ? "say yes to the plan" : "pick one"}.`
       : `Let the team make ${name} from start to finish, for up to $${cap.toFixed(2)}${alsoAt(mediaUsd, narratorOf(project.config))}?`;
     const go = await this.#confirmSpend(project, question, "Yes, start", cap);
     if (!go) return;
@@ -1444,7 +1445,7 @@ export class LiveScreen {
             { id: "notes", label: "The team's notes", about: "Everything it wrote down.", run: () => this.#notes(project) },
           ]
         : []),
-      ...(sessions().length && project.config.work === "software" ? [entry("preview", "Puts what is finished so far on Vercel and opens it. Anyone with the link can see it. Free, also while the team works.", () => this.#preview(project))] : []),
+      ...(sessions().length && project.config.work === "software" ? [{ ...entry("preview", "Puts what is finished so far on Vercel and opens it. Anyone with the link can see it. Free, also while the team works.", () => this.#preview(project)), ...(forGames(project.config) && { label: PLAY }) }] : []),
       ...(asksWhoSpeaks(this.#o.paths, project.floor) ? [{ id: "speaks", label: "Who speaks", hint: project.config.build?.speaks ? speaksText(project.config.build.speaks) : "The team decides", about: "A narrator, or the clips themselves. Counts from the next time the team starts.", run: () => this.#changeSpeaks(project) }] : []),
       { id: "add", label: "Add files for the team", about: "Opens a folder. Used from the next session on.", run: () => this.#addFiles(project) },
     ];

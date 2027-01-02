@@ -81,10 +81,11 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   `reports`.
 - `tools/media.py`: the program with which agents make clips, pictures, songs and a narrator's voice (standard library only). It is mounted into a session
   that has an amount for it, and writes `media-use.json` into the outputs. `tools/check_video.py`: the program that measures a finished video, and with `--clips` single ones before the cut
-  (ffmpeg and standard library only), mounted into every session of a team for videos. `tools/pictures.py`: the same for a team with a designer, it finds
+  (ffmpeg and standard library only), mounted into every session of a team for videos. `tools/games.py`: the same for a team for games, it loads Godot, checks a project, plays it in a browser with a stopped clock and exports it. `tools/pictures.py`: the same for a team with a designer, it finds
   free photos, writes their credits and cuts things out. `.everloop/tools.json` remembers their upload.
 - `src/anthropic/site.ts`: which design skill leads, the check of a page, what a team shows first (`firstOf()`), the ideas that are drawn, and what the team is told about the design that was picked.
 - `src/anthropic/film.ts`: how a video is made, in eight steps, and who is told which part (`makesFilms()`). `src/posts/numbers.ts`: the views in a job's notes.
+- `src/anthropic/game.ts`: how a game is made, in seven steps, and who is told which part (`hasGames()`, `forGames()`).
 - `prompts/`: `manager.md`, `researcher.md`, `developer.md` (system prompts),
   `protocol-{research,explore}.md` (rendered into the manager's), and
   `kickoff-{research,explore}.md` (first message of a session). `shared-result.md` says what `result.json` is, for builds and jobs. Builds have
@@ -291,9 +292,9 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   build machinery (`floor:` in the build's settings).
 - A new building (December 2026, the owner: "you start the app with just a manager and you can either choose one of the presets
   to set as your first floor or custom where you add employees as wanted"; "I want the building to be your own experience"):
-  nothing of the owner's own is in the public repository any more. The presets are Websites, Research, Production and Custom.
+  nothing of the owner's own is in the public repository any more. The presets are Websites, Games, Research, Production and Custom.
 - Types of agents (same request, strictly): Researcher, Designer, Developer, Tester, Script Writer, Generative Artist, Video
-  Editor, and Custom. The owner: "only list the ones we have, don't make new ones". Marketing and Reports with their agents
+  Editor, since January 2027 Game Developer and Beta Tester, and Custom. The owner: "only list the ones we have, don't make new ones". Marketing and Reports with their agents
   were our invention and are gone; a floor that has them already keeps them. Never add a type or a preset without asking.
   Where nobody does a kind of work, the button offers the job that is missing ("Add a Script Writer"), not the way to another floor.
 - Backup (same request: "a real restore, not a fake one", for anybody on any computer): the setup goes to a private repository of its
@@ -304,6 +305,14 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
   A file with a key in it is split by the list `CONNECTED` in `files.ts`: what is not named there counts as secret. A new file
   in `.everloop/` has to be sorted into one of the lists there; a test fails otherwise. A sign-in with `ant` cannot be in a file.
   Restoring an older backup can bring back an older agent version; `provision` then asks for the current one.
+- Games (January 2027, asked for by the owner: "a floor for game development", "playable Godot games"; approved as a plan) is a ready-made team for small games: the Generative Artist, and two
+  new types, Game Developer and Beta Tester. Its `work` is `software`, and `kindOf()` knows it by its people. No MCP server: those for Godot remote-control its editor, which needs a screen, and
+  typed commands do the same. `tools/games.py` is what an agent lacks: Godot exits with 0 although a script is broken, the finished web version says nothing about mistakes in scripts, and without a graphics
+  card a game would run too slowly to be played. So the program reads what Godot prints, plays a version that does report them, and moves the clock itself; time passes only in steps.
+  Order: four looks, and the owner picks one (`firstOf()` is `looks`), a rough version with plain boxes, played until it works, art and sound, played again. The looks can be drawn with code, so money for
+  pictures is suggested ($3) and not required. A new artist on such a floor gets pictures and music, no clips (`usualFor()`). The result kind `game` is told only to these teams, not in `shared-result.md`, so
+  all other instructions stay the same (compared). "Play the game" is the preview at Vercel: `findSite()` prefers a page with an `index.pck` beside it, and only that folder is sent. The app must not claim
+  that agents know whether it is fun, hear it, or saw it run smoothly. Small 2D games first; the owner was told that large 3D worlds and playing online are too much. $10 and $3 are estimates.
 - Production (December 2026, asked for by the owner: "Studio Manager, Script Writer, Editor, AI Generalist") is a ready-made
   team for videos. The owner chose the name "Generative Artist"; "Video Editor", because "Editor" on Marketing checks texts.
   It makes clips with AI media, below, once that is connected.
@@ -738,7 +747,7 @@ whose `work` is `anything`, a build is called a job (texts, plans, reports).
 Built and tested locally (December 2026): the phase 1 CLI, budget layers,
 memory, harness with EXP-0001 and offline demo, then the team version
 (manager, researchers, developers, topics, steering, exploration, results
-repository) and the live screen. `npm run check` runs 290 TypeScript and 45
+repository) and the live screen. `npm run check` runs 300 TypeScript (one of them only with Godot) and 45
 Python tests, `npm --prefix office run check` 131 more.
 
 The website (December 2026) was compared with the version for a computer, both with the same pretend services: 118 answers of the
@@ -756,6 +765,10 @@ two put together without it, it named the stopped movement and the doubled pictu
 
 The eight steps of a video, the check of a finished one and "Team sees the views" (December 2026) are tested with a pretend account and with films made by ffmpeg.
 No real team has worked this way yet. Not known: whether ffmpeg is in Anthropic's sandbox from the start (their own examples use it without installing it).
+
+Games (January 2027) are tested with a pretend account, also by clicking through them in Chrome, on a computer and on the website. `games.py` was tried with the real Godot 4.8, but on a Mac and with a tiny game: set `GODOT` and
+`GODOT_WEB` to run that test, which is skipped otherwise. No real team has made a game yet. Not known: how fast Godot and a browser are in the sandbox without a graphics card, whether its memory is enough for both,
+whether GitHub and Vercel take the 32 MB of `index.wasm` in a real session, and what a game costs.
 
 Drawn ideas (December 2026) are tested with a pretend account and a pretend Google, also by clicking through them in Chrome, on a computer and on the website. The instructions of all other teams did not change by a
 word (62 texts compared). Not known: whether Google's model designs a page as well as ChatGPT did (never compared), what it costs, and whether a team gets from the picture to the same page.

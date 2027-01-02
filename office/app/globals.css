@@ -5707,7 +5707,7 @@ em[data-kind="done"] {
   grid-template-columns: repeat(2, 1fr);
 }
 
-/* Drawn from top to bottom, a page is long and narrow. */
+/* Drawn from top to bottom, a page is long and narrow. Looks for a game are wide. */
 .tiles[data-drawn="true"]:has(label:nth-child(4):last-child) {
   grid-template-columns: repeat(4, 1fr);
   gap: 7px;

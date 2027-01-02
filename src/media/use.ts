@@ -279,6 +279,7 @@ export const MEDIA_SAYS = {
   some: (usd: number) => `up to ${priceText(usd)} at ${SERVICE_TEXT.google.title} for this session. The program counts, and stops there`,
   none: "nothing in this session, because the owner gave no money for it. Plan and work without it",
   planningToDraw: "nothing while you plan, so have three first screens built instead of drawing ideas. The owner can give money for pictures together with the plan, so the plan says which ones it needs, with some tries, and what that costs",
+  planningLooks: "nothing while you plan, so the looks are drawn with code. The owner can give money for pictures and music together with the plan, so the plan says which ones it needs, with some tries, and what that costs",
   planning: "nothing while you plan. The owner chooses the amount together with the plan, so the plan says how many seconds of clips, pictures and songs it needs, with some tries, and what that costs",
 };
 

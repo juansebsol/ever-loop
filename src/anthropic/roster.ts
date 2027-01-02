@@ -1,4 +1,5 @@
 import type { ProjectConfig, ReadyMade } from "../config/schema.ts";
+import { drawsGames, forGames, inGames, testsIn } from "./game.ts";
 import { MODEL_PRICES, modelTitle } from "./pricing.ts";
 import { agentName, displayName, member, roleOf, skillsOf, teamIds, toolsOf } from "./resources.ts";
 
@@ -110,11 +111,13 @@ export function rosterNotes(c: ProjectConfig): string {
   const notes: string[] = [];
   if (c.work !== "anything") {
     const usual: ReadyMade[] = c.mode === "build" ? ["researcher", "designer", "developer", "tester"] : ["researcher", "developer"];
+    // Whoever makes games does these in the order of work for a game.
+    const covered: Partial<Record<ReadyMade, boolean>> = forGames(c) ? { designer: drawsGames(c), developer: true, tester: testsIn(c) } : {};
     for (const role of usual) {
-      if (!ids.some((id) => roleOf(c, id) === role)) notes.push(`There is no ${role} on this team. ${WITHOUT[role][c.mode === "build" ? "build" : "research"]}`);
+      if (!covered[role] && !ids.some((id) => roleOf(c, id) === role)) notes.push(`There is no ${role} on this team. ${WITHOUT[role][c.mode === "build" ? "build" : "research"]}`);
     }
   }
-  const own = ids.filter((id) => roleOf(c, id) === null || (c.mode !== "build" && ["designer", "tester"].includes(roleOf(c, id)!)));
+  const own = ids.filter((id) => roleOf(c, id) === null || (c.mode !== "build" && ["designer", "tester"].includes(roleOf(c, id)!))).filter((id) => !inGames(c, id));
   if (own.length && c.work !== "anything") {
     notes.push(`The owner added ${own.map((id) => displayName(c, id)).join(", ")} to this team on purpose. The protocol below does not name ${own.length > 1 ? "them" : "this agent"}; decide in the plan where ${own.length > 1 ? "their" : "its"} work belongs, and use ${own.length > 1 ? "them" : "it"} when a job needs it.`);
   }

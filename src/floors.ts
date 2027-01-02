@@ -5,7 +5,7 @@ import { z } from "zod";
 import { AGENT_COLORS, agentsSchema, houseRules, managerSchema, RESERVED_IDS, WORK, type AgentSettings, type Work } from "./config/schema.ts";
 import { finishesVideos, makesMedia } from "./desk/writer.ts";
 import { servicesOn } from "./media/connection.ts";
-import { USUAL } from "./media/offers.ts";
+import { STILLS, USUAL, type MediaChoice } from "./media/offers.ts";
 import { projectStateDir, type Paths } from "./paths.ts";
 import { changeChannel, handsIn, hasChannel, readSettings } from "./posts/channel.ts";
 import { AGENT_TYPES, agentType, canBecome, changeOfTeam, kindOf, KINDS, mediaFor, outgrown, type AgentTypeId, type TeamKind } from "./people.ts";
@@ -65,7 +65,7 @@ const ready = (kind: TeamKind, work: Work): { title: string; about: string; team
   return { title, about, team: { work, manager, agents: Object.fromEntries(people.map((id) => [id, one(id)])) } };
 };
 
-export const TEAMS = { software: ready("software", "software"), research: ready("research", "research"), production: ready("production", "anything"), custom: ready("custom", "anything") } satisfies Record<TeamKind, unknown>;
+export const TEAMS = { software: ready("software", "software"), games: ready("games", "software"), research: ready("research", "research"), production: ready("production", "anything"), custom: ready("custom", "anything") } satisfies Record<TeamKind, unknown>;
 
 /** The two floors that work belongs to when it names none, from before a floor was chosen for everything. */
 const HOMES: Record<string, { name: string; kind: TeamKind }> = { websites: { name: "Websites", kind: "software" }, research: { name: "Research", kind: "research" } };
@@ -200,7 +200,7 @@ export function addFloor(p: Paths, name: string, kind: TeamKind): Floor {
   }
   if (all.length) nameTaken(p, name);
   const team = structuredClone(TEAMS[kind].team);
-  for (const a of Object.values(team.agents)) getMedia(p, a);
+  for (const a of Object.values(team.agents)) getMedia(p, a, kind);
   const home = Object.keys(HOMES).find((id) => HOMES[id]!.kind === kind && !existsSync(fileOf(p, id)));
   const id = home ?? idFor(name, [...all.map((f) => f.id), ...Object.keys(HOMES), ...COMMAND_WORDS], "floor");
   if (kind === "research") bringTopic(p, WITH_RESEARCH);
@@ -210,9 +210,12 @@ export function addFloor(p: Paths, name: string, kind: TeamKind): Floor {
 }
 
 /** Whoever makes pictures and clips starts with a connected service. It costs nothing by itself: every job gets an amount of its own. */
-function getMedia(p: Paths, a: AgentSettings): void {
-  if (servicesOn(p).length && makesMedia(a)) a.media = { ...USUAL };
+function getMedia(p: Paths, a: AgentSettings, kind: TeamKind): void {
+  if (servicesOn(p).length && makesMedia(a)) a.media = { ...usualFor(kind) };
 }
+
+/** What a maker uses first. A game has no clips. */
+export const usualFor = (kind: TeamKind): MediaChoice => (kind === "games" ? STILLS : USUAL);
 
 /** Whether the team hands in videos for the channel. The owner still says yes to each one: with "Nobody asks" on, no floor joins by itself. */
 function handIn(p: Paths, floor: string, on: boolean, chosen = false): void {
@@ -303,7 +306,7 @@ export function changeKind(p: Paths, id: string, to: TeamKind, { keep = [], asIs
   for (const type of join) {
     const { id: x, color } = seat({ ...joined, ...stay }, agentType(type).name);
     joined[x] = one(type, agentType(type).color ? { color } : {});
-    getMedia(p, joined[x]);
+    getMedia(p, joined[x], to);
   }
   const floor = write(p, { ...f, work: TEAMS[to].team.work, agents: { ...joined, ...stay } });
   if (to !== "custom") handIn(p, id, to === "production");
@@ -399,7 +402,7 @@ export function addAgent(p: Paths, floorId: string, a: NewAgent): { floor: Floor
     effort: a.effort,
     skills: chosenSkills(p, a.skills ?? []),
   };
-  getMedia(p, f.agents[id]!);
+  getMedia(p, f.agents[id]!, kindOf(f));
   const floor = write(p, f);
   if (f.work === "anything" && finishesVideos(f.agents[id]!)) handIn(p, floorId, true);
   return { floor, id };

@@ -8,6 +8,7 @@ How to use EverLoop, part by part. New here? Start with the
 - [Floors](#floors)
 - [Steering the research](#steering-the-research)
 - [Build something](#build-something), and [see the website](#see-the-website)
+- [How a video is made](#how-a-video-is-made), and [how a game is made](#how-a-game-is-made)
 - [Your rules for each role](#your-rules-for-each-role)
 - [Skills](#skills)
 - [Results repository](#results-repository)
@@ -144,16 +145,18 @@ the building.
 
 - **A new floor** starts with a ready-made team or with a manager alone:
   - **Websites:** a Researcher, a Designer, a Developer and a Tester.
+  - **Games:** a Generative Artist, a Game Developer and a Beta Tester.
   - **Research:** a Researcher and a Developer. There is one of these in a building.
   - **Production:** a Script Writer, a Generative Artist and a Video Editor.
   - **Custom:** only your manager. You add who you want.
 - **Production makes videos.** The team works with animation made by code and with footage and
   music that may be used freely, and with [AI clips](#ai-media) if you connect Google.
+- **Games makes small games** that you play in your browser. See [how a game is made](#how-a-game-is-made).
 - **You put the team together.** "Add an agent" has everybody named above, one by one, and
   "Custom", where you describe an agent in your own words: its name, its job, and what it may do (search the web, write files, run
   programs). A floor has one manager and up to 12 others.
-- **A floor can become something else.** "Team", then "Change this floor": choose Websites, Production
-  or Custom, and you see who leaves, who joins and who stays before anything happens. "Keep" holds on
+- **A floor can become something else.** "Team", then "Change this floor": choose Websites, Games,
+  Production or Custom, and you see who leaves, who joins and who stays before anything happens. "Keep" holds on
   to somebody who would leave. The manager, the house rules, the limit and everything that was made
   there stay, and "Undo" takes the change back. If you hire and let go people one by one instead, "Team"
   asks whether the floor should follow. Research works with topics, so it has a floor of its own.
@@ -186,7 +189,7 @@ the building.
 
 ```bash
 npm run everloop -- floors                                       # who is at work, what each floor spent
-npm run everloop -- floor new "Marketing"                         # or --team software, research, production
+npm run everloop -- floor new "Marketing"                         # or --team software, games, research, production
 npm run everloop -- floor hire marketing researcher              # one of the ready-made ones
 npm run everloop -- floor hire marketing "Trend spotter" --job "Finds what people in the trade talk about" --can web --model haiku-5.5
 npm run everloop -- floor change marketing trend-spotter --effort low
@@ -516,6 +519,36 @@ Good to know:
   from before are paid again, so EverLoop sets that money aside first and then counts what came back.
 - What you write in the job counts more than these steps. If you ask only for a script, the team stops there.
 - Steps 1 to 7 run at Anthropic, also while the office is closed. Uploading needs it open.
+
+## How a game is made
+
+Say in a job what the player does and how one wins or loses. A floor with a Game Developer, such as Games, then
+works in this order, and nothing is drawn for a game that does not work yet:
+
+1. **Idea.** The Manager plans the smallest version that is a whole game.
+2. **Looks.** The Generative Artist draws the same moment of the game in four styles. The team stops there and you
+   pick one. If you chose "From start to finish", the Manager picks.
+3. **Rough version.** The Game Developer builds the whole game with plain boxes: start, play, win, lose, play again.
+4. **Played until it works.** The Beta Tester plays it in a real browser with real keys, wins it, loses it, and then
+   presses everything at once.
+5. **Art and sound** go in part by part.
+6. **Played again,** this time the files that you get.
+7. **You play it.** "Play the game" on the page of the result puts it online at Vercel and opens it. Anyone who has
+   the link can play it. Then say how it felt: "Ask for changes" is on the same page.
+
+Good to know:
+
+- **Start small.** One idea, seen from the side or from above, a few minutes long. Large 3D worlds and playing
+  against others online are too much for one session.
+- **Agents cannot tell whether a game is fun.** They see single pictures and numbers, and hear nothing. They play with
+  a stopped clock, so they also cannot say how smoothly it runs on your phone. That part is yours.
+- **You get** the game for the browser as a zip file, which sites for games take as it is, and the project for
+  [Godot](https://godotengine.org), a free program for making games. Open it there and change what you like.
+- **Pictures and music** come from Google if [AI media](#ai-media) is connected, with an amount of their own. Without
+  it, the artist draws with code and uses free sounds.
+- **The first time a game is opened**, a browser loads about 32 MB.
+- It needs Vercel and the [results repository](#results-repository) for "Play the game". Without them, save the zip
+  file under "All files".
 
 ## Scripts, ideas and the calendar
 

@@ -25,6 +25,7 @@ import { approvalOf, approvePlan, readApproval } from "../builds.ts";
 import { directedSince, otherTopics, readDirection } from "../topics.ts";
 import { attachmentOf, uploadTool } from "./attachment.ts";
 import { makesFilms } from "./film.ts";
+import { forGames, hasGames } from "./game.ts";
 import { firstOf, hasDesigner, pickedText, type Picked } from "./site.ts";
 import { renderBuildAnswer, renderKickoff, renderWrapUp } from "./prompt.ts";
 import { readyTeam, staleResources, type Step } from "./provision.ts";
@@ -173,13 +174,15 @@ export async function startSession(opts: StartOptions): Promise<StartResult> {
   const noGpu = gpu ? gpu.problem : c.compute.colab ? gpuProblem(paths, timeZone) : null;
   const known = wantsMedia ? readMedia(paths) : null;
   const media = !known ? undefined : client && pf.allowed && !opts.dryRun ? await mediaForSession({ client, paths, fetcher: opts.fetcher }) : { vaultId: known.vault_id!, toolId: known.tool?.file_id ?? "<program for AI clips, after the start>" };
-  const tool = async (name: "check_video.py" | "pictures.py", what: string) => (client && pf.allowed && !opts.dryRun ? await uploadTool(client, paths, name) : (readToolUploads(paths)[name]?.file_id ?? `<${what}, after the start>`));
+  const tool = async (name: "check_video.py" | "pictures.py" | "games.py", what: string) => (client && pf.allowed && !opts.dryRun ? await uploadTool(client, paths, name) : (readToolUploads(paths)[name]?.file_id ?? `<${what}, after the start>`));
   const checkId = makesFilms(c) ? await tool("check_video.py", "program that measures videos") : undefined;
-  const picturesId = hasDesigner(c) ? await tool("pictures.py", "program that finds free photos") : undefined;
+  const picturesId = hasDesigner(c) || hasGames(c) ? await tool("pictures.py", "program that finds free photos") : undefined;
+  const gamesId = hasGames(c) ? await tool("games.py", "program that checks and plays games") : undefined;
   const request = buildSessionParams(c, {
     media,
     checkId,
     picturesId,
+    gamesId,
     gpuVaultId: gpu ? (gpu.vaultId ?? undefined) : c.compute.colab && !noGpu ? readConnection(paths).vault_id : undefined,
     agentId: team.agent_id ?? "<agent id, after provision>",
     agentVersion: team.agent_version,
@@ -237,7 +240,7 @@ function narratorReady(paths: Paths, project: LoadedProject): Voice | null {
 
 /** What the team is told about its money for all of this. */
 function saysOf(a: Allowance, planning: boolean, c: LoadedProject["config"]): string {
-  if (!a.usd && planning) return firstOf(c) === "ideas" ? MEDIA_SAYS.planningToDraw : MEDIA_SAYS.planning;
+  if (!a.usd && planning) return { ideas: MEDIA_SAYS.planningToDraw, looks: MEDIA_SAYS.planningLooks, screens: MEDIA_SAYS.planning, plan: MEDIA_SAYS.planning }[firstOf(c)];
   return [a.usd ? MEDIA_SAYS.some(a.usd) : MEDIA_SAYS.none, a.voice && voiceSays(a)].filter(Boolean).join("; ");
 }
 
@@ -366,9 +369,10 @@ export type BuildAnswer = "approve" | "change" | "more" | "build";
 export async function answerBuild(opts: { client: Anthropic; paths: Paths; project: LoadedProject; kind: BuildAnswer; note?: string; /** With a yes to the plan: the design that came with it and was chosen. */ picked?: Picked; usd: number; mediaUsd?: number; resultsToken?: string; ignoreDaily?: boolean; fetcher?: typeof fetch }): Promise<{ sessionId: string; continued: boolean; earlierEvents?: Set<string> }> {
   const { client, paths, project, kind, note, usd, mediaUsd, ignoreDaily, fetcher } = opts;
   const { name, work } = project.config;
+  const game = forGames(project.config);
   const picked = kind === "approve" ? opts.picked : undefined;
   /** With the choice in it, for whoever does not know it from this message. */
-  const whole = [picked && pickedText(picked, work), note].filter(Boolean).join("\n\n") || undefined;
+  const whole = [picked && pickedText(picked, work, game), note].filter(Boolean).join("\n\n") || undefined;
   const store = readState(paths, name).memory_store_id;
   if (kind === "approve" && approvalOf(project) === "left") throw new StartError("you left this plan to the team, so there is nothing to approve");
   if (kind === "approve" && !store) throw new StartError("there is no plan to approve yet");
@@ -387,7 +391,7 @@ export async function answerBuild(opts: { client: Anthropic; paths: Paths; proje
   const uploaded = attachmentOf(paths, project) ? readState(paths, name).harness?.uploaded_at : undefined;
   const current = last && !noKey && !(uploaded && uploaded > last.createdAt) && sameTeam;
   if (last && current && canContinue(last)) {
-    const message = renderBuildAnswer(kind, { usd, approval: approvalOf(project), note, work, picked, planned });
+    const message = renderBuildAnswer(kind, { usd, approval: approvalOf(project), note, work, game, picked, planned });
     const r = await continueSession({ client, paths, project, sessionId: last.id, addUsd: usd, mediaUsd, message, ignoreDaily, fetcher });
     return { sessionId: r.sessionId, continued: true, earlierEvents: r.earlierEvents };
   }

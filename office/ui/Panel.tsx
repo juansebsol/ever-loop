@@ -16,7 +16,7 @@ import { pictureAt, readList, readPage } from "./api.ts";
 import { clock, day, Loaded, Menu, minutes, nameOf, Portrait, Prose, Sections, usd, usdShort, useLoaded } from "./bits.tsx";
 import { useOffice, type OfficeTools, type Seed, type View } from "./context.ts";
 import { titleFrom } from "../../src/names.ts";
-import { Answer, BuildView, Builds, FROM_WORDS, jobOn, NewBuild, StartOn } from "./builds.tsx";
+import { Answer, BuildView, Builds, FROM_WORDS, jobOn, NewBuild, previewOn, StartOn } from "./builds.tsx";
 import { Backup, Connect, KeyFile, Restore, StartFresh } from "./Backup.tsx";
 import { AddFloor, AgentSettings, ChangeFloor, FIRST_FLOOR, CloseFloor, closeTitle, FloorLimit, FloorTeam, FloorVideos, HireAgent, HouseRules, Models, priceOf, ROLE_JOBS, thinks } from "./floors.tsx";
 import { Calendar } from "./Calendar.tsx";
@@ -86,7 +86,6 @@ const TITLES: Partial<Record<View["at"], string>> = {
   notes: PLACES.memory.label,
   experiments: PLACES.experiments.label,
   direction: PLACES.steer.label,
-  preview: PLACES.preview.label,
   posts: "Posts",
   post: "Video",
   calendar: "Calendar",
@@ -125,6 +124,8 @@ export function titleOf(view: View, { state, floor }: OfficeTools): string {
       return `${view.name}'s computer`;
     case "build":
       return nameOf(view.name);
+    case "preview":
+      return previewOn(floor);
     case "build-speaks":
       return "Who speaks";
     case "result":
@@ -160,7 +161,7 @@ export function Panel({ view }: { view: View }) {
   const whose = about ?? topic;
   const nowhere = <p>Go to a floor first.</p>;
   const unread = <p>The settings of the building cannot be read.</p>;
-  const preview = session?.mode === "build" && floor?.work === "software" && { label: PLACES.preview.label, icon: MonitorPlay, onChoose: () => go({ at: "preview", name: session.topic }) };
+  const preview = session?.mode === "build" && floor?.work === "software" && { label: previewOn(floor), icon: MonitorPlay, onChoose: () => go({ at: "preview", name: session.topic }) };
   const page = (title: string, query: Record<string, string>) => () => go({ at: "page", title, query });
 
   switch (view.at) {

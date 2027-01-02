@@ -1,5 +1,5 @@
 import type { Ability, AgentSettings, ReadyMade, Work } from "./config/schema.ts";
-import { finishesVideos, makesMedia, makesVideos } from "./desk/writer.ts";
+import { finishesVideos, makesGames, makesMedia, makesVideos } from "./desk/writer.ts";
 import type { MediaChoice } from "./media/offers.ts";
 
 /**
@@ -8,7 +8,7 @@ import type { MediaChoice } from "./media/offers.ts";
  * needs it too.
  */
 
-export type AgentTypeId = "researcher" | "designer" | "developer" | "tester" | "script-writer" | "generative-artist" | "video-editor";
+export type AgentTypeId = "researcher" | "designer" | "developer" | "tester" | "script-writer" | "generative-artist" | "video-editor" | "game-developer" | "beta-tester";
 
 export interface AgentType {
   id: AgentTypeId;
@@ -67,6 +67,26 @@ export const AGENT_TYPES: AgentType[] = [
     model: SONNET,
     effort: "high",
   },
+  {
+    id: "game-developer",
+    name: "Game Developer",
+    about: "Builds games in Godot that run in a browser",
+    job: "Builds games in Godot that run in a browser: small, finished and good to control. First makes a rough version that can be played from start to end, and puts art and sound in once that plays well. Keeps speeds, times and other numbers of a game in one place, where they are easy to change. Runs the game after every change and repairs every error.",
+    can: ["web", "files", "programs"],
+    color: "olive",
+    model: OPUS,
+    effort: "high",
+  },
+  {
+    id: "beta-tester",
+    name: "Beta Tester",
+    about: "Plays games and finds what breaks",
+    job: "Plays every version of a game as somebody who has never seen it, with real keys, clicks and touches. Finds where it breaks, where a player gets stuck and what nobody understands, and says how to make it happen again. Did not build it, and changes nothing. Leaves it to the owner whether it is fun.",
+    can: ["files", "programs"],
+    color: "slate",
+    model: SONNET,
+    effort: "high",
+  },
 ];
 
 export const agentType = (id: AgentTypeId): AgentType => AGENT_TYPES.find((t) => t.id === id)!;
@@ -77,11 +97,12 @@ export const sameType = <A extends { name: string }>(t: AgentType, agents: reado
 // ---------------------------------------------------------------------------
 // What a floor is for
 
-export type TeamKind = "software" | "research" | "production" | "custom";
+export type TeamKind = "software" | "games" | "research" | "production" | "custom";
 
 /** The ready-made teams, and who comes with each besides the manager. */
 export const KINDS: Record<TeamKind, { title: string; about: string; people: AgentTypeId[] }> = {
   software: { title: "Websites", about: "Plans, designs, builds and tests websites, apps and tools", people: ["researcher", "designer", "developer", "tester"] },
+  games: { title: "Games", about: "Draws, builds and play-tests small games for the browser", people: ["generative-artist", "game-developer", "beta-tester"] },
   research: { title: "Research", about: "Finds topics worth exploring, and tests ideas with experiments", people: ["researcher", "developer"] },
   production: { title: "Production", about: "Writes, makes and edits videos", people: ["script-writer", "generative-artist", "video-editor"] },
   custom: { title: "Custom", about: "Only your manager. You add who you want", people: [] },
@@ -90,13 +111,16 @@ export const KINDS: Record<TeamKind, { title: string; about: string; people: Age
 type Somebody = Pick<AgentSettings, "name" | "like" | "can">;
 type Team = { work: Work; agents: Record<string, Somebody> };
 
+/** A Game Developer beside a Developer is one more on a floor for websites and apps. */
+const onlyGames = (f: Team): boolean => makesGames(f) && !Object.values(f.agents).some((a) => a.like === "developer");
+
 /** Nobody chooses it apart from the work and the people, so it is always true. */
-export const kindOf = (f: Team): TeamKind => (f.work !== "anything" ? f.work : makesVideos(f) ? "production" : "custom");
+export const kindOf = (f: Team): TeamKind => (f.work === "software" && onlyGames(f) ? "games" : f.work !== "anything" ? f.work : makesVideos(f) ? "production" : "custom");
 
 /** What a floor can become. Research works with topics, so it has a floor of its own. With a team for videos, "custom" would change nothing. */
 export const canBecome = (f: Team): TeamKind[] => {
   const now = kindOf(f);
-  return now === "research" ? [] : (["software", "production", "custom"] as const).filter((k) => k !== now && !(k === "custom" && makesVideos(f)));
+  return now === "research" ? [] : (["software", "games", "production", "custom"] as const).filter((k) => k !== now && !(k === "custom" && makesVideos(f)));
 };
 
 /** What a designer for websites makes pictures with, once a service is connected: sharp enough for a whole page with its words. */
@@ -116,11 +140,13 @@ export const suitsMedia = (a: Pick<AgentSettings, "name" | "like" | "can">, work
 /** Who has it when a service was just connected: as it was decided before, or else whoever it suits. */
 export const firstMediaPeople = <P extends { on: boolean; suits: boolean; chosen: boolean }>(all: P[]): P[] => all.filter((x) => (all.some((y) => y.chosen) ? x.on : x.suits));
 
-/** What a team shows before it builds: ideas drawn as pictures, three built first screens, or only its plan. The owner picks one of the first two. */
-export type First = "ideas" | "screens" | "plan";
+/** What a team shows before it builds: ideas of a page drawn as pictures, three built first screens, looks for a game, or only its plan. The owner picks one of the first three. */
+export type First = "ideas" | "screens" | "looks" | "plan";
 
 /** What a first session that ends there is suggested to cost at most. A built screen costs more than a text or a picture. */
-export const FIRST_USD: Record<First, number> = { ideas: 10, screens: 15, plan: 5 };
+export const FIRST_USD: Record<First, number> = { ideas: 10, screens: 15, looks: 10, plan: 5 };
+/** For pictures of four looks, at a service. They can be drawn with code as well. */
+export const FIRST_LOOKS_USD = 3;
 
 const isA = (a: Somebody, t: AgentType): boolean => (t.like ? a.like === t.like : !a.like && a.name === t.name);
 
@@ -135,9 +161,10 @@ export function changeOfTeam(f: Team, to: TeamKind): { leave: string[]; join: Ag
 }
 
 /** What the people on a floor would suit better, if the owner hired and let them go one by one until its work did not fit any more. */
-export function outgrown(f: Team): "software" | "production" | null {
+export function outgrown(f: Team): "software" | "games" | "production" | null {
   const has = (...ids: AgentTypeId[]) => Object.values(f.agents).some((a) => ids.some((id) => isA(a, agentType(id))));
   const videos = Object.values(f.agents).some(finishesVideos);
   if (f.work === "anything" && !videos && has("developer") && has("designer", "tester")) return "software";
-  return f.work === "software" && videos && !has("developer") ? "production" : null;
+  if (f.work === "anything" && !videos && onlyGames(f)) return "games";
+  return f.work === "software" && videos && !has("developer") && !makesGames(f) ? "production" : null;
 }

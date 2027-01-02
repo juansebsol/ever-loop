@@ -16,7 +16,7 @@ import { GoogleError, offersOneClick, ownKey, type SigningIn } from "../../src/g
 import { allowance, cardsOf, runningNow, SessionReader, tryOut, watchMachines, worthWatching } from "../../src/colab/machines.ts";
 import { connectVoices, listVoices, mediaStep, readMedia, servicesOn, usualSpeaks, voicesOn } from "../../src/media/connection.ts";
 import { asksWhoSpeaks, mediaPeople } from "../../src/media/people.ts";
-import { mediaFor } from "../../src/people.ts";
+import { kindOf as teamKind, mediaFor } from "../../src/people.ts";
 import { firstOf } from "../../src/anthropic/site.ts";
 import { hearVoice, mediaUse, readMediaUse, tryFile, tryMedia, worthReading } from "../../src/media/use.ts";
 import { voiceKey, type Voice } from "../../src/media/voices.ts";
@@ -720,6 +720,7 @@ export class Office {
       handsIn: hands,
       writes,
       videos: hands || (!research && makesVideos(floor)),
+      games: teamKind(floor) === "games",
       speaks: asksWhoSpeaks(this.paths, floor),
       toPick: projects.flatMap((name) => {
         const r = this.results.hintOf(name);

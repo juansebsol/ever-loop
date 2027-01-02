@@ -107,7 +107,7 @@ function floorMenu(s: Asking, id: string): void {
         ...f.atWork.map((x) => ({ id: `show ${x.id}`, label: `Show the team on ${x.topic}`, about: "On the first screen, with its costs and messages.", run: () => s.show(x.id) })),
         { id: "team", label: "Its team", about: "Change models, thinking and jobs, or let somebody go.", gap: f.atWork.length > 0, run: () => teamMenu(s, id) },
         { id: "hire", label: "Add an agent", about: "A researcher, a designer, a video editor and others, or one you describe.", run: () => hire(s, id) },
-        ...(canBecome(floor).length ? [{ id: "kind", label: "Change this floor", about: "For websites, for videos or for anything else. What was made there stays.", hint: TEAMS[kindOf(floor)].title, run: () => turn(s, id) }] : []),
+        ...(canBecome(floor).length ? [{ id: "kind", label: "Change this floor", about: "For websites, games, videos or anything else. What was made there stays.", hint: TEAMS[kindOf(floor)].title, run: () => turn(s, id) }] : []),
         { id: "rules", label: "What everybody there must know", about: "Such as who your customers are, or how you want to sound.", run: () => houseRules(s, floor) },
         { id: "limits", label: "Most for one session", about: `Limits for a day and a month are for the whole building, under "${PLACES.limits.menu} › ${PLACES.limits.label}".`, gap: true, run: () => floorLimit(s, floor) },
         { id: "rename", label: "Rename it", about: "Its work and notes stay as they are.", run: async () => {

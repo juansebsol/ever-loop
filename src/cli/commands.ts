@@ -16,7 +16,7 @@ import { accountTeams, countAgents, removable, removeTeams, type AccountTeam } f
 import { applySchedule, planSchedule, setPaused } from "../anthropic/deployments.ts";
 import { changesSince, changeText } from "../anthropic/changes.ts";
 import { Seats } from "../anthropic/seats.ts";
-import { agentIds, displayName, member, modelOf, namesFor, redact, ROLES, runsPrograms, teamIds, type Role } from "../anthropic/resources.ts";
+import { agentIds, displayName, mediaOffers, member, modelOf, namesFor, redact, ROLES, runsPrograms, teamIds, type Role } from "../anthropic/resources.ts";
 import { findModel, MODEL_NOTES, MODEL_PRICES, modelTitle } from "../anthropic/pricing.ts";
 import { buildingStatus, changeKindSafely, changeLimits, closeFloorSafely, readLimits, type FloorStatus } from "../building.ts";
 import { ABILITIES, EFFORT_LEVELS, type Ability, type AgentSettings } from "../config/schema.ts";
@@ -565,8 +565,9 @@ async function newBuild(ctx: Ctx, given?: string): Promise<void> {
   out(`${mark.ok()} created ${dir}`);
   for (const f of findings) out(`  ${f.severity === "error" ? mark.fail() : mark.warn()} ${f.message}`);
   out("Next:");
-  const first = firstOf(requireTopic(name, ctx.paths).config);
-  out(`  everloop run ${name} --cap ${ctx.flags["ask-first"] ? `${FIRST_USD[first]}${first === "ideas" ? " --media-cap 3" : ""}${c.dim(`  the team ${{ ideas: "draws four ideas", screens: "makes three first screens", plan: "plans" }[first]}, then waits for your yes (billed)`)}` : `20${c.dim("  the team works from start to finish (billed)")}`}`);
+  const { config } = requireTopic(name, ctx.paths);
+  const first = firstOf(config);
+  out(`  everloop run ${name} --cap ${ctx.flags["ask-first"] ? `${FIRST_USD[first]}${first === "ideas" || (first === "looks" && mediaOffers(config).length) ? " --media-cap 3" : ""}${c.dim(`  the team ${{ ideas: "draws four ideas", screens: "makes three first screens", looks: "draws four looks", plan: "plans" }[first]}, then waits for your yes (billed)`)}` : `20${c.dim("  the team works from start to finish (billed)")}`}`);
 }
 
 /** Who is meant by a name, such as "Kore", or "clips" for no narrator. */
@@ -653,7 +654,7 @@ export const FLOOR_USAGE = [
   "everloop floor <id>",
   `everloop floor new "NAME" [--team ${Object.keys(TEAMS).join("|")}]`,
   'everloop floor set <id> [--name "NAME"] [--cap USD|none] [--about "WHAT EVERYBODY THERE MUST KNOW"]',
-  "everloop floor turn <id> software|production|custom [--keep AGENTS]",
+  "everloop floor turn <id> software|games|production|custom [--keep AGENTS]",
   "everloop floor close <id>",
   "everloop floor open <id>",
   `everloop floor hire <id> ${AGENT_TYPES.map((t) => t.id).join("|")} [--model MODEL] [--effort LEVEL] [--count N]`,

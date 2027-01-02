@@ -1,6 +1,6 @@
-import { AppWindow, Check, ChevronLeft, ChevronRight, Circle, CirclePlay, ClipboardList, Download, ExternalLink, FileText, FolderOpen, Images, Lightbulb, Maximize2, MessageCircle, MessageSquareText, MonitorPlay, NotebookText, Palette, Pause, Play, ScrollText, X, type LucideIcon } from "lucide-react";
+import { AppWindow, Check, ChevronLeft, ChevronRight, Circle, CirclePlay, ClipboardList, Download, ExternalLink, FileText, FolderOpen, Gamepad2, Images, Lightbulb, Maximize2, MessageCircle, MessageSquareText, MonitorPlay, NotebookText, Palette, Pause, Play, ScrollText, X, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
+import { MENUS, PLACES, PLAY } from "../../src/cli/live/menu.ts";
 import type { Look } from "../../src/results.ts";
 import type { FloorInfo, PostInfo, ResultFile, ResultHint, ResultInfo, ResultKind } from "../server/types.ts";
 import { endedText } from "../world/result.ts";
@@ -15,7 +15,7 @@ import { ScriptView, useScripts } from "./Scripts.tsx";
 
 /** What a job made, on one page: the thing itself first, then what the owner can do with it. */
 
-export const RESULT_ICONS: Record<ResultKind, LucideIcon> = { website: MonitorPlay, tool: AppWindow, design: Palette, scripts: ScrollText, video: Play, report: FileText, text: FileText, pictures: Images, files: FolderOpen };
+export const RESULT_ICONS: Record<ResultKind, LucideIcon> = { website: MonitorPlay, tool: AppWindow, design: Palette, scripts: ScrollText, video: Play, report: FileText, text: FileText, pictures: Images, files: FolderOpen, game: Gamepad2 };
 
 /** The page about it. */
 export const resultView = ({ session, title, home }: ResultHint): View => ({ at: "result", session, title, home });
@@ -75,6 +75,15 @@ function Shown({ of: r, floor, says }: { of: ResultInfo; floor: FloorInfo | null
           {screens}
           {says}
           {more ?? <OpenWebsite of={r} />}
+        </>
+      );
+    case "game":
+      return (
+        <>
+          {screens}
+          {says}
+          {more ?? <OpenWebsite of={r} label={PLAY} />}
+          <Saves of={r} files={r.files} />
         </>
       );
     case "tool":
@@ -235,7 +244,7 @@ function Designs({ of: r, floor, says, more }: { of: ResultInfo; floor: FloorInf
       {r.designs.length > 2 ? (
         <>
           <Screens look={design.looks[0]!} all={r.designs.flatMap((d) => d.looks)} session={r.session} />
-          <div className="tiles" data-drawn={r.drawn} role="radiogroup" aria-label="Which design?">
+          <div className="tiles" data-drawn={r.drawn && !floor?.games} role="radiogroup" aria-label="Which design?">
             {r.designs.map((d, i) => (
               <label key={i} data-on={d === design}>
                 <input type="radio" name="design" checked={d === design} onChange={() => pick(i)} />
@@ -264,7 +273,7 @@ function Designs({ of: r, floor, says, more }: { of: ResultInfo; floor: FloorInf
       {r.planning && software && r.published && !r.drawn && <OpenWebsite of={r} label={`Try ${several ? (r.designs.length === 2 ? "both" : "all of them") : "it"} in your browser`} plain />}
       {(r.pick ? null : more) ??
         (r.running ? null : (
-          <Act about={r.drawn ? "These are pictures, so a word in them may be wrong. It will be right on the real page. You choose the amount on the next page." : "Nothing was built yet, only designed. You choose the amount on the next page."}>
+          <Act about={floor?.games ? "These are pictures of how it could look, and nothing is built yet. You choose the amount on the next page." : r.drawn ? "These are pictures, so a word in them may be wrong. It will be right on the real page. You choose the amount on the next page." : "Nothing was built yet, only designed. You choose the amount on the next page."}>
             <Main icon={Palette} label={`${software ? "Build" : "Go on with"} ${several ? design.name : "this design"}`} onChoose={() => go({ at: "answer", name: r.topic, ...next, design: { name: design.name, session: r.session, look: design.looks[0]! } })} />
           </Act>
         ))}
@@ -280,14 +289,15 @@ function OpenWebsite({ of: r, label = "Open the website", plain = false }: { of:
   const { go } = useOffice();
   const { preview, works, problem, make } = usePreview(r.topic);
   const look = plain ? "wide" : "primary wide";
+  const game = r.kind === "game";
   if (!r.published) return <AllFiles of={r} />;
   return (
     <Loaded from={preview}>
       {(p) => (
         <>
           {!p.key ? (
-            <Act about="To open it like any other website, it needs a key of yours for Vercel. You do this once.">
-              <Main icon={ExternalLink} label={plain ? "Connect Vercel to try them" : "Connect Vercel to open it"} plain={plain} onChoose={() => go({ at: "account", of: "vercel" })} />
+            <Act about={`To ${game ? "play it in your browser" : "open it like any other website"}, it needs a key of yours for Vercel. You do this once.`}>
+              <Main icon={ExternalLink} label={plain ? "Connect Vercel to try them" : `Connect Vercel to ${game ? "play it" : "open it"}`} plain={plain} onChoose={() => go({ at: "account", of: "vercel" })} />
             </Act>
           ) : works ? (
             <Act about="That takes a minute or two. Then you can open it here.">
@@ -296,9 +306,9 @@ function OpenWebsite({ of: r, label = "Open the website", plain = false }: { of:
               </button>
             </Act>
           ) : p.url && !p.outdated ? (
-            <Act about={p.open === false ? "Only you can open it, signed in to the Vercel account of your key." : "A real page that you can click through, also on your phone."}>
+            <Act about={p.open === false ? "Only you can open it, signed in to the Vercel account of your key." : game ? "It opens in your browser. The first time, it loads for a moment." : "A real page that you can click through, also on your phone."}>
               <a className={look} href={p.url} target="_blank" rel="noreferrer noopener">
-                <ExternalLink size={18} strokeWidth={1.8} aria-hidden />
+                {game ? <Gamepad2 size={18} strokeWidth={1.8} aria-hidden /> : <ExternalLink size={18} strokeWidth={1.8} aria-hidden />}
                 {label}
               </a>
             </Act>
@@ -307,8 +317,8 @@ function OpenWebsite({ of: r, label = "Open the website", plain = false }: { of:
               <Main icon={ExternalLink} label="Try again" plain={plain} onChoose={make} />
             </Act>
           ) : (
-            <Act about={p.url ? "The team changed something since you opened it last, so Vercel builds it again first." : "The first time, Vercel builds it, which takes a minute or two. Anyone who has the link can open it."}>
-              <Main icon={ExternalLink} label={p.url && !plain ? "Open the newest version" : label} plain={plain} onChoose={make} />
+            <Act about={p.url ? "The team changed something since you opened it last, so Vercel builds it again first." : `The first time, Vercel ${game ? "puts it online" : "builds it"}, which takes a minute or two. Anyone who has the link can ${game ? "play" : "open"} it.`}>
+              <Main icon={ExternalLink} label={p.url && !plain ? `${game ? "Play" : "Open"} the newest version` : label} plain={plain} onChoose={make} />
             </Act>
           )}
           {problem && (
@@ -503,7 +513,7 @@ function Rest({ of: r, floor }: { of: ResultInfo; floor: FloorInfo | null }) {
     <>
       <Menu
         entries={[
-          r.kind === "website" && r.early !== null && r.published && { label: "Open the website so far", icon: ExternalLink, onChoose: () => go({ at: "preview", name: r.topic }) },
+          (r.kind === "website" || r.kind === "game") && r.early !== null && r.published && { label: r.kind === "game" ? "Play it so far" : "Open the website so far", icon: r.kind === "game" ? Gamepad2 : ExternalLink, onChoose: () => go({ at: "preview", name: r.topic }) },
           answers && { label: r.pick ? "None of these" : "Ask for changes", icon: MessageCircle, onChoose: () => go({ at: "answer", name: r.topic, kind: "change", approved: !r.planning, others: r.pick, post: r.posts.length === 1 ? post : undefined }) },
           r.pick && r.early !== null && { label: "Let the team go on", icon: CirclePlay, onChoose: () => go({ at: "answer", name: r.topic, kind: "more", approved: false }) },
           r.pick && r.checklist && { label: "Read the plan", icon: ScrollText, onChoose: () => go({ at: "build", name: r.topic }) },

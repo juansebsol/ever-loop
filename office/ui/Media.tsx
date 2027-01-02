@@ -1,7 +1,7 @@
 import { AudioLines, CircleDollarSign, Clapperboard, FlaskConical, Image, KeyRound, Music, Unplug, Users } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { PLACES } from "../../src/cli/live/menu.ts";
-import { CLIPS_A_DAY, forOneJob, KEY_NAME, KIND_TEXT, KINDS, madeText, MONTHLY, offerOf, offersFor, onlyPictures, priceText, reach, SERVICE_TEXT, SERVICES, TRY_USD, type MediaChoice, type MediaKind, type OfferId } from "../../src/media/offers.ts";
+import { CLIPS_A_DAY, forOneJob, KEY_NAME, KIND_TEXT, KINDS, madeText, MONTHLY, noClips, offerOf, offersFor, onlyPictures, priceText, reach, SERVICE_TEXT, SERVICES, TRY_USD, type MediaChoice, type MediaKind, type OfferId } from "../../src/media/offers.ts";
 import { SPEECH, type Voice } from "../../src/media/voices.ts";
 import { firstMediaPeople } from "../../src/people.ts";
 import type { Action } from "../server/actions.ts";
@@ -483,7 +483,7 @@ export function MediaAmounts({ money: { offers, left, narrator, needed }, of, on
   }
   return (
     <Amounts label={`And the ${what}?`} about={`From your ${GOOGLE.title} credits. Left this month: ${usd(left)}.`} amounts={[...(needed ? [] : [0]), ...forOneJob(offers).amounts.filter((a) => a <= left)]} of={of}>
-      {amount !== null && <p>{amount ? `${usdShort(amount)} is ${reach(amount, offers)}${offers.some((o) => offerOf(o).kind === "clips") ? ", and a shot often takes two or three tries" : ""}.` : onlyPictures(offers) ? "Only the photos you give, and free ones." : `Only animation, and footage and music that is free.${narrator?.service === "google" ? " And no narrator, because the voice is paid from this." : ""}`}</p>}
+      {amount !== null && <p>{amount ? `${usdShort(amount)} is ${reach(amount, offers)}${offers.some((o) => offerOf(o).kind === "clips") ? ", and a shot often takes two or three tries" : ""}.` : onlyPictures(offers) ? "Only the photos you give, and free ones." : noClips(offers) ? "Only what is drawn with code, and sounds and music that are free." : `Only animation, and footage and music that is free.${narrator?.service === "google" ? " And no narrator, because the voice is paid from this." : ""}`}</p>}
       {narrator?.service === "elevenlabs" && <p>Besides, {narrator.name} may read up to {LETTERS}.</p>}
     </Amounts>
   );

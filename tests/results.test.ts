@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { GAME_RESULT } from "../src/anthropic/game.ts";
 import { renderInstructions } from "../src/anthropic/prompt.ts";
 import type { SessionSpend } from "../src/budget/ledger.ts";
 import { createBuild, doneMeans } from "../src/builds.ts";
@@ -55,7 +56,7 @@ test("a design without names is called after its files, and the same screen at t
 
 test("the managers are told about the same kinds, and research is told nothing", () => {
   const rules = readFileSync(join(ROOT, "prompts/shared-result.md"), "utf8");
-  assert.deepEqual([...rules.matchAll(/^\| `(\w+)` \|/gm)].map((m) => m[1]).filter((k) => k !== "kind"), [...RESULT_KINDS]);
+  assert.deepEqual([...rules.matchAll(/^\| `(\w+)` \|/gm)].map((m) => m[1]).filter((k) => k !== "kind"), RESULT_KINDS.filter((k) => k !== GAME_RESULT), "only teams for games hear of theirs, in `game.ts`");
   const p = paths(copyWorkspace({ harness: false }));
   createBuild(p, { name: "bakery", goal: "A small website for a bakery." });
   const told = (name: string) => renderInstructions(join(ROOT, "prompts"), loadProject(p, name).config, "manager", { attachmentPath: null, resultsMountPath: null });

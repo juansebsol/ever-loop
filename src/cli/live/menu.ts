@@ -27,6 +27,9 @@ const AUTOMATIC = `${MENUS.settings} › ${MENUS.automatic}`;
 const ACCOUNTS = `${MENUS.settings} › ${MENUS.accounts}`;
 const TOOLS = `${MENUS.settings} › ${MENUS.tools}`;
 
+/** What the preview of a build is called where the team makes games. */
+export const PLAY = "Play the game";
+
 export interface Place {
   /** The menu it is in, with the ones on the way there; none means the first one. */
   menu?: string;

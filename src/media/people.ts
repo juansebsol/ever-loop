@@ -1,10 +1,9 @@
 import { runsPrograms } from "../anthropic/resources.ts";
 import { makesVideos } from "../desk/writer.ts";
-import { changeAgent, listFloors, readFloor, type Floor } from "../floors.ts";
+import { changeAgent, listFloors, readFloor, usualFor, type Floor } from "../floors.ts";
 import type { Paths } from "../paths.ts";
-import { mediaFor, suitsMedia } from "../people.ts";
+import { kindOf, mediaFor, suitsMedia } from "../people.ts";
 import { voicesOn } from "./connection.ts";
-import { USUAL } from "./offers.ts";
 
 /** Who makes clips, pictures and music with a service. Each agent has its own choice, in the file of its floor. */
 
@@ -37,7 +36,7 @@ export function chooseMediaPeople(p: Paths, chosen: MediaPersonId[]): void {
   for (const x of mediaPeople(p)) {
     const on = chosen.some((c) => c.floor === x.floor && c.agent === x.agent);
     if (on === x.on) continue;
-    const { agents, work } = readFloor(p, x.floor);
-    changeAgent(p, x.floor, x.agent, { media: on ? { ...(mediaFor({ like: agents[x.agent]!.like }, work) ?? USUAL) } : {} });
+    const floor = readFloor(p, x.floor);
+    changeAgent(p, x.floor, x.agent, { media: on ? { ...(mediaFor({ like: floor.agents[x.agent]!.like }, floor.work) ?? usualFor(kindOf(floor))) } : {} });
   }
 }

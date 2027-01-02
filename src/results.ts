@@ -6,6 +6,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import type { SessionSpend } from "./budget/ledger.ts";
 import type { Work } from "./config/schema.ts";
+import { forGames } from "./anthropic/game.ts";
 import type { Picked } from "./anthropic/site.ts";
 import { approvalOf } from "./builds.ts";
 import type { LoadedProject } from "./config/load.ts";
@@ -21,11 +22,11 @@ import { readState, writeState } from "./state.ts";
  * outputs, because it knows what was asked for: a finished website and a design
  * for one leave the same kind of pictures. Without that file, as in older
  * sessions, the names of the files have to do. What the manager is told is in
- * `prompts/shared-result.md`.
+ * `prompts/shared-result.md`, and for a game in `src/anthropic/game.ts`.
  */
 
 export const RESULT_FILE = "result.json";
-export const RESULT_KINDS = ["website", "tool", "design", "scripts", "video", "report", "text", "pictures", "files"] as const;
+export const RESULT_KINDS = ["website", "tool", "design", "scripts", "video", "report", "text", "pictures", "files", "game"] as const;
 export type ResultKind = (typeof RESULT_KINDS)[number];
 
 /** One screen at the width of a computer, of a phone, or both. */
@@ -94,8 +95,8 @@ export function looksOf(pictures: Output[]): Look[] {
   return [...looks.values()];
 }
 
-/** `work`: what the floor is for that it comes from. */
-export function whatIsIt(outputs: Output[], said: unknown, work: Work): Made {
+/** `work`: what the floor is for that it comes from. `games`: it makes nothing else. */
+export function whatIsIt(outputs: Output[], said: unknown, work: Work, games = false): Made {
   const software = work === "software";
   const all = outputs.filter((f) => !OURS.test(f.name));
   const kindOf = (types: ReadonlySet<string>, among = all) => among.filter((f) => types.has(typeOf(f.name)));
@@ -127,7 +128,7 @@ export function whatIsIt(outputs: Output[], said: unknown, work: Work): Made {
     : word && there[word.kind] !== false ? word.kind
     : videos.length ? "video"
     : scripts ? "scripts"
-    : software && screens.length ? "website"
+    : software && screens.length ? (games ? "game" : "website")
     : software && sketches.length ? "design"
     : texts.length ? "text"
     : pictures.length ? "pictures"
@@ -146,7 +147,7 @@ export function whatIsIt(outputs: Output[], said: unknown, work: Work): Made {
 }
 
 /** What a session left for the owner, as far as it is known now. Costs nothing. */
-export async function readMade(client: Anthropic, session: string, work: Work): Promise<{ made: Made; outputs: Output[] }> {
+export async function readMade(client: Anthropic, session: string, work: Work, games = false): Promise<{ made: Made; outputs: Output[] }> {
   const newest = await newestOutputs(client, session);
   const outputs = [...newest.values()].sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
   const own = newest.get(RESULT_FILE);
@@ -158,7 +159,7 @@ export async function readMade(client: Anthropic, session: string, work: Work): 
       // The files tell enough.
     }
   }
-  return { made: whatIsIt(outputs, said, work), outputs };
+  return { made: whatIsIt(outputs, said, work, games), outputs };
 }
 
 /**
@@ -170,7 +171,7 @@ export async function designsToPick(client: Anthropic, sessions: SessionSpend[],
   if (approvalOf(project) !== "needed") return [];
   const { name, work } = project.config;
   for (const s of sessions.filter((x) => x.topic === name).slice(0, 4)) {
-    const { made } = await readMade(client, s.id, work);
+    const { made } = await readMade(client, s.id, work, forGames(project.config));
     if (made.kind) return made.designs.length > 1 ? made.designs.map((d) => pickedOf(made, d)) : [];
   }
   return [];

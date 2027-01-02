@@ -4,7 +4,7 @@ import { RESULT_KINDS } from "../../src/results.ts";
 import { endedText, seeText } from "../world/result.ts";
 
 test("the button names what was made", () => {
-  assert.deepEqual(RESULT_KINDS.map((kind) => seeText({ kind, many: true, early: false, pick: false })), ["See the website", "See what was built", "See the designs", "Read the scripts", "Watch the videos", "Read the report", "Read the text", "See the pictures", "See the files"]);
+  assert.deepEqual(RESULT_KINDS.map((kind) => seeText({ kind, many: true, early: false, pick: false })), ["See the website", "See what was built", "See the designs", "Read the scripts", "Watch the videos", "Read the report", "Read the text", "See the pictures", "See the files", "Play the game"]);
   assert.equal(seeText({ kind: "scripts", many: false, early: false, pick: false }), "Read the script");
   assert.equal(seeText({ kind: "website", many: false, early: true, pick: false }), "See what is done");
   assert.equal(seeText({ kind: "design", many: true, early: false, pick: true }), "Pick a design");

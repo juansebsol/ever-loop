@@ -6,8 +6,8 @@ import { projectStateDir, type Paths } from "./paths.ts";
 import { siteOf } from "./site.ts";
 
 /**
- * Previews: a build's website on Vercel, to click through while the team is
- * still working. The owner asks for one; the team has no key and puts nothing
+ * Previews: a build's website or game on Vercel, to click through while the team
+ * is still working. The owner asks for one; the team has no key and puts nothing
  * online. The published folder goes from GitHub to Vercel, which builds it, so
  * no code of the team runs on this computer. It is sent as plain files, because
  * Vercel refuses commits of a private repository whose author is not a member
@@ -91,7 +91,7 @@ function github(o: PreviewOptions) {
   if (!o.githubToken) throw new PreviewError(`${repo.token_env} is not set (run: everloop login)`);
   const base = `https://api.github.com/repos/${new URL(repo.url).pathname.slice(1).replace(/\.git$/, "")}`;
   const get = async (path: string, accept = "application/vnd.github+json"): Promise<Response> => {
-    const res = await persistently(() => (o.fetcher ?? fetch)(`${base}${path}`, { headers: { authorization: `Bearer ${o.githubToken}`, accept, "user-agent": "everloop" }, signal: AbortSignal.timeout(60_000) }), "GitHub");
+    const res = await persistently(() => (o.fetcher ?? fetch)(`${base}${path}`, { headers: { authorization: `Bearer ${o.githubToken}`, accept, "user-agent": "everloop" }, signal: AbortSignal.timeout(300_000) }), "GitHub");
     if (!res.ok) throw new PreviewError(`GitHub answered ${res.status} for ${repo.url}`);
     return res;
   };
@@ -146,7 +146,9 @@ export async function findSite(files: ReadonlyArray<{ path: string }>, read: (pa
     const framework = FRAMEWORKS.find(([name]) => name in uses)?.[1];
     if (framework) return { root: folderOf(path), framework };
   }
-  const page = named("index.html")[0];
+  // Godot puts a game beside its page. Its project, which lies there too, has no page.
+  const pages = named("index.html");
+  const page = pages.find((p) => files.some((f) => f.path === p.replace(/html$/, "pck"))) ?? pages[0];
   return page === undefined ? null : { root: folderOf(page).replace(/(^|\/)public$/, ""), framework: null };
 }
 
@@ -174,7 +176,8 @@ function vercel(o: PreviewOptions, team?: string) {
     if (opts.file) Object.assign(headers, { "content-type": "application/octet-stream", "x-vercel-digest": sha1(opts.file) });
     const body = opts.file ? new Uint8Array(opts.file) : opts.json === undefined ? undefined : JSON.stringify(opts.json);
     // Only what can be repeated without harm is tried again.
-    const send = () => (o.fetcher ?? fetch)(url, { method, headers, body, signal: AbortSignal.timeout(120_000) });
+    // A game has one file of 32 MB, which takes a while on a slow line.
+    const send = () => (o.fetcher ?? fetch)(url, { method, headers, body, signal: AbortSignal.timeout(opts.file ? 600_000 : 120_000) });
     const res = await (method === "GET" || opts.file ? persistently(send, "Vercel") : reach(send, "Vercel"));
     const text = await res.text();
     if (res.ok) return (text ? JSON.parse(text) : {}) as T;
@@ -292,10 +295,12 @@ export async function makePreview(o: PreviewOptions): Promise<void> {
   const { file } = github(o);
   const shas = new Map(files.map((f) => [f.path, f.sha]));
   const site = await findSite(files, async (path) => (await file(shas.get(path)!)).toString("utf8"));
-  if (!site) throw new PreviewError("there is no website in this build. Previews work for Next.js, Nuxt, Astro, SvelteKit, Gatsby, Vite and plain HTML");
+  if (!site) throw new PreviewError("there is no website or game in this build. Previews work for Next.js, Nuxt, Astro, SvelteKit, Gatsby, Vite, plain HTML and games that were exported for the web");
+  // What is built at Vercel can need anything in the folder. Plain pages need only what lies beside them.
+  const sent = site.framework ? files : files.filter((f) => !site.root || f.path.startsWith(`${site.root}/`));
 
   const uploaded: Array<{ file: string; sha: string; size: number }> = [];
-  await each(files, 8, async ({ path, sha }) => {
+  await each(sent, 8, async ({ path, sha }) => {
     const data = await file(sha);
     await api("POST", "/v2/files", { file: data });
     uploaded.push({ file: path, sha: sha1(data), size: data.length });
